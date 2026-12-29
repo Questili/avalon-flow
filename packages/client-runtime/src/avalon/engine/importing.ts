@@ -445,7 +445,7 @@ export function useAvalonImport(input: {
     const nextBook = sheet === undefined || sheets === undefined ? null : { file, sheet, sheets };
     const name = file.name.slice(-FILE_NAME_MAX);
     const failed = await look(
-      { _tag: "paste", text: answer.value.csv, name },
+      { _tag: "paste", text: answer.value.csv, numberColumns: answer.value.numberColumns, name },
       file.name,
       NO_ANSWERS,
       to,

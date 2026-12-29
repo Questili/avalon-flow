@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
-import { AvalonEngineTransferField } from "./avalonEngineTransfer.ts";
+import { AvalonEngineTransferField, AvalonNumberColumns } from "./avalonEngineTransfer.ts";
 import { AVALON_IMPORT_MAX_FILE_BYTES, AvalonImportDateFormat } from "./avalonImport.ts";
 import { AvalonCurrency } from "./avalonMoney.ts";
 import { AvalonStatementPassword } from "./avalonStatements.ts";
@@ -211,6 +211,7 @@ export type AvalonEngineStatementTableInput = typeof AvalonEngineStatementTableI
 export const AvalonEngineStatementTable = Schema.Union([
   Schema.TaggedStruct("table", {
     csv: Schema.String,
+    numberColumns: Schema.optional(AvalonNumberColumns),
     rows: NonNegativeInt,
     /** A statement's currency, and whether its rows add up to its own balances, in words. */
     currency: Schema.optional(Schema.String),

@@ -89,10 +89,3 @@ export const readField = (mail: FeedMail, read: AvalonEngineFeedRead): Found => 
         : `Different words stand ${where} in ${PART[read.part]}: ${values.map(quoted).join(", ")}.`,
   };
 };
-
-/** Mail as a table of one row, so it is read by the same rules as an imported file. */
-export const mailAsTable = (cells: ReadonlyArray<readonly [string, string]>) => {
-  const line = (values: ReadonlyArray<string>) =>
-    values.map((value) => `"${value.replaceAll('"', '""')}"`).join(",");
-  return `${line(cells.map(([field]) => field))}\n${line(cells.map(([, value]) => value))}\n`;
-};

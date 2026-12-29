@@ -86,6 +86,7 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
       return {
         _tag: "table",
         csv: csvOf(outcome.rows),
+        numberColumns: outcome.numberColumns,
         rows: outcome.rows.length - 1,
         ...(outcome.sheet === null ? {} : { sheet: outcome.sheet }),
         ...(outcome.sheets.length > 1 ? { sheets: outcome.sheets } : {}),

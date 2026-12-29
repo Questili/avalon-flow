@@ -853,19 +853,20 @@ function RangeFilterEditor(props: {
   const gt = useGT();
   const m = useMessages();
   const { column, currency, filter, onChange } = props;
+  const locale = useLocale();
   const isMoney = column.type._tag === "money";
   const unit = isMoney ? currency : null;
-  const [minText, setMinText] = useState(() => avalonRangeText(filter?.min, unit));
-  const [maxText, setMaxText] = useState(() => avalonRangeText(filter?.max, unit));
+  const [minText, setMinText] = useState(() => avalonRangeText(filter?.min, unit, locale));
+  const [maxText, setMaxText] = useState(() => avalonRangeText(filter?.max, unit, locale));
 
-  const minUnread = avalonRangeUnread(minText, unit);
-  const maxUnread = avalonRangeUnread(maxText, unit);
+  const min = avalonRangeRead(minText, unit, locale);
+  const minUnread = avalonRangeUnread(minText, min);
+  const max = avalonRangeRead(maxText, unit, locale);
+  const maxUnread = avalonRangeUnread(maxText, max);
   const unread = minUnread || maxUnread;
 
   const apply = () => {
     if (unread) return;
-    const min = avalonRangeRead(minText, unit);
-    const max = avalonRangeRead(maxText, unit);
     if (min === undefined && max === undefined) onChange(null);
     else
       onChange({

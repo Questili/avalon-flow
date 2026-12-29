@@ -5,7 +5,7 @@ import {
   AvalonChatError,
   avalonCurrency,
   type AvalonMoney,
-  type AvalonNumberFormat,
+  type AvalonMoneyOptions,
   parseAvalonMoney,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -27,27 +27,22 @@ export const parseAmount = (
   text: string,
   fallback: string,
   refund = false,
-  format?: AvalonNumberFormat,
+  format?: AvalonMoneyOptions,
 ): { readonly money: AvalonMoney } | { readonly error: AvalonChatError } => {
   const read = parseAvalonMoney(text, fallback, format);
   if (!("money" in read)) return { error: invalid(read.error) };
   return read.money.minor < 0 && !refund
     ? { error: invalid(`${capText(text, 40)} is below zero; only an expense can be, as a refund.`) }
-    : read;
+    : { money: read.money };
 };
 
-/** Tool numbers are JSON decimals. In text, a single dot can also introduce a three-place
- * fraction, including when the agent names a currency other than the company's. */
+/** Tool numbers are JSON decimals; text proves a dot decimal only for three-place currencies. */
 export const parseAgentAmount = (value: unknown, fallback: string, refund = false) => {
   if (typeof value !== "number" && typeof value !== "string")
     return { error: invalid("Give an amount as a number or text.") };
-  const text = String(value);
-  if (typeof value === "number") return parseAmount(text, fallback, refund, { decimalMark: "." });
-  if (/^[^.,]*\.\d{3}[^.,]*$/u.test(text)) {
-    const exact = parseAmount(text, fallback, refund, { decimalMark: "." });
-    if ("money" in exact && currencyDigits(exact.money.currency) === 3) return exact;
-  }
-  return parseAmount(text, fallback, refund);
+  if (typeof value === "number")
+    return parseAmount(String(value), fallback, refund, { decimalMark: "." });
+  return parseAmount(value, fallback, refund, { source: "tool" });
 };
 
 /** For people and models: `₹4,20,000.00`, every minor digit. */

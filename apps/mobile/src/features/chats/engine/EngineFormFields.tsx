@@ -368,7 +368,7 @@ export function EngineFormField({
         return (
           <AvalonWorkTextField
             label={props.currency === undefined ? label : `${label}, ${props.currency}`}
-            hint={avalonAmountTyped(text, props.currency) ?? undefined}
+            hint={avalonAmountTyped(text, props.currency, context.locale) ?? undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}

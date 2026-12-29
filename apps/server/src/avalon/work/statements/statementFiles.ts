@@ -63,6 +63,7 @@ export type FileOutcome =
   /** A sheet that isn't a bank's, as its own rows with the column names first. Only when asked for. */
   | {
       readonly _tag: "sheet";
+      readonly numberColumns?: ReadonlyArray<ReadonlyArray<number>>;
       readonly rows: ReadonlyArray<ReadonlyArray<string>>;
       readonly sheet: string | null;
       /** Every sheet of the file, to read another. */
@@ -175,18 +176,30 @@ const TAB_ROWS = 40;
 // Numeric spreadsheet cells are stored with a point, even in a workbook with comma-decimal text.
 const asPrinted = (cell: Cell, value: string, mark?: "." | ",") =>
   mark === "," && cell.serial !== undefined ? value.replace(".", ",") : value;
-const rowsOf = async (tab: Tab, mark?: "." | ",") =>
-  sheetRows(
+const rowsOf = async (tab: Tab) => {
+  const table = sheetRows(
     (await tab.read()).map((line) =>
-      line.map((cell) => asPrinted(cell, (cell.shown ?? cell.text).trim(), mark)),
+      line.map((cell) => {
+        const text = (cell.shown ?? cell.text).trim();
+        return cell.serial !== undefined && /^-?\d+\.\d+$/u.test(text) ? { text } : text;
+      }),
     ),
   );
+  // Keep the proof after dropping empty rows and columns, even beside comma-decimal text.
+  const numberColumns = table.map((row) =>
+    row.flatMap((value, i) => (typeof value === "string" ? [] : [i])),
+  );
+  return {
+    rows: table.map((row) => row.map((value) => (typeof value === "string" ? value : value.text))),
+    ...(numberColumns.some((row) => row.length) ? { numberColumns } : {}),
+  };
+};
 /** The top of every sheet. One too large to read is left for whoever asks for it by name. */
 const tabTops = async (tabs: ReadonlyArray<Tab>) => {
   const tops: Array<{ name: string; rows: ReadonlyArray<ReadonlyArray<string>> }> = [];
   for (const tab of tabs) {
-    const rows = await rowsOf(tab).catch((error: unknown) => {
-      if (isTooLarge(error)) return [];
+    const { rows } = await rowsOf(tab).catch((error: unknown) => {
+      if (isTooLarge(error)) return { rows: [] };
       throw error;
     });
     tops.push({ name: tab.name, rows: rows.slice(0, TAB_ROWS) });
@@ -247,13 +260,14 @@ export const readSheetFile = async (
       (tab) => options.sheet === undefined || tab.name === options.sheet,
     );
     for (const tab of named) {
-      const rows = await rowsOf(tab, options.decimalMark);
+      const table = await rowsOf(tab);
+      const { rows } = table;
       if (rows.length > STATEMENT_CAPS.rows)
         return tooLarge(`This sheet has more than ${STATEMENT_CAPS.rows} rows.`);
       if (rows.length > 1)
         return {
           _tag: "sheet",
-          rows,
+          ...table,
           sheet: tab.name === "" ? null : tab.name,
           sheets,
           tabs: options.sheet === undefined ? tops : [],

@@ -1445,6 +1445,37 @@ describe("SpaceTransfer", () => {
       });
       assert.isFalse(tooFine.ready);
       assert.include(JSON.stringify(tooFine.problems), "2 decimal places");
+
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const source = {
+        _tag: "paste" as const,
+        numberColumns: [[], [1], []],
+        text: "What for\tAmount (KWD)\tBought on\nHosting\t1.234\t2026-12-20\nDomain\t12,5\t2026-12-20",
+      };
+      const input = { orgId, space: "spending", kind: "expenses", source };
+      const book = yield* transfer.check(as("rhea"), input);
+      assert.isTrue(book.ready, JSON.stringify(book.problems));
+      assert.isUndefined(book.asks.decimalMark);
+      const edited = yield* transfer.check(as("rhea"), {
+        ...input,
+        edits: { "1": { amount: "2,345" } },
+      });
+      assert.isTrue(edited.asks.decimalMark);
+      const mapping = { ...book.mapping, decimalMark: "," as const };
+      const mixed = yield* transfer.check(as("rhea"), { ...input, mapping });
+      yield* transfer.apply(as("rhea"), {
+        ...input,
+        mapping,
+        fingerprint: mixed.fingerprint,
+        requestId: nextReq(),
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const who = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, who, { kind: "expenses" }))!.rows;
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [1234, 12500],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -2058,6 +2089,107 @@ describe("SpaceTransfer", () => {
         rows.map((one) => one.cells.number),
         number,
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("blocks bare $ and ¥ in an INR company until compatible currencies are given", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const mixed =
+        "What for,Amount,Bought on\r\nUS SaaS,$50,2026-12-20\r\nTokyo train,¥1500,2026-12-20";
+      const first = yield* checkPaste("rhea", "spending", "expenses", mixed);
+      assert.isFalse(first.ready);
+      assert.isTrue(first.asks.currency);
+      assert.isUndefined(first.mapping.currency);
+      // Picking INR or USD on a mixed $ / ¥ file still blocks incompatible rows.
+      const asInr = yield* checkPaste("rhea", "spending", "expenses", mixed, {
+        mapping: { ...first.mapping, currency: "INR" },
+      });
+      assert.isFalse(asInr.ready);
+      assert.isAbove(asInr.problems.length, 0);
+      const asUsd = yield* checkPaste("rhea", "spending", "expenses", mixed, {
+        mapping: { ...first.mapping, currency: "USD" },
+      });
+      assert.isFalse(asUsd.ready);
+      assert.strictEqual(asUsd.problems.length, 1);
+      assert.include(asUsd.problems[0]!.value, "¥1500");
+
+      // The preview's default must not overwrite currencies identified by their marks on save.
+      yield* importPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        "What for,Amount,Bought on\nTea,£50,2026-12-20\nTaxi,500元,2026-12-20\nFare,Rs. 150,2026-12-20",
+      );
+
+      // Dollar-only file becomes ready once USD is chosen, and saves in USD.
+      const dollars = "What for,Amount,Bought on\r\nUS SaaS,$50,2026-12-20";
+      const dAsk = yield* checkPaste("rhea", "spending", "expenses", dollars);
+      assert.isFalse(dAsk.ready);
+      assert.isTrue(dAsk.asks.currency);
+      const dUsd = yield* checkPaste("rhea", "spending", "expenses", dollars, {
+        mapping: { ...dAsk.mapping, currency: "USD" },
+      });
+      assert.isTrue(dUsd.ready);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "keeps a currency written in a column heading and refuses it on fixed-currency fields",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const sheet =
+          "What for\tAmount (usd)\tBought on\nHosting\t120\t2026-12-20\nDomain\t45\t2026-12-20";
+        const checked = yield* checkPaste("rhea", "spending", "expenses", sheet);
+        assert.isTrue(checked.ready, JSON.stringify(checked.problems));
+        assert.strictEqual(checked.columns[1]!.header, "Amount (usd)");
+        assert.isUndefined(checked.asks.currency);
+        assert.isUndefined(checked.mapping.currency);
+        yield* importPaste("rhea", "spending", "expenses", sheet);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const rows = (yield* store.list(orgId, rhea, { kind: "expenses" }))!.rows;
+        assert.sameDeepMembers(
+          rows.map((one) => [one.cells.what, one.cells.amount, one.currency]),
+          [
+            ["Hosting", 12_000, "USD"],
+            ["Domain", 4_500, "USD"],
+          ],
+        );
+
+        // A linked-currency field kept in INR refuses a foreign currency in the heading.
+        yield* act("rhea", [{ do: "add", kind: "depots", with: { name: "Main" } }]);
+        const bin = yield* checkPaste(
+          "rhea",
+          "shelf",
+          "bins",
+          "Name\tDepot\tFloat (USD)\nA1\tMain\t100",
+        );
+        assert.isFalse(bin.ready);
+        assert.include(bin.problems[0]!.say, "INR");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("checks every row that gives the currency of a new linked record", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const currency of ["EUR", "ZZZ", "usd"]) {
+        const rows = [
+          "Name\tDepot\tDepot currency\tFloat",
+          "A1\tTreasury\tUSD\t100",
+          `A2\tTreasury\t${currency}\t200`,
+        ].join("\n");
+        const checked = yield* checkPaste("rhea", "shelf", "bins", rows, {
+          mapping: { columns: ["name", "depot", "depot.currency", "float"], adds: ["depot"] },
+        });
+        assert.strictEqual(checked.ready, currency === "usd");
+        if (currency === "usd") continue;
+        assert.strictEqual(checked.problems.length, 1);
+        assert.deepInclude(checked.problems[0]!, { row: 2, value: currency });
+        if (currency === "EUR")
+          assert.strictEqual(checked.problems[0]!.say, 'Row 1 says "USD" for Treasury.');
+      }
     }).pipe(Effect.provide(testLayer)),
   );
 });

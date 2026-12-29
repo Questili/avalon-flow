@@ -7,6 +7,7 @@ import {
   avalonColumnKeep,
   avalonColumnLeft,
   avalonColumnForget,
+  avalonColumnRowCurrency,
   avalonColumnRows,
 } from "./column.ts";
 
@@ -63,4 +64,44 @@ it("drops vanished rows on column refresh while keeping live order for surviving
   // Preserves prior screen order for IDs that remain in the latest response.
   const reordered = avalonColumnRows([stillUpdated, added], [added, stillUpdated]);
   expect(reordered.map((r) => r.id)).toEqual(["still", "new"]);
+});
+
+it("resolves per-row Fill-in currency from edit ask fixed currency, then cell, row, and home", () => {
+  const moneyCol = (name: string) => ({ name, type: { _tag: "money" as const } });
+  const moneyCell = (minor: number, currency: string) => ({
+    _tag: "money" as const,
+    amounts: [{ minor, currency }],
+  });
+  const row: AvalonEngineRow = {
+    id: "exp:1",
+    kind: "expenses",
+    rev: 1,
+    title: "Hosting",
+    cells: { amount: moneyCell(12_000, "USD"), left_bank: null },
+    can: ["edit"],
+  };
+  const emptyRow: AvalonEngineRow = {
+    ...row,
+    id: "exp:2",
+    cells: { amount: null },
+  };
+  const block = {
+    can: [
+      {
+        id: "edit",
+        kind: "expenses",
+        label: "Edit",
+        confirm: false,
+        asks: [
+          { ...moneyCol("amount"), label: "Amount", need: true },
+          { ...moneyCol("left_bank"), label: "Left bank", need: false, currency: "INR" },
+        ],
+      },
+    ],
+  };
+  // Own-currency column uses the row's USD cell, falling back to home on an empty row.
+  expect(avalonColumnRowCurrency(block, moneyCol("amount"), row, "INR")).toBe("USD");
+  expect(avalonColumnRowCurrency(block, moneyCol("amount"), emptyRow, "INR")).toBe("INR");
+  // Fixed home-currency column keeps INR even when another money cell on the row holds USD.
+  expect(avalonColumnRowCurrency(block, moneyCol("left_bank"), row, "INR")).toBe("INR");
 });

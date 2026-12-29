@@ -164,7 +164,7 @@ export const DAY_ORDER = "Say whether dates are written day first or month first
  * Where these words stand in the mail, in any case and spacing. Never cut out of a longer word or
  * number: "500.00" is not in "1,500.00", nor "234,56" in "1 234,56".
  */
-const placesOf = (mail: string, printed: string, figure: "amount" | "day" | undefined) => {
+export const placesOf = (mail: string, printed: string, figure: "amount" | "day" | undefined) => {
   const words = printed.trim();
   const starts = /^\d/u.test(words)
     ? `(?<!\\d)${figure === undefined ? "" : "(?<!\\d[.,:/'’-])"}${
@@ -177,7 +177,7 @@ const placesOf = (mail: string, printed: string, figure: "amount" | "day" | unde
     ? `(?!\\d)${figure === undefined ? "" : figure === "day" ? "(?![./-]\\d)" : "(?![.,:/'’-]\\d)"}${
         figure === "amount" && !/\d[.,]\d/u.test(words) ? "(?!\\s\\d{3}(?!\\d))" : ""
       }`
-    : /\p{L}$/u.test(words)
+    : /\p{L}$/u.test(words) && !(figure === "amount" && /[万萬億亿]$/u.test(words))
       ? "(?!\\p{L})"
       : "";
   return [...mail.matchAll(new RegExp(`${starts}${spaced(words)}${ends}`, "giu"))];
@@ -317,8 +317,8 @@ const SEVERAL = new Set<MeantField["kind"]>(["texts", "links", "people"]);
 export const meantFields = (
   { fields, mail }: MeaningAsk,
   said: Extract<MailMeaningReply, { readonly kind: "record" }>["fields"],
-  plan: Pick<AvalonEngineFeedPlan, "currency" | "dateFormat">,
-  company: { readonly home: string; readonly zone: string },
+  plan: Pick<AvalonEngineFeedPlan, "currency" | "dateFormat" | "decimalMark">,
+  company: { readonly home: string; readonly zone: string; readonly bank?: boolean },
 ): ReadonlyMap<string, Found> => {
   const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
   const found = new Map<string, Found>();
@@ -337,7 +337,10 @@ export const meantFields = (
         const [hit] = hits;
         if (hit === undefined) return { say: `${quoted(printed)} isn't in the mail.` };
         if (kind === "money")
-          return amountIn(whole, hits, field.signed === true, plan.currency ?? company.home);
+          return amountIn(whole, hits, plan.currency ?? company.home, {
+            source: company.bank && field.signed ? "bank" : "file",
+            decimalMark: plan.decimalMark,
+          });
         if (figure === "day")
           return dayIn(tidy(printed), means, {
             timed: kind === "datetime",

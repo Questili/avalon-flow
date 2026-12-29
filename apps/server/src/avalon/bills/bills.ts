@@ -4,13 +4,13 @@ import {
   type ChatAttachment,
   AVALON_BILL_BATCH_CARD,
   AVALON_BILLS_PER_TURN,
-  AVALON_CURRENCY_CODES,
   AvalonAgentId,
   type AvalonAttachment,
   AvalonBillBatchCard,
   AvalonBillBox,
   AvalonBillRead,
   avalonBillTaxFits,
+  avalonWrittenWith,
   avalonFigure,
   AvalonBillSaid,
   AvalonBillSaidBy,
@@ -2632,62 +2632,18 @@ export const recutForChat = Effect.fn("AvalonBills.recutForChat")(function* (
   );
 }, workFailure);
 
-// oxlint-disable-next-line t3code/avalon-one-format -- These are currencies printed as Rs or Re.
-const RUPEE_CODES = ["INR", "PKR", "LKR", "NPR", "MUR", "SCR"] as const;
-const PRINTED_CURRENCY_ABBREVIATIONS = {
-  rs: RUPEE_CODES,
-  re: RUPEE_CODES,
-  rm: ["MYR"],
-  rp: ["IDR"],
-  kr: ["SEK", "NOK", "DKK", "ISK"],
-  rmb: ["CNY"],
-  tk: ["BDT"],
-} as const;
-
-const normalizeMark = (mark: string) => {
-  const key = mark.trim().toLowerCase();
-  const abbreviation = key.replace(/\.+$/u, "");
-  return Object.hasOwn(PRINTED_CURRENCY_ABBREVIATIONS, abbreviation) ? abbreviation : key;
-};
 const intlCurrencyCodes = new Set(Intl.supportedValuesOf("currency"));
-const currenciesByMark = new Map<string, Set<string>>();
-const addCurrencyMark = (currency: string, mark: string | undefined) => {
-  if (mark === undefined || mark.length > 8 || mark === currency) return;
-  const key = normalizeMark(mark);
-  const codes = currenciesByMark.get(key) ?? new Set<string>();
-  codes.add(currency);
-  currenciesByMark.set(key, codes);
-};
 const displayNames = new Intl.DisplayNames(AVALON_TEXT_LOCALE, { type: "currency" });
-for (const currency of AVALON_CURRENCY_CODES) {
-  addCurrencyMark(currency, displayNames.of(currency));
-  for (const currencyDisplay of ["symbol", "narrowSymbol", "name"] as const) {
-    // oxlint-disable-next-line t3code/avalon-one-format -- Intl supplies currency labels here; no money is formatted.
-    const format = new Intl.NumberFormat(AVALON_TEXT_LOCALE, {
-      style: "currency",
-      currency,
-      currencyDisplay,
-    });
-    for (const amount of [1, 2])
-      addCurrencyMark(
-        currency,
-        format.formatToParts(amount).find(({ type }) => type === "currency")?.value,
-      );
-  }
-}
-
-for (const [mark, currencies] of Object.entries(PRINTED_CURRENCY_ABBREVIATIONS))
-  for (const currency of currencies) addCurrencyMark(currency, mark);
 
 const currencyOfMark = (mark: string, home: string) => {
   if (mark.length > 8) return undefined;
-  const key = normalizeMark(mark);
+  const key = mark.trim().toLowerCase();
   const code = key.toUpperCase();
   if (isAvalonCurrency(code) && intlCurrencyCodes.has(code)) return { currency: code };
 
   // Canadian and Nicaraguan bills both print C$.
   if (key === "c$") return undefined;
-  const codes = currenciesByMark.get(key);
+  const codes = avalonWrittenWith(mark, home);
   if (codes?.has(home))
     return codes.size === 1
       ? { currency: home }

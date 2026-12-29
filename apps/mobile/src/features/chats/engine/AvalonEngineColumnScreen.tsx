@@ -218,7 +218,7 @@ function Filling(props: {
   };
   const { type } = column;
   const typesText = type._tag === "text" || type._tag === "number" || type._tag === "money";
-  const unit = type._tag === "number" ? type.unit : type._tag === "money" ? currency : undefined;
+  const unit = type._tag === "number" ? type.unit : undefined;
   const draw = (row: AvalonEngineRow, index: number) => {
     const box = filling.boxOf(row);
     const title = row.title.trim() || m(AVALON_ENGINE_COPY.untitled);
@@ -257,6 +257,7 @@ function Filling(props: {
         }}
         label={title}
         value={value}
+        unit={box.currency}
         numeric={type._tag !== "text"}
         disabled={!box.may}
         problem={box.problem}

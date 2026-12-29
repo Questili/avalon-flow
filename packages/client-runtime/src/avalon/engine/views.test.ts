@@ -274,15 +274,21 @@ describe("lists & views helpers", () => {
     expect(lanes("board", "due")).toEqual(lanes("board"));
     expect(lanes("board").map(([label]) => label)).toEqual(["Not started", "In progress", "Done"]);
 
+    expect(avalonRangeRead("1.234", "KWD", "en-US")).toBe(1234);
+    expect(avalonRangeRead("1,234", "KWD", "en-US")).toBe(1234000);
+    expect(avalonRangeRead("1.250", "EUR", "de-DE")).toBe(125000);
+    expect(avalonRangeText(1234, "KWD", "de-DE")).toBe("1,234");
     expect(avalonRangeRead("1,50,000", "INR")).toBe(15_000_000);
     expect(avalonRangeRead("1,500", null)).toBe(1500);
     expect(avalonRangeRead("lots", null)).toBeUndefined();
-    expect(["lots", ",", "1,500", " "].map((text) => avalonRangeUnread(text, "INR"))).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect(avalonRangeRead("1,2,3", "USD")).toBeUndefined();
+    expect(avalonRangeRead("1,2,3 EUR", "EUR")).toBeUndefined();
+    expect(avalonRangeRead("1.20,50", "EUR")).toBeUndefined();
+    expect(
+      ["lots", ",", "1,2,3", "1,500", " "].map((text) =>
+        avalonRangeUnread(text, avalonRangeRead(text, "INR")),
+      ),
+    ).toEqual([true, true, true, false, false]);
     expect(avalonRangeText(15_000_000, "INR")).toBe("150000");
   });
 });

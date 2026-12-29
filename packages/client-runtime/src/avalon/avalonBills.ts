@@ -1044,11 +1044,13 @@ export function avalonBillFixInput(
   if (vendor === "") return refuse("vendor");
   if (!DAY.test(draft.date.trim())) return refuse("date");
   const amount = parseAvalonMoney(draft.amount, draft.currency, { locale });
-  if ("error" in amount && amount.ambiguous) return { ...refuse("amount"), problem: amount.error };
+  if ("error" in amount && amount.reason !== "invalid")
+    return { ...refuse("amount"), problem: amount.error };
   if (!("money" in amount) || amount.money.minor === 0) return refuse("amount");
   const { currency } = amount.money;
   const tax = draft.tax.trim() === "" ? null : parseAvalonMoney(draft.tax, currency, { locale });
-  if (tax && "error" in tax && tax.ambiguous) return { ...refuse("tax"), problem: tax.error };
+  if (tax && "error" in tax && tax.reason !== "invalid")
+    return { ...refuse("tax"), problem: tax.error };
   if (
     tax !== null &&
     (!("money" in tax) ||

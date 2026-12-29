@@ -12,6 +12,7 @@ export function AvalonColumnField(props: {
   readonly inputRef: Ref<ComponentRef<typeof TextInput>>;
   readonly label: string;
   readonly value: string;
+  readonly unit?: string | undefined;
   readonly numeric: boolean;
   readonly disabled: boolean;
   readonly problem: string | null;
@@ -38,12 +39,22 @@ export function AvalonColumnField(props: {
         >
           {props.label}
         </Text>
+        {props.unit === undefined ? null : (
+          <Text
+            textRole="footnote"
+            className={cn("text-foreground-muted", props.disabled && "opacity-45")}
+          >
+            {props.unit}
+          </Text>
+        )}
         <TextInput
           ref={(node) => {
             input.current = node;
             if (typeof inputRef === "function") inputRef(node);
           }}
-          accessibilityLabel={props.label}
+          accessibilityLabel={
+            props.unit === undefined ? props.label : `${props.label}, ${props.unit}`
+          }
           accessibilityHint={props.problem ?? undefined}
           value={props.value}
           editable={!props.disabled}

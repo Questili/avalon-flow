@@ -1,19 +1,12 @@
 import * as Schema from "effect/Schema";
 import {
-  AVALON_CURRENCY_CODES,
   AVALON_IMPORT_MAX_COLUMNS,
   AVALON_IMPORT_MAX_FILE_BYTES,
   AVALON_IMPORT_MAX_ROWS,
-  AVALON_SPOKEN_CURRENCIES,
   AVALON_TEXT_LOCALE,
   AvalonChatError,
-  avalonCurrency,
-  avalonMarkedCurrency,
-  avalonGroupDigits,
   type AvalonImportDateFormat,
-  type AvalonImportMapping,
 } from "@t3tools/contracts";
-import { isCurrency } from "../../work/money.ts";
 import { atOnce, type Turns } from "../turns.ts";
 import { readTable, type Csv, type CsvRow } from "./table.ts";
 
@@ -84,7 +77,10 @@ const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
 };
 
 /** RFC 4180 with any of three separators; a quoted field may hold separators and line breaks. */
-export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatError> {
+export const readingCsv = function* (
+  bytes: Uint8Array,
+  numberColumns?: ReadonlyArray<ReadonlyArray<number>>,
+): Turns<Csv | AvalonChatError> {
   if (bytes.length > AVALON_IMPORT_MAX_FILE_BYTES) return invalid(TOO_BIG);
   const text = decodeText(bytes);
   if (isAvalonError(text)) return text;
@@ -101,7 +97,11 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
     cells.push(cell);
     cell = "";
     if (cells.some((one) => one.trim() !== "")) {
-      records.push({ line: startLine, cells });
+      records.push({
+        line: startLine,
+        cells,
+        ...(numberColumns ? { numeric: numberColumns[records.length] } : {}),
+      });
       if (records.length > 1) dataRows += 1;
     }
     cells = [];
@@ -154,118 +154,6 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   return table;
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
-
-/** Symbols that name one currency only: `€`, `£`, `S$`; never a bare `$` or `¥`, which many use. */
-const SYMBOLS: ReadonlyArray<readonly [string, string]> = (() => {
-  const named = new Map<string, Array<string>>();
-  for (const code of AVALON_CURRENCY_CODES) {
-    const { symbol } = avalonCurrency(code);
-    if (symbol === code || symbol.includes(" ") || symbol === "$" || symbol === "¥") continue;
-    named.set(symbol, [...(named.get(symbol) ?? []), code]);
-  }
-  return [...named.entries()]
-    .flatMap(([symbol, codes]) => (codes.length === 1 ? [[symbol, codes[0]!] as const] : []))
-    .toSorted(([a], [b]) => b.length - a.length);
-})();
-
-/** The import engine takes bare exact decimals. Only strip a separator if the
- * whole part really is grouped, including a nonzero first group. */
-const amountReading = (text: string, mark: "." | ",") => {
-  const [whole, fraction, extra] = text.split(mark, 3);
-  if (!whole || extra !== undefined || (fraction !== undefined && !/^\d{1,6}$/.test(fraction)))
-    return undefined;
-  const digits = whole.replace(/[.,]/g, "");
-  if (!digits || digits.length > 15) return undefined;
-  if (whole !== digits) {
-    const grouped = whole.replaceAll(".", ",");
-    if (
-      digits.startsWith("0") ||
-      (grouped !== avalonGroupDigits(digits, "western") &&
-        grouped !== avalonGroupDigits(digits, "indian"))
-    )
-      return undefined;
-  }
-  return fraction === undefined ? digits : digits + "." + fraction;
-};
-
-/** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
-const moneyReadings = (raw: string) => {
-  // A spreadsheet's text marker ('12,500) is not part of the amount.
-  // Nor is the "/-" that says there are no paise.
-  let text = raw.trim().replace(/^'\s*|\s*\/-$/g, "");
-  let currency: string | undefined;
-  let said: string | undefined;
-  for (const [word, named] of AVALON_SPOKEN_CURRENCIES) {
-    const without = text.replace(word, "").trim();
-    if (without !== text) [currency, said] = [named, text.match(word)?.[0]];
-    text = without;
-  }
-  if (text === "") return undefined;
-  const code = /^([A-Za-z]{3})\s*|\s*([A-Za-z]{3})$/.exec(text);
-  if (code !== null) {
-    const found = (code[1] ?? code[2] ?? "").toUpperCase();
-    if (!isCurrency(found) || (currency !== undefined && currency !== found)) return undefined;
-    currency = found;
-    text = text.replace(code[0], "");
-  }
-  for (const [symbol, named] of SYMBOLS)
-    if (text.includes(symbol)) {
-      if (currency !== undefined && currency !== named) return undefined;
-      currency = named;
-      text = text.replace(symbol, "");
-    }
-  // Real space or apostrophe grouping leaves four or more digits before the mark. Anything
-  // shorter is a stray character, and the cell is as ambiguous as it is without it.
-  text = text.replace(/[$¥\s']/g, "");
-  const mark = /^[1-9]\d{0,2}([.,])\d{3}$/.exec(text)?.[1];
-  if (mark === "." || mark === ",")
-    return {
-      currency,
-      said,
-      mark,
-      decimal: text.replace(",", "."),
-      grouped: text.replace(mark, ""),
-    };
-
-  if (!/^\d[\d.,]*$/.test(text)) return undefined;
-  const dot = amountReading(text, ".");
-  const comma = amountReading(text, ",");
-  if (dot === undefined && comma === undefined) return undefined;
-  if (dot === comma) return { currency, said, amount: dot };
-  // A leading zero reads both ways; only the reading with a fraction is an amount.
-  if (dot !== undefined && (comma === undefined || dot.includes(".")))
-    return { currency, said, amount: dot };
-  return { currency, said, amount: comma };
-};
-
-type MoneyOptions = Pick<AvalonImportMapping, "currency" | "decimalMark">;
-
-const readMoney = (readings: ReturnType<typeof moneyReadings>, options: MoneyOptions) => {
-  if (!readings) return undefined;
-  // "Rs" is each of several countries' money: the one the column would be in anyway.
-  const currency =
-    readings.currency === undefined || readings.said === undefined
-      ? (readings.currency ?? options.currency)
-      : avalonMarkedCurrency(readings.currency, readings.said, options.currency ?? "");
-  if (!readings.mark) return { amount: readings.amount, currency };
-  const { mark, decimal, grouped } = readings;
-  if (!currency) return { amount: grouped, currency };
-  if (avalonCurrency(currency).decimals !== 3) {
-    // Told that this mark starts the decimals, "246.915" is too fine for the currency, never 246,915.
-    return { amount: options.decimalMark === mark ? decimal : grouped, currency };
-  }
-  const chosen = options.decimalMark;
-  if (chosen) return { amount: chosen === mark ? decimal : grouped, currency };
-  if (mark === ".") return { amount: decimal, currency };
-  return { amount: undefined, currency };
-};
-
-export const parseMoneyCell = (raw: string, options: MoneyOptions = {}) => {
-  const result = readMoney(moneyReadings(raw), options);
-  return result?.amount === undefined
-    ? undefined
-    : { amount: result.amount, currency: result.currency };
-};
 
 const DATE = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T].*)?$/;
 

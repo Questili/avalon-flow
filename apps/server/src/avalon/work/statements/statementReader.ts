@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { AvalonNumberColumns } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -119,6 +120,7 @@ const Outcome = Schema.Union([
   }),
   Schema.TaggedStruct("pages", { pages: Pages, facts: Schema.Struct(factFields) }),
   Schema.TaggedStruct("sheet", {
+    numberColumns: Schema.optionalKey(AvalonNumberColumns),
     rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(20_000)),
     sheet: Schema.NullOr(Short),
     sheets: Schema.Array(Short).check(Schema.isMaxLength(500)),
