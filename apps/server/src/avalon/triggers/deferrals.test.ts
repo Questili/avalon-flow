@@ -1780,6 +1780,10 @@ it.effect(
 
       const chat = yield* Chat.AvalonChatService;
       const repo = yield* Repository.AvalonChatRepository;
+      const question = yield* askOpenQuestion(
+        "Should I send the March report to Priya?",
+        "reminder-open-question",
+      );
       // Change still wakes the lead (not handled).
       const changed = yield* chat.act(owner, {
         widgetId: card.widgetId,
@@ -1789,10 +1793,6 @@ it.effect(
         clientActionId: "change-def-r",
       });
       assert.isUndefined(JSON.parse(changed.body).handled);
-      const question = yield* askOpenQuestion(
-        "Should I send the March report to Priya?",
-        "reminder-open-question",
-      );
       const tappedAt = yield* Clock.currentTimeMillis;
       yield* chat.act(owner, {
         widgetId: card.widgetId,
