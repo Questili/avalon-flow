@@ -3432,15 +3432,15 @@ export const turnEnded = Effect.fn("AvalonBills.turnEnded")(function* (
     ORDER BY b.batch_id`;
   if (touched.length === 0) return;
   const now = yield* Clock.currentTimeMillis;
-  yield* sql`UPDATE avalon_bill_reads SET state = 'unreadable', problem = ${COULD_NOT_READ},
-      read_at = ${now}
-    WHERE org_id = ${orgId} AND state = 'reading' AND event_id IN (SELECT event_id
-      FROM avalon_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
-        AND tag = 'bills.read' AND state IN ('done', 'failed', 'expired'))`;
   const waiting = yield* Effect.forEach(touched, ({ batchId }) => waitingRows(orgId, batchId));
   const photos = yield* preparePhotos(waiting.flat().map(rowAttachment));
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* sql`UPDATE avalon_bill_reads SET state = 'unreadable', problem = ${COULD_NOT_READ},
+          read_at = ${now}
+        WHERE org_id = ${orgId} AND state = 'reading' AND event_id IN (SELECT event_id
+          FROM avalon_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
+            AND tag = 'bills.read' AND state IN ('done', 'failed', 'expired'))`;
       for (const { batchId } of touched) {
         yield* queueWaiting(orgId, batchId, photos);
         yield* refreshCard(orgId, batchId);
