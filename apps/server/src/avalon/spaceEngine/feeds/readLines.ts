@@ -70,7 +70,7 @@ const bareWord = (word: string) =>
     .replace(/[^\p{L}\p{M}]/gu, "");
 const CODES = new Set([...AVALON_CURRENCY_CODES].map((code) => code.toLowerCase()));
 const MONEY = new RegExp(
-  `^(?:${AVALON_MONEY_WORD}|руб|рублей|р|грн|лв|lei|leu|ft|din|tl|dhs?|rm|رس|دإ|دك)$`,
+  `^(?:${AVALON_MONEY_WORD}|руб|рублей|р|грн|лв|lei|leu|fr|zl|ft|din|tl|dhs?|rm|رس|دإ|دك)$`,
   "iu",
 );
 /** What stands beside a number and belongs to it: a month, a currency, an hour. */
@@ -105,12 +105,9 @@ const bareLine = ({ text }: Pick<LineText, "text">) => {
   const words = [...all.matchAll(WORD)].map(([word]) => word);
   const isNumber = (at: number) => DIGIT.test(words[at] ?? "");
   const keep = (word: string, at: number) => {
-    if (word.includes("@")) return "#";
+    if (/@|\p{Sc}/u.test(word)) return "#";
     const isBeside = isNumber(at - 1) || isNumber(at + 1);
-    if (!DIGIT.test(word)) {
-      if (/\p{L}/u.test(word)) return isBeside && hangsOn(word) ? "#" : word;
-      return /\p{Sc}/u.test(word) ? "#" : word;
-    }
+    if (!DIGIT.test(word)) return /\p{L}/u.test(word) && isBeside && hangsOn(word) ? "#" : word;
     if (OF_CHINESE_OR_KOREAN.test(word)) return word.replace(COUNTED, "#");
     const letters = bareWord(word).length;
     const isName =
