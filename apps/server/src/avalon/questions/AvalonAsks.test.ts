@@ -1110,6 +1110,33 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
       files: ["contract.pdf"],
     }).pipe(Effect.flip);
     assert.include(noSuch.message, "They sent no file “contract.pdf”");
+    // A file sent more than 50 attachment messages ago is still found by name.
+    const oldest = yield* store.storeUpload({
+      bytes: new Uint8Array([37, 80, 68, 70, 45]),
+      name: "oldest-contract.pdf",
+      mimeType: "application/pdf",
+    });
+    yield* chat.send(zoya, {
+      chatId: hers.chatId,
+      body: "Oldest contract",
+      clientMessageId: "oldest-contract",
+      preStoredAttachments: [oldest],
+    });
+    const filler = yield* photo(6);
+    for (let i = 1; i <= 50; i += 1) {
+      yield* chat.send(zoya, {
+        chatId: hers.chatId,
+        body: `Attachment ${i}`,
+        clientMessageId: `filler-${i}`,
+        preStoredAttachments: [{ ...filler, id: `${filler.id}-${i}`, name: `file-${i}.png` }],
+      });
+    }
+    const older = yield* call(later, {
+      ...input,
+      question: "Approve the older contract?",
+      files: ["oldest-contract.pdf"],
+    });
+    assert.include(older.note, "with their file");
     // One mail read as well, and it asks nobody but her.
     const asked = sql`SELECT 1 FROM avalon_asks`;
     const before = (yield* asked).length;

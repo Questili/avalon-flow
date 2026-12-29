@@ -40,7 +40,7 @@ export const ownFilesNamed = Effect.fn("AvalonOwnFiles.named")(function* (
     WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chatId} AND m.author_person_id = ${personId}
       AND m.status = 'posted' AND m.relay_json IS NULL AND m.attachments_json IS NOT NULL
       AND ${sql.literal(typedSql("m"))}
-    ORDER BY m.seq DESC LIMIT 50`;
+    ORDER BY m.seq DESC`;
   const sent = yield* Effect.forEach(rows, (row) => decodeFiles(row.files));
   const found = new Map<string, AvalonAttachment>();
   for (const name of names) {
