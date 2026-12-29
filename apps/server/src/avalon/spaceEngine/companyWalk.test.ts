@@ -124,6 +124,8 @@ const firstGap = (one: unknown, other: unknown, at = ""): string | undefined => 
     return `${at}: memory ${encoded(one ?? null).slice(0, 200)}, database ${encoded(other ?? null).slice(0, 200)}`;
   for (const key of new Set([...Object.keys(one), ...Object.keys(other)])) {
     if (key === "seq") continue;
+    // Only the database keeps who changed a record while it was private from the rest.
+    if (key === "say" && Reflect.get(other, key) === "This changed since you opened it.") continue;
     const gap = firstGap(Reflect.get(one, key), Reflect.get(other, key), `${at}.${key}`);
     if (gap !== undefined) return gap;
   }
@@ -441,6 +443,10 @@ const walk = Effect.fnUntraced(function* (seed: number) {
     }
   });
 
+  const remember = ({ wrote }: Extract<AvalonEngineActResult, { _tag: "done" }>) => {
+    for (const { id, kind } of wrote)
+      if (!made.get(kind)?.includes(id)) made.set(kind, [...(made.get(kind) ?? []), id]);
+  };
   /** One save, sent to both stores. */
   const send = (label: string, person: string, requestId: string, command: unknown) =>
     inBoth(
@@ -451,11 +457,7 @@ const walk = Effect.fnUntraced(function* (seed: number) {
           eitherField,
         ),
       ),
-    );
-  const remember = ({ wrote }: Extract<AvalonEngineActResult, { _tag: "done" }>) => {
-    for (const { id, kind } of wrote)
-      if (!made.get(kind)?.includes(id)) made.set(kind, [...(made.get(kind) ?? []), id]);
-  };
+    ).pipe(Effect.tap(({ ok }) => Effect.sync(() => ok?._tag === "done" && remember(ok))));
 
   /**
    * Two people open one record, both change it, and the second saves without having seen the first.
@@ -544,10 +546,7 @@ const walk = Effect.fnUntraced(function* (seed: number) {
         `walk-${step}`,
         tried.command,
       );
-      if (came.ok?._tag === "done") {
-        saved += 1;
-        remember(came.ok);
-      }
+      if (came.ok?._tag === "done") saved += 1;
       if (tried.offered !== undefined && came.ok?._tag === "refused" && notTheirs(came.ok))
         problem(
           `offered, then refused: ${kindOf(tried.id).name} ${tried.offered}`,

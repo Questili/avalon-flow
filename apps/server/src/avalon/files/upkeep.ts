@@ -288,14 +288,18 @@ export const withUpkeep = (core: FilesCore) => {
               untrusted: file?.source?.untrusted === true,
               ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
             },
+            false,
+            [
+              // Private from its first version, when it is filed where only owners look.
+              sql`UPDATE avalon_doc_versions SET owner_only = 1
+                WHERE org_id = ${orgId} AND record_id = ${recordId} AND version <= ${doc.version}
+                  AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
+                    AND r.record_id = ${recordId} AND ${docFileClosed(sql)})`,
+            ],
           );
           // Changed when its latest version was written, not when Files first held it.
           yield* sql`UPDATE avalon_files SET changed_at = ${doc.versionAt}
             WHERE org_id = ${orgId} AND file_id = ${made}`;
-          yield* sql`UPDATE avalon_doc_versions SET owner_only = 1
-            WHERE org_id = ${orgId} AND record_id = ${recordId} AND version = ${doc.version}
-              AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
-                AND r.record_id = ${recordId} AND ${docFileClosed(sql)})`;
           if (dropped)
             yield* trashItems(orgId, mover, { all: true }, batch(), [yield* chainOf(orgId, made)]);
           return true;

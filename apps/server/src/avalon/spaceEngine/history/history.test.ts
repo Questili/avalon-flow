@@ -1458,7 +1458,7 @@ screens:
           ["Dev own edit"],
         );
         assert.notInclude(JSON.stringify(devOwn), "Owner secret");
-        // Owner's later edit on the private task blocks dev from undoing their older edit or auto-rebasing.
+        // Owner's later edit on the private task blocks dev from undoing their older edit.
         const devSeq = devOwn.undo!.seq;
         yield* act("rhea", [{ do: "edit", id: ptId, with: { notes: "Owner replacement" } }]);
         const afterOwner = yield* engine.history(as("dev"), { orgId, record: ptId, limit: 20 });
@@ -1476,15 +1476,17 @@ screens:
           (yield* store.record(orgId, ownerWho, ptId))?.cells.notes,
           "Owner replacement",
         );
-        assert.isUndefined(
-          yield* overtaken({
+        // A late save asks about the same field and joins another, whoever may read the change.
+        const late = (given: Record<string, string>) =>
+          overtaken({
             orgId,
             store,
             who: devWho,
-            edit: { do: "edit", id: ptId, with: { notes: "Stale" } },
+            edit: { do: "edit", id: ptId, with: given },
             rev: 3,
-          }),
-        );
+          });
+        assert.deepStrictEqual((yield* late({ notes: "Stale" }))?.fields, ["notes"]);
+        assert.deepStrictEqual((yield* late({ why: "Mine" }))?.fields, []);
         // Agent store.history applies the same marked-or-author filter as the app.
         const agentClient = (yield* store.history(orgId, devWho, clientId)) ?? [];
         assert.strictEqual(agentClient.length, 2);
