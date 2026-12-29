@@ -1545,6 +1545,15 @@ kinds:
           assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
           assert.deepStrictEqual(yield* lists(zoya), []);
         }
+
+        // An agent's own work is no person's until it is retired.
+        yield* actAs(rhea, [
+          { do: "add", kind: "tasks", with: { what: "Its", owner: chief, due: "2026-12-20" } },
+        ]);
+        assert.notInclude(yield* lists(rhea), "Its");
+        yield* sql`UPDATE avalon_agents SET retired_at = '2026-12-22T09:00:00.000Z'
+          WHERE org_id = ${orgId} AND agent_id = ${chief}`;
+        assert.include(yield* lists(rhea), "Its");
       }).pipe(Effect.provide(makeLayer())),
   );
 });

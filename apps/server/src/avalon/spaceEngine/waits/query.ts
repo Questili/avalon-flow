@@ -86,7 +86,9 @@ const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: S
   const used = yield* sql<{ code: string }>`SELECT code FROM avalon_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`;
   const people = yield* sql<{ id: string; gone: number }>`SELECT person_id AS id,
-    removed_at IS NOT NULL AS gone FROM avalon_people WHERE org_id = ${orgId}`;
+    removed_at IS NOT NULL AS gone FROM avalon_people WHERE org_id = ${orgId}
+    UNION ALL SELECT agent_id, 1 FROM avalon_agents
+    WHERE org_id = ${orgId} AND retired_at IS NOT NULL`;
   const here = new Set(people.flatMap((one) => (one.gone ? [] : [one.id])));
   const roles = new Map(
     [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person)),
@@ -101,7 +103,7 @@ const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: S
     facts: yield* companyFacts(orgId),
     holding: [...roles],
     owners,
-    /** Someone no record of this kind at this stage can wait on: they left, or may only look at it. */
+    /** Someone no record of this kind at this stage can wait on: they left or were retired, or may only look at it. */
     isShutOut: (person: string, kind: string, stage?: string | null) =>
       here.has(person)
         ? !owners.has(person) && !mayAnswer(company.c, roles.get(person) ?? [], kind, stage)

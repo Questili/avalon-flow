@@ -127,6 +127,12 @@ export class AvalonGroups extends Context.Service<
       orgId: AvalonOrgId,
       personId: AvalonPersonId,
     ) => Effect.Effect<void, GroupError>;
+    /** The team agent's successor answers in the company chat too, if the retired one did. */
+    readonly succeedInCompany: (
+      orgId: AvalonOrgId,
+      retired: AvalonAgentId,
+      next: AvalonAgentId,
+    ) => Effect.Effect<void, GroupError>;
   }
 >()("t3/avalon/chat/AvalonGroups") {}
 
@@ -827,6 +833,13 @@ const make = Effect.gen(function* () {
       const chat = yield* companyChat(orgId);
       if (chat === undefined || chat.teamId !== AVALON_COMPANY_CHAT_TEAM_ID) return;
       yield* admit(chat, { _tag: "person", personId });
+    }, transaction),
+
+    succeedInCompany: Effect.fn("AvalonGroups.succeedInCompany")(function* (orgId, retired, next) {
+      const chat = yield* companyChat(orgId);
+      if (chat?.leadAgentId !== retired) return;
+      yield* repo.updateChat({ orgId, chatId: chat.chatId, leadAgentId: next });
+      yield* admit(chat, { _tag: "agent", agentId: next });
     }, transaction),
 
     working: Effect.fn("AvalonGroups.working")(function* (caller, input) {

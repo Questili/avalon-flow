@@ -665,7 +665,7 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
       ),
     "avalon.lead.retire": (input) =>
       services.pipe(
-        Effect.flatMap(() =>
+        Effect.flatMap(({ groups }) =>
           Effect.gen(function* () {
             if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
               return yield* unavailable;
@@ -673,6 +673,14 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
               ...input,
               by: { _tag: "session", session },
             }).pipe(Effect.provideContext(avalon.value.services.value));
+            if (input.nextTeamAgentId !== undefined)
+              yield* groups
+                .succeedInCompany(input.orgId, input.agentId, input.nextTeamAgentId)
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Avalon couldn't hand on the company chat", { cause }),
+                  ),
+                );
             return result.profile;
           }),
         ),
