@@ -9,6 +9,7 @@ const FROM_DEAL = msg("You can start a quote or invoice from a deal.");
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
+    ["53df7df5f36c6ef3", msg("Bookkeepers can now see account balances.")],
     [
       "bdb8a9fd48951010",
       msg(

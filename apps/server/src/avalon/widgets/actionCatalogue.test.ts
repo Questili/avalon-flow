@@ -439,7 +439,14 @@ kinds:
 
 /** Meera's tap, as the co-owner, on a card in Rhea's chat. */
 const tapCtx = (env: Env, widget: AvalonWidget, plan: CardPlan): TapCtx => ({
-  tap: { orgId, widget, personId: meera.personId, memberId: undefined, now: started },
+  tap: {
+    orgId,
+    widget,
+    // Only the person a Space card was drawn for may tap it.
+    personId: plan.kind === "space_act" ? rhea.personId : meera.personId,
+    memberId: undefined,
+    now: started,
+  },
   chat: env.chat,
   owner: true,
   draws: "draw" in plan ? [plan.draw] : [],
