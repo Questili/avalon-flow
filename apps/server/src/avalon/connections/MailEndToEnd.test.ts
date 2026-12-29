@@ -10917,13 +10917,16 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           ),
           hello,
         );
-        // The owner takes one: it becomes his, never another person's.
+        // The owner takes one: it becomes his, never another person's, nor who it was handed to.
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${member}, 'mailbox', ${hello}, ${owner}, 1)`;
         const taken = yield* connections.moveMailbox(people(owner), {
           orgId,
           connectionId: hello,
           to: "mine",
         });
         assert.strictEqual(taken.mailbox?.account, HELLO);
+        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_handovers WHERE thing = 'mailbox'`, 0);
         assert.isNull((yield* connections.mine(people(coOwner), { orgId })).mailbox);
         for (const to of ["mine", "company"] as const)
           assert.strictEqual(

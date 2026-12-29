@@ -1572,6 +1572,17 @@ const make = Effect.gen(function* () {
     if (!(yield* allowed.pipe(provideSql))) return yield* notOwner;
   });
   const touched = (orgId: AvalonOrgId) => refresh.touch(orgId, "connections");
+  /** In the write that ends a shared mailbox: nobody keeps it, or the files saved from it. */
+  const endMailboxHandovers = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    connectionId: string,
+  ) {
+    const ended = yield* sql`DELETE FROM avalon_handovers
+      WHERE org_id = ${orgId} AND thing = 'mailbox' AND scope = ${connectionId} RETURNING 1`;
+    if (ended.length === 0) return;
+    yield* refresh.touch(orgId, "people");
+    yield* refresh.touch(orgId, "leads");
+  });
 
   const live = (orgId: AvalonOrgId, connectionId: string) =>
     connectionById(orgId, connectionId).pipe(
@@ -3531,6 +3542,7 @@ const make = Effect.gen(function* () {
                 inside_host = NULL
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
+            yield* endMailboxHandovers(input.orgId, input.connectionId);
             yield* pauseMailRulesFor(
               input.orgId,
               { kind: "mailbox", id: input.connectionId },
@@ -3809,11 +3821,13 @@ const make = Effect.gen(function* () {
                 AND removed_at IS NULL AND person_id IS ${row.personId ?? null}
               RETURNING connection_id`;
             if (ended.length === 0) return yield* notFound;
-            if (row.personId == null)
+            if (row.personId == null) {
+              yield* endMailboxHandovers(orgId, row.connectionId);
               yield* pauseMailRulesFor(orgId, { kind: "mailbox", id: row.connectionId }, now).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.provideService(AvalonRefreshObserver, refresh),
               );
+            }
             const made = yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset,
                 label, kind, url, url_host, auth, auth_header, reach, state, account_label,
                 sign_in_gen, note, send_as_json, issuer, resource, protocol_version,
