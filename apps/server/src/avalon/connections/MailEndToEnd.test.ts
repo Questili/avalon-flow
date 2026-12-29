@@ -1996,6 +1996,26 @@ it.effect(
     ),
 );
 
+it.effect("a member hears once that their own mailbox signed out, and nobody else does", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { own, pass } = yield* ownDigestSetUp(fake, []);
+      const told = sql<{
+        who: string;
+        title: string;
+      }>`SELECT person_id AS who, title FROM avalon_bell
+        WHERE news_id LIKE 'own-mailbox:%' ORDER BY seq`;
+      yield* pass;
+      assert.lengthOf(yield* told, 0);
+      yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in' WHERE connection_id = ${own}`;
+      yield* pass;
+      yield* pass;
+      assert.deepStrictEqual(yield* told, [{ who: member, title: `Sign in to ${MEERA} again` }]);
+    }),
+  ),
+);
+
 it.effect("an owner's turn and the company's digest never see a member's own mail", () =>
   setUp((fake) =>
     Effect.gen(function* () {

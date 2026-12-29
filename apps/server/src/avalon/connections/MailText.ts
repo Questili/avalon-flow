@@ -447,23 +447,30 @@ export const forwardedAround = (payload: unknown, id: string) => {
 export const messageBody = (payload: unknown) => {
   const parts: Array<Part> = [];
   walk(payload, parts);
-  const data = (part: Part) =>
-    typeof part.body?.data === "string" ? fromBase64Url(part.body.data) : undefined;
+  const textIn = (part: Part, mime: string) => {
+    if (
+      typeof part.mimeType !== "string" ||
+      part.mimeType.split(";", 1)[0]!.trim().toLowerCase() !== mime ||
+      isAttachment(part) ||
+      typeof part.body?.data !== "string"
+    )
+      return "";
+    const body = fromBase64Url(part.body.data) ?? "";
+    return mime === "text/plain" ? tidy(body) : htmlToText(body);
+  };
   let text = "";
   for (const mime of ["text/plain", "text/html"]) {
-    for (const part of parts) {
-      if (
-        typeof part.mimeType !== "string" ||
-        part.mimeType.split(";", 1)[0]!.trim().toLowerCase() !== mime ||
-        isAttachment(part)
-      )
-        continue;
-      const body = data(part);
-      if (!body) continue;
-      text = mime === "text/plain" ? tidy(body) : htmlToText(body);
-      if (text) break;
-    }
-    if (text) break;
+    const first = parts.find((part) => textIn(part, mime) !== "");
+    if (first === undefined) continue;
+    // A picture or file in the middle of a mail leaves its text in several parts beside each other.
+    const beside = parts
+      .map((part) => (Array.isArray(part.parts) ? (part.parts as ReadonlyArray<Part>) : []))
+      .find((children) => children.includes(first));
+    text = (beside ?? [first])
+      .map((part) => textIn(part, mime))
+      .filter((one) => one !== "")
+      .join("\n\n");
+    break;
   }
   const attachments = parts.filter(isAttachment).map(fileOf);
   return { text, attachments };

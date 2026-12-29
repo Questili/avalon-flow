@@ -300,7 +300,13 @@ describe("classify", () => {
         subject,
       );
     }
-    for (const subject of ["PIN 560001 delivery update", "ZIP code: 94107", "code 4829.pdf"]) {
+    for (const subject of [
+      "PIN 560001 delivery update",
+      "ZIP code: 94107",
+      "code 4829.pdf",
+      "Invoice 401, customer code 10234",
+      "Statement for client code: 4821",
+    ]) {
       assert.notStrictEqual(
         classify(mail("courier@else.example", { subject, to: [] }), rows).class,
         "sign_in",

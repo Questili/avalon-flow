@@ -148,7 +148,7 @@ const CODE_SUBJECT =
   /(?<![\p{L}\p{M}\p{N}_./-])\d{4,8}(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)(?:code|passcode|pin)(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])(?:code|passcode|pin)(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)\d{4,8}(?![\p{L}\p{M}\p{N}_/-]|\.[\p{L}\p{N}])/iu;
 
 const NON_AUTH_CODE_SUBJECT =
-  /(?<![\p{L}\p{M}\p{N}_])(?:zip|postal|pin|tracking|booking|door|delivery|gate|promo|coupon|discount|referral|voucher|budget|hsn|sac|dial[- ]?in|reference|ref|vendor)\s+code(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])pin\s+[1-9]\d{5}(?!\d)/iu;
+  /(?<![\p{L}\p{M}\p{N}_])(?:zip|postal|pin|tracking|booking|door|delivery|gate|promo|coupon|discount|referral|voucher|budget|hsn|sac|dial[- ]?in|reference|ref|vendor|customer|client|project)\s+code(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])pin\s+[1-9]\d{5}(?!\d)/iu;
 
 export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified => {
   const from = senderOf(mail);
