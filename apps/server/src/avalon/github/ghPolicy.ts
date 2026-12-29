@@ -692,20 +692,26 @@ main(process.argv.slice(2));
 
 const GH_CALL = /\bgh\s+(?:(?:-R|--repo)[\s=]\S+\s+)?([a-z-]+)\s+([^\s;&|]+)([^;&|\n]*)/g;
 const BODY_FLAG = /(?:^|\s)(?:-[XfF]|--(?:method|field|raw-field|input)\b)/;
+const READ_METHOD = /(?:^|\s)(?:-X|--method)[\s="']*(?:GET|HEAD)\b/i;
 const SENDS =
   /\bgit\b[^;&|\n]*\spush\b|\bkin-as-owner\b|\bcurl\b[^;|\n]*\s(?:-d|-F|-T|--data\S*|--json|--form\S*|--upload-file|(?:-X|--request)[\s=]?(?!GET\b)[A-Z]+)\b/;
 /**
  * Whether an agent's shell command may have changed something off this computer: a GitHub write the
  * policy lets through, a push, or a request with a body. A script that calls out by itself is not seen.
  */
-export const sendsElsewhere = (command: string) =>
-  SENDS.test(command) ||
-  [...command.matchAll(GH_CALL)].some(([, group = "", verb = "", rest = ""]) =>
-    group === "api"
-      ? BODY_FLAG.test(verb + rest) &&
-        (!/\bgraphql\b/.test(verb + rest) || /\bmutation\b/.test(command))
-      : WRITE_FLAGS[COMMANDS[GROUP_ALIASES[group] ?? group]?.[verb] ?? ""] !== undefined,
+export const sendsElsewhere = (typed: string) => {
+  const command = typed.replace(/\\\r?\n/g, " ");
+  return (
+    SENDS.test(command) ||
+    [...command.matchAll(GH_CALL)].some(([, group = "", verb = "", rest = ""]) =>
+      group === "api"
+        ? BODY_FLAG.test(verb + rest) &&
+          !READ_METHOD.test(verb + rest) &&
+          (!/\bgraphql\b/.test(verb + rest) || /\bmutation\b/.test(command))
+        : WRITE_FLAGS[COMMANDS[GROUP_ALIASES[group] ?? group]?.[verb] ?? ""] !== undefined,
+    )
   );
+};
 
 /** The policy program, an ES module for `node`. */
 export const ghPolicyScript = (paths: GhPolicyPaths) =>

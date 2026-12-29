@@ -2693,6 +2693,16 @@ it.effect.each([
     { command: "gh api /repos/a/b/issues/4/comments -f body=Done" },
     true,
   ],
+  [
+    "a comment typed over two lines",
+    { command: "gh api /repos/a/b/issues/4/comments \\\n  -f body=Done" },
+    true,
+  ],
+  [
+    "a GitHub search that names its method",
+    { command: "gh api -X GET search/issues -f q=bug; gh api --method=GET repos/a/b/pulls" },
+    false,
+  ],
   ["a merge, its flag first", { command: "gh api -XPUT repos/a/b/pulls/4/merge" }, true],
   ["a push", { command: "git -C repo push origin fix" }, true],
   [
