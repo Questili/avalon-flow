@@ -117,7 +117,7 @@ function RulePage(props: {
   const [saved, setSaved] = useState<AvalonMailRule | null>(null);
   const rule =
     listed !== null && saved !== null && saved.ruleId === listed.ruleId
-      ? saved.updatedAt >= listed.updatedAt
+      ? saved.updatedAt > listed.updatedAt
         ? saved
         : listed
       : listed;

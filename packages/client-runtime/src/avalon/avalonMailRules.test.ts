@@ -799,6 +799,44 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     });
     expect(avalonMailRuleActions(makeRule({ setterDemoted: true }), owner).history).toBe(true);
   });
+
+  it("hides Resume, Preview and Run now when the rule's mailbox is unavailable, while keeping Pause, Remove, limits and history", () => {
+    const activeUnavailable = avalonMailRuleActions(
+      makeRule({ mailboxUnavailable: true }),
+      granted,
+    );
+    expect(activeUnavailable).toEqual({
+      open: true,
+      pause: true,
+      resume: false,
+      remove: true,
+      runNow: false,
+      preview: false,
+      history: true,
+      setLimit: true,
+      update: true,
+    });
+    const pausedUnavailable = avalonMailRuleActions(
+      makeRule({ state: "paused", pausedWhy: "person", mailboxUnavailable: true }),
+      granted,
+    );
+    expect(pausedUnavailable).toEqual({
+      open: true,
+      pause: false,
+      resume: false,
+      remove: true,
+      runNow: false,
+      preview: false,
+      history: true,
+      setLimit: true,
+      update: true,
+    });
+    expect(avalonMailRuleSwitch(pausedUnavailable)).toBeNull();
+    // An older host omits mailboxUnavailable; buttons stay available.
+    expect(
+      avalonMailRuleActions(makeRule({ state: "paused", pausedWhy: "person" }), granted),
+    ).toMatchObject({ resume: true, preview: true, runNow: true });
+  });
 });
 
 describe("avalonMailRulesRead: loading, empty, error and an older server", () => {

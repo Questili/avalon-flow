@@ -645,6 +645,7 @@ export function avalonMailRuleActions(
     can.viewer == null ||
     avalonOwnerLevel(can.viewer.access) ||
     avalonHandoverHeld(can.viewer.handovers, "mailbox", rule.connectionId);
+  const mailboxReady = rule.mailboxUnavailable !== true;
   const runnable =
     (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
     rule.state === "paused";
@@ -652,10 +653,10 @@ export function avalonMailRuleActions(
   return {
     open: can.ready,
     pause: can.pause && !retired && rule.state === "on",
-    resume: can.resume && holdsMailbox && canRun && rule.state === "paused",
+    resume: can.resume && holdsMailbox && mailboxReady && canRun && rule.state === "paused",
     remove: can.remove && !removed,
-    runNow: can.runNow && canRun && runnable,
-    preview: can.preview && canRun && !removed,
+    runNow: can.runNow && mailboxReady && canRun && runnable,
+    preview: can.preview && mailboxReady && canRun && !removed,
     history: can.history && holdsMailbox && sound,
     setLimit:
       limitsOn && can.setLimit && canRun && (rule.state === "on" || rule.state === "paused"),

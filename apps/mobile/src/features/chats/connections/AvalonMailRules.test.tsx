@@ -11,10 +11,14 @@ const { MAILBOX, RULE, state } = vi.hoisted(() => ({
   state: {
     limitsOn: true,
     paused: false,
+    mailboxUnavailable: false,
+    monthlyCap: 30,
+    updatedAt: Date.UTC(2026, 10, 24),
     classes: null as ReadonlyArray<string> | null,
     leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
     resumed: [] as Array<string>,
     asked: [] as Array<string>,
+    onPromptConfirm: null as ((text: string) => void) | null,
   },
 }));
 const { plain } = vi.hoisted(() => ({
@@ -38,16 +42,17 @@ const rule = (): AvalonMailRule =>
     chatId: "chat_finance",
     saidBy: "per_rhea",
     setterName: "Rhea",
-    state: "on",
-    pausedWhy: null,
-    monthlyCap: 30,
+    state: state.paused ? "paused" : "on",
+    pausedWhy: state.paused ? "person" : null,
+    monthlyCap: state.monthlyCap,
     month: "2026-11",
     fired: 12,
     atLimit: false,
     lastWakeAt: null,
     lastRanAt: null,
     createdAt: Date.UTC(2026, 10, 24),
-    updatedAt: Date.UTC(2026, 10, 24),
+    updatedAt: state.updatedAt,
+    ...(state.mailboxUnavailable ? { mailboxUnavailable: true as const } : {}),
   }) as unknown as AvalonMailRule;
 
 vi.mock("react-native", () => ({
@@ -62,7 +67,7 @@ vi.mock("@effect/atom-react", async () => {
     useAtomValue: (atom: unknown) =>
       atom === "rules"
         ? AsyncResult.success({
-            rules: [state.paused ? { ...rule(), state: "paused", pausedWhy: "person" } : rule()],
+            rules: [rule()],
             limitsOn: state.limitsOn,
           })
         : atom === "connection"
@@ -86,7 +91,16 @@ vi.mock("../state/avalonClient", () => ({
 }));
 vi.mock("../state/avalonHookApp", () => ({ avalonHookApp: {} }));
 vi.mock("../state/useAvalonHost", () => ({ avalonHostConnected: () => true }));
-vi.mock("../../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
+vi.mock("../../../state/use-atom-command", () => ({
+  useAtomCommand: () => async (arg?: { readonly input?: { readonly monthlyCap?: number } }) => {
+    if (typeof arg?.input?.monthlyCap === "number") {
+      state.monthlyCap = arg.input.monthlyCap;
+      state.updatedAt += 1000;
+      return { _tag: "Success", value: rule() };
+    }
+    return null;
+  },
+}));
 vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => Date.UTC(2026, 10, 27, 12) }));
 vi.mock("./avalonConnectionTarget", () => ({
   decodeConnectionsTarget: () => ({ environmentId: "env-1", orgId: "org-1" }),
@@ -136,7 +150,10 @@ vi.mock("../../../components/ui/AppText", () => ({
 }));
 vi.mock("../../../components/ui/Dialog", () => ({
   confirm: () => state.asked.push("confirm"),
-  prompt: () => state.asked.push("prompt"),
+  prompt: (opts: { readonly onConfirm?: (text: string) => void }) => {
+    state.asked.push("prompt");
+    state.onPromptConfirm = opts.onConfirm ?? null;
+  },
 }));
 vi.mock("../../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../../components/ui/ErrorBanner", () => ({
@@ -157,11 +174,13 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
   ),
 }));
 vi.mock("../../../components/ui/ListRow", () => ({
-  ListRow: ({ label, description, detail }: Props) => (
+  ListRow: ({ label, description, detail, onPress }: Props) => (
     <p data-row>
       <span>{String(description)}</span>
       <span data-value>{String(label)}</span>
-      <button type="button">{String(detail)}</button>
+      <button type="button" onClick={onPress as () => void}>
+        {String(detail)}
+      </button>
     </p>
   ),
 }));
@@ -209,18 +228,24 @@ async function render(
 ) {
   state.limitsOn = limitsOn;
   state.paused = paused;
+  state.mailboxUnavailable = false;
+  state.monthlyCap = 30;
+  state.updatedAt = Date.UTC(2026, 10, 24);
   state.classes = null;
   state.leads = leads;
   state.resumed = [];
   state.asked = [];
+  state.onPromptConfirm = null;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
-  await act(async () =>
-    root.render(<AvalonMailRuleScreen route={{ params: { ruleId: RULE } } as never} />),
-  );
+  const draw = () =>
+    act(async () =>
+      root.render(<AvalonMailRuleScreen route={{ params: { ruleId: RULE } } as never} />),
+    );
+  await draw();
   unmount = () => act(async () => root.unmount());
-  return container;
+  return Object.assign(container, { redraw: draw });
 }
 
 // Long values are broken with invisible marks for the phone's line wrapping.
@@ -295,5 +320,29 @@ describe("a mail rule's page on the phone", () => {
     expect(buttons(container)).not.toContain("Run now");
     expect(buttons(container)).not.toContain("Preview");
     expect(buttons(container)).not.toContain("Pause");
+  });
+
+  it("hides Resume, Preview and Run now while the mailbox is unavailable and restores them on resume even after a limit change", async () => {
+    const container = await render(true, true);
+    await tap(container, "Change limit");
+    await act(async () => state.onPromptConfirm?.("40"));
+    await container.redraw();
+    expect(buttons(container)).toContain("Resume");
+    expect(buttons(container)).toContain("Preview");
+    expect(buttons(container)).toContain("Run now");
+
+    state.mailboxUnavailable = true;
+    await container.redraw();
+    expect(buttons(container)).not.toContain("Resume");
+    expect(buttons(container)).not.toContain("Preview");
+    expect(buttons(container)).not.toContain("Run now");
+    expect(buttons(container)).toContain("Remove");
+    expect(buttons(container)).toContain("Change limit");
+
+    state.mailboxUnavailable = false;
+    await container.redraw();
+    expect(buttons(container)).toContain("Resume");
+    expect(buttons(container)).toContain("Preview");
+    expect(buttons(container)).toContain("Run now");
   });
 });
