@@ -1510,31 +1510,36 @@ describe("files the agent makes", () => {
         ]);
 
         // Same-message duplicate refuses with both visible ids and names and tells how to pass id.
-        const dup = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["invoice.txt"]));
+        const dup = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["invoice.txt"], false));
         assert.strictEqual(dup.reason, "invalid_state");
         assert.include(dup.message, invA);
         assert.include(dup.message, invB);
         assert.include(dup.message, "files_read");
 
         // Exact attachment id resolves cleanly.
-        const [pickedB] = yield* chatFiles(orgId, "lead-chat", [invB]);
+        const [pickedB] = yield* chatFiles(orgId, "lead-chat", [invB], false);
         assert.strictEqual(pickedB?.attachmentId, invB);
 
         // Re-sending one name in a newer message picks the newer one (full or extension-omitted).
-        const [newLogo, newLogoStem] = yield* chatFiles(orgId, "lead-chat", ["logo.png", "logo"]);
+        const [newLogo, newLogoStem] = yield* chatFiles(
+          orgId,
+          "lead-chat",
+          ["logo.png", "logo"],
+          false,
+        );
         assert.strictEqual(newLogo?.attachmentId, logoNew);
         assert.strictEqual(newLogoStem?.attachmentId, logoNew);
 
         // Asking with a different extension never matches another extension by stem.
-        const [wrongExt] = yield* chatFiles(orgId, "lead-chat", ["invoice.pdf"]);
+        const [wrongExt] = yield* chatFiles(orgId, "lead-chat", ["invoice.pdf"], false);
         assert.isUndefined(wrongExt);
 
         // Omitted extension with dot in stem still matches stored stem.
-        const [dotted] = yield* chatFiles(orgId, "lead-chat", ["Q1.v2"]);
+        const [dotted] = yield* chatFiles(orgId, "lead-chat", ["Q1.v2"], false);
         assert.strictEqual(dotted?.attachmentId, q1v2);
 
         // Omitted extension matching two different names refuses with both ids even across messages.
-        const multiExt = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["statement"]));
+        const multiExt = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["statement"], false));
         assert.strictEqual(multiExt.reason, "invalid_state");
         assert.include(multiExt.message, stmtPdf);
         assert.include(multiExt.message, stmtCsv);
@@ -1548,7 +1553,7 @@ describe("files the agent makes", () => {
           "%PDF-1.7\n% sample\n%%EOF\n",
         );
         const missingRef = yield* Effect.flip(
-          checkReferences(orgId, "lead-chat", ["Q1.v2.pdf", "invoice.pdf"]),
+          checkReferences(orgId, "lead-chat", ["Q1.v2.pdf", "invoice.pdf"], false),
         );
         assert.strictEqual(missingRef.reason, "invalid_state");
         assert.include(missingRef.message, "invoice.pdf is not a file in this chat");
