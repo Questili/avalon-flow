@@ -10,7 +10,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
-import { filesNamed } from "../store/held.ts";
+import { changeSeenSql, filesNamedFor } from "../store/held.ts";
 import { readLogged } from "../store/logged.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
 import type { Change, Who } from "../types.ts";
@@ -118,6 +118,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       FROM avalon_engine_changes h JOIN avalon_engine_ids i ON i.org_id = h.org_id AND i.rid = h.rid
       WHERE h.org_id = ${orgId} AND h.seq < ${before} AND h.seq > ${ask.after ?? 0}
         AND h.at >= ${ask.from ?? 0} AND h.at < ${ask.until ?? Number.MAX_SAFE_INTEGER}
+        AND ${changeSeenSql(sql, who, "h")}
         AND ${only === undefined ? sql`1` : sql`h.via IN (SELECT value FROM json_each(${encodeIds(only)}))`}
         AND ${except.length === 0 ? sql`1` : sql`(h.via IS NULL OR h.via NOT IN (SELECT value FROM json_each(${encodeIds(except)})))`}
       ORDER BY h.seq DESC LIMIT ${PAGE}`;
@@ -144,7 +145,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       people: yield* peopleNames(orgId, [...refs.people]),
       wakeups: yield* resolveWakeups(orgId, [...refs.wakeups]),
       keys: yield* resolveKeys(orgId, [...refs.keys]),
-      files: yield* filesNamed(orgId, [...refs.files]),
+      files: yield* filesNamedFor(orgId, who, [...refs.files]),
       home,
       locale: viewer.locale,
     };

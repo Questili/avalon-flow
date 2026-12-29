@@ -21,7 +21,6 @@ import {
   stageLabels,
   titleOf,
   typeIn,
-  UNNAMED_FILE,
 } from "../service/shapes.ts";
 import { titleFields } from "../service/titleFields.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
@@ -244,7 +243,7 @@ const formatTypedValue = (
     case "file":
     case "files":
       return idsIn(value)
-        .map((id) => lookup.files.get(id)?.name ?? UNNAMED_FILE)
+        .map((id) => lookup.files.get(id)?.name ?? PRIVATE)
         .join(", ");
     case "texts":
       return idsIn(value).join(", ");
@@ -489,9 +488,10 @@ export const planUndo = (input: {
   readonly row: RawRow;
   readonly latest: Change | undefined;
   readonly nowMs: number;
+  readonly superseded?: boolean;
   readonly requestedSeq?: number | undefined;
 }): UndoPlan => {
-  const { c, who, row, latest, nowMs, requestedSeq } = input;
+  const { c, who, row, latest, nowMs, superseded, requestedSeq } = input;
   const none = (
     reason: UndoRefusalReason,
     say: string,
@@ -520,8 +520,8 @@ export const planUndo = (input: {
   const withinWindow = nowMs - latest.at <= UNDO_WINDOW_MS;
   const parsed = parseVia(latest.via);
 
-  if (requestedSeq !== undefined && latest.seq !== requestedSeq) {
-    if (isMine)
+  if (superseded || (requestedSeq !== undefined && latest.seq !== requestedSeq)) {
+    if (!superseded && isMine)
       return none("superseded", "You made another change after that, so it can't be undone.", {
         isMine: false,
         withinWindow,
@@ -531,7 +531,7 @@ export const planUndo = (input: {
     return none("superseded", "Someone else changed this after you, so it can't be undone.", {
       isMine: false,
       withinWindow,
-      seq: latest.seq,
+      seq: superseded ? 0 : latest.seq,
       until,
     });
   }

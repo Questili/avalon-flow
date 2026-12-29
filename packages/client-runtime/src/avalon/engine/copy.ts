@@ -95,6 +95,7 @@ export const AVALON_ENGINE_COPY = {
   stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,
   notNow: msg("This can't be done now."),
   cantUndo: msg("This can't be undone."),
+  sharedHistoryNote: msg("Earlier versions stay private."),
 };
 
 /** What an Undo says of what is still there: what the host told of, then its one line on the rest. */

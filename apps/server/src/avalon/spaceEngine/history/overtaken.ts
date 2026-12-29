@@ -21,6 +21,7 @@ export const overtaken = Effect.fn("SpaceHistory.overtaken")(function* (input: {
   const names = Object.keys(edit.with);
   if (row === undefined || names.some((name) => !(name in row.cells))) return undefined;
   const later = ((yield* store.history(orgId, who, edit.id)) ?? []).filter((one) => one.rev > rev);
+  if (later.length < row.rev - rev) return undefined;
   const saved = (name: string) => later.findLast(({ became }) => name in became);
   const fields = names.filter((name) => saved(name) !== undefined);
   const by = fields.length === 0 ? undefined : saved(fields[0]!)?.by;

@@ -142,6 +142,14 @@ export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
     WHERE ${where(sql)} AND c.actor_kind = 'agent'
       AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = c.org_id AND r.record_id = c.record_id
         AND ${docSeenBy(sql, viewer)})
+      ${
+        viewer._tag === "ownerLevel"
+          ? sql``
+          : sql`AND NOT EXISTS (SELECT 1 FROM avalon_doc_versions ov
+        WHERE ov.org_id = c.org_id AND ov.record_id = c.record_id AND ov.owner_only = 1
+          AND ((c.kind = 'created' AND ov.version = 1) OR EXISTS (SELECT 1 FROM json_each(c.fields_json) cf
+            WHERE json_extract(cf.value, '$.field') = 'version' AND CAST(json_extract(cf.value, '$.to') AS INTEGER) = ov.version)))`
+      }
       -- A link both ways is one change: the half back to the doc linked first isn't listed.
       AND NOT (c.kind = 'linked' AND EXISTS (SELECT 1 FROM avalon_doc_changes p
         WHERE p.org_id = c.org_id AND p.kind = 'linked' AND p.actor_kind = c.actor_kind

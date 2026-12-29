@@ -266,6 +266,8 @@ export const AvalonFilesWider = Schema.TaggedStruct("wider", {
   gains: Schema.Array(Schema.Struct({ personId: AvalonPersonId, name: AvalonText })),
   /** It holds prices: whoever its place is open to, only people with Money can open it. */
   priced: Schema.optional(Schema.Literal(true)),
+  /** True when earlier versions stay private to owners after sharing. */
+  historyKept: Schema.optional(Schema.Literal(true)),
   /** The plan the person's tap confirms, by this id alone. */
   planId: AvalonFilePlanId,
 });

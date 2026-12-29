@@ -205,6 +205,16 @@ export const docFromOwnersChat = (sql: SqlClient.SqlClient) =>
       AND ov.record_id = r.record_id AND ov.audience = 'owner_only')
     AND NOT ${docPictureOrigin(sql)} AND NOT ${docMoneyDoc(sql)} AND NOT ${docMailFile(sql)})`;
 
+/** Doc `r` is kept to owners now: sensitive or in an owners' chat not yet opened to the team. */
+export const docOwnerOnlyNow = (sql: SqlClient.SqlClient) =>
+  sql`(${docSensitiveNow(sql)} OR (${docFromOwnersChat(sql)} AND r.team_shared = 0))`;
+
+/** Version `pv` is open to `personId`: unmarked or written by their own hand. */
+export const docVersionOpen = (
+  sql: SqlClient.SqlClient,
+  personId: AvalonPersonId | Statement.Fragment,
+) => sql`(pv.owner_only = 0 OR (pv.actor_kind = 'person' AND pv.actor_id = ${personId}))`;
+
 const othersDraft = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statement.Fragment) =>
   sql`(json_extract(r.fields_json, '$.draftFor') IS NOT NULL
     AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}

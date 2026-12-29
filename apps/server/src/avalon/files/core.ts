@@ -3678,6 +3678,7 @@ export function build(
           canKeepNarrow: false,
           gains: people,
           ...(priced ? { priced: true as const } : {}),
+          historyKept: true as const,
           planId: yield* makePlan(orgId, personId, ask, seal),
         } satisfies AvalonFilesChangeResult;
       }),

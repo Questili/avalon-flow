@@ -42,10 +42,10 @@ export const beaten = Effect.fn("SpaceHistory.beaten")(function* (input: {
     (a, b) => a.seq - b.seq,
   );
   // A change with nothing in it they may read is not theirs to hear of.
-  const last = changes.findLast(({ was, became, op }) =>
+  const last = changes.findLast(({ was, became, op, rev }) =>
     outcome.rule === "from"
       ? stage !== undefined && became.stage === stage && was.stage !== stage
-      : op !== "add" && Object.keys(became).length > 0,
+      : rev === row.rev && op !== "add" && Object.keys(became).length > 0,
   );
   const names = Object.entries(last?.op === "add" ? {} : (last?.became ?? {})).flatMap(
     ([name, value]) =>

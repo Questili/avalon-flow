@@ -48,7 +48,13 @@ import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/AvalonChatRepository.ts";
 import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
-import { PRIVATE_DOC, sensitiveDocs, viewportRefs, type Viewport } from "../chat/privateDocs.ts";
+import {
+  ownerOnlyDocVersions,
+  PRIVATE_DOC,
+  sensitiveDocs,
+  viewportRefs,
+  type Viewport,
+} from "../chat/privateDocs.ts";
 import {
   accessSql,
   accessOf,
@@ -431,12 +437,15 @@ export class AvalonLeadPrompt extends Context.Service<
               : { section: ref.section, sectionTitle: ref.sectionTitle }),
           };
           if (!shown) {
-            const hidden = yield* sensitiveDocs(orgId, [ref.key]).pipe(
+            const [hidden, marked] = yield* Effect.all([
+              sensitiveDocs(orgId, [ref.key]),
+              ownerOnlyDocVersions(orgId, [ref]),
+            ]).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.orElseSucceed(() => new Set([ref.key])),
+              Effect.orElseSucceed(() => [new Set([ref.key]), new Set<string>()] as const),
             );
             return quote(QUOTE_LABELS.docReference, {
-              ...(hidden.has(ref.key)
+              ...(hidden.has(ref.key) || marked.has(`${ref.key}@${ref.version}`)
                 ? { doc: ref.key, title: PRIVATE_DOC, version: ref.version }
                 : named),
               text: "not shown in a chat others read",

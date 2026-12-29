@@ -14,6 +14,7 @@ import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { formatMoneyValue, UNNAMED_FILE } from "../service/shapes.ts";
 import { SAYS_WHERE_TO } from "../textShapes.ts";
+import { filesNamedFor } from "../store/held.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
@@ -175,6 +176,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   c: C,
   row: RawRow,
   changes: ReadonlyArray<Change>,
+  others: ReadonlyArray<Who> = [],
 ) {
   const recent = [...changes].reverse().slice(0, HISTORY_SHOWN);
   const links: string[] = [];
@@ -188,8 +190,9 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   const titles = links.length ? yield* store.titles(orgId, who, links) : new Map<string, string>();
   const home = yield* homeCurrency(orgId);
   const people = yield* peopleLookup(orgId);
-  const files = yield* store.files(
+  const files = yield* filesNamedFor(
     orgId,
+    [who, ...others],
     recent.flatMap(({ was, became }) => [
       ...filesIn(c, row.kind, was),
       ...filesIn(c, row.kind, became),

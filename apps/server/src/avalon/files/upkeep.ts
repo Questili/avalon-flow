@@ -18,7 +18,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import { BlobStore } from "../storage/BlobStore.ts";
-import { docHomeGone } from "../docs/docRules.ts";
+import { docFileClosed, docHomeGone } from "../docs/docRules.ts";
 import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { iso } from "../work/recordRows.ts";
 import { type FilesCore, moneyRole, ownersRole } from "./core.ts";
@@ -292,6 +292,10 @@ export const withUpkeep = (core: FilesCore) => {
           // Changed when its latest version was written, not when Files first held it.
           yield* sql`UPDATE avalon_files SET changed_at = ${doc.versionAt}
             WHERE org_id = ${orgId} AND file_id = ${made}`;
+          yield* sql`UPDATE avalon_doc_versions SET owner_only = 1
+            WHERE org_id = ${orgId} AND record_id = ${recordId} AND version = ${doc.version}
+              AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
+                AND r.record_id = ${recordId} AND ${docFileClosed(sql)})`;
           if (dropped)
             yield* trashItems(orgId, mover, { all: true }, batch(), [yield* chainOf(orgId, made)]);
           return true;

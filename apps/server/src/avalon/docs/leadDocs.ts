@@ -876,8 +876,9 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
   const { row, seen } = yield* readable(lead, input.key);
   const latest = yield* Docs.versionOf(lead.orgId, row.recordId);
   const found = yield* Docs.versionOf(lead.orgId, row.recordId, input.version);
-  const version = found !== undefined && seen(found.version) ? found : undefined;
   if (latest === undefined) return yield* Docs.docNotFound(input.key);
+  const version =
+    found && (found.version === latest.version || seen(found.version)) ? found : undefined;
   if (version === undefined)
     return yield* invalid(
       `${row.key} has no version ${input.version}; it is at ${latest.version}.`,
@@ -935,7 +936,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
     updated: {
       at: iso(version.createdAt),
       by: by._tag === "system" ? "Avalon Flow" : (name(by) ?? "someone"),
-      summary: version.summary,
+      summary: docVersion.summary,
     },
     ...(docVersion.afterReading === undefined ? {} : { afterReading: docVersion.afterReading }),
     outline: [...outlineOf(version.body)],
@@ -1232,16 +1233,16 @@ export const searchTool = leadTool("AvalonDocTools.search", runSearch);
 
 const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof HistoryInput.Type) {
   const team = yield* viewOf(lead);
-  const { row, seen } = yield* readable(lead, input.key);
+  const { row } = yield* readable(lead, input.key);
   const latest = yield* Docs.versionOf(lead.orgId, row.recordId);
   if (latest === undefined) return yield* Docs.docNotFound(input.key);
-  const rows = yield* Docs.history(lead.orgId, row.recordId, {
+  const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople(team.people);
+  const shownRows = yield* Docs.history(lead.orgId, row.recordId, viewer, {
     ...(input.before === undefined ? {} : { before: input.before }),
     limit: input.limit ?? 10,
   });
   const name = yield* namer(lead);
   const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
-  const shownRows = rows.filter((one) => seen(one.version));
   const versions = shownRows.map((one) => {
     const version = Docs.toVersionFor(one, sourceViewer);
     const sections = version.operations.flatMap((op) =>

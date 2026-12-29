@@ -136,6 +136,8 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     readonly via: string;
     /** Those added with a number they already had. */
     readonly numbered?: ReadonlySet<string> | undefined;
+    /** Records kept to owners just before or just after the write. */
+    readonly ownerOnly?: ReadonlySet<string> | undefined;
     readonly at: number;
     /** The row of every record the change read. New ones are added here. */
     readonly rids: Map<string, number>;
@@ -286,9 +288,10 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
       about.definition,
       said[at]!.was,
       said[at]!.became,
+      about.ownerOnly?.has(now.id) ? 1 : 0,
     ]),
     (values) => `INSERT INTO avalon_engine_changes
-        (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
+        (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became, owner_only)
       VALUES ${values} RETURNING seq, rid, rev`,
   );
   const seqs = new Map(lines.map(({ seq, rid, rev }) => [`${rid} ${rev}`, seq]));

@@ -26,6 +26,7 @@ import {
   fieldFor,
   kindOfId,
   knows,
+  seer,
   topAggs,
   topKind,
   type Rec,
@@ -39,7 +40,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
-import { withKeyRole } from "../keyRole.ts";
+import { throughKey, withKeyRole } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
 import { exportVersion } from "../service/compose.ts";
 import { rowTogether } from "../service/together.ts";
@@ -111,7 +112,7 @@ import {
   writtenElsewhere,
   writtenSince,
 } from "./goingBack.ts";
-import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
+import { changeSeenSql, EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { readLogged } from "./logged.ts";
 import { newestIn } from "./newest.ts";
@@ -612,7 +613,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           was: string;
           became: string;
         }>`SELECT seq, at, by_id AS "by", via, op, rev, was, became FROM avalon_engine_changes
-          WHERE org_id = ${org} AND rid = ${found.rid} ORDER BY seq`;
+          WHERE org_id = ${org} AND rid = ${found.rid} AND ${changeSeenSql(sql, who)} ORDER BY seq`;
         const readable = (text: string) => readLogged(table, who, found.row.cells, text);
         return rows.map(({ was, became, ...change }) => ({
           ...change,
@@ -760,6 +761,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       yield* sql`INSERT INTO avalon_engine_currencies (org_id, code) VALUES (${org}, ${code})
         ON CONFLICT DO NOTHING`;
     const { c, catalog, definition } = live;
+    const key = throughKey(who.id);
+    const [beforeOpen, afterOpen] = [seer(c, before, key), seer(c, after.state, key)];
+    const ownerOnly = new Set(
+      after.wrote.flatMap((rec) => {
+        const was = loader.recs.get(rec.id)?.rec;
+        return (was && beforeOpen && !beforeOpen(was)) || (afterOpen && !afterOpen(rec))
+          ? [rec.id]
+          : [];
+      }),
+    );
     const wrote = yield* provide(
       saveRecords(
         {
@@ -770,6 +781,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           by: who.id,
           via,
           numbered,
+          ownerOnly,
           at,
           rids: new Map([...loader.recs].map(([id, one]) => [id, one.rid])),
         },

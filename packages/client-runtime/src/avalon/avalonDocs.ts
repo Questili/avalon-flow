@@ -313,9 +313,11 @@ const changeOf = (version: AvalonDocVersion | AvalonDocLatestSlim): Change => ({
   by: version.provenance.by,
 });
 
-/** The version before this one to compare with; null for a doc's first. */
-export const avalonDocPrevious = (version: Pick<AvalonDocVersion, "version">): number | null =>
-  version.version > 1 ? version.version - 1 : null;
+/** The version before this one to compare with; null for a doc's first or when hidden. */
+export const avalonDocPrevious = (
+  version: Pick<AvalonDocVersion, "version" | "hasPrevious">,
+): number | null =>
+  version.hasPrevious === false || version.version <= 1 ? null : version.version - 1;
 
 // The list
 

@@ -929,18 +929,22 @@ function AvalonDocBody(
             {undo === null ? null : (
               <Notice
                 message={AVALON_DOCS.restored(doc.latest.version)}
-                action={{
-                  label: "Undo",
-                  pending: restore.busy,
-                  onPress: () =>
-                    edit.guardLeave(() => {
-                      void restore.run(undo, doc.latest.version).then((restored) => {
-                        if (restored === null) return;
-                        navigation.setParams({ undo: undefined });
-                        props.onRefresh();
-                      });
-                    }),
-                }}
+                action={
+                  doc.latest.hasPrevious === false
+                    ? undefined
+                    : {
+                        label: "Undo",
+                        pending: restore.busy,
+                        onPress: () =>
+                          edit.guardLeave(() => {
+                            void restore.run(undo, doc.latest.version).then((restored) => {
+                              if (restored === null) return;
+                              navigation.setParams({ undo: undefined });
+                              props.onRefresh();
+                            });
+                          }),
+                      }
+                }
               />
             )}
             {old ? (
