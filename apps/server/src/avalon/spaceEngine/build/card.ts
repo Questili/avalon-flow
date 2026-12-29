@@ -537,6 +537,16 @@ function worksOf(
     /** Said with the kind's name in it, and without where that name stands over it. */
     const said = (at: At, say: (on: string) => string) =>
       ofKind(at, many, say(` on ${many}`), say(""));
+    const [started, starts] = [before.c.kinds[kind]?.stages[0], after.c.kinds[kind]?.stages[0]];
+    if (started !== starts && starts !== undefined)
+      how.push(
+        ofKind(
+          "news",
+          many,
+          `New ${many} now start at ${quote(stageWord(after.def, kind, starts))}.`,
+          `New ones now start at ${quote(stageWord(after.def, kind, starts))}.`,
+        ),
+      );
     const unposted = was.posted === true && !now.posted;
     const untapped = Object.entries(was.fields).flatMap(([name, field]) =>
       field.tap && now.fields[name] && !now.fields[name].tap ? [name] : [],

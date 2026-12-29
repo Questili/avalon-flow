@@ -21,7 +21,12 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
+import { AvalonGitHubApi } from "../github/GitHubWatch.ts";
+import { repoList } from "../github/githubWatchStore.ts";
+import { AvalonRoutineGithubReader } from "../lead/RoutineContent.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import * as GithubReaders from "../triggers/githubReaders.ts";
+import { watchedRepos } from "../triggers/watchdogs.ts";
 import { AvalonGhTool } from "./ghTool.ts";
 import { deviceCodeOf, make, signInFailure } from "./GitHubLogin.ts";
 
@@ -166,12 +171,83 @@ describe("AvalonGitHubLogin", () => {
           "GitHub is already connected as invented-owner. Disconnect it first to use another account.",
       });
 
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_github_watch (org_id, login, started_at, since_at, next_at,
+          notifications_modified, events_etag, checked_at, problem, repos_json, repos_at)
+        VALUES (${orgId}, 'invented-owner', 100, 200, 300, 'Mon, 01 Jan 2026', '"etag-1"', 250,
+          'rate limit', '[{"repo":"invented-owner/app","fork":false}]', 250)`;
+      yield* sql`INSERT INTO avalon_github_repo_prefs (org_id, repo, watched, mentions, updated_at)
+        VALUES (${orgId}, 'invented-owner/app', 0, 1, 250)`;
+      yield* sql`INSERT INTO avalon_github_agent_pulls (org_id, repo, number, head_sha, checks_etag, open)
+        VALUES (${orgId}, 'invented-owner/app', 7, 'abc123', '"chk-1"', 1)`;
+
       const gone = yield* h.login.disconnect(owner, { orgId });
       assert.isNull(gone.account);
       assert.notMatch(yield* h.gitconfig, /git-credential|helper =/);
       assert.isUndefined(yield* h.savedToken);
       assert.include(yield* h.calls, "auth logout --hostname github.com");
       assert.isFalse(yield* h.login.connected());
+      const [watch] = yield* sql<{
+        login: string | null;
+        since_at: number;
+        notifications_modified: string | null;
+        events_etag: string | null;
+        repos_json: string | null;
+        repos_at: number | null;
+        problem: string | null;
+        checked_at: number | null;
+      }>`SELECT login, since_at, notifications_modified, events_etag, repos_json, repos_at, problem, checked_at
+        FROM avalon_github_watch WHERE org_id = ${orgId}`;
+      assert.deepStrictEqual(watch, {
+        login: "invented-owner",
+        since_at: 200,
+        notifications_modified: "Mon, 01 Jan 2026",
+        events_etag: '"etag-1"',
+        repos_json: null,
+        repos_at: null,
+        problem: null,
+        checked_at: null,
+      });
+      assert.isEmpty(yield* repoList(orgId));
+      assert.isEmpty(yield* watchedRepos(orgId));
+      let routineCalls = 0;
+      const routineState = yield* Effect.flatMap(AvalonRoutineGithubReader, (reader) =>
+        reader!.read(orgId, "invented-owner"),
+      ).pipe(
+        Effect.provide(
+          GithubReaders.readersLayer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                AvalonGitHubApi,
+                AvalonGitHubApi.of({
+                  connected: () => Effect.succeed(null),
+                  call: () => {
+                    routineCalls++;
+                    return Effect.succeed({ status: 0, headers: {}, body: null, text: "" });
+                  },
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(routineState, {
+        reviews: [],
+        ciRed: [],
+        failedRepos: 0,
+        truncatedRepos: 0,
+        repos: 0,
+      });
+      assert.strictEqual(routineCalls, 0);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM avalon_github_repo_prefs WHERE org_id = ${orgId}`,
+        1,
+      );
+      assert.deepStrictEqual(
+        yield* sql<{ open: number }>`SELECT open FROM avalon_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = 'invented-owner/app' AND number = 7`,
+        [{ open: 1 }],
+      );
     }).pipe(Effect.provide(layer)),
   );
 

@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { archivedKind } from "../build/whole.ts";
 import { knows } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -298,7 +299,10 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
   }
   const kind = company.c.kinds[batch.kind];
   if (kind === undefined)
-    return yield* invalid("This Space changed and no longer has what was imported.");
+    return yield* invalid(
+      archivedKind(yield* asker.store.kept(asker.org), batch.kind) ??
+        "This Space changed and no longer has what was imported.",
+    );
   const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);

@@ -202,7 +202,7 @@ export const canPersonSeeRecord = Effect.fn("SpaceChatRefs.canPersonSee")(functi
   return viewed !== undefined;
 });
 
-/** Of these ids, now or from before Spaces, the ones this person may open: owners, every one. */
+/** Of these ids, now or from before Spaces, the ones this person may open: owners, every unreversed one. */
 export const openAmong = Effect.fn("SpaceChatRefs.openAmong")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId | string,
@@ -214,9 +214,18 @@ export const openAmong = Effect.fn("SpaceChatRefs.openAmong")(function* (
     AND person_id = ${personId} AND removed_at IS NULL`;
   if (here.length === 0) return new Set<string>();
   const who = yield* whoFor(orgId, personId);
-  if (who.owner) return new Set(ids);
   const now = new Map<string, string>();
   for (const id of new Set(ids)) now.set(id, (yield* currentRecordId(orgId, id)) ?? id);
+  if (who.owner) {
+    const reversed = new Set(
+      (yield* sql<{ id: string }>`SELECT i.id FROM avalon_engine_ids i
+        WHERE i.org_id = ${orgId} AND i.id IN ${sql.in([...new Set(now.values())])}
+          AND (SELECT c.op FROM avalon_engine_changes c
+               WHERE c.rid = i.rid AND +c.org_id = i.org_id
+               ORDER BY c.seq DESC LIMIT 1) = 'reverse'`).map(({ id }) => id),
+    );
+    return new Set([...now].flatMap(([id, current]) => (reversed.has(current) ? [] : [id])));
+  }
   const open = yield* (yield* spaceStore()).titles(orgId, who, [...now.values()]);
   return new Set([...now].flatMap(([id, current]) => (open.has(current) ? [id] : [])));
 });

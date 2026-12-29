@@ -180,6 +180,9 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
   } | null>(null);
   const orgId = identity.owner.orgId;
   const touched = refresh.touch(orgId, "connections");
+  const clearWatch = sql`UPDATE avalon_github_watch
+    SET repos_json = NULL, repos_at = NULL, problem = NULL, checked_at = NULL
+    WHERE org_id = ${orgId}`;
 
   const processEnv = {
     GH_PROMPT_DISABLED: "1",
@@ -356,8 +359,10 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
     if (token !== "") yield* saveToken(token);
     yield* forget;
     const now = yield* account();
-    if (previous !== null && now !== null && previous !== now.login)
+    if (previous !== null && now !== null && previous !== now.login) {
       yield* gh(["auth", "logout", "--hostname", HOST, "--user", previous]);
+      yield* clearWatch;
+    }
   });
 
   /** The login gh holds before a sign-in, so Reconnect can replace it. */
@@ -503,6 +508,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
         if (token !== "") yield* dropToken(token);
         yield* Ref.set(failed, null);
         yield* forget;
+        yield* clearWatch;
       }),
     );
     yield* touched;

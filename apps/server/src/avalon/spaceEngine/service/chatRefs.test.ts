@@ -37,6 +37,7 @@ import {
   canPersonSeeRecord,
   emailsForRecord,
   isRecordDone,
+  openAmong,
   recordsTitledIn,
   resolveRecordForViewer,
   systemWho,
@@ -1044,5 +1045,128 @@ roles:
       );
       assert.deepStrictEqual(late, [false, true]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "reversing a record hides its discussion chat from owners until putBack, while done, archived-Space, and legacy ids stay open",
+    () =>
+      Effect.gen(function* () {
+        yield* seedCompany;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const added = yield* store.act(orgId, systemWho("rhea"), {
+          requestId: "seed-reverse-chat",
+          via: "test",
+          commands: [
+            { do: "add", kind: "repairs", as: "gone", with: { title: "Bad lens", tech: "dev" } },
+            { do: "add", kind: "repairs", as: "done", with: { title: "Fixed lens", tech: "dev" } },
+            { do: "move", id: "$done", by: "complete" },
+            { do: "add", kind: "shoots", as: "arch", with: { name: "Winter shoot" } },
+          ],
+        });
+        if (!("ok" in added)) throw new Error(JSON.stringify(added));
+        const goneId = added.wrote.find((w) => w.as === "gone")!.id;
+        const doneId = added.wrote.find((w) => w.as === "done")!.id;
+        const archId = added.wrote.find((w) => w.as === "arch")!.id;
+        yield* registerRecordKey(orgId, goneId, "R-99");
+
+        const rhea = AvalonPersonId.make("rhea");
+        const rheaReader = { _tag: "person" as const, orgId, personId: rhea };
+        const devReader = { _tag: "person" as const, orgId, personId: dev };
+        const opened = yield* discussSpaceRecord([rheaReader], {
+          orgId,
+          record: { space: "workshop", kind: "repairs", id: goneId },
+        });
+        assert.strictEqual(opened._tag, "chat");
+        if (opened._tag !== "chat") throw new Error("expected chat");
+        const { chatId } = opened.chat;
+
+        // Archive studio so archId belongs to an archived Space (not reversed).
+        const comp = yield* store.company(orgId);
+        const pub = yield* store.publish(orgId, {
+          sources: comp.sources.filter((s) => s.space !== "studio"),
+          over: comp.definition,
+          checkId: "archive-studio",
+          by: "rhea",
+        });
+        assert.isTrue(pub.ok);
+
+        // Before reversing: owner sees the chat and all ids; dev sees active + done.
+        assert.isTrue(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        assert.isTrue((yield* visibleChatsForPerson(devReader, [chatId])).has(chatId));
+
+        // Reverse the record -> chat disappears for both owner and teammate; aliases too.
+        const rev = yield* store.act(orgId, systemWho("rhea"), {
+          requestId: "reverse-gone",
+          via: "test",
+          commands: [{ do: "reverse", id: goneId }],
+        });
+        if (!("ok" in rev)) throw new Error(JSON.stringify(rev));
+        const revEntry = rev.wrote[0]!;
+
+        assert.isFalse(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isFalse((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        assert.isFalse((yield* visibleChatsForPerson(devReader, [chatId])).has(chatId));
+        const repo = yield* AvalonChatRepository.AvalonChatRepository;
+        const unread = yield* repo.unreadCounts({ orgId, personId: rhea });
+        assert.isFalse(unread.has(chatId));
+
+        // Done record, archived-Space record, and unknown legacy id stay open to owner; reversed id and its alias don't.
+        const seen = yield* openAmong(orgId, rhea, [
+          goneId,
+          "R-99",
+          doneId,
+          archId,
+          "rec_legacy999",
+        ]);
+        assert.isFalse(seen.has(goneId));
+        assert.isFalse(seen.has("R-99"));
+        assert.isTrue(seen.has(doneId));
+        assert.isTrue(seen.has(archId));
+        assert.isTrue(seen.has("rec_legacy999"));
+        // Non-owner still sees done record and not reversed/archived/unknown.
+        const devSeen = yield* openAmong(orgId, dev, [goneId, doneId, archId, "rec_legacy999"]);
+        assert.isFalse(devSeen.has(goneId));
+        assert.isTrue(devSeen.has(doneId));
+        assert.isFalse(devSeen.has(archId));
+
+        // Put the reversed record back -> owner (and teammate) see the chat again with its title.
+        const restored = yield* store.putBack(orgId, systemWho("rhea"), {
+          via: "test",
+          records: [{ id: revEntry.id, rev: revEntry.rev }],
+        });
+        assert.isTrue("gone" in restored);
+        if (!("gone" in restored)) throw new Error(JSON.stringify(restored));
+        assert.deepStrictEqual(restored.gone, [goneId]);
+        assert.isTrue(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        const backChats = yield* repo.listChats({ orgId, chatIds: [chatId] });
+        const [shown] = yield* chatsShownTo(orgId, rhea, backChats);
+        assert.strictEqual(shown?.title, "Bad lens");
+        const [revCount] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_changes
+          WHERE org_id = ${orgId} AND op = 'reverse'`;
+        assert.strictEqual(revCount?.n, 1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            SpaceRecords.layer,
+            AvalonChatHub.layer,
+            stubChatService,
+            AvalonEventQueue.layer,
+          ).pipe(
+            Layer.provideMerge(AvalonChatRepository.layer),
+            Layer.provideMerge(
+              AvalonPersistence.layer.pipe(
+                Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+                Layer.provideMerge(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "avalon-chatrefs-file-" }),
+                ),
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
   );
 });

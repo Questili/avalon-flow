@@ -77,6 +77,17 @@ const keysOf = (...trees: ReadonlyArray<unknown>) => [
   ...new Set(trees.flatMap((tree) => Object.keys(treeOf(tree)))),
 ];
 
+/** Keeps an owner's own first surviving item at the front when it differs from the base. */
+const keepFirst = (
+  order: ReadonlyArray<string>,
+  base: ReadonlyArray<string>,
+  mine: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const first = mine[0];
+  if (first === undefined || first === base[0] || !order.includes(first)) return order;
+  return [first, ...order.filter((one) => one !== first)];
+};
+
 /**
  * The names of `all` in one order: theirs where they moved any, else the newer one's, and each name
  * only the other side has right after the one it follows there.
@@ -143,7 +154,8 @@ function merged(key: string, base: unknown, mine: unknown, ready: unknown): Merg
     ...news.filter((one) => !had.includes(one) && !theirs.includes(one)),
   ];
   const values = new Map([mine, ready].flat().map((one) => [String(one), one]));
-  const now = inOrder(all, { base: had, mine: theirs, ready: news });
+  const ordered = inOrder(all, { base: had, mine: theirs, ready: news });
+  const now = key === "of" ? keepFirst(ordered, had, theirs) : ordered;
   return { now: now.map((one) => values.get(one)), stays: false };
 }
 
@@ -373,12 +385,19 @@ export const joinReady = Effect.fn("SpaceNewer.join")(function* (texts: Texts) {
     for (const path of new Set(pathsOf([mine, ready]).map((one) => one.slice(0, -1).join("\0")))) {
       const map = path === "" ? undefined : mapAt(doc, path.split("\0"));
       if (map === undefined) continue;
-      const names = (side: unknown) => keysOf(at(side, path.split("\0")));
-      const order = inOrder(map.items.map(keyOf), {
-        base: names(base),
-        mine: names(mine),
+      const segments = path.split("\0");
+      const names = (side: unknown) => keysOf(at(side, segments));
+      const baseNames = names(base);
+      const own = names(mine);
+      const ordered = inOrder(map.items.map(keyOf), {
+        base: baseNames,
+        mine: own,
         ready: names(ready),
       });
+      const order =
+        segments.length === 3 && segments[0] === "kinds" && segments[2] === "stages"
+          ? keepFirst(ordered, baseNames, own)
+          : ordered;
       map.items.sort((a, b) => order.indexOf(keyOf(a)) - order.indexOf(keyOf(b)));
     }
     return doc;
@@ -391,10 +410,16 @@ export const joinReady = Effect.fn("SpaceNewer.join")(function* (texts: Texts) {
     isLeft: (path) => same(at(mine, path), at(base, path)),
     write: (taken, told) => {
       const all = docs!;
+      const sameFirstStages = Object.keys(treeOf(at(mine, ["kinds"]))).every(
+        (kind) =>
+          keysOf(at(mine, ["kinds", kind, "stages"]))[0] ===
+          keysOf(at(base, ["kinds", kind, "stages"]))[0],
+      );
       const isPlain =
         lost.length === 0 &&
         taken.length === parts.length &&
         parts.every(({ path, now }) => same(now, at(ready, path))) &&
+        sameFirstStages &&
         same(
           filled({ ...treeOf(mine), examples: null }),
           filled({ ...treeOf(base), examples: null }),

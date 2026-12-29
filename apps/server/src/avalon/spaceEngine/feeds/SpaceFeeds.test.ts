@@ -1726,4 +1726,104 @@ describe("mail read by what it means", () => {
         assert.deepStrictEqual(afterStates, [{ state: "made" }, { state: "made" }]);
       }).pipe(Effect.provide(withReader)),
   );
+
+  it.effect(
+    "archiving a Space suspends its mail feed without pausing it with a false error, and resumes on bring-back",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const feeds = yield* SpaceFeeds.SpaceFeeds;
+        const saved = yield* feeds.save(as("rhea"), { orgId, plan: PLAN });
+        yield* feeds.turn(as("rhea"), {
+          orgId,
+          feedId: saved.feedId,
+          to: "on",
+          mark: saved.mark,
+        });
+
+        // Archive parcels: remove it from live spaces.
+        const beforeArchive = yield* store.company(orgId);
+        const archived = yield* store.publish(orgId, {
+          sources: [],
+          over: beforeArchive.definition,
+          checkId: "archive",
+          by: "rhea",
+          notes: [
+            {
+              did: "archived",
+              space: "parcels",
+              version: 1,
+              beside: {},
+              engine: "test",
+              paused: false,
+            },
+          ],
+        });
+        assert.isTrue(archived.ok, JSON.stringify(archived));
+
+        // Mail arrives while archived and ticks run: feed stays 'on' with no false kind-missing alert.
+        yield* arrive("while-archived", { text: TEXT });
+        yield* feeds.tick();
+        const [feedWhileArchived] = yield* sql<{ state: string; why: string | null }>`
+          SELECT state, why FROM avalon_engine_feeds WHERE org_id = ${orgId} AND feed_id = ${saved.feedId}`;
+        assert.deepStrictEqual(feedWhileArchived, { state: "on", why: null });
+        assert.deepStrictEqual(yield* allTold, []);
+
+        // Bring parcels back: feed resumes automatically without needing to be unpaused.
+        const afterArchive = yield* store.company(orgId);
+        const returned = yield* store.publish(orgId, {
+          sources: [{ space: "parcels", version: 1, body: PARCELS }],
+          over: afterArchive.definition,
+          checkId: "bring-back",
+          by: "rhea",
+          notes: [{ did: "returned", space: "parcels", version: 1 }],
+          holds: true,
+        });
+        assert.isTrue(returned.ok, JSON.stringify(returned));
+        yield* feeds.tick();
+        const made = yield* store.list(orgId, systemWho(), { kind: "moves" });
+        assert.strictEqual(made?.count, 1);
+
+        // Neighbouring case: removing the kind from an awake Space still stops the feed with NO_KIND.
+        const noMoves = PARCELS.replace(/  moves:[\s\S]*?screens:/, "screens:").replace(
+          "all: { list: moves, show: [what, day, fee, way] }",
+          "all: { list: depots, show: [name] }",
+        );
+        const liveNow = yield* store.company(orgId);
+        const dropped = yield* store.publish(orgId, {
+          sources: [{ space: "parcels", version: 2, body: noMoves }],
+          over: liveNow.definition,
+          checkId: "drop-kind",
+          by: "rhea",
+        });
+        assert.isTrue(dropped.ok, JSON.stringify(dropped));
+        yield* arrive("after-drop", { text: TEXT.replace("PX-77", "PX-78") });
+        yield* feeds.tick();
+        const [feedAfterDrop] = yield* sql<{ state: string; why: string | null }>`
+          SELECT state, why FROM avalon_engine_feeds WHERE org_id = ${orgId} AND feed_id = ${saved.feedId}`;
+        assert.strictEqual(feedAfterDrop?.state, "paused");
+        assert.include(feedAfterDrop?.why ?? "", "no longer has");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(SpaceFeeds.layer, SpaceTransfer.layer).pipe(
+            Layer.provide(RoutineModel.layer),
+            Layer.provideMerge(SpaceViews.layer),
+            Layer.provideMerge(SpaceEngine.layer),
+            Layer.provideMerge(SpaceRecords.layer),
+            Layer.provideMerge(outside),
+            Layer.provideMerge(
+              AvalonPersistence.layer.pipe(
+                Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+                Layer.provideMerge(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "avalon-feeds-file-" }),
+                ),
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
+  );
 });

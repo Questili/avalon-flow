@@ -1069,4 +1069,192 @@ describe("EnginePage", () => {
     await screen.getByRole("button", { name: /^Back to / }).click();
     expect(opened).toEqual([null]);
   });
+
+  it("shows Saved with Undo when editing a record opened from another Space at wide and narrow widths", async () => {
+    const { view } = typedRecord();
+    const row = view.about!.row;
+    const hostSpace = "invoices";
+    const linkedRecord: AvalonEnginePageView = {
+      ...view,
+      space: { ...view.space, space: "clients", name: "Clients" },
+      about: {
+        row,
+        can: [
+          {
+            id: "edit",
+            kind: "items",
+            label: "Edit",
+            asks: [
+              {
+                name: "name",
+                label: "Name",
+                type: { _tag: "text" },
+                need: true,
+                start: "Blue thread",
+              },
+              { name: "shelf", label: "Shelf", type: { _tag: "text" }, need: false, start: "A1" },
+            ],
+            confirm: false,
+          },
+        ],
+      },
+    };
+    const homeView: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      space: { ...AVALON_ENGINE_SAMPLES.emptySpace.space, space: hostSpace, name: "Invoices" },
+    };
+    const sent: Array<AvalonEngineCommand> = [];
+    avalonUndoIn({
+      environmentId: "env" as EnvironmentId,
+      orgId: AvalonOrgId.make("org"),
+      personId: "person_rhea",
+    });
+    function LinkedScreen() {
+      useAvalonUndoSpace(hostSpace);
+      return (
+        <ToastProvider>
+          <div className="flex h-dvh flex-col bg-background text-foreground">
+            <EnginePage
+              state={ready(homeView)}
+              record={ready(linkedRecord)}
+              host={makeHost({
+                visit: hostSpace,
+                saved: () => undefined,
+                act: async (commands) => {
+                  sent.push(...commands);
+                  return {
+                    _tag: "done",
+                    seq: 500 + sent.length,
+                    wrote: [{ id: row.id, kind: row.kind, rev: 1 + sent.length }],
+                  };
+                },
+              })}
+              main={false}
+            />
+          </div>
+        </ToastProvider>
+      );
+    }
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 844],
+    ] as const) {
+      await page.viewport(width, height);
+      await using screen = await render(<LinkedScreen />);
+      const input = screen.getByRole("textbox", { name: "Name" });
+      await input.fill(`Acme ${width}`);
+      await screen.getByRole("textbox", { name: "Shelf" }).click();
+      await expect.element(page.getByText("Saved", { exact: true })).toBeVisible();
+      const undo = page.getByRole("button", { name: "Undo", exact: true });
+      await expect.element(undo).toBeVisible();
+      await undo.click();
+      await expect.element(page.getByText("Put back", { exact: true })).toBeVisible();
+    }
+    expect(sent.filter((c) => c.do === "edit")).toHaveLength(4);
+  });
+
+  it("keeps practice steps with adds or look-up inside the draft sandbox without calling live RPCs", async () => {
+    const sent: Array<AvalonEngineCommand> = [];
+    const row = {
+      id: "items:1",
+      kind: "items",
+      rev: 1,
+      title: "Blue thread",
+      cells: { name: "Blue thread" },
+      can: ["fan_out", "finish_look"],
+    };
+    const addsStep: AvalonEngineDoable = {
+      id: "fan_out",
+      kind: "items",
+      label: "Fan out",
+      asks: [],
+      confirm: false,
+      to: "done",
+      adds: { what: "2 items", count: 2 },
+    };
+    const lookStep: AvalonEngineDoable = {
+      id: "finish_look",
+      kind: "items",
+      label: "Finish now",
+      asks: [],
+      confirm: true,
+      to: "done",
+      blanks: {},
+    };
+    const draftView: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      space: {
+        ...AVALON_ENGINE_SAMPLES.emptySpace.space,
+        space: "stock",
+        name: "Stock",
+        kinds: [
+          {
+            kind: "items",
+            one: "Item",
+            many: "Items",
+            stages: [
+              { id: "open", label: "Open" },
+              { id: "done", label: "Done", done: true },
+            ],
+          },
+        ],
+      },
+      about: { row, stage: "open", can: [addsStep, lookStep] },
+      screen: { id: "item", title: "Blue thread" },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            {
+              name: "name",
+              label: "Name",
+              type: { _tag: "text" as const },
+              worked: false,
+              editable: true,
+            },
+          ],
+        },
+      ],
+    };
+    function PracticeScreen() {
+      useAvalonUndoSpace("draft-stock");
+      return (
+        <ToastProvider>
+          <div className="flex h-dvh flex-col bg-background text-foreground">
+            <EnginePage
+              state={ready(AVALON_ENGINE_SAMPLES.emptySpace)}
+              record={ready(draftView)}
+              host={makeHost({
+                // Practice host: no `saved` callback, visit is the draftId.
+                visit: "draft-stock",
+                scope: "practice-draft",
+                act: async (commands) => {
+                  sent.push(...commands);
+                  return {
+                    _tag: "done",
+                    seq: 600 + sent.length,
+                    wrote: [{ id: row.id, kind: row.kind, rev: 2 }],
+                  };
+                },
+              })}
+              main={false}
+            />
+          </div>
+        </ToastProvider>
+      );
+    }
+    await page.viewport(1280, 800);
+    await using screen = await render(<PracticeScreen />);
+    // Clicking an `adds` step in practice goes directly through host.act, not live manyCalls.
+    await screen.getByRole("button", { name: "Fan out · 2 items", exact: true }).click();
+    await expect.element(page.getByText("Done: Blue thread", { exact: true })).toBeVisible();
+    expect(sent).toEqual([{ do: "move", id: "items:1", by: "fan_out", rev: 1 }]);
+
+    // Clicking a `looks: true` step in practice does not hit live stepNow; it opens the form directly.
+    await screen.getByRole("button", { name: "More for Blue thread" }).click();
+    await page.getByRole("menuitem", { name: "Finish now", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+  });
 });
