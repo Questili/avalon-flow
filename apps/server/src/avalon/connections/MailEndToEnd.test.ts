@@ -7325,6 +7325,194 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  it.effect.each(["google", "microsoft"] as const)(
+    "keeps mail body ahead of inline logos, keeps bill-named inline images beside PDFs and notes skipped logos on %s",
+    (provider) =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const address = provider === "google" ? ACCOUNTS : HELLO;
+            const box = yield* connect(fake, provider, address);
+            yield* readMail(box);
+            yield* approved();
+            yield* TestClock.adjust("1 minute");
+            const pngBase = Buffer.from(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+              "base64",
+            );
+            const png = (tag: string) =>
+              Buffer.concat([pngBase, Buffer.from(tag)]).toString("base64");
+            const pdf = (tag: string) => Buffer.from(`%PDF-1.4 ${tag}`).toString("base64");
+            const reads = () =>
+              sql<{ fileType: string; mimeType: string }>`
+                SELECT file_type AS "fileType", mime_type AS "mimeType"
+                FROM avalon_bill_reads ORDER BY position`;
+            const allNotes = () =>
+              sql<{ state: string }>`SELECT state_json AS state
+                FROM avalon_widgets WHERE org_id = ${orgId} AND type = 'bill_batch'`.pipe(
+                Effect.map((cards) =>
+                  cards.flatMap(
+                    (card) =>
+                      (JSON.parse(card.state) as { notes?: ReadonlyArray<string> }).notes ?? [],
+                  ),
+                ),
+              );
+
+            // 1. Invoice written in body + inline signature logo: body goes first, logo follows.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 101 in body",
+              body: "Invoice 101 total $420 due Friday.",
+              files: [{ name: "logo.png", mimeType: "image/png", data: png("1"), inline: true }],
+              at: NOW + 1,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "text/plain"],
+                ["image", "image/png"],
+              ],
+            );
+
+            // 2. Ordinary PDF + inline receipt photo + inline signature logo: PDF then receipt are read; logo is noted.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 102 attached",
+              body: "See attached.",
+              files: [
+                { name: "logo.png", mimeType: "image/png", data: png("2-logo"), inline: true },
+                {
+                  name: "receipt-1.png",
+                  mimeType: "image/png",
+                  data: png("2-receipt"),
+                  inline: true,
+                },
+                { name: "invoice-102.pdf", mimeType: "application/pdf", data: pdf("102") },
+              ],
+              at: NOW + 2,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(2).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "application/pdf"],
+                ["image", "image/png"],
+              ],
+            );
+            assert.isTrue(
+              (yield* allNotes()).some((line) => line.includes("logo.png (inline image)")),
+            );
+
+            // 3. Inline PDF: stays ordinary (no body txt file added).
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 103 inline pdf",
+              body: "See inline PDF.",
+              files: [
+                {
+                  name: "invoice-103.pdf",
+                  mimeType: "application/pdf",
+                  data: pdf("103"),
+                  inline: true,
+                },
+              ],
+              at: NOW + 3,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(4).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [["file", "application/pdf"]],
+            );
+
+            // 4. Nonempty body + 5 inline images: body takes slot 1, 4 images follow, 5th reported.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 104 with five inline images",
+              body: "Invoice 104 total $99.",
+              files: [1, 2, 3, 4, 5].map((n) => ({
+                name: `sig-${n}.png`,
+                mimeType: "image/png",
+                data: png(`sig-${n}`),
+                inline: true as const,
+              })),
+              at: NOW + 4,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(5).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "text/plain"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+              ],
+            );
+            assert.isTrue(
+              (yield* allNotes()).some((line) =>
+                line.includes("sig-5.png (past the 5-file limit)"),
+              ),
+            );
+
+            // 5. Five ordinary PDFs + inline receipt + inline logo: 5 PDFs read; both receipt (limit) and logo (inline) noted.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 105 five PDFs plus inline receipt",
+              body: "See five PDFs.",
+              files: [
+                ...[1, 2, 3, 4, 5].map((n) => ({
+                  name: `pdf-${n}.pdf`,
+                  mimeType: "application/pdf",
+                  data: pdf(`105-${n}`),
+                })),
+                {
+                  name: "receipt-overflow.png",
+                  mimeType: "image/png",
+                  data: png("105-receipt"),
+                  inline: true as const,
+                },
+                {
+                  name: "banner.png",
+                  mimeType: "image/png",
+                  data: png("105-banner"),
+                  inline: true as const,
+                },
+              ],
+              at: NOW + 5,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(10).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+              ],
+            );
+            const notes = yield* allNotes();
+            assert.isTrue(notes.some((line) => line.includes("banner.png (inline image)")));
+            assert.isTrue(
+              notes.some((line) => line.includes("receipt-overflow.png (past the 5-file limit)")),
+            );
+          }),
+        { storage: "file" },
+      ),
+  );
+
   it.effect(
     "offers a billing sender card for an unconfirmed non-automated mail with a bill file and says so",
     () =>
