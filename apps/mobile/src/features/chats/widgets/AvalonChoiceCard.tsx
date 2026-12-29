@@ -202,9 +202,9 @@ function SendCallHead(props: { readonly call: SendCallView }) {
 }
 
 /**
- * A call's arguments under how many there are, each label above its value; a long value shows
- * two lines until pressed. A long list scrolls here with "More below" under it while there is
- * more, so the card's buttons stay in reach.
+ * A call's arguments under how many there are, each label above its value. A long list scrolls
+ * here with "More below" under it while there is more, so every value shows in full and the
+ * card's buttons stay in reach.
  */
 function SendArgs(props: { readonly call: SendCallView }) {
   const m = useMessages();
@@ -237,13 +237,9 @@ function SendArgs(props: { readonly call: SendCallView }) {
                 {isolated(arg.label)}
                 {arg.inside === null ? null : ` · ${arg.inside}`}
               </Text>
-              {arg.long ? (
-                <SendArgValue parts={arg.parts} />
-              ) : (
-                <Text textRole="footnote" className="text-foreground" selectable>
-                  <ShownParts parts={arg.parts} />
-                </Text>
-              )}
+              <Text textRole="footnote" className="text-foreground" selectable>
+                <ShownParts parts={arg.parts} />
+              </Text>
             </View>
           ))}
         </View>
@@ -280,21 +276,6 @@ function ShownParts(props: { readonly parts: SendArgParts }) {
       )}
       {"\u2069"}
     </>
-  );
-}
-
-function SendArgValue(props: { readonly parts: SendArgParts }) {
-  const [whole, setWhole] = useState(false);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: whole }}
-      onPress={() => setWhole(!whole)}
-    >
-      <Text textRole="footnote" className="text-foreground" numberOfLines={whole ? undefined : 2}>
-        <ShownParts parts={props.parts} />
-      </Text>
-    </Pressable>
   );
 }
 

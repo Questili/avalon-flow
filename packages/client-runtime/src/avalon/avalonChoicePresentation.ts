@@ -254,7 +254,7 @@ export interface AvalonSendCall {
   readonly count: string;
 }
 
-/** One of a call's arguments as a person reads it; a long one is clipped until pressed. */
+/** One of a call's arguments as a person reads it. */
 export interface AvalonSendArg {
   /** The argument's own name, unique on the card. */
   readonly key: string;
@@ -264,7 +264,6 @@ export interface AvalonSendArg {
   readonly parts: ReadonlyArray<AvalonShownPart>;
   /** What a list or a group of fields holds, as "3 fields"; null on a plain value. */
   readonly inside: string | null;
-  readonly long: boolean;
 }
 
 /** The words around a call's arguments. */
@@ -349,7 +348,6 @@ function avalonCallArgs(body: string, resolve: M): ReadonlyArray<AvalonSendArg> 
       value: shown,
       parts,
       inside: argInside(value, resolve),
-      long: shown.length > 100 || shown.includes("\n"),
     };
   });
 }

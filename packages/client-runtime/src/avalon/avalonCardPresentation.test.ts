@@ -1280,7 +1280,6 @@ describe("choice cards", () => {
           value: "C-12",
           parts: text("C-12"),
           inside: null,
-          long: false,
         },
         {
           key: "lineItems",
@@ -1288,7 +1287,6 @@ describe("choice cards", () => {
           value: "1, 2",
           parts: text("1, 2"),
           inside: "2 items",
-          long: false,
         },
         {
           key: "memo",
@@ -1296,7 +1294,6 @@ describe("choice cards", () => {
           value: "x".repeat(140),
           parts: text("x".repeat(140)),
           inside: null,
-          long: true,
         },
         {
           key: "paid",
@@ -1304,7 +1301,6 @@ describe("choice cards", () => {
           value: "false",
           parts: text("false"),
           inside: null,
-          long: false,
         },
       ],
     });
