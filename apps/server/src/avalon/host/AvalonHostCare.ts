@@ -945,7 +945,8 @@ const make = Effect.gen(function* () {
       SELECT ${troubleId}, l.org_id, l.agent_id, l.name,
         COALESCE(json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider'))
       FROM avalon_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-      ON CONFLICT (trouble_id, agent_id) DO UPDATE SET worked_at = NULL`;
+      ON CONFLICT (trouble_id, agent_id) DO UPDATE SET worked_at = NULL,
+        name = excluded.name, instance_id = excluded.instance_id`;
 
   const spaceFailed = Effect.fn("AvalonHostCare.spaceFailed")(
     function* (orgId: AvalonOrgId, agentId: AvalonAgentId) {

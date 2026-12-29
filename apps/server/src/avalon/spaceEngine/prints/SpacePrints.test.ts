@@ -7,6 +7,9 @@ import {
   AvalonDocCardState,
   AvalonEngineActInput,
   type AvalonEngineCommand,
+  formatAvalonMoney,
+  localeOf,
+  numberLocaleOf,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -79,7 +82,7 @@ import { planFor } from "../../widgets/cardPlans.ts";
 import { CodingAgentTap } from "../../work/keyCall.ts";
 import { formatPrintValue } from "./format.ts";
 import { invoiceContactAsk } from "./invoiceContact.ts";
-import type { PrintDocumentData } from "./layout.ts";
+import { buildPrintDocument, type PrintDocumentData } from "./layout.ts";
 import { contrast, lookRefusal, type PrintLook, styleOf } from "./look.ts";
 import { changeLook, takeLook } from "./offerLook.ts";
 import * as SpacePrints from "./SpacePrints.ts";
@@ -1905,6 +1908,120 @@ describe("SpacePrints", () => {
       formatPrintValue(c.kinds.visits!, "at", at, null, lookup, "en-IN", "Asia/Kolkata");
     assert.include(says("2026-12-24T10:00"), "10:00");
     assert.include(says("2026-12-24T10:00:00Z"), "3:30");
+  });
+
+  it("prints regional decimal and grouping marks for Brazil and comma-decimal EU countries while keeping English dates", () => {
+    const { c } = compileSources([
+      {
+        space: "quotes",
+        body: `space: quotes
+name: Quotes
+kinds:
+  quotes:
+    title: name
+    fields:
+      name: {type: text}
+      issued: {type: date}
+      qty: {type: number, places: 1}
+      total: {type: money}
+`,
+      },
+    ]);
+    const lookup = { titles: new Map(), people: new Map(), files: new Map(), home: "BRL" };
+    const rights = rightsOf(c, { id: "owner", roles: ["owner"], owner: true });
+    const doc = buildPrintDocument({
+      c,
+      outlines: [],
+      rights,
+      row: {
+        id: "q1",
+        kind: "quotes",
+        rev: 1,
+        stage: null,
+        currency: "BRL",
+        cells: { name: "Website", issued: "2026-12-28", qty: 1234.5, total: 400000 },
+      },
+      variant: { id: "quote", label: "Quote" },
+      lists: [],
+      linkedRows: new Map(),
+      lookup,
+      company: {
+        name: "Sertao Studio",
+        profile: { country: "BR", bank: {}, brand: {} } as never,
+        details: {
+          country: "BR",
+          state: null,
+          tax_registered: "no",
+          tax_rate: null,
+          prices_include_tax: "no",
+        } as never,
+        logoFileName: null,
+      },
+      today: "2026-12-28",
+      locale: localeOf("BR")!,
+      zone: "America/Sao_Paulo",
+      whole: false,
+    });
+    const values = [...doc.data.dates, ...doc.data.facts, ...doc.data.totals].map(
+      (item) => item.value,
+    );
+    assert.include(values, "28 Dec 2026");
+    assert.include(values, "R$4.000,00");
+    assert.include(values, "1.234,5");
+    // Whole-amount print look still uses Brazil's thousands separator so R$1.250 is not misread as 1.25.
+    const wholeDoc = buildPrintDocument({
+      c,
+      outlines: [],
+      rights,
+      row: {
+        id: "q2",
+        kind: "quotes",
+        rev: 1,
+        stage: null,
+        currency: "BRL",
+        cells: { name: "Website", issued: "2026-12-28", qty: 1234.5, total: 125000 },
+      },
+      variant: { id: "quote", label: "Quote" },
+      lists: [],
+      linkedRows: new Map(),
+      lookup,
+      company: {
+        name: "Sertao Studio",
+        profile: { country: "BR", bank: {}, brand: {} } as never,
+        details: {
+          country: "BR",
+          state: null,
+          tax_registered: "no",
+          tax_rate: null,
+          prices_include_tax: "no",
+        } as never,
+        logoFileName: null,
+      },
+      today: "2026-12-28",
+      locale: localeOf("BR")!,
+      zone: "America/Sao_Paulo",
+      whole: true,
+    });
+    assert.include(
+      [...wholeDoc.data.facts, ...wholeDoc.data.totals].map((item) => item.value),
+      "R$1.250",
+    );
+    // Comma-decimal EU countries, Switzerland apostrophe, and Latin digits for Arabic-script countries.
+    for (const country of ["BR", "BG", "GR", "HR", "LU", "CY"]) {
+      assert.include(
+        formatAvalonMoney(123456, "EUR", { cents: "always", locale: numberLocaleOf(country)! }),
+        ",56",
+        country,
+      );
+    }
+    assert.strictEqual(
+      formatAvalonMoney(1234550, "CHF", { cents: "always", locale: numberLocaleOf("CH")! }),
+      "CHF\u00a012'345.50",
+    );
+    assert.strictEqual(
+      formatAvalonMoney(1234500, "KWD", { cents: "always", locale: numberLocaleOf("KW")! }),
+      "KWD\u00a01,234.500",
+    );
   });
 
   it("checks what a print says it holds", () => {

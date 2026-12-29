@@ -72,6 +72,12 @@ const asChatError = (error: unknown) =>
 type Viewer = { readonly personId: string; readonly access: AvalonPersonAccess };
 
 const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Scheduled.";
+const missingNote = (row: Pick<SourceRow, "setupMissing" | "agentName">) =>
+  row.setupMissing === 2
+    ? row.agentName === null
+      ? "On hold while its agent is retired."
+      : `On hold while ${row.agentName} is retired.`
+    : LOST_SETUP;
 
 function permissions(viewer: Viewer, row: SourceRow) {
   if (row.checkIn === 1)
@@ -305,7 +311,7 @@ const make = Effect.gen(function* () {
                 ? null
                 : { personId: AvalonPersonId.make(row.pausedBy), name: row.pausedName ?? "" },
             note: row.setupMissing
-              ? LOST_SETUP
+              ? missingNote(row)
               : (row.note ?? (row.ownerLeft === 1 ? "The person who set it has left." : null)),
           },
       lastRun,
@@ -409,7 +415,7 @@ const make = Effect.gen(function* () {
       if (!paused(row)) return;
       if (!can.resume) {
         if (row.checkIn === 1) return yield* refused(CHECK_IN_CONTROLS);
-        if (row.setupMissing) return yield* refused(LOST_SETUP);
+        if (row.setupMissing) return yield* refused(missingNote(row));
         if (row.ownerLeft)
           return yield* refused("No one can resume an item set by someone who has left.");
         if (avalonOwnerLevel(viewer.access) && ownersPersonal(row))
@@ -491,7 +497,7 @@ const make = Effect.gen(function* () {
           row.checkIn === 1
             ? CHECK_IN_CONTROLS
             : row.setupMissing
-              ? LOST_SETUP
+              ? missingNote(row)
               : row.ownerId !== actor.personId
                 ? "Only the person who set it can run it now."
                 : row.pausedByOwner === 1

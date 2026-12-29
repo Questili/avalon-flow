@@ -152,6 +152,8 @@ export const guessed = (page: Printing): PrintBody => {
         lookup,
         locale,
         zone,
+        ctx.whole,
+        page.numberLocale,
       );
       if (text === null) continue;
       lines.push(text);

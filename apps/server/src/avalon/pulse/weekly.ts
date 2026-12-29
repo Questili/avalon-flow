@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { buildWeeklySpaceBrief, formatFigureLine } from "../spaceEngine/brief/index.ts";
 import { plural } from "../text.ts";
-import { lastCompleteWeek, weekMeasure } from "./weekMeasure.ts";
+import { pastSevenDays, weekMeasure } from "./weekMeasure.ts";
 
 export const WEEKLY_RULE =
   "This is the weekly brief, the owner's one post this morning. The week's figures are Avalon Flow's lines from your Spaces: each Space's brief figures, what is waiting and overdue, what comes due next week, and how Avalon Flow kept its promises. Put every figure on the page exactly as given, never retyped, rounded or added to. In a few short lines: what matters most this week and why, and each decision as what you did or will do and how to stop it.";
@@ -56,7 +56,7 @@ const measureLines = Effect.fn("AvalonWeekly.measureLines")(function* (
     FROM avalon_chat_members m WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
       AND m.principal_kind = 'person' AND m.left_at IS NULL`;
   if (audience === undefined || audience.people === 0 || audience.others > 0) return [];
-  const counts = yield* weekMeasure({ orgId, ...(yield* lastCompleteWeek(orgId, now)) });
+  const counts = yield* weekMeasure({ orgId, ...(yield* pastSevenDays(orgId, now)) });
   return [
     ...(counts.unasked === 0
       ? []

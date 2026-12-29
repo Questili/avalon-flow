@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -101,6 +102,13 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
         FROM avalon_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
           AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql, now)}`;
       if (pending?.count !== ids.length) return;
+      const verdict = yield* deliveryDecision(orgId, first);
+      if (verdict.kind === "skip") return;
+      if (verdict.kind === "cancel") {
+        if ((yield* cancelHeld(orgId, ids, chat)) > 0 && verdict.restricted !== undefined)
+          yield* tellAsker(orgId, first, verdict.restricted, chat);
+        return;
+      }
       return {
         recipientId: first.personId,
         recipientZone: "UTC",
@@ -151,12 +159,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     const body = [...new Set(group.map((row) => row.body))].join("\n\n");
     if (yield* urgentSince(orgId, first)) {
       yield* cancelHeld(orgId, ids, chat);
-      continue;
-    }
-    // An agent's words to a pair restricted since they were held go nowhere; the asker hears so.
-    const closed = yield* restrictedSince(orgId, first);
-    if (closed !== undefined) {
-      if ((yield* cancelHeld(orgId, ids, chat)) > 0) yield* tellAsker(orgId, first, closed, chat);
       continue;
     }
     // Words one agent wrote in one turn: that turn's outside reads decide their pictures.
@@ -273,33 +275,44 @@ const urgentSince = Effect.fn("AvalonQuiet.urgentSince")(function* (
   return false;
 });
 
-/** The pair a held line from an agent may no longer cross, by name; undefined when it may. */
-const restrictedSince = Effect.fn("AvalonQuiet.restrictedSince")(function* (
+/** Decides inside the delivery transaction whether a due held group can post, waits, or cancels. */
+const deliveryDecision = Effect.fn("AvalonQuiet.deliveryDecision")(function* (
   orgId: AvalonOrgId,
-  held: Held,
+  held: Held & { readonly chatId: string },
 ) {
-  if (held.agentId === null) return undefined;
   const sql = yield* SqlClient.SqlClient;
+  const chatId = AvalonChatId.make(held.chatId);
+  const cancel = (restricted?: string) => ({ kind: "cancel" as const, restricted });
+  if (!(yield* personCanReadChat(orgId, held.personId, chatId))) return cancel();
+  if (held.agentId === null) return { kind: "deliver" as const };
   const nameOf = (personId: string) =>
     sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
       WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(
       Effect.map((rows) => rows[0]?.name ?? "They"),
     );
-  if (
-    (yield* Reach.mayReach(orgId, Reach.person(held.personId), Reach.agent(held.agentId))) ===
-    "restricted"
-  ) {
+  const agentReach = yield* Reach.mayReach(
+    orgId,
+    Reach.person(held.personId),
+    Reach.agent(held.agentId),
+  );
+  if (agentReach === "restricted") {
     const [lead] = yield* sql<{ name: string }>`SELECT name FROM avalon_leads
       WHERE org_id = ${orgId} AND agent_id = ${held.agentId}`;
-    return `${yield* nameOf(held.personId)} and ${lead?.name ?? "this agent"}`;
+    return cancel(`${yield* nameOf(held.personId)} and ${lead?.name ?? "this agent"}`);
   }
   const from = Option.getOrUndefined(decodeRelay(held.relay ?? undefined))?.personId;
-  if (
-    from !== undefined &&
-    (yield* Reach.mayReach(orgId, Reach.person(from), Reach.person(held.personId))) === "restricted"
-  )
-    return `${yield* nameOf(held.personId)} and ${yield* nameOf(from)}`;
-  return undefined;
+  if (from !== undefined) {
+    const fromReach = yield* Reach.mayReach(orgId, Reach.person(from), Reach.person(held.personId));
+    if (fromReach === "restricted")
+      return cancel(`${yield* nameOf(held.personId)} and ${yield* nameOf(from)}`);
+    if (fromReach !== "allowed" && fromReach !== "self") return cancel();
+  }
+  if (agentReach === "removed") return { kind: "skip" as const };
+  if (agentReach !== "allowed") return cancel();
+  const [member] = yield* sql`SELECT 1 FROM avalon_chat_members
+    WHERE org_id = ${orgId} AND chat_id = ${chatId}
+      AND principal_kind = 'agent' AND agent_id = ${held.agentId} AND left_at IS NULL LIMIT 1`;
+  return member === undefined ? cancel() : { kind: "deliver" as const };
 });
 
 /** A held relay's asker hears, in the chat its turn answered, that it was dropped. */

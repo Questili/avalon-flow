@@ -52,6 +52,7 @@ export const formatPrintValue = (
   zone: string,
   /** Leaves out an amount's decimals when they are all zero. */
   whole = false,
+  numberLocale = locale,
 ): string | null => {
   const cents = whole ? "some" : "always";
   const type = typeIn(kind, name);
@@ -62,9 +63,9 @@ export const formatPrintValue = (
     case "money": {
       if (typeof cell !== "object" || cell._tag !== "money") return null;
       if (cell.amounts.length === 0)
-        return formatAvalonMoney(0, currency ?? lookup.home, { cents, locale });
+        return formatAvalonMoney(0, currency ?? lookup.home, { cents, locale: numberLocale });
       return cell.amounts
-        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents, locale }))
+        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents, locale: numberLocale }))
         .join(" · ");
     }
     case "date": {
@@ -72,7 +73,7 @@ export const formatPrintValue = (
       return type.time ? formatDateTime(cell, locale, zone) : formatIsoDay(cell, locale);
     }
     case "num":
-      return typeof cell === "number" ? formatNumber(cell, type, locale) : null;
+      return typeof cell === "number" ? formatNumber(cell, type, numberLocale) : null;
     case "choice": {
       if (typeof cell !== "string" || cell === "") return null;
       if (name === "stage")

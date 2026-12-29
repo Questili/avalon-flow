@@ -652,6 +652,7 @@ export const update = Effect.fn("AvalonLeadProvision.update")(function* (input: 
   const checked =
     input.fields.model === undefined ? undefined : yield* checkModel(input.fields.model);
   const recovery = yield* Effect.serviceOption(Memory.MemoryRecoveryHooks);
+  const queue = yield* Effect.serviceOption(AvalonEventQueue);
   return yield* transaction(
     sql,
     "AvalonLeadProvision.update",
@@ -663,6 +664,12 @@ export const update = Effect.fn("AvalonLeadProvision.update")(function* (input: 
         input.fields,
         owner.personId,
       );
+      if (
+        input.fields.model !== undefined &&
+        encodeLeadModel(previousModel) !== encodeLeadModel(lead.model) &&
+        Option.isSome(queue)
+      )
+        yield* sql.afterCommit(queue.value.nudge(lead.orgId));
       if (checked !== undefined && Option.isSome(recovery)) {
         const line = modelChangeNotice(
           checked.settings,

@@ -190,3 +190,46 @@ it.effect("a change to the company's quiet hours updates settings without re-hol
     );
   }).pipe(Effect.provide(fixture())),
 );
+
+it.effect(
+  "changing the company time zone releases budget-deferred events and cap-deferred schedule retries without clearing unrelated waits",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const routines = yield* Routines.AvalonRoutines;
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse("2026-12-28T18:00:00.000Z");
+      const oldMidnight = Date.parse("2026-12-29T16:00:00.000Z");
+      yield* TestClock.setTime(now);
+      yield* routines.configure({ ...settings, timeZone: "Asia/Singapore" });
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, not_before, budget_deferred)
+        VALUES ('ev-budget', ${orgA}, 'lead-a', 'chat.message', 'P0', '{}',
+          ${now}, ${now}, 'queued', ${oldMidnight}, 1)`;
+      yield* sql`INSERT INTO avalon_scheduled_control (org_id, id, waiting_fire, waiting_until)
+        VALUES (${orgA}, 'native:s1', 'fire-cap', ${oldMidnight}),
+          (${orgA}, 'native:s2', 'fire-backoff', ${oldMidnight})`;
+      yield* sql`INSERT INTO avalon_trigger_inbox (fire_id, org_id, payload_json, received_at, retry_at)
+        VALUES ('fire-cap', ${orgA}, '{}', ${now}, ${oldMidnight}),
+          ('fire-backoff', ${orgA}, '{}', ${now}, ${oldMidnight + 60_000})`;
+
+      yield* routines.setTimeZone(orgA, "Asia/Dubai");
+
+      const [ev] = yield* sql<{ notBefore: number | null; deferred: number }>`
+        SELECT not_before AS "notBefore", budget_deferred AS deferred
+        FROM avalon_events WHERE event_id = 'ev-budget'`;
+      assert.deepStrictEqual(ev, { notBefore: null, deferred: 0 });
+      const inbox = yield* sql<{ fireId: string; retryAt: number | null }>`
+        SELECT fire_id AS "fireId", retry_at AS "retryAt" FROM avalon_trigger_inbox
+        WHERE org_id = ${orgA} ORDER BY fire_id`;
+      assert.deepStrictEqual(inbox, [
+        { fireId: "fire-backoff", retryAt: oldMidnight + 60_000 },
+        { fireId: "fire-cap", retryAt: null },
+      ]);
+      // Wait anchor stays intact for scheduledGate to re-evaluate on next drain.
+      const [ctrl] = yield* sql<{ fire: string | null; until: number | null }>`
+        SELECT waiting_fire AS fire, waiting_until AS until FROM avalon_scheduled_control
+        WHERE org_id = ${orgA} AND id = 'native:s1'`;
+      assert.deepStrictEqual(ctrl, { fire: "fire-cap", until: oldMidnight });
+    }).pipe(Effect.provide(fixture())),
+);
