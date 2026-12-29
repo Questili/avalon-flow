@@ -53,7 +53,7 @@ import { deferralWidgetId, makeDeferralCards } from "../triggers/deferrals.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
 // As the host builds it: a group's Stop and a closing group reach running turns through AvalonStop.
-const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
+const host = Layer.mergeAll(Groups.layer, Service.layer).pipe(
   Layer.provideMerge(AvalonStop.layer),
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(
@@ -70,9 +70,12 @@ const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
   Layer.provideMerge(Presence.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
-  Layer.provideMerge(Layer.provideMerge(AvalonPersistence.layer, makeMigratedSqliteLayer())),
+  Layer.provideMerge(AvalonPersistence.layer),
   Layer.provideMerge(environment),
 );
+
+const layer = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+const onDisk = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })));
 
 const threadOf = (agentId: AvalonAgentId) => ThreadId.make(`${agentId}-thread`);
 
@@ -1065,7 +1068,7 @@ it.effect(
       VALUES (${`${STORED_ID.attachmentDash}plan`}, ${orgId}, ${chatId}, ${plan.messageId})`;
       assert.isTrue(yield* chats.attachmentReadable([priya], `${STORED_ID.attachmentDash}plan`));
       assert.isFalse(yield* chats.attachmentReadable([sam], `${STORED_ID.attachmentDash}plan`));
-      // A generated doc's file is on no message: only the owner whose agent's job made it reads it.
+      // A generated doc's file is on no message: it follows the doc's readers.
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
           recipe_commit, inputs_sha256, sensitive, doc_origin, worktree_path, branch, audience,
@@ -1074,9 +1077,9 @@ it.effect(
           'owner_only', 0)`;
       yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, title, kind,
           summary, operations_json, actor_kind, actor_id, via, origin_key, created_at,
-          file_attachment_id, worker_id)
+          file_attachment_id, worker_id, audience)
         VALUES (${orgId}, 'doc-record', 1, 'file', 'Report', 'created', 'Made', '[]', 'agent',
-          ${tech}, 'worker', ${`${STORED_ID.docJob}wk-doc:report.pdf`}, 0, ${`${STORED_ID.attachmentDash}docfile`}, 'wk-doc')`;
+          ${tech}, 'worker', ${`${STORED_ID.docJob}wk-doc:report.pdf`}, 0, ${`${STORED_ID.attachmentDash}docfile`}, 'wk-doc', 'owner_only')`;
       for (const [id, person] of [
         [`${STORED_ID.attachmentDash}mail-company`, null],
         [`${STORED_ID.attachmentDash}mail-personal`, priya.personId],
@@ -1102,6 +1105,15 @@ it.effect(
         assert.isFalse(
           yield* chats.attachmentReadable([who], `${STORED_ID.attachmentDash}docfile`),
         );
+      const pdf = `${STORED_ID.attachmentDash}docfile`;
+      yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+      assert.isTrue(yield* chats.attachmentReadable([sam], pdf));
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${sam.personId}`;
+      assert.isFalse(yield* chats.attachmentReadable([sam], pdf));
+      yield* sql`UPDATE avalon_docs SET team_shared = 1 WHERE record_id = 'doc-record'`;
+      for (const who of [priya, sam]) assert.isTrue(yield* chats.attachmentReadable([who], pdf));
+      yield* sql`UPDATE avalon_docs SET team_shared = 0 WHERE record_id = 'doc-record'`;
+      assert.isFalse(yield* chats.attachmentReadable([priya], pdf));
       assert.isTrue(
         yield* chats.attachmentReadable([owner], `${STORED_ID.attachmentDash}mail-company`),
       );
@@ -1223,7 +1235,7 @@ it.effect(
         assert.isFalse(yield* chats.attachmentReadable([who], `${STORED_ID.attachmentDash}plan`));
       }
       assert.isEmpty((yield* events).filter((row) => row.state === "queued"));
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(onDisk)),
 );
 
 it.effect("changing a reaction on an agent's question replaces the emoji and wakes nobody", () =>

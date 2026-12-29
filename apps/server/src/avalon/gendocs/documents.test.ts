@@ -162,7 +162,7 @@ const gate = Layer.unwrap(
     }),
   ),
 );
-const sqlite = makeMigratedSqliteLayer();
+const sqlite = makeMigratedSqliteLayer({ storage: "file" });
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ChatRepository.layer),
@@ -392,6 +392,39 @@ const writeQuote = (n: number, sensitive = 0, own: Parameters<typeof editQuote>[
   });
 
 describe("recipe documents", () => {
+  it.effect("a co-owner asking in their own chat is credited on both kinds of file", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`UPDATE avalon_chats SET direct_key = 'meera:lead' WHERE chat_id = 'lead-chat'`;
+      yield* sql`UPDATE avalon_chat_members SET person_id = 'meera' WHERE member_id = 'lead-chat-owner'`;
+      yield* sql`UPDATE avalon_messages SET author_person_id = 'meera' WHERE message_id = 'msg-3'`;
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$.provenance.personId', 'meera') WHERE event_id = 'event-3'`;
+      const request = { title: "Plan", sourceEventId: "event-3" };
+      yield* LeadDocuments.make(scope, {
+        ...request,
+        recipe: "report",
+        inputs: { body: "Plan.", title: "Plan" },
+      });
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-agent-file-" });
+      const file = `${dir}/Plan.pdf`;
+      yield* fs.writeFileString(file, "%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n");
+      yield* AgentFiles.fileDocument(scope, { ...request, file });
+      assert.deepStrictEqual(
+        yield* sql`SELECT j.asked_by_person_id AS job, d.asked_by_person_id AS doc
+        FROM avalon_doc_jobs j JOIN avalon_doc_versions v ON v.worker_id = j.worker_id
+        JOIN avalon_docs d ON d.record_id = v.record_id WHERE j.org_id = ${orgId} ORDER BY d.key`,
+        [
+          { job: "meera", doc: "meera" },
+          { job: "meera", doc: "meera" },
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("reuses document jobs across missing and undefined optional inputs", () =>
     Effect.gen(function* () {
       yield* seed;

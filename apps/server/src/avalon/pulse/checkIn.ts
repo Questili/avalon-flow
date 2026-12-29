@@ -322,12 +322,12 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
           },
         ]
       : yield* checkInAudience(orgId, chat.chatId, agent.owner);
-  const ownerOnlyChat =
-    input.forPerson === undefined && audience.length > 0 && audience.every((one) => one.owner);
+  const owners = audience.length > 0 && audience.every((one) => one.owner);
+  const ownerOnlyChat = input.forPerson === undefined && owners;
 
   // Connected company sources are owner-only: never posted into a teammate or mixed group chat.
   const given: OutsideRead = ownerOnlyChat ? input.outside : { lines: [], seen: [] };
-  const viewer: AvalonPulse.Viewer = ownerOnlyChat
+  const viewer: AvalonPulse.Viewer = owners
     ? { _tag: "owner" }
     : { _tag: "people", people: audience.map((one) => one.personId) };
 

@@ -46,12 +46,12 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 const isAvalonChatError = Schema.is(AvalonChatError);
 
 /**
- * Who the turn's events came from, by stored author: the owner only when every one is the owner's.
+ * Credit one person only when every event is their own, by stored author.
  * Being put on a task (`joined`) is nobody's ask: it counts for no one.
  */
 export const askedBy = Effect.fn("AvalonWorkTools.askedBy")(function* (lead: Lead) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ person: string | null; owner: string }>`
+  const rows = yield* sql<{ person: string | null }>`
     SELECT CASE
         WHEN json_extract(e.json, '$.origin.personId') IS NOT NULL THEN NULL
         -- What a coding agent's key sent or wrote is nobody's own ask.
@@ -61,17 +61,17 @@ export const askedBy = Effect.fn("AvalonWorkTools.askedBy")(function* (lead: Lea
         WHEN e.tag IN ('chat.reaction', 'record.changed')
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           THEN json_extract(e.json, '$.provenance.personId')
-        ELSE NULL END AS person, a.owner_person_id AS owner
-    FROM avalon_events e JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
+        ELSE NULL END AS person
+    FROM avalon_events e
     LEFT JOIN avalon_messages m ON m.org_id = e.org_id AND e.tag IN ('chat.message', 'widget.action')
       AND m.message_id = json_extract(e.json, '$.messageId')
       AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${lead.wakeupId}
       AND NOT (e.tag = 'record.changed' AND json_extract(e.json, '$.reason') IS 'joined')
     ORDER BY e.event_id`;
-  const owner = rows[0]?.owner;
-  return owner !== undefined && rows.every((row) => row.person === owner)
-    ? AvalonPersonId.make(owner)
+  const person = rows[0]?.person;
+  return person != null && rows.every((row) => row.person === person)
+    ? AvalonPersonId.make(person)
     : null;
 });
 

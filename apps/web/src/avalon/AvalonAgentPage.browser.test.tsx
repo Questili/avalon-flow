@@ -1,5 +1,6 @@
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
+  AuthAvalonChatScope,
   AuthProvidersManageScope,
   type AuthSessionState,
   EnvironmentId,
@@ -10,6 +11,7 @@ import {
   AvalonChatId,
   AvalonOrgId,
   type AvalonAgentPage,
+  type AvalonAgentDefaults,
   type AvalonLeadProfile,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -38,6 +40,9 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const denied = Atom.make(false);
   const empty = Atom.make(AsyncResult.success({ leads: [] }));
   const defaults = Atom.make(AsyncResult.success({ model: null }));
+  const inherited = Atom.make(
+    AsyncResult.success({ model: { instanceId: "invented", model: "invented-model" } }),
+  );
   const agentPage = Atom.make(() => AsyncResult.success(host.page)).pipe(Atom.keepAlive);
   const leads = Atom.make(() =>
     AsyncResult.success({ leads: [(host.page as AvalonAgentPage).profile] }),
@@ -48,8 +53,9 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       ...real.avalonClient,
       agentPage: () => agentPage,
       leads: ({ environmentId }: { environmentId: string }) =>
-        environmentId === "empty" ? empty : leads,
-      agentDefaults: () => defaults,
+        environmentId === "empty" || environmentId === "manager" ? empty : leads,
+      agentDefaults: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "empty" ? defaults : inherited,
       memorySetVisibility: {
         ...real.avalonClient.memorySetVisibility,
         permissionAtom: () => allowed,
@@ -91,6 +97,7 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { environmentSession } from "../state/session";
 import { serverEnvironment } from "../state/server";
+import { avalonClient } from "./avalonClient";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonAgentDetails } from "./AvalonAgentPage";
@@ -379,6 +386,61 @@ it("tells the owner to sign in when adding a later agent and every provider is s
       .element(page.getByRole("button", { name: "Sign in to an AI account" }))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
+  } finally {
+    appAtomRegistry.set(avalonLeadFormAtom, null);
+  }
+});
+
+it("a chat-only manager with no visible agents waits for and uses the company default", async () => {
+  setup(null);
+  const environmentId = EnvironmentId.make("manager");
+  appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(environmentId)).setInitialValue(
+    AsyncResult.success<AuthSessionState>({
+      authenticated: true,
+      scopes: [AuthAvalonChatScope],
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "test-session",
+      },
+    }),
+  );
+  appAtomRegistry
+    .ensureNode(serverEnvironment.providersValueAtom(environmentId))
+    .setInitialValue([]);
+  const defaults = appAtomRegistry.ensureNode(
+    avalonClient.agentDefaults({ environmentId, input: { orgId: target.orgId } }),
+  );
+  defaults.setInitialValue(AsyncResult.initial());
+  appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId: target.orgId, lead: null });
+  try {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <LeadRoute />
+      </AppAtomRegistryProvider>,
+      { router: "/avalon" },
+    );
+    await userEvent.type(page.getByRole("textbox", { name: "Name", exact: true }), "Dispatch");
+    await userEvent.type(
+      page.getByRole("textbox", { name: "What it's responsible for" }),
+      "Track orders.",
+    );
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    await expect.element(page.getByText(/No AI account is signed in/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
+    await act(() =>
+      defaults.setInitialValue(
+        AsyncResult.success<AvalonAgentDefaults>({
+          orgId: target.orgId,
+          chosen: false,
+          model: { instanceId: ProviderInstanceId.make("invented"), model: "invented-model" },
+        }),
+      ),
+    );
+    await expect.element(page.getByText("invented-model")).toBeVisible();
+    await expect.element(page.getByText(/No AI account is signed in/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Create agent" })).toBeEnabled();
   } finally {
     appAtomRegistry.set(avalonLeadFormAtom, null);
   }

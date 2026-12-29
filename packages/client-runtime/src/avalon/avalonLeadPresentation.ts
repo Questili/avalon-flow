@@ -1,6 +1,7 @@
 import { avalonNow } from "./avalonNow.ts";
 import { msg } from "gt-i18n";
 import type {
+  SessionGrantInput,
   AvalonAgentId,
   AvalonChatSummary,
   AvalonLeadProfile,
@@ -16,6 +17,7 @@ import {
   avalonAgentDriverAllowed,
   avalonCantDo,
   avalonProviderFacts,
+  sessionIsChatOnly,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 
@@ -307,6 +309,16 @@ export function avalonLeadAccounts(
       signedIn.add(provider.instanceId);
   }
   return { signedIn, checking };
+}
+
+/** Chat-only managers get no provider catalogue. Only the host knows whether the company has a default. */
+export function avalonLeadInheritedModel(
+  session: SessionGrantInput | null,
+  hostDefault: ModelSelection | null | undefined,
+) {
+  return hostDefault && session?.authenticated && sessionIsChatOnly(session)
+    ? avalonLeadModelName(hostDefault.model, null)
+    : null;
 }
 
 /** A pick or company default can belong to an account that signed out while the form was open. */

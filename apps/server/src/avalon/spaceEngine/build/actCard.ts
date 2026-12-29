@@ -902,15 +902,15 @@ const offered = (why: string, then = "Ask again if you still want this.") =>
   ({ ok: false, why, text: `${why}, so nothing was done. ${then}` }) as const;
 
 /**
- * Whether the card still says what a tap would do. It is for the person it was made for, or an
- * owner; anyone else is refused before a word about the record, and the card stays open.
+ * Whether the card still says what a tap would do. Defaults like “me” resolve as the tapper,
+ * so even an owner cannot confirm a card drawn for someone else.
  */
 export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   tap: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId; readonly owner: boolean },
   plan: SpaceActPlan,
 ) {
   const { orgId } = tap;
-  if (!tap.owner && !plan.draw.people.includes(tap.personId))
+  if (!plan.draw.people.includes(tap.personId))
     return yield* notAllowed("This card was made for someone else. Ask me yourself.");
   const store = yield* resolveSpaceStore;
   const who = yield* store.who(orgId, { id: tap.personId, owner: tap.owner });

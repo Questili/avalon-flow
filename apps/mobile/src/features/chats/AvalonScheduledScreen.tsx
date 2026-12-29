@@ -463,7 +463,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
     );
   } else {
     // A check-in keeps its own editor and Run now; any other item uses Scheduled's, as on the web.
-    const draft = checkInId === null ? avalonScheduledDraft(detail.item, detail.words) : null;
+    const draft = checkIn === null ? avalonScheduledDraft(detail.item, detail.words) : null;
     content = (
       <AvalonScheduledItemView
         detail={detail}
@@ -523,7 +523,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
                     null,
                   ),
               }
-            : checkInId === null && detail.item.can.runNow
+            : checkIn === null && detail.item.can.runNow
               ? {
                   label: m(AVALON_SCHEDULED.runNow),
                   pending: detail.item.runState !== undefined,

@@ -66,7 +66,7 @@ import { makeMemoryStore } from "../service/memoryStore.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
-import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
+import { CATALOGUE, drawsHold, runTap } from "../../widgets/actionCatalogue.ts";
 import type { ImportPlan, SpaceActPlan } from "../../widgets/cardPlans.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { outsideRead } from "../../lead/OutsideContent.ts";
@@ -277,7 +277,6 @@ const getThreadShell: ThreadManagementService["Service"]["getThreadShell"] = (id
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(
     Layer.succeed(ThreadManagementService, {
       getThreadShell,
@@ -298,10 +297,12 @@ const toolkit = Toolkit.make(
   Tools.spaceDoTool,
   Tools.spaceImportTool,
 );
-const layer = Layer.mergeAll(
+const host = Layer.mergeAll(
   AvalonToolGate.layer,
   registerLeadToolkit(toolkit, McpToolAccess.toLayer(toolkit, Tools.spaceEngineHandlers)),
 ).pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer), Layer.provideMerge(base));
+const layer = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+const onDisk = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })));
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -2554,8 +2555,6 @@ screens:
       }).pipe(withMulti);
       assert.include(sent.prepared.detail, "Total: $400");
 
-      // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
-      // owner (wider sight: sees `margin` and `stage`) taps it cleanly with zero false stale diff.
       const rheaMultiWho = yield* multiStore.who(orgId, { id: rhea, owner: true });
       const draftQ = yield* multiStore.act(orgId, rheaMultiWho, {
         requestId: "seed-q2",
@@ -2575,12 +2574,10 @@ screens:
         askerId: zoya,
         commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
       }).pipe(withMulti);
-      const ownerTapsZoyaCard = yield* tapped(rhea, zoyaCard, multiBuild);
-      assert.strictEqual(
-        ownerTapsZoyaCard.title,
-        "Updated quote “EU Launch”",
-        ownerTapsZoyaCard.text,
-      );
+      const denied = yield* tapped(rhea, zoyaCard, multiBuild).pipe(Effect.flip);
+      assert.propertyVal(denied, "reason", "not_allowed");
+      const ownEdit = yield* tapped(zoya, zoyaCard, multiBuild);
+      assert.strictEqual(ownEdit.title, "Updated quote “EU Launch”", ownEdit.text);
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
       // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
@@ -2637,7 +2634,7 @@ screens:
       assert.strictEqual((yield* findAmount("quotes", { margin: "KWD 12.345" })).json.count, 1);
       assert.strictEqual((yield* findAmount("quotes", { margin: "USD 123.45" })).json.count, 0);
       assert.strictEqual((yield* findAmount("quote_lines", { price: "KWD 12.500" })).json.count, 1);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(onDisk)),
 );
 
 const JOBS = `space: jobs
@@ -2905,7 +2902,9 @@ it.effect(
 it.effect("a tap on a move is called off when a part or a linked record changed underneath", () =>
   Effect.gen(function* () {
     yield* seed;
-    const { on, write, client, job, step, send } = yield* jobs;
+    const kept = yield* spaceStore();
+    yield* kept.publish(orgId, { sources: [jobsSource], over: 0, checkId: "check", by: rhea });
+    const { on, write, client, job, step, send } = yield* jobsOn(kept);
     const offer = Effect.gen(function* () {
       const asked = yield* callOn(on, "space_do", send);
       assert.isTrue(asked.json.waiting, asked.text);
@@ -2938,8 +2937,14 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     const gone = yield* tapAct(on, zoya, card.widgetId, card.plan).pipe(Effect.flip);
     assert.propertyVal(gone, "reason", "not_allowed");
     yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
-    const other = yield* tapAct(on, zoya, card.widgetId, card.plan);
-    assert.include(other.text, "no longer an owner");
+    const other = yield* tapAct(on, zoya, card.widgetId, card.plan).pipe(Effect.flip);
+    assert.propertyVal(other, "reason", "not_allowed");
+    assert.strictEqual(
+      yield* drawsHold(orgId, [card.plan.draw]),
+      "someone it was offered for is no longer an owner",
+    );
+    const demoted = yield* tapAct(on, rhea, card.widgetId, card.plan);
+    assert.strictEqual(demoted.title, "Nothing was done");
     yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${rhea}`;
     const last = yield* offer;
     const done = yield* tapAct(on, rhea, last.widgetId, last.plan);
@@ -2955,7 +2960,7 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     });
     assert.include(shared.text, "Others read this chat");
     assert.lengthOf(posted, cards);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(onDisk)),
 );
 
 it.effect("shared adds cannot take over another record or copy from a private default link", () =>
@@ -4681,6 +4686,10 @@ it.effect(
       yield* kept.setRoles(orgId, { space: "rentals", person: zoya, roles: ["desk"], by: rhea });
       const sql = yield* SqlClient.SqlClient;
       yield* callOn(on, "space_import", { ...list, note: "For Rhea" });
+      yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
+      assert.propertyVal(yield* Effect.flip(tapOn(zoya)), "reason", "not_allowed");
+      assert.strictEqual(yield* count, 0);
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${zoya}`;
       const hers = yield* Effect.exit(tapOn(zoya));
       assert.isTrue(Exit.isFailure(hers));
       yield* askedBy(zoya);
@@ -4705,7 +4714,7 @@ it.effect(
       assert.strictEqual(yield* count, 3 + 3 + 2 + 3);
       const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_events`;
       assert.deepStrictEqual(after, open);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(onDisk)),
 );
 
 const SHOP = {

@@ -2419,6 +2419,72 @@ it.effect("a client's days to pay follow terms that say them, and never days som
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("Bank bookkeepers see balances on the account and both pages, not the alerts", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const made = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "accounts",
+        as: "main",
+        with: { name: "Current", opened_on: "2026-12-01" },
+      },
+      {
+        do: "add",
+        kind: "bank_alerts",
+        as: "mail",
+        with: {
+          account: "$main",
+          at: "2026-12-21T10:00",
+          balance: { currency: "INR", minor: 23750000 },
+        },
+      },
+    ]);
+    const account = idOf(made, "main");
+    const alert = idOf(made, "mail");
+    yield* store.setRoles(orgId, {
+      space: "bank",
+      person: "nita",
+      roles: ["bookkeeper"],
+      by: "rhea",
+    });
+    const figures = (who: string, space: string) =>
+      Effect.map(page(who, space), (view) =>
+        view.blocks.flatMap((block) =>
+          block._tag === "figures"
+            ? block.items.filter(
+                (item) => item.label === "In the bank" || item.label === "On cards",
+              )
+            : [],
+        ),
+      );
+    for (const space of ["bank", "overview"]) {
+      const totals = yield* figures("rhea", space);
+      assert.isNotEmpty(totals);
+      assert.deepEqual(yield* figures("nita", space), totals);
+    }
+    const cells = (who: string) =>
+      Effect.map(
+        page(who, "bank", account),
+        (view) => view.blocks.find((block) => block._tag === "record")?.row.cells,
+      );
+    const owner = yield* cells("rhea");
+    const bookkeeper = yield* cells("nita");
+    for (const field of ["balance", "as_of", "stale"]) {
+      assert.isDefined(owner?.[field]);
+      assert.deepEqual(bookkeeper?.[field], owner?.[field]);
+    }
+    assert.notInclude(JSON.stringify(yield* page("nita", "bank")), alert);
+    const viewer = yield* store.who(orgId, { id: "nita", owner: false });
+    assert.isUndefined(yield* store.record(orgId, viewer, alert));
+    yield* store.setRoles(orgId, { space: "bank", person: "nita", roles: [], by: "rhea" });
+    assert.isUndefined(
+      yield* store.record(orgId, yield* store.who(orgId, { id: "nita", owner: false }), account),
+    );
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it.effect("something said to be paid is saved with its payment, or not at all", () =>
   Effect.gen(function* () {
     yield* seed;
