@@ -388,7 +388,7 @@ function AvalonTeammateDetails(props: {
           )}
         </View>
       </View>
-      {shown === null ? null : <ErrorBanner message={shown} />}
+      {shown === null ? null : <ErrorBanner message={m(shown)} />}
       {page.canDo && currentRole ? (
         <ListSection
           title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}

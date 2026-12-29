@@ -197,12 +197,17 @@ describe("a GitHub username", () => {
       });
   });
 
-  it("says a refusal is someone else's username and anything unanswered is a failed save", () => {
+  it("distinguishes a username clash from losing permission to change it", () => {
     const refused = new AvalonChatError({
       reason: "not_allowed",
-      message: "That GitHub login is already linked to someone.",
+      message: "That GitHub username is already linked to someone.",
     });
-    expect(avalonGithubLoginFailure(refused)).toBe(AVALON_GITHUB_LOGIN.taken);
+    expect(avalonGithubLoginFailure(refused)).toBe(refused.message);
+    const denied = new AvalonChatError({
+      reason: "not_allowed",
+      message: "Only an owner can do that.",
+    });
+    expect(avalonGithubLoginFailure(denied)).toBe(denied.message);
     expect(avalonGithubLoginFailure(new Error("socket closed"))).toBe(
       `${AVALON_GITHUB_LOGIN.failed} Check your connection to the server and try again.`,
     );

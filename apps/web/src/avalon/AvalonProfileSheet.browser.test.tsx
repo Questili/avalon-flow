@@ -198,7 +198,7 @@ vi.mock("../state/use-atom-command", async () => {
             Cause.fail(
               new AvalonChatError({
                 reason: "not_allowed",
-                message: "That GitHub login is already linked to someone.",
+                message: "That GitHub username is already linked to someone.",
               }),
             ),
           );
@@ -401,7 +401,7 @@ describe("a GitHub username on a profile", () => {
     await userEvent.type(field(), "zoya-ambermill");
     await save().click();
     await expect
-      .element(page.getByText("That GitHub username is already on file for someone else."))
+      .element(page.getByText("That GitHub username is already linked to someone."))
       .toBeVisible();
     await expect.element(field()).toBeVisible();
   });
@@ -421,6 +421,15 @@ describe("a GitHub username on a profile", () => {
     await save().click();
     await expect.element(field()).not.toBeInTheDocument();
     expect(state.saved).toEqual([{ personId: zoya, githubLogin: "zoya-ambermill" }]);
+  });
+
+  it("profile editing alone does not offer changing or removing a teammate's GitHub username", async () => {
+    setup({ zoya: "zoya-ambermill" }, "saved", false, false);
+    await using _theirs = await opened("/avalon", zoya);
+    await expect.element(page.getByText("zoya-ambermill")).toBeVisible();
+    expect(
+      page.getByRole("button", { name: "GitHub username: zoya-ambermill" }).query(),
+    ).toBeNull();
   });
 
   it("a member changes their own username", async () => {

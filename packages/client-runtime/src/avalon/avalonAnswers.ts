@@ -89,7 +89,10 @@ export interface AvalonFailureWords {
  */
 const MACHINE_WORDS =
   /_|::|\(\)|\.\w+:\d+:\d+|\b[a-z]{2,}[A-Z][a-z]|\b[A-Z][a-z]+(?:[A-Z][a-z]*){2,}|[A-Za-z](?:Error|Exception|Failure)\b|^\S*[a-z][A-Z]\S*$/;
-export const avalonPersonWords = (said: string) => said !== "" && !MACHINE_WORDS.test(said);
+const PLACEHOLDER =
+  /^(?:Chat operation not allowed|Invalid chat input|Invalid widget state|Unknown widget type|Unknown card action|Unknown option|Refused|Nope|No)\.$/;
+export const avalonPersonWords = (said: string) =>
+  said !== "" && !MACHINE_WORDS.test(said) && !PLACEHOLDER.test(said);
 
 export function avalonFailure(
   cause: unknown,
@@ -101,7 +104,9 @@ export function avalonFailure(
   if (isAuthorizationError(error))
     return {
       kind: "refused",
-      text: words.device ?? resolve(msg("This device isn't allowed to do that.")),
+      text: error.appTooOld
+        ? resolve(msg("Update this app"))
+        : (words.device ?? resolve(msg("This device isn't allowed to do that."))),
       retry: false,
     };
   if (!isChatError(error))
@@ -157,7 +162,11 @@ export function avalonFailure(
     default:
       return {
         kind: "invalid",
-        text: own ?? resolve(msg`${{ what }} Check the details.`),
+        text:
+          own ??
+          resolve(
+            PLACEHOLDER.test(said) ? AVALON_REFUSED_PLAIN : msg`${{ what }} Check the details.`,
+          ),
         retry: false,
       };
   }

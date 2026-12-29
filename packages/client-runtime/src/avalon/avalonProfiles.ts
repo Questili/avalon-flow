@@ -97,7 +97,6 @@ export const AVALON_GITHUB_LOGIN = {
   saving: "Saving…",
   invalid:
     "That isn't a GitHub username. It is 1 to 39 letters, digits and single hyphens, and doesn't start or end with a hyphen.",
-  taken: "That GitHub username is already on file for someone else.",
   failed: "Couldn't save the GitHub username.",
 } as const;
 
@@ -117,9 +116,8 @@ export function avalonGithubLoginInput(
     : { ok: false, problem: AVALON_GITHUB_LOGIN.invalid };
 }
 
-/** Where the row shows, the host refuses a username only when someone else has it, never saying whose. */
 export const avalonGithubLoginFailure = (cause: unknown) =>
-  avalonFailure(cause, AVALON_GITHUB_LOGIN.failed, { refused: AVALON_GITHUB_LOGIN.taken }).text;
+  avalonFailure(cause, AVALON_GITHUB_LOGIN.failed).text;
 
 export const AVALON_TEAM_AGENT_COPY = {
   label: "Team agent",

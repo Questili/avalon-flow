@@ -766,9 +766,17 @@ describe("createAvalonTeamActions", () => {
       (await gone.actions.makeLink({ displayName: "Anouk", personId: null, replaces })).ok,
     ).toBe(true);
     const offline = harness({ revoke: () => refused("unavailable") });
-    expect(
-      (await offline.actions.makeLink({ displayName: "Anouk", personId: null, replaces })).ok,
-    ).toBe(false);
+    const input = { displayName: "Anouk", personId: null, replaces };
+    expect(await offline.actions.makeLink(input)).toEqual({
+      ok: false,
+      problem: offline.edits().problem,
+    });
+    const denied = harness({ revoke: () => refused("not_allowed") });
+    expect(await denied.actions.makeLink(input)).toEqual({
+      ok: false,
+      problem: "You can't cancel this invite.",
+    });
+    expect(denied.edits().problem).toBe("You can't cancel this invite.");
     expect(offline.calls).not.toContain("create:Anouk:new");
     // The row comes back: the old link still works.
     expect(states(offline.edits())).toContainEqual(["Anouk", "invited", "i-new"]);
@@ -847,7 +855,7 @@ describe("createAvalonTeamActions", () => {
     expect(states(no.edits())).toContainEqual(["Mira", "no_access", null]);
     expect(await pending).toBe(false);
     expect(states(no.edits())).toContainEqual(["Mira", "joined", null]);
-    expect(no.edits().problem).toBe("Only an owner can remove their access.");
+    expect(no.edits().problem).toBe("host words");
 
     const yes = harness({});
     expect(await yes.actions.removeAccess(tomas)).toBe(true);

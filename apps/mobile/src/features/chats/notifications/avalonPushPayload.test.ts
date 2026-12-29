@@ -483,7 +483,7 @@ describe("avalonRefusedActionAlert", () => {
       new AvalonChatError({ reason: "not_allowed", message: "No." }),
       {
         title: "That wasn't done",
-        message: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+        message: "You can't do that here.",
       },
     ],
     [

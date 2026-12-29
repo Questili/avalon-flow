@@ -2011,7 +2011,7 @@ export const make = Effect.gen(function* () {
             if (clashes.length)
               return yield* new AvalonChatError({
                 reason: "not_allowed",
-                message: "That GitHub login is already linked to someone.",
+                message: "That GitHub username is already linked to someone.",
               });
           }
           const pending = !isOwner && githubLogin !== null && githubLogin !== current.githubLogin;

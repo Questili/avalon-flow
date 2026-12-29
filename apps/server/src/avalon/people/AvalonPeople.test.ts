@@ -1757,7 +1757,7 @@ it.effect("GitHub routing logins are unique per org ignoring case", () =>
           githubLogin: "ownerlogin",
         })
         .pipe(Effect.flip),
-      { reason: "not_allowed", message: "That GitHub login is already linked to someone." },
+      { reason: "not_allowed", message: "That GitHub username is already linked to someone." },
     );
     yield* service.setGithubLogin(ownerSession, {
       orgId,

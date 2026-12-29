@@ -261,13 +261,14 @@ const NOTICE_CLASSES: Record<AvalonCardNotice["kind"], string> = {
 
 function CardNotice(props: { readonly notice: AvalonCardNotice | null | undefined }) {
   const { notice } = props;
+  const m = useMessages();
   if (notice == null) return null;
   return (
     <p
       role={notice.kind === "sent" ? "status" : "alert"}
       className={cn("text-xs font-medium", NOTICE_CLASSES[notice.kind])}
     >
-      {notice.text}
+      {m(notice.text)}
     </p>
   );
 }

@@ -231,6 +231,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const { list } = team;
   const gt = useGT();
   const m = useMessages();
+  const problem = edits.problem === null ? null : m(edits.problem);
   const rows = list === null ? null : avalonTeamView(list, edits, team.ownerPersonId, m);
   const addressed = avalonTeammateAddressed(subpage.open);
   const named = avalonTeammateAt(rows ?? [], addressed.key);
@@ -303,7 +304,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
           orgId={orgId}
           actions={actions}
           viewer={team.viewer}
-          problem={edits.problem}
+          problem={problem}
           onMade={(invite) => {
             // A first invite's page goes with the link it replaces.
             if (open.personId === null) subpage.leave();
@@ -347,7 +348,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
                 </div>
               ),
             })}
-        problem={edits.problem}
+        problem={problem}
       >
         {rows === null ? (
           team.failed ? (
@@ -481,7 +482,7 @@ function AvalonTeammatePage(props: {
     });
     setBusy(false);
     if (made.ok) props.onMade(made.invite);
-    else setProblem(made.problem);
+    else setProblem(m(made.problem));
   };
   const { cancel } = offered;
   const link =

@@ -873,18 +873,16 @@ export function avalonTeammatePage(
 
 const isChatError = Schema.is(AvalonChatError);
 
-/** Why a team change didn't happen, in the owner's words. `doing` reads "make this link". */
-function avalonTeamProblem(error: unknown, doing: string): string {
+/** Why a team change didn't happen: the host says who may make it. */
+function avalonTeamProblem(error: unknown, doing: string, refused?: string): string {
   if (isChatError(error) && error.reason === "disabled")
     return "Avalon Flow is turned off on this server.";
   return avalonFailureText(error, `Couldn't ${doing}.`, {
-    refused: `Only an owner can ${doing}.`,
+    ...(refused === undefined ? {} : { refused }),
     gone: "That person or link is no longer here.",
     device: `This device isn't allowed to ${doing}.`,
   });
 }
-
-const isGone = (error: unknown) => isChatError(error) && error.reason === "not_found";
 
 type Sent<A> = Promise<AtomCommandResult<A, unknown>>;
 
@@ -918,24 +916,32 @@ export function createAvalonTeamActions(options: {
     next.delete(value);
     return next;
   };
-  const cancelInvite = async (inviteId: AvalonInviteId): Promise<boolean> => {
+  const cancelInvite = async (inviteId: AvalonInviteId) => {
     update((edits) => ({
       ...edits,
       problem: null,
       cancelled: new Set(edits.cancelled).add(inviteId),
     }));
     const result = await options.revokeInvite({ orgId, inviteId });
-    const failure = AsyncResult.isSuccess(result) ? null : squashAtomCommandFailure(result);
-    // Already opened or run out: the list says which once it is read again.
-    const done = failure === null || isGone(failure);
-    if (!done)
+    let problem: string | null = null;
+    if (result._tag === "Failure") {
+      const failure = squashAtomCommandFailure(result);
+      // Already opened or run out: the list says which once it is read again.
+      if (!isChatError(failure) || failure.reason !== "not_found")
+        problem = avalonTeamProblem(
+          failure,
+          "cancel this invite",
+          msg("You can't cancel this invite."),
+        );
+    }
+    if (problem !== null)
       update((edits) => ({
         ...edits,
         cancelled: without(edits.cancelled, inviteId),
-        problem: avalonTeamProblem(failure, "cancel this invite"),
+        problem,
       }));
     void options.refresh();
-    return done;
+    return problem;
   };
   return {
     cancelInvite,
@@ -955,8 +961,10 @@ export function createAvalonTeamActions(options: {
       | { readonly ok: true; readonly invite: AvalonMadeInvite }
       | { readonly ok: false; readonly problem: string; readonly bringBack?: true }
     > => {
-      if (input.replaces !== null && !(await cancelInvite(input.replaces)))
-        return { ok: false, problem: avalonTeamProblem(null, "make this link") };
+      if (input.replaces !== null) {
+        const problem = await cancelInvite(input.replaces);
+        if (problem !== null) return { ok: false, problem };
+      }
       const result = await options.createInvite({
         orgId,
         displayName: input.displayName,

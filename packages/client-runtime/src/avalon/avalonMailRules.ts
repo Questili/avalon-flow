@@ -1,8 +1,6 @@
 import {
-  EnvironmentAuthorizationError,
   formatAvalonWhen,
   AVALON_MAIL_RULE_CARD_ACTIONS,
-  AvalonChatError,
   AvalonMailRuleCardState,
   avalonMailGapText,
   AVALON_MAIL_RULE_CLASS_NAMES,
@@ -22,14 +20,14 @@ import {
   type AvalonWidget,
   type AvalonWidgetsActInput,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { AvalonPermission } from "./avalonAccess.ts";
-import { AVALON_CHECK_CONNECTION, avalonFailureText } from "./avalonAnswers.ts";
+import { AVALON_CHECK_CONNECTION, avalonFailure } from "./avalonAnswers.ts";
+import { avalonChoiceFailureNotice } from "./avalonChoicePresentation.ts";
 import { avalonListSend } from "./avalonLists.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { createAvalonCardActions, type AvalonCardStatus } from "./avalonDeferralPresentation.ts";
@@ -681,9 +679,6 @@ export type AvalonMailRulesBlock =
       readonly limitsOn: boolean;
     };
 
-const isChatError = Schema.is(AvalonChatError);
-const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
-
 /** The Rules block from its permission and its list read. */
 export function avalonMailRulesRead(
   permission: AvalonPermission,
@@ -698,10 +693,8 @@ export function avalonMailRulesRead(
       ? { _tag: "empty" }
       : { _tag: "ready", rules: result.value.rules, limitsOn: avalonLimitsOn(result.value) };
   if (avalonHostLacksCall(result.cause)) return { _tag: "absent" };
-  const error = Cause.squash(result.cause);
-  if (isAuthorizationError(error) || (isChatError(error) && error.reason === "not_allowed"))
-    return { _tag: "absent" };
-  return { _tag: "failed", text: avalonFailureText(result.cause, AVALON_MAIL_RULES.loadFailed) };
+  const failure = avalonFailure(result, AVALON_MAIL_RULES.loadFailed);
+  return failure.kind === "refused" ? { _tag: "absent" } : { _tag: "failed", text: failure.text };
 }
 
 /** Shown with rules to list, or to a mailbox holder who could make one: never just an empty list. */
@@ -1129,10 +1122,7 @@ export function createAvalonMailRuleCardActions(options: {
       actionId,
       clientActionId,
     }),
-    failureNotice: (cause) => ({
-      kind: cause.reason === "widget_changed" ? "stale" : "error",
-      text: cause.message,
-    }),
+    failureNotice: avalonChoiceFailureNotice,
   });
   return async (
     card: Pick<AvalonMailRuleCardView, "widgetId" | "revision">,

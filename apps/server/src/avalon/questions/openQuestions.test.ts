@@ -5200,6 +5200,25 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       assert.include(told.note, "These wait for Rhea Rao, not for Meera Shah");
       assert.include(told.items, "Mail ready to send: Send this reminder to Orbit Dental?");
       assert.lengthOf(told.items, 4);
+      // With another co-owner's among them, each says whose it is.
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('tara', ${orgId}, 'tara', 'Tara Bose', ${at}, 'co_owner')`;
+      yield* sql`UPDATE avalon_waiting SET person_id = 'tara', chat_id = ${yield* chiefChat("tara")}
+        WHERE waiting_id = 'wait-approval'`;
+      const both = (yield* callAs("chief", "pulse_read", {})).value.waitsFor as typeof told;
+      assert.sameMembers(both.person.split(" and "), ["Rhea Rao", "Tara Bose"]);
+      assert.lengthOf(both.items, 4);
+      assert.include(
+        both.items,
+        "Rhea Rao: Mail ready to send: Send this reminder to Orbit Dental?",
+      );
+      assert.lengthOf(
+        both.items.filter((item) => item.startsWith("Tara Bose: Approval")),
+        1,
+      );
+      yield* sql`UPDATE avalon_waiting SET person_id = ${owner.personId}, chat_id = ${chatOf("chief")}
+        WHERE waiting_id = 'wait-approval'`;
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'tara'`;
       // Nobody else's read carries it: not Rhea's own, not a teammate's.
       yield* wakeOn("chief", "rhea", chatOf("chief"), "What needs a yes?");
       assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");

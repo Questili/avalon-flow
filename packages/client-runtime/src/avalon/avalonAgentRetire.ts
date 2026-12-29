@@ -110,33 +110,22 @@ const reasonOf = (error: unknown) =>
 
 /** Why retiring was refused, in the owner's terms. The host's own message never reaches the screen. */
 export function avalonRetireProblem(error: unknown, name: string): string {
-  switch (reasonOf(error)) {
-    // The host refuses a retire as `invalid_state` only to keep the owner one active agent.
-    case "invalid_state":
-      return avalonRetireOnlyAgentLine(name);
-    case "not_allowed":
-      return "Only the person who set up this agent can retire it.";
-    case "not_found":
-      return "This agent is no longer here.";
-    default:
-      return avalonFailureText(error, `Couldn't retire ${name}.`, {
-        busy: "Agents aren't running right now.",
-      });
-  }
+  if (reasonOf(error) === "invalid_state") return avalonRetireOnlyAgentLine(name);
+  return avalonFailureText(error, `Couldn't retire ${name}.`, {
+    refused: "Only the person who set up this agent can retire it.",
+    gone: "This agent is no longer here.",
+    busy: "Agents aren't running right now.",
+  });
 }
 
 /** Why restoring was refused, in the owner's terms. */
 export function avalonRestoreProblem(error: unknown, name: string): string {
-  switch (reasonOf(error)) {
-    case "conflict":
-      return "An active agent already uses this name. Rename one first.";
-    case "not_allowed":
-      return "Only the person who set up this agent can restore it.";
-    case "not_found":
-      return "This agent is no longer here.";
-    default:
-      return avalonFailureText(error, `Couldn't restore ${name}.`);
-  }
+  if (reasonOf(error) === "conflict")
+    return "An active agent already uses this name. Rename one first.";
+  return avalonFailureText(error, `Couldn't restore ${name}.`, {
+    refused: "Only the person who set up this agent can restore it.",
+    gone: "This agent is no longer here.",
+  });
 }
 
 /** A direct chat's agent when it is retired; null for a group or an agent still at work. */

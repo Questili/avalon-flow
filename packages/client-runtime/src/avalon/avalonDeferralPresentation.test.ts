@@ -3,6 +3,7 @@ import {
   AVALON_ASKER_ONLY_REFUSAL,
   AVALON_SETTER_LEFT_REFUSAL,
   AvalonChatError,
+  EnvironmentAuthorizationError,
   AvalonDeferralCard,
   avalonAgentPausedRefusal,
   AvalonPersonId,
@@ -565,6 +566,22 @@ describe("createAvalonCardActions", () => {
     expect(posted.map((input) => input.clientActionId)).toEqual(ids);
   });
 
+  it.each([
+    [true, "Update this app"],
+    [false, "This device isn't allowed to do that."],
+  ] as const)("a device refusal settles the tap (appTooOld: %s)", async (appTooOld, text) => {
+    const cause = new EnvironmentAuthorizationError({
+      appTooOld,
+      requiredScope: "orchestration:read",
+      message: "internal scope",
+    });
+    const { act, posted } = setup(async () => ({ ok: false, cause }));
+    await act(view(deferral()), "remind");
+    const retry = await act(view(deferral()), "remind");
+    expect(posted.map((tap) => tap.clientActionId)).toEqual(["client-1", "client-2"]);
+    expect(retry).toEqual({ status: "failed", notice: { kind: "error", text } });
+  });
+
   it("gives a different action its own id after a dropped send", async () => {
     const { posted, act } = setup((call) => (call === 1 ? dropped() : ok()));
     await act(view(deferral()), "remind");
@@ -592,7 +609,7 @@ describe("createAvalonCardActions", () => {
       status: "failed",
       notice: {
         kind: "error",
-        text: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+        text: "You can't do that here.",
       },
     });
     // A shared chat's own, tapped by someone who didn't ask: the host's words, as they are.
@@ -600,6 +617,12 @@ describe("createAvalonCardActions", () => {
     expect(await notAsker.act(view(deferral()), "undo")).toEqual({
       status: "failed",
       notice: { kind: "error", text: AVALON_ASKER_ONLY_REFUSAL },
+    });
+    const pause = "You can't lift this scheduled pause.";
+    const setter = setup(() => refused("not_allowed", pause));
+    expect(await setter.act(view(deferral()), "resume")).toMatchObject({
+      status: "failed",
+      notice: { kind: "error", text: pause },
     });
     const lost = setup(dropped);
     expect(await lost.act(view(deferral()), "remind")).toEqual({
@@ -657,14 +680,14 @@ describe("avalonCardStatusAfter", () => {
   it("says a paused agent's refusal in its own words", () => {
     const cause = new AvalonChatError({
       reason: "invalid_state",
-      message: avalonAgentPausedRefusal("Lead"),
+      message: avalonAgentPausedRefusal("Lead_2"),
     });
     expect(avalonActionFailureNotice(cause).text).toBe(
-      "Lead is paused. Resume it, then start this.",
+      "Lead_2 is paused. Resume it, then start this.",
     );
     expect(
       avalonActionFailureNotice(new AvalonChatError({ reason: "invalid_state", message: "Nope." }))
         .text,
-    ).toBe("This card can't take that answer any more.");
+    ).toBe("You can't do that here.");
   });
 });
