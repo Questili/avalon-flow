@@ -39,6 +39,7 @@ import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
+type Mentions = ReadonlySet<string>;
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: AvalonChat }
   | {
@@ -47,9 +48,7 @@ type ChatEvent =
       // Server only: true when the send transaction already queued agent wake-ups atomically.
       readonly queued?: true;
     }
-  // A message already delivered reads differently now, such as its receipt after an Undo; nothing
-  // new was said, so nothing rings or wakes on it.
-  | { readonly type: "message.changed"; readonly message: AvalonMessage }
+  | { readonly type: "message.changed"; readonly message: AvalonMessage; readonly added?: Mentions }
   | { readonly type: "widget.updated"; readonly widget: AvalonWidget }
   | { readonly type: "waiting.updated"; readonly item: AvalonWaitingItem }
   | { readonly type: "member.removed"; readonly member: AvalonChatMember }

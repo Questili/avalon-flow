@@ -86,7 +86,7 @@ import {
   type AvalonPushSettled,
 } from "./AvalonPushTopics.ts";
 import { isPersonPush, personPushMode } from "./personPost.ts";
-import { noSlot, obsoletePush, type PushSlot } from "./retryPush.ts";
+import { isTransientPushStatus, noSlot, obsoletePush, type PushSlot } from "./retryPush.ts";
 import { lastAsk, turnAsks } from "./turnAsks.ts";
 
 /**
@@ -118,6 +118,7 @@ export type AvalonPushNotification =
    */
   | {
       readonly _tag: "restate";
+      readonly added?: ReadonlySet<string> | undefined;
       readonly orgId: AvalonOrgId;
       readonly chatId: AvalonChatId;
       readonly messageId: AvalonMessageId;
@@ -197,6 +198,7 @@ type Push = {
   readonly exceptSession?: string;
   readonly desktop?: false;
   readonly recoveryAt?: number;
+  readonly editedAt?: string | null;
 };
 
 /** APNs refuses a regular push whose JSON payload is longer than this many bytes. */
@@ -722,6 +724,7 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     messageId: AvalonMessageId,
     releasedFor?: AvalonPersonId,
+    added?: ReadonlySet<string>,
   ) {
     const [row] = yield* sql<{
       chat_id: AvalonChatId;
@@ -731,6 +734,7 @@ const make = Effect.gen(function* () {
       author_name: string | null;
       body: string;
       mentions_json: string;
+      edited_at: string | null;
       reply_author: AvalonPersonId | null;
       reply_at: string | null;
       reply_seq: number | null;
@@ -746,7 +750,7 @@ const make = Effect.gen(function* () {
       client_message_id: string | null;
     }>`
       SELECT m.chat_id, m.seq, m.author_kind, m.author_person_id, m.author_member_id, m.body,
-        m.mentions_json, m.relay_json, m.client_message_id,
+        m.mentions_json, m.edited_at, m.relay_json, m.client_message_id,
         COALESCE(
           (SELECT display_name FROM avalon_agents a
             WHERE a.org_id = m.org_id AND a.agent_id = m.author_agent_id),
@@ -882,6 +886,7 @@ const make = Effect.gen(function* () {
     const candidates = people
       .filter(
         (person) =>
+          (!added || (added.has(person.memberId) && mentions.has(person.memberId))) &&
           person.joinedSeq <= row.seq &&
           person.personId !== row.author_person_id &&
           person.memberId !== row.author_member_id &&
@@ -1016,6 +1021,7 @@ const make = Effect.gen(function* () {
       body: avalonBodyAfterKind(chat, body, kind(answersAnyone)) || "New message",
       chatId: row.chat_id,
       source: messageId,
+      editedAt: row.author_kind === "human" ? row.edited_at : null,
       collapseId: avalonPushCollapseId(orgId, row.chat_id, messageId),
       topic,
       ...(topic === chatTopic(row.chat_id) ? { seq: row.seq } : {}),
@@ -1408,10 +1414,6 @@ const make = Effect.gen(function* () {
       tracked && recipient.delivery !== "badge" && recipient.version !== undefined
         ? yield* recipient.version
         : undefined;
-    const accepted =
-      version === undefined
-        ? Effect.void
-        : topics.acknowledge(orgId, device.personId, push.topic, version);
     // A queued attempt, credential refresh or retry may outlive the alert it would replace.
     let quietNow = false;
     const current = Effect.gen(function* () {
@@ -1431,10 +1433,10 @@ const make = Effect.gen(function* () {
       }
       if (
         delivery === "ring" &&
-        recipient.ordinary &&
         burst?.heard &&
         burst.heard.seq >= burst.owed &&
-        (device.platform !== "android" || device.quietChannel) &&
+        (burst.heard.seq === push.seq ||
+          (recipient.ordinary && (device.platform !== "android" || device.quietChannel))) &&
         (yield* inBurst(orgId, device.personId, push.chatId, burst.heard))
       ) {
         quietNow = true;
@@ -1553,9 +1555,9 @@ const make = Effect.gen(function* () {
           }
           return "dropped" as const;
         }
-        if (result.status === 200) yield* accepted;
         yield* reportGateway(result);
-        return yield* fcmOutcome(orgId, device, result, badge);
+        const outcome = yield* fcmOutcome(orgId, device, result, badge);
+        return isTransientPushStatus(result.status) ? "retry" : outcome;
       }
       let apnsData: AvalonPushData = landing === undefined ? data : { ...data, landing };
       const payload = (body: string) => ({
@@ -1599,7 +1601,6 @@ const make = Effect.gen(function* () {
         }
         return "dropped" as const;
       }
-      if (result.status === 200) yield* accepted;
       yield* reportGateway(result);
       if (result.status === 200) {
         shownBadge.set(device.token, badge);
@@ -1637,7 +1638,7 @@ const make = Effect.gen(function* () {
           reason: result.reason,
         });
       }
-      return "failed" as const;
+      return isTransientPushStatus(result.status) ? "retry" : "failed";
     }
     return "dropped" as const;
   });
@@ -1707,7 +1708,7 @@ const make = Effect.gen(function* () {
         (push.expectedVersion === undefined || device.withdraws),
     );
     // Who a version was taken for: checked once more after the sends (`recheck`).
-    const reserved = new Set<AvalonPersonId>();
+    const reserved = new Map<AvalonPersonId, { version: number; state?: "ok" | "retry" }>();
     const recipients = new Map<
       AvalonPersonId,
       {
@@ -1768,7 +1769,7 @@ const make = Effect.gen(function* () {
                 .pipe(
                   Effect.tap((version) =>
                     Effect.sync(() => {
-                      if (version !== undefined) reserved.add(recipient.personId);
+                      if (version !== undefined) reserved.set(recipient.personId, { version });
                     }),
                   ),
                   Effect.catch((error) =>
@@ -1784,6 +1785,7 @@ const make = Effect.gen(function* () {
       const notices = [];
       for (const [personId, { delivery, title, subject, landing, ordinary }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
+        if (stream && stream.desktop.get(personId)?.seq === push.seq) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
         const quiet =
@@ -1827,12 +1829,18 @@ const make = Effect.gen(function* () {
     );
     const coverage: Coverage[] = [];
     const delivered = new Set<AvalonPersonId>();
-    for (const [index, device] of targets.entries())
+    for (const [index, device] of targets.entries()) {
+      const row = reserved.get(device.personId);
+      if (row && device.withdraws && results[index] === "retry") row.state = "retry";
       if (results[index] === "sent" && recipients.get(device.personId)?.delivery !== "badge") {
         delivered.add(device.personId);
+        if (row && (device.withdraws || push.topic.startsWith("b:"))) row.state ??= "ok";
       }
+    }
     for (const recipient of push.recipients) {
       const { personId, covers } = recipient;
+      const row = reserved.get(personId);
+      if (row?.state === "ok") yield* topics.acknowledge(orgId, personId, push.topic, row.version);
       if (covers !== undefined && delivered.has(personId)) {
         coverage.push(covers);
         yield* decisions.record({
@@ -1867,7 +1875,7 @@ const make = Effect.gen(function* () {
     return {
       sent: count("sent"),
       suppressed: count("suppressed"),
-      failed: count("failed"),
+      failed: count("failed") + count("retry"),
       ...(coverage.length === 0 ? {} : { coverage }),
     };
   });
@@ -2350,6 +2358,10 @@ const make = Effect.gen(function* () {
       ...push,
       body: push.revisedBody ?? push.body,
       expectedVersion: row.version,
+      // Retries advance sentAt, but a phone linked after the edit must not get its history.
+      ...(push.recoveryAt !== undefined && push.editedAt
+        ? { recoveryAt: Math.max(push.recoveryAt, Math.min(Date.parse(push.editedAt), row.sentAt)) }
+        : {}),
       desktop: false,
       recipients: [{ ...told, delivery: "quiet" }],
     });
@@ -2361,10 +2373,9 @@ const make = Effect.gen(function* () {
    * none they would be told of, it goes in their batch (and dismisses on desktop too).
    */
   const restate = Effect.fn("AvalonPushSender.restate")(function* (
-    orgId: AvalonOrgId,
-    chatId: AvalonChatId,
-    messageId: AvalonMessageId,
+    edit: Extract<AvalonPushNotification, { _tag: "restate" }>,
   ) {
+    const { orgId, chatId, messageId, added } = edit;
     const topic = chatTopic(chatId);
     const mobileRows = new Map(
       (yield* topics.live(orgId, { topics: [topic] }))
@@ -2376,7 +2387,8 @@ const make = Effect.gen(function* () {
         (row) => [row.personId, row] as const,
       ),
     );
-    const total = { sent: 0, suppressed: 0, failed: 0 };
+    const fresh = added?.size ? yield* messagePush(orgId, messageId, undefined, added) : undefined;
+    const total = fresh ? yield* publish(orgId, fresh, { shown: desktopRows }) : { ...nothing };
     for (const personId of new Set([...mobileRows.keys(), ...desktopRows.keys()])) {
       const mobileRow = mobileRows.get(personId);
       const desktopRow = desktopRows.get(personId);
@@ -2448,7 +2460,7 @@ const make = Effect.gen(function* () {
   const publish = Effect.fn("AvalonPushSender.publish")(function* (
     orgId: AvalonOrgId,
     push: Push,
-    mode: "initial" | "restate" | "recover",
+    mode: "initial" | "restate" | "recover" | { shown: ReadonlyMap<AvalonPersonId, unknown> },
     off = false,
   ) {
     if (mode === "initial" && push.revisedBody === undefined)
@@ -2479,12 +2491,10 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (mode === "restate") continue;
-      if (mode === "recover") {
+      if (typeof mode === "object" && mode.shown.has(personId)) continue;
+      if (mode !== "initial") {
         if (row !== undefined && (push.seq === undefined || (row.seq ?? 0) >= push.seq)) continue;
-        if (
-          push.recoveryAt !== undefined &&
-          (yield* topics.alreadyHandled(orgId, personId, push.source, push.recoveryAt))
-        )
+        if (yield* topics.alreadyHandled(orgId, personId, push.source, push.recoveryAt ?? 0))
           continue;
       }
       first.push(recipient);
@@ -2546,11 +2556,7 @@ const make = Effect.gen(function* () {
     function* (notification: AvalonPushNotification) {
       const off = status === "unconfigured" && !(yield* desktop.listeningIn(notification.orgId));
       if (off && notification._tag !== "message" && notification._tag !== "widget") return nothing;
-      if (notification._tag === "restate")
-        return {
-          status,
-          ...(yield* restate(notification.orgId, notification.chatId, notification.messageId)),
-        };
+      if (notification._tag === "restate") return yield* restate(notification);
       if (notification._tag === "read") {
         const outcome: AvalonPushOutcome = {
           status,
