@@ -10,7 +10,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
-import { defsOf } from "../build/whole.ts";
+import { archivedKind, defsOf } from "../build/whole.ts";
 import { sealWords } from "../build/outside.ts";
 import { asleepBy, asMet, isListed } from "../asleep.ts";
 import { compileSources } from "../company.ts";
@@ -1062,9 +1062,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
         if (who === undefined) return { no: GONE };
         const ids = ask.records.map((one) => one.id);
-        for (const kind of new Set(ids.map(kindOfId)))
+        for (const kind of new Set(ids.map(kindOfId))) {
+          if (!isListed(live.c, kind)) {
+            const why = who.owner && archivedKind(yield* keptSpaces(org), kind);
+            return { no: why || "You can't open this." };
+          }
           if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
             return { no: "This Space is paused." };
+        }
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));

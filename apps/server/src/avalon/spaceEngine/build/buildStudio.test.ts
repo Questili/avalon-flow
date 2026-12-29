@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AvalonEngineBuildRpcs,
   AvalonOrgId,
+  AvalonPersonId,
   type AvalonEngineCheckReport,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -18,10 +19,13 @@ import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testki
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { checkOnce } from "../checker/full.ts";
 import { ofThisSearch, shippedPasses } from "../checker/passes.ts";
+import { rememberMany, undoMany } from "../many/batches.ts";
+import { askerIn } from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { bodyOf } from "../starters/bodies.ts";
 import { starterSources } from "../starters/starters.ts";
+import { rememberBatch, undoTransferBatch } from "../transfer/batches.ts";
 import type { SpaceStore } from "../types.ts";
 import { makeSpaceBuild } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
@@ -547,5 +551,58 @@ it.effect("a new Space cannot inherit a removed task by replacing archived Tasks
     assert.isFalse(result.ok);
     if (!result.ok) assert.include(result.say, "Tasks");
     assert.strictEqual((yield* build.bringBack(owner, { space: "tasks" }))._tag, "live");
+  }).pipe(Effect.provide(fileLayer)),
+);
+
+it.effect("bulk and import Undo wait until the Space is brought back", () =>
+  Effect.gen(function* () {
+    const { add, build, store } = yield* fileStudio;
+    yield* add("tasks");
+    const asker = yield* askerIn(
+      store,
+      [{ _tag: "person", orgId, personId: AvalonPersonId.make("rhea") }],
+      orgId,
+    );
+    const added = yield* store.act(orgId, asker.who, {
+      requestId: "from-file",
+      via: "app",
+      commands: [{ do: "add", kind: "tasks", with: { what: "Check the roof" } }],
+    });
+    if (!("wrote" in added)) throw new Error(JSON.stringify(added));
+    yield* rememberBatch(asker, "file", added.seq, added.wrote, {
+      space: "tasks",
+      kind: "tasks",
+      kindLabel: "Tasks",
+      skipped: 0,
+      file: null,
+    });
+    const undoImport = undoTransferBatch(asker, { orgId, batch: "file" });
+    yield* build.archive(owner, "tasks");
+    const message = "Tasks is archived. Bring it back first.";
+    assert.strictEqual((yield* Effect.flip(undoImport)).message, message);
+    yield* build.bringBack(owner, { space: "tasks" });
+    yield* add("clients");
+    const id = added.wrote[0]!.id;
+    const removed = yield* store.act(orgId, asker.who, {
+      requestId: "bulk",
+      via: "many:bulk",
+      commands: [{ do: "reverse", id }],
+    });
+    if (!("wrote" in removed)) throw new Error(JSON.stringify(removed));
+    yield* rememberMany(asker, "bulk", removed.seq, removed.wrote, {
+      did: "remove",
+      changes: 1,
+      undo: true,
+    });
+    yield* build.archive(owner, "tasks");
+    assert.strictEqual((yield* Effect.flip(undoMany(asker, "bulk"))).message, message);
+    assert.strictEqual((yield* Effect.flip(undoImport)).message, message);
+    assert.deepStrictEqual(
+      yield* store.takeBack(orgId, asker.who, { dry: true, via: "dry", records: added.wrote }),
+      { no: message },
+    );
+    yield* build.bringBack(owner, { space: "tasks" });
+    assert.strictEqual((yield* undoMany(asker, "bulk")).changes, 1);
+    assert.strictEqual((yield* store.record(orgId, asker.who, id))?.cells.what, "Check the roof");
   }).pipe(Effect.provide(fileLayer)),
 );
