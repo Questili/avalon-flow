@@ -1715,6 +1715,42 @@ describe("pulse check-ins", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "a check-in cut off before more than a week offline still releases its unsaid fact within 30 days",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* TestClock.setTime(SLOT);
+        const sql = yield* SqlClient.SqlClient;
+        // A due-later / timeless fact whose signature stays unchanged across a 10-day shutdown.
+        yield* job("Invented site copy", MONDAY - DAY);
+        const { facts: initial } = yield* AvalonPulse.read({
+          orgId,
+          at: SLOT,
+          viewer: { _tag: "owner" },
+        });
+        assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 1 });
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+            event_ids, audience)
+          VALUES ('w-away', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
+        yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-away'
+          WHERE org_id = ${orgId} AND state = 'queued'`;
+        const backAt = SLOT + 10 * DAY;
+        yield* TestClock.setTime(backAt);
+        const chat = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: () => Effect.succeed({} as never),
+        };
+        yield* deliverHeld(orgId, chat);
+        // The interrupted check-in's reservation must be released so an unchanged fact is untold again.
+        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_pulse_told WHERE org_id = ${orgId}`, 0);
+        assert.lengthOf(
+          yield* untold({ orgId, personId: owner, facts: initial, at: backAt, zone: "UTC" }),
+          1,
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a check-in that takes a waiting one's place tells what that one would have", () =>
     Effect.gen(function* () {
       yield* seed;
