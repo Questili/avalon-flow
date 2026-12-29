@@ -8,7 +8,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { personMiss, personNamed } from "../../people/personNamed.ts";
+import { personMiss, personNamed, personOrAgentNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { parseAgentAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
@@ -514,17 +514,12 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
     UNION ALL SELECT agent_id AS id FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${typed}
     LIMIT 1`;
   if (direct !== undefined) return direct.id;
+  if (agents) {
+    const resolved = yield* personOrAgentNamed(orgId, typed);
+    return resolved._tag === "agent" ? resolved.agentId : resolved.personId;
+  }
   const found = yield* personNamed(orgId, typed);
-  if (found._tag === "found") return found.item.id;
-  const called = typed.replace(/ \(agent\)$/, "").trim();
-  const [agent, another] = agents
-    ? yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
-        WHERE org_id = ${orgId} AND retired_at IS NULL
-          AND display_name = ${called} COLLATE NOCASE LIMIT 2`
-    : [];
-  return agent !== undefined && another === undefined
-    ? agent.id
-    : yield* invalid(personMiss(typed, found));
+  return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
 });
 
 export const figureText = (c: C, name: string, value: Raw, home: string): string => {
