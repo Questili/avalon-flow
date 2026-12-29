@@ -1396,7 +1396,7 @@ const make = Effect.gen(function* () {
       const { looked, plan, asksOrder } = yield* look(asker, company, given, PROPOSED, person);
       if (looked.length === 0 && person !== null)
         return yield* invalid(
-          `No mail from ${address} is in their own mailbox. They can still set it up in the Space under What I paid.`,
+          `No sample mail from ${address} could be read from their own mailbox. Check the address and whether their mailbox is signed in and unpaused, then try again. They can still set it up in the Space under What I paid.`,
         );
       if (looked.length === 0)
         return yield* invalid(

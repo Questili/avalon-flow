@@ -7080,7 +7080,7 @@
   "9ab594a1cc5d07ee": "Clear this list?",
   "b469dd8db0ae3869": "Only the list goes. What you added stays in the Space, but can't be taken out from here any more.",
   "9210a3a460b80c94": "Its record is removed for everyone.",
-  "5ce1edd6a63bbd0b": "No mail from this sender is in your mailbox yet.",
+  "5c702cd4fb6ffe6f": "No sample mail is available yet. Check the sender address and your mailbox connection.",
   "42a9c18c33a396ec": "You are asked once about each new shop. A yes adds it as paid by you and owed back to you.",
   "9e0fe74d81551d11": "Mail that came while it was paused is read too.",
   "479ebfff2132af2d": ["Did you pay ", ["shop"], " for the company?"],

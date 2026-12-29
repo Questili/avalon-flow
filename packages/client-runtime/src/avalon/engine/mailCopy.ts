@@ -102,7 +102,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
     "Only the list goes. What you added stays in the Space, but can't be taken out from here any more.",
   ),
   takeOutPicked: msg("Its record is removed for everyone."),
-  ownNoMailToTry: msg("No mail from this sender is in your mailbox yet."),
+  ownNoMailToTry: msg(
+    "No sample mail is available yet. Check the sender address and your mailbox connection.",
+  ),
   ownTurnOn: msg(
     "You are asked once about each new shop. A yes adds it as paid by you and owed back to you.",
   ),
