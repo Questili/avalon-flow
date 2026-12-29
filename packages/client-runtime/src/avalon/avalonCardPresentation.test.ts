@@ -1382,10 +1382,10 @@ describe("choice cards", () => {
     // Joiners that spell a word or an emoji stay; one tucked into Latin letters, or doubled, shows.
     const joined = "क्\u200Dष नमस्\u200Cते \u{1F469}\u200D\u{1F4BB}";
     const spelled = call(
-      { body: JSON.stringify({ note: `${joined} pay\u200Dee क\u200D\u200D` }) },
+      { body: JSON.stringify({ note: `${joined} pay\u200Dee e\u0301\u200D क\u200D\u200D` }) },
       "Run x on Ledgerly?",
     ).send?.call?.args?.[0];
-    expect(spelled?.value).toBe(`${joined} pay⟨U+200D⟩ee क\u200D⟨U+200D⟩`);
+    expect(spelled?.value).toBe(`${joined} pay⟨U+200D⟩ee e\u0301⟨U+200D⟩ क\u200D⟨U+200D⟩`);
     // A group of fields says how many it holds; an empty list reads None, not a blank.
     const nested = call(
       { body: JSON.stringify({ transfer: { note: "n", recipient: "r", amount: "a" }, tags: [] }) },

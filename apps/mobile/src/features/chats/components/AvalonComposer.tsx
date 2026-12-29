@@ -619,7 +619,8 @@ export function AvalonComposer({
   const runSend = async (choice: AvalonSendChoice, release: () => void) => {
     const reply = shared.readReplyTo();
     setRefused(null);
-    await editorRef.current?.flushPendingInput();
+    // A paste still on its way isn't in the draft yet; the next tap sends it.
+    if ((await editorRef.current?.flushPendingInput()) === false) return;
     const snapshot = getComposerDraftSnapshot(draftKey);
     const currentIds = snapshot.attachments.map((one) => one.id).join(",");
     const body = snapshot.text.trim();

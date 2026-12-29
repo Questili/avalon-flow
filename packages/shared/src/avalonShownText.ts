@@ -46,7 +46,7 @@ export interface AvalonShownPart {
 // Hindi, Malayalam, Persian and family emoji are spelled with a joiner after one of these. Written
 // as alternatives: V8 misses an emoji pair when they are one class.
 const JOINS =
-  /(?!\p{Script=Latin})(?:\p{L}|\p{M}|\p{Emoji_Modifier}|\p{Extended_Pictographic})[\u200C\u200D]$/u;
+  /(?!\p{Script=Latin})(?:\p{L}|(?<!\p{Script=Latin})\p{M}|\p{Emoji_Modifier}|\p{Extended_Pictographic})[\u200C\u200D]$/u;
 
 /**
  * A value sent as is, shown so nothing in it hides or reorders: each invisible character
