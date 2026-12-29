@@ -174,7 +174,10 @@ const writeError = (error: unknown) => ({
 const isSilent = ({ tag, reason }: ReturnType<typeof writeError>) =>
   tag === "MemoryDuplicateId" ||
   (tag === "MemoryWriteRejected" && reason === "Wake-up is not running") ||
-  (tag === "AvalonChatError" && reason === "not_allowed");
+  // The person saving the standing rules is told these on the page.
+  tag === "AvalonMemoryRulesChanged" ||
+  tag === "AvalonMemoryRulesTooLarge" ||
+  (tag === "AvalonChatError" && (reason === "not_allowed" || reason === "invalid_state"));
 
 export const memoryWriteFailure = (error: unknown): MemoryWriteFailure | undefined => {
   const details = writeError(error);
