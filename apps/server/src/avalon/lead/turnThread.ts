@@ -1,4 +1,4 @@
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import { STORED_ID, type AvalonAgentId, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -33,7 +33,10 @@ export const turnThreadSql = (
     ${last})`;
 };
 
-/** `turnThreadSql` for one agent and chat; undefined when the agent has no thread yet. */
+/**
+ * `turnThreadSql` for one agent and chat, or Avalon's own mark for a lead that has had no turn
+ * yet; undefined when there is no such lead.
+ */
 export const turnThreadFor = Effect.fn("AvalonTurnThread.for")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
@@ -48,5 +51,5 @@ export const turnThreadFor = Effect.fn("AvalonTurnThread.for")(function* (input:
     input.wakeupId === undefined ? undefined : sql`${input.wakeupId}`,
   )} AS "threadId" FROM avalon_leads l
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`;
-  return row?.threadId ?? undefined;
+  return row === undefined ? undefined : (row.threadId ?? `${STORED_ID.host}${input.agentId}`);
 });

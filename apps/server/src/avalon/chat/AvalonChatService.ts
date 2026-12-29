@@ -1218,8 +1218,6 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     return { member, taskRecordId: chat.taskRecordId };
   });
-  const activeMemberFor = (identity: Identity, chatId: AvalonChatId) =>
-    activeMemberAndTask(identity, chatId).pipe(Effect.map(({ member }) => member));
   const memberAndTaskFor = Effect.fn("AvalonChatService.memberAndTaskFor")(function* (
     identity: Identity,
     chatId: AvalonChatId,
@@ -1227,19 +1225,18 @@ const make = Effect.gen(function* () {
     const found = yield* activeMemberAndTask(identity, chatId);
     if (identity._tag === "agent") {
       const agent = yield* requireRecord(repo.getAgent(identity));
+      if (agent.retiredAt !== null || agent.ownerPersonId !== identity.ownerPersonId)
+        return yield* notAllowed;
+      // Avalon's own post is no turn's (see `insertMessage`).
+      if (identity.hostPosted === true) return found;
       const thread = yield* requireRecord(repo.getAgentThread(identity));
       if (
-        agent.retiredAt !== null ||
         thread.endedAt !== null ||
         thread.agentId !== agent.agentId ||
-        agent.ownerPersonId !== identity.ownerPersonId ||
-        !(
-          identity.hostPosted === true ||
-          (identity.wakeupId !== undefined
-            ? yield* repo.wakeupRunning({ ...identity, wakeupId: identity.wakeupId })
-            : identity.caller !== undefined &&
-              (yield* repo.hasRunningWakeup({ ...identity, caller: identity.caller })))
-        )
+        !(identity.wakeupId !== undefined
+          ? yield* repo.wakeupRunning({ ...identity, wakeupId: identity.wakeupId })
+          : identity.caller !== undefined &&
+            (yield* repo.hasRunningWakeup({ ...identity, caller: identity.caller })))
       )
         return yield* notAllowed;
     }
@@ -1845,10 +1842,7 @@ const make = Effect.gen(function* () {
       wakeupId: identity._tag === "agent" ? identity.wakeupId : undefined,
       placeReplyFigures: input.placeReplyFigures,
       ...(identity._tag === "agent" && identity.hostPosted === true
-        ? {
-            serverPosted:
-              input.serverMailRule !== undefined ? ("mail_rule" as const) : (true as const),
-          }
+        ? { serverPosted: true as const }
         : {}),
       chatId: input.chatId,
       messageId,
@@ -3469,10 +3463,7 @@ const make = Effect.gen(function* () {
   ) {
     const mailRule = input.type === AVALON_MAIL_RULE_CARD_TYPE || input.mailRule === true;
     if (mailRule && identity.hostPosted !== true) return yield* notAllowed;
-    // A proposal can name a lead before its first turn has a runtime thread.
-    const member = yield* mailRule
-      ? activeMemberFor(identity, input.chatId)
-      : memberFor(identity, input.chatId);
+    const member = yield* memberFor(identity, input.chatId);
     yield* canWrite(identity, member);
     const state = yield* input.state;
     const existing = yield* repo.findClientMessage({
