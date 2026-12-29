@@ -495,6 +495,8 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.gen(function* () {
         yield* stopPending;
         const token = (yield* gh(["auth", "token", "--hostname", HOST])).out.trim();
+        // First: once gh forgets the login, trying again can't tell T3's copy is ours to remove.
+        if (token !== "") yield* dropToken(token);
         yield* gh(["auth", "logout", "--hostname", HOST]);
         // gh's setup-git lines, and the empty one before each that resets older helpers.
         for (const site of [HOST, `gist.${HOST}`])
@@ -505,7 +507,6 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
             `credential.https://${site}.helper`,
             "^$|auth git-credential$",
           ]);
-        if (token !== "") yield* dropToken(token);
         yield* Ref.set(failed, null);
         yield* forget;
         yield* clearWatch;
