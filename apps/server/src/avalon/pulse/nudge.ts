@@ -19,6 +19,7 @@ import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import * as Reach from "../lead/Reach.ts";
+import { PRIVATE_HELD_WRITE } from "../connections/privateReach.ts";
 import { nudgeDeclined } from "./declines.ts";
 
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
@@ -89,6 +90,7 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
   readonly text: string;
   /** In a turn others read, the people behind it: each of them must see the fact too. */
   readonly alsoSeenBy?: ReadonlyArray<AvalonPersonId>;
+  readonly privateTo?: string | null;
   readonly chatFor: (personId: AvalonPersonId) => Effect.Effect<AvalonChatId, AvalonChatError>;
   /** Writes the nudge line now. */
   readonly post: (
@@ -122,6 +124,8 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
   if (person.isOwner === 1)
     return yield* refuse("That's the owner: tell them in your own chat instead of nudging.");
   const personId = AvalonPersonId.make(person.personId);
+  if (input.privateTo != null && input.privateTo !== personId)
+    return yield* refuse(PRIVATE_HELD_WRITE);
   const unavailable = () =>
     refuse(
       `${person.name} can't see that fact, or it no longer needs attention. Nudge only about what waits on them; tell the owner about anything else.`,

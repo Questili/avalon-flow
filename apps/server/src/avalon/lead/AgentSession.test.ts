@@ -13,14 +13,22 @@ import {
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { nudgeMessageId, steerMessageId } from "../chat/AvalonIdentity.ts";
-import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
+import {
+  authorityLayer,
+  authorityLayerWithDatabase,
+  startWakeupRun,
+} from "../chat/WakeupAuthority.testkit.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { reserveLeft } from "../pulse/leftForCheckIn.ts";
 import { answeredEventId } from "../questions/approval.ts";
 import { companyWork, fullSessionRefusal, visibleOnAvalonEndpoint } from "./AgentSession.ts";
-import { isWebOnlyStamp, markOutside, outsideStamp } from "./OutsideContent.ts";
+import { isWebOnlyStamp, markOutside, outsideRead, outsideStamp } from "./OutsideContent.ts";
 import { isT3Tool } from "./t3Calls.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "./Audience.testkit.ts";
@@ -331,4 +339,77 @@ it.effect(
         assert.isTrue(isWebOnlyStamp(good), good);
       }
     }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "a check-in carrying a reserved left relay from someone else refuses full-session tools without marking outside",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const wakeupId = AvalonWakeupId.make("check-in-left-relay");
+      const ownerId = `${orgId}:owner`;
+      const ownerChatId = `${orgId}:owner-chat`;
+      const eventId = "ev-checkin-left";
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
+      yield* sql`UPDATE avalon_wakeups SET audience = 'owner_only' WHERE wakeup_id = ${wakeupId}`;
+      yield* sql`INSERT OR IGNORE INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', '')`;
+      const run = yield* startWakeupRun(lead, wakeupId);
+      yield* sql`UPDATE avalon_wakeups SET thread_id = ${lead}, run_id = ${run.id}, status = 'running'
+        WHERE wakeup_id = ${wakeupId}`;
+      const task = yield* chain(lead, run.id, "left-relay-child");
+      assert.isUndefined(yield* fullSessionRefusal(lead));
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES (${eventId}, ${orgId}, ${agentId}, 'pulse', 'P1',
+          ${JSON.stringify({ _tag: "pulse", provenance: { _tag: "system" }, factKeys: [] })},
+          0, 0, 'claimed', ${wakeupId})`;
+      const mateRelay = JSON.stringify({
+        kind: "sent_by",
+        agentId,
+        personId: "zoya",
+        personName: "Zoya",
+      });
+      yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, agent_id, held_at, deliver_at, relay_json)
+        VALUES ('hold-mate', ${orgId}, ${ownerChatId}, ${ownerId}, 'relay:w1:checkin-1',
+          'Invented: Zoya asked to redeploy.', 'chat', ${agentId}, 0, 1000, ${mateRelay})`;
+      yield* reserveLeft({ orgId, personId: ownerId, eventId, holdIds: ["hold-mate"], at: 0 });
+
+      const leadRefusal = yield* fullSessionRefusal(lead);
+      assert.isDefined(leadRefusal);
+      assert.notStrictEqual(leadRefusal, SESSION_REFUSAL.outside);
+      assert.strictEqual(yield* fullSessionRefusal(task), leadRefusal);
+      assert.isFalse(yield* outsideRead({ orgId, wakeupId }));
+
+      // A multi-asker relay with no personId also refuses full-session tools.
+      const multiRelay = JSON.stringify({
+        kind: "sent_by",
+        agentId,
+        personName: "Zoya and Meera",
+      });
+      yield* sql`UPDATE avalon_held_posts SET relay_json = ${multiRelay} WHERE hold_id = 'hold-mate'`;
+      assert.strictEqual(yield* fullSessionRefusal(lead), leadRefusal);
+
+      // The owner's own relay or a non-relay clean note keeps full-session tools.
+      const ownerRelay = JSON.stringify({
+        kind: "sent_by",
+        agentId,
+        personId: ownerId,
+        personName: "Owner",
+      });
+      yield* sql`UPDATE avalon_held_posts SET relay_json = ${ownerRelay} WHERE hold_id = 'hold-mate'`;
+      assert.isUndefined(yield* fullSessionRefusal(lead));
+      assert.isUndefined(yield* fullSessionRefusal(task));
+      yield* sql`UPDATE avalon_held_posts SET relay_json = NULL WHERE hold_id = 'hold-mate'`;
+      assert.isUndefined(yield* fullSessionRefusal(lead));
+    }).pipe(
+      Effect.provide(
+        authorityLayerWithDatabase(
+          AvalonPersistence.layer.pipe(
+            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          ),
+        ),
+      ),
+    ),
 );

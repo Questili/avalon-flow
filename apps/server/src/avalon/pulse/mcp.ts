@@ -54,6 +54,7 @@ import { markShown } from "../spaceEngine/build/outside.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { outsideStamp, plainWords } from "../lead/OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { quoteLine } from "../text.ts";
 import { holdAsked, ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { asideLine, holdRecord, subjectText, titlesFor, wordOf } from "./holds.ts";
@@ -525,6 +526,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
   const names = asked.map((one) => one.name);
   const askedBy =
     names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const mine = yield* privateTo(lead);
   const sent = yield* nudge({
     orgId: lead.orgId,
     agentId: lead.agentId,
@@ -532,6 +534,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     person: input.person,
     factKey: input.factKey,
     text: input.text,
+    ...(mine === null ? {} : { privateTo: mine }),
     ...(viewer._tag === "people" ? { alsoSeenBy: viewer.people } : {}),
     chatFor: (personId) =>
       chat
