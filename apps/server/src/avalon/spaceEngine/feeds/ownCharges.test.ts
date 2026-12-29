@@ -734,7 +734,7 @@ describe("nothing is lost, doubled or stuck", () => {
 describe("whose mail it is", () => {
   it.effect("is read for the one sender they chose, and nobody else sees or runs it", () =>
     Effect.gen(function* () {
-      const { on, mail, later, itemsOf, item, feeds } = yield* setUp;
+      const { on, mail, later, itemsOf, item, feeds, sql } = yield* setUp;
       mail("box-zoya", "clinic@health.example", "Your results", "Private.");
       mail("box-company", RECEIPTS, "The company's own", RECEIPT, receipt);
       const feed = yield* on(zoya, RECEIPTS, "USD");
@@ -813,6 +813,18 @@ describe("whose mail it is", () => {
 
       // An agent's card turns it on for the person whose mailbox it is, and for no one else.
       yield* feeds.turn([zoya], { orgId, feedId, to: "removed", mark });
+      // A paused personal mailbox keeps the UI trial mark and never claims no mail exists on propose.
+      yield* sql`UPDATE avalon_connections SET paused_at = ${TODAY} WHERE connection_id = 'box-zoya'`;
+      const pausedTry = yield* feeds.tryOut([zoya], { orgId, plan: feed.plan, own: true });
+      assert.deepStrictEqual(pausedTry.samples, []);
+      assert.isString(pausedTry.mark);
+      const pausedPropose = yield* Effect.flip(
+        feeds.propose([zoya], { orgId, plan: feed.plan, own: true }),
+      );
+      assert.strictEqual(pausedPropose.reason, "invalid_state");
+      assert.notInclude(pausedPropose.message, "is in their own mailbox");
+      assert.include(pausedPropose.message, "No sample mail");
+      yield* sql`UPDATE avalon_connections SET paused_at = NULL WHERE connection_id = 'box-zoya'`;
       const asked = yield* feeds.propose([zoya], { orgId, plan: feed.plan, own: true });
       if (asked._tag !== "ask") return yield* Effect.die("It reads, so there is a card");
       assert.notInclude(asked.detail, "Figma");

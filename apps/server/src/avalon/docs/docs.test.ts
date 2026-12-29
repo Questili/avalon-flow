@@ -5052,3 +5052,43 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("doc_create refuses ambiguous person/agent and duplicate agent names with ids", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* turn("owner", "owner_only");
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('p-alex', ${orgId}, 'alex', 'Alex', '2026-12-20T09:00:00.000Z', 'member')`;
+    yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+      VALUES ('a-alex', ${orgId}, 'Alex', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL),
+        ('a-fin-1', ${orgId}, 'Finance', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL),
+        ('a-fin-2', ${orgId}, 'Finance', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL)`;
+    const createFor = (owner: string) =>
+      LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: `Doc for ${owner}`,
+        body: "Notes.",
+        owner,
+      });
+
+    const clash = yield* Effect.flip(createFor("Alex"));
+    assert.strictEqual(reasonOf(clash), "invalid_state");
+    assert.include(clash.message, "p-alex");
+    assert.include(clash.message, "a-alex");
+
+    // Explicit ids, marked forms, and me/you/owner still resolve without a question.
+    for (const okOwner of ["Alex (agent)", "Alex (a-alex)", "p-alex", "me", "you", "owner"]) {
+      const made = yield* createFor(okOwner);
+      assert.isTrue(made.changed);
+    }
+
+    // Duplicate legacy active agents refuse on both bare and marked forms.
+    for (const dup of ["Finance", "Finance (agent)"]) {
+      const err = yield* Effect.flip(createFor(dup));
+      assert.strictEqual(reasonOf(err), "invalid_state");
+      assert.include(err.message, "a-fin-1");
+      assert.include(err.message, "a-fin-2");
+    }
+  }).pipe(Effect.provide(layer)),
+);

@@ -1,6 +1,10 @@
-import { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import { AvalonOrgId, EnvironmentId, type AvalonOpenRead } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
+
+import { avalonOpenState } from "./avalonOpenBadgeHooks.ts";
 
 import {
   avalonFreshNews,
@@ -105,4 +109,35 @@ it("retries failed mark-read on reconnect/focus epoch and isolates acknowledgeme
     active: true,
   });
   expect(tracker.ackedUpTo).toBe(0);
+});
+
+it("marks Home's waiting list loading or failed only while supported and still without a value", () => {
+  const held = { counts: { waiting: 0 }, rows: [] } as unknown as AvalonOpenRead;
+  expect(avalonOpenState(false, AsyncResult.initial())).toEqual({
+    value: undefined,
+    result: undefined,
+    pending: null,
+  });
+  expect(avalonOpenState(true, AsyncResult.initial()).pending).toBe("loading");
+  expect(
+    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("retry")), { waiting: true }))
+      .pending,
+  ).toBe("loading");
+  expect(
+    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("down")), { waiting: false }))
+      .pending,
+  ).toBe("failed");
+  expect(
+    avalonOpenState(
+      true,
+      AsyncResult.failure(Cause.fail(new Error("down")), {
+        waiting: false,
+        previousSuccess: Option.some(AsyncResult.success(held)),
+      }),
+    ),
+  ).toMatchObject({ value: held, pending: null });
+  expect(avalonOpenState(true, AsyncResult.success(held))).toMatchObject({
+    value: held,
+    pending: null,
+  });
 });

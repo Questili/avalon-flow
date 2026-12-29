@@ -2,5 +2,5 @@ import { makeAvalonOpenBadgeHooks } from "@t3tools/client-runtime/avalon/react/a
 
 import { avalonHookApp } from "./avalonHookApp";
 
-export const { useAvalonInboxShown, useAvalonOpenSpaceWaits } =
+export const { useAvalonInboxShown, useAvalonOpenState, useAvalonOpenSpaceWaits } =
   makeAvalonOpenBadgeHooks(avalonHookApp);

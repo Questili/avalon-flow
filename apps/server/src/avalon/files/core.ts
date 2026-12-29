@@ -1845,21 +1845,29 @@ export function build(
     const names = splitPath(path);
     if (!Array.isArray(names)) return yield* notFound;
     let at = (yield* rootOf(orgId)).fileId;
-    for (const name of names) {
+    for (const [index, name] of names.entries()) {
       const key = nameKey(name);
       const candidates = (yield* sql<{ fileId: string; name: string }>`SELECT file_id AS "fileId",
         name FROM avalon_files WHERE org_id = ${orgId} AND parent_id = ${at}
-        AND trashed_at IS NULL ORDER BY serial`)
-        .filter((row) => nameKey(row.name) === key)
-        .toSorted((a, b) => Number(b.name === name) - Number(a.name === name));
+        AND trashed_at IS NULL ORDER BY serial`).filter((row) => nameKey(row.name) === key);
       const shown = yield* visible(
         orgId,
         viewer,
         candidates.map((row) => row.fileId),
       );
-      const next = candidates.find((row) => shown.has(row.fileId));
-      if (next === undefined) return yield* notFound;
-      at = next.fileId;
+      const visibleOnes = candidates.filter((row) => shown.has(row.fileId));
+      const exact = visibleOnes.filter((row) => row.name === name);
+      const matches = exact.length > 0 ? exact : visibleOnes;
+      if (matches.length === 0) return yield* notFound;
+      if (matches.length > 1) {
+        const list = matches.map((row) => `${row.name} (${row.fileId})`).join(", ");
+        return yield* invalid(
+          index < names.length - 1
+            ? `More than one folder named “${name}” is here: ${list}. Call files_list with folderId to pick the right one, then open the file by id.`
+            : `More than one item named “${name}” is here: ${list}. Pass id to open the one you mean.`,
+        );
+      }
+      at = matches[0]!.fileId;
     }
     return yield* seen(orgId, viewer, at, "live", "read");
   });

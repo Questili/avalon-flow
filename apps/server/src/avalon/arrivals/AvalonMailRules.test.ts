@@ -1172,12 +1172,21 @@ it.effect(
 );
 
 it.effect.each([
-  ["live failure", "passed", liveFail, true, "no_match"],
-  ["two live results", "passed", { ...livePass, results: [dmarcPass, dmarcPass] }, true, "queued"],
-  ["live pass", "not checked", livePass, true, "queued"],
-  ["unreadable mail", "passed", null, true, "unavailable"],
-  ["no sender filter", "not checked", null, false, "queued"],
-] as const)("Run now with %s", ([, stored, authResults, namesSender, expected]) =>
+  ["live failure", "passed", liveFail, true, false, "no_match"],
+  [
+    "two live results",
+    "passed",
+    { ...livePass, results: [dmarcPass, dmarcPass] },
+    true,
+    false,
+    "queued",
+  ],
+  ["live pass", "not checked", livePass, true, false, "queued"],
+  ["unreadable mail", "passed", null, true, false, "unavailable"],
+  ["no sender filter", "not checked", null, false, false, "queued"],
+  ["unreadable subject mail", "not checked", null, false, true, "unavailable"],
+  ["gone subject mail", "not checked", "gone", false, true, "queued"],
+] as const)("Run now with %s", ([, stored, authResults, namesSender, subjectOnly, expected]) =>
   Effect.gen(function* () {
     const sql = yield* seed();
     const calls: Array<string> = [];
@@ -1186,9 +1195,10 @@ it.effect.each([
         Effect.sync(() =>
           ids.map((id) => {
             calls.push(id);
-            return authResults === null
-              ? { _tag: "unreadable", messageId: id }
-              : readRuleMail(id, authResults);
+            if (id === "older") return readRuleMail(id, livePass);
+            if (authResults === null) return { _tag: "unreadable", messageId: id };
+            if (authResults === "gone") return { _tag: "gone", messageId: id };
+            return readRuleMail(id, authResults);
           }),
         ),
     });
@@ -1197,12 +1207,21 @@ it.effect.each([
       MailRules.layer.pipe(Layer.provide(Layer.mergeAll(headers, EventQueue.layer, chats))),
     );
     yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id, from_address,
-      noticed_at, class, state, sender_check, has_file)
+      received_at, noticed_at, class, state, sender_check, has_file)
       VALUES ('org', 'invoice', 'mail', 'message', 'bill@juniper.example',
-        0, 'known_biller', 'settled', ${stored}, 1)`;
+        200, 200, 'known_biller', 'settled', ${stored}, 1)`;
+    if (subjectOnly)
+      yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id, from_address,
+        received_at, noticed_at, class, state, sender_check, has_file)
+        VALUES ('org', 'older-invoice', 'mail', 'older', 'bill@juniper.example',
+          100, 100, 'known_biller', 'settled', 'not checked', 1)`;
     const rule = yield* rules.createFromTap(owners, {
       ...tap,
-      match: namesSender ? match : { ...match, from: [], withFile: true },
+      match: namesSender
+        ? match
+        : subjectOnly
+          ? { ...match, from: [], subjectHas: ["invoice"] }
+          : { ...match, from: [], withFile: true },
     });
     const result = yield* rules.runNow(owners, { orgId, ruleId: rule.ruleId }).pipe(
       Effect.match({
@@ -1213,7 +1232,39 @@ it.effect.each([
     assert.strictEqual(result.status, expected);
     if (result.status === "unavailable" && "message" in result)
       assert.strictEqual(result.message, "Avalon Flow couldn't read that mail.");
-    assert.deepStrictEqual(calls, namesSender ? ["message"] : []);
+    assert.deepStrictEqual(
+      calls,
+      namesSender
+        ? ["message"]
+        : subjectOnly
+          ? authResults === "gone"
+            ? ["message", "older"]
+            : ["message"]
+          : [],
+    );
+    if (subjectOnly) {
+      const preview = yield* rules.preview(owners, { orgId, ruleId: rule.ruleId }).pipe(
+        Effect.match({
+          onFailure: ({ reason, message }) => ({ status: reason, message }),
+          onSuccess: (outcome) => ({ status: "ok" as const, outcome }),
+        }),
+      );
+      if (authResults === null) {
+        assert.deepStrictEqual(preview, {
+          status: "unavailable",
+          message: "Avalon Flow couldn't read that mail.",
+        });
+      } else {
+        assert.strictEqual(preview.status, "ok");
+        if (preview.status === "ok") {
+          assert.strictEqual(preview.outcome.partial, false);
+          assert.deepStrictEqual(
+            preview.outcome.matches.map((m) => m.arrivalId),
+            ["older-invoice"],
+          );
+        }
+      }
+    }
     const count = expected === "queued" ? 1 : 0;
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_events`, count);
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_mail_rule_runs`, count);

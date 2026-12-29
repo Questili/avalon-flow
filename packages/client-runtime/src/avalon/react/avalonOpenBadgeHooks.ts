@@ -13,15 +13,28 @@ const noStreamedAtom: Atom.Atom<boolean | null> = Atom.make(false);
 const noOpenAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonOpenRead, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
+/** Supported open-list state for Home: keeps the atom result and pending status until a value arrives. */
+export function avalonOpenState(
+  supported: boolean,
+  result: AsyncResult.AsyncResult<AvalonOpenRead, unknown>,
+) {
+  if (!supported)
+    return { value: undefined, result: undefined, pending: null as "loading" | "failed" | null };
+  const value = Option.getOrNull(AsyncResult.value(result));
+  const pending =
+    value !== null ? null : result._tag === "Failure" && !result.waiting ? "failed" : "loading";
+  return { value, result, pending } as const;
+}
+
 /** What waits on the viewer, for the badges and Home. */
 export function makeAvalonOpenBadgeHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   const { avalonClient } = app;
 
   /**
    * What is open for the viewer, the one list every badge and Home reads: one
-   * subscription per person and org, shared. Null until read.
+   * subscription per person and org, shared. Undefined when unsupported; `pending` until read.
    */
-  function useAvalonOpen(target: AvalonScreenTarget | null): AvalonOpenRead | null | undefined {
+  function useAvalonOpenState(target: AvalonScreenTarget | null) {
     const environmentId = target?.environmentId ?? null;
     const input = { orgId: target?.orgId ?? ("" as AvalonScreenTarget["orgId"]) };
     const servesAtom =
@@ -31,9 +44,11 @@ export function makeAvalonOpenBadgeHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       environmentId !== null && streamed === true
         ? avalonClient.openLive({ environmentId, input })
         : noOpenAtom;
-    const live = useAtomValue(liveAtom);
-    if (target === null || streamed === false) return undefined;
-    return Option.getOrNull(AsyncResult.value(live));
+    return avalonOpenState(target !== null && streamed !== false, useAtomValue(liveAtom));
+  }
+
+  function useAvalonOpen(target: AvalonScreenTarget | null): AvalonOpenRead | null | undefined {
+    return useAvalonOpenState(target).value;
   }
 
   function useAvalonInboxShown(
@@ -47,5 +62,5 @@ export function makeAvalonOpenBadgeHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return avalonOpenSpaceWaitsSummary(useAvalonOpen(target));
   }
 
-  return { useAvalonOpen, useAvalonInboxShown, useAvalonOpenSpaceWaits };
+  return { useAvalonOpen, useAvalonOpenState, useAvalonInboxShown, useAvalonOpenSpaceWaits };
 }

@@ -22,7 +22,7 @@ import {
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { toolRefusal } from "../lead/SharedTools.ts";
 import { rememberRefused, isCountryFirst } from "./companyProfile.ts";
-import { personMiss, personNamed } from "../people/personNamed.ts";
+import { personOrAgentNamed } from "../people/personNamed.ts";
 import { keyEventSql, typedSql } from "../chat/keySent.ts";
 import type { Writer } from "../docs/writer.ts";
 import { isSensitiveRefusal, sensitiveShown, showsSensitive } from "./sensitiveReads.ts";
@@ -129,23 +129,14 @@ export const resolveWho = Effect.fn("AvalonWorkTools.resolveWho")(function* (
       personId: AvalonPersonId.make(row.owner),
     } satisfies AvalonWorkPrincipal;
   }
-  const [agent] = yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
-    WHERE org_id = ${lead.orgId} AND retired_at IS NULL
-      AND (agent_id = ${who} OR lower(display_name) = lower(${who})
-        OR lower(display_name) = lower(${tag === "agent" ? read!.name : who}))
-    ORDER BY agent_id = ${who} DESC, lower(display_name) = lower(${who}) DESC, agent_id LIMIT 1`;
-  if (agent !== undefined && agent.id !== who)
-    return { _tag: "agent", agentId: AvalonAgentId.make(agent.id) } satisfies AvalonWorkPrincipal;
-  if (agent === undefined) {
-    const person = yield* personNamed(lead.orgId, who);
-    if (person._tag === "found")
-      return { _tag: "person", personId: person.item.id } satisfies AvalonWorkPrincipal;
-    return yield* new AvalonChatError({
-      reason: person._tag === "ambiguous" ? "invalid_state" : "not_found",
-      message: personMiss(who, person),
-    });
-  }
-  return { _tag: "agent", agentId: AvalonAgentId.make(who) } satisfies AvalonWorkPrincipal;
+  const [directAgent] = yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
+    WHERE org_id = ${lead.orgId} AND retired_at IS NULL AND agent_id = ${who} LIMIT 1`;
+  if (directAgent !== undefined)
+    return {
+      _tag: "agent",
+      agentId: AvalonAgentId.make(directAgent.id),
+    } satisfies AvalonWorkPrincipal;
+  return yield* personOrAgentNamed(lead.orgId, who, "not_found");
 });
 
 export const namer = (lead: Lead) => leadNamer(lead.orgId, lead.agentId);

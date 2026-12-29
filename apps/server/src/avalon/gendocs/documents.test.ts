@@ -51,6 +51,7 @@ import * as LeadDocuments from "./leadDocuments.ts";
 
 import { assembleInputs, parseRecipe } from "./recipe.ts";
 import { labelChange } from "./recipeLabels.ts";
+import { chatFiles } from "./brand.ts";
 import { checkReferences } from "./references.ts";
 import * as Render from "./render.ts";
 import { STARTER_FILES } from "./starter.ts";
@@ -1455,6 +1456,102 @@ describe("files the agent makes", () => {
         assert.match((yield* writeQuote(6)).next!, /committed it/);
         yield* OwnerDocs.undoRecipe(people, { orgId, recipe: "quote" });
         assert.isFalse(yield* labelled());
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "chatFiles refuses same-message ties and cross-name stem collisions, keeps newest re-sends, and never swaps extensions",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const addMsg = (
+          seq: number,
+          files: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+        ) =>
+          Effect.gen(function* () {
+            yield* turn(seq, `Files ${seq}`);
+            const msgId = `msg-${seq}`;
+            const json = JSON.stringify(
+              files.map((f) => ({
+                type: "file",
+                id: f.id,
+                name: f.name,
+                mimeType: "application/pdf",
+                sizeBytes: 10,
+              })),
+            );
+            yield* sql`UPDATE avalon_messages SET attachments_json = ${json}
+              WHERE message_id = ${msgId}`;
+            for (const f of files) {
+              yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
+                VALUES (${f.id}, ${orgId}, 'lead-chat', ${msgId})`;
+            }
+          });
+
+        const invA = `${STORED_ID.attachmentDash}11111111-1111-4111-8111-111111111111-txt`;
+        const invB = `${STORED_ID.attachmentDash}22222222-2222-4222-8222-222222222222-txt`;
+        const logoOld = `${STORED_ID.attachmentDash}33333333-3333-4333-8333-333333333333-png`;
+        const logoNew = `${STORED_ID.attachmentDash}44444444-4444-4444-8444-444444444444-png`;
+        const stmtCsv = `${STORED_ID.attachmentDash}55555555-5555-4555-8555-555555555555-csv`;
+        const stmtPdf = `${STORED_ID.attachmentDash}66666666-6666-4666-8666-666666666666-pdf`;
+        const q1v2 = `${STORED_ID.attachmentDash}77777777-7777-4777-8777-777777777777-pdf`;
+
+        yield* addMsg(10, [
+          { id: invA, name: "invoice.txt" },
+          { id: invB, name: "invoice.txt" },
+          { id: logoOld, name: "logo.png" },
+          { id: stmtCsv, name: "statement.csv" },
+        ]);
+        yield* addMsg(11, [
+          { id: logoNew, name: "logo.png" },
+          { id: stmtPdf, name: "statement.pdf" },
+          { id: q1v2, name: "Q1.v2.pdf" },
+        ]);
+
+        // Same-message duplicate refuses with both visible ids and names and tells how to pass id.
+        const dup = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["invoice.txt"]));
+        assert.strictEqual(dup.reason, "invalid_state");
+        assert.include(dup.message, invA);
+        assert.include(dup.message, invB);
+        assert.include(dup.message, "files_read");
+
+        // Exact attachment id resolves cleanly.
+        const [pickedB] = yield* chatFiles(orgId, "lead-chat", [invB]);
+        assert.strictEqual(pickedB?.attachmentId, invB);
+
+        // Re-sending one name in a newer message picks the newer one (full or extension-omitted).
+        const [newLogo, newLogoStem] = yield* chatFiles(orgId, "lead-chat", ["logo.png", "logo"]);
+        assert.strictEqual(newLogo?.attachmentId, logoNew);
+        assert.strictEqual(newLogoStem?.attachmentId, logoNew);
+
+        // Asking with a different extension never matches another extension by stem.
+        const [wrongExt] = yield* chatFiles(orgId, "lead-chat", ["invoice.pdf"]);
+        assert.isUndefined(wrongExt);
+
+        // Omitted extension with dot in stem still matches stored stem.
+        const [dotted] = yield* chatFiles(orgId, "lead-chat", ["Q1.v2"]);
+        assert.strictEqual(dotted?.attachmentId, q1v2);
+
+        // Omitted extension matching two different names refuses with both ids even across messages.
+        const multiExt = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["statement"]));
+        assert.strictEqual(multiExt.reason, "invalid_state");
+        assert.include(multiExt.message, stmtPdf);
+        assert.include(multiExt.message, stmtCsv);
+
+        // checkReferences refuses a missing entry cleanly using chatFiles' request-ordered result.
+        const fs = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        yield* fs.writeFileString(
+          `${config.attachmentsDir}/${q1v2}.pdf`,
+          "%PDF-1.7\n% sample\n%%EOF\n",
+        );
+        const missingRef = yield* Effect.flip(
+          checkReferences(orgId, "lead-chat", ["Q1.v2.pdf", "invoice.pdf"]),
+        );
+        assert.strictEqual(missingRef.reason, "invalid_state");
+        assert.include(missingRef.message, "invoice.pdf is not a file in this chat");
       }).pipe(Effect.provide(layer)),
   );
 });

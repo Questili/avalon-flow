@@ -2056,6 +2056,38 @@ roles:
       const owned = yield* naming("owner");
       assert.include(owned.text, "No one called chief of staff", owned.text);
 
+      // A bare name matching both a person and an agent (or ambiguous people + an agent) refuses on
+      // agents-enabled fields with ids, while marked/id forms and person-only fields keep working.
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-12-20T09:00:00.000Z";
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('p-alex', ${orgId}, 'alex', 'Alex', ${at}, 'member'),
+          ('p-sam-c', ${orgId}, 'samc', 'Sam Chen', ${at}, 'member'),
+          ('p-sam-r', ${orgId}, 'samr', 'Sam Rao', ${at}, 'member')`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+        VALUES ('a-alex', ${orgId}, 'Alex', 'lead', ${rhea}, ${at}, NULL),
+          ('a-sam', ${orgId}, 'Sam', 'lead', ${rhea}, ${at}, NULL)`;
+      const alexMixed = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Alex" } }],
+      });
+      assert.strictEqual(alexMixed.json.reason, "invalid_state", alexMixed.text);
+      assert.include(alexMixed.text, "p-alex");
+      assert.include(alexMixed.text, "a-alex");
+      const alexMarked = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Alex (agent)" } }],
+      });
+      assert.isTrue(alexMarked.json.ok, alexMarked.text);
+      const alexPersonOnly = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { owner: "Alex" } }],
+      });
+      assert.isTrue(alexPersonOnly.json.ok, alexPersonOnly.text);
+      const samAmbig = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Sam" } }],
+      });
+      assert.strictEqual(samAmbig.json.reason, "invalid_state", samAmbig.text);
+      assert.include(samAmbig.text, "p-sam-c");
+      assert.include(samAmbig.text, "a-sam");
+
       // 3. E16: editing tap: true field posts a tap card and saves ONLY after tap!
       const beforeCards = posted.length;
       const tapReq = yield* callLocal("space_do", {

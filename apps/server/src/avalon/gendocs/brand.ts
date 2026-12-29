@@ -240,47 +240,66 @@ export type ChatFile = {
   readonly mimeType: string | null;
   readonly name: string | null;
 };
+type SequencedChatFile = ChatFile & { readonly seq: number };
 
-/** An attachment id as an agent gives it: its file name, with or without the extension, is fine. */
 const plain = (given: string) => given.trim().toLowerCase();
 const stem = (given: string) => plain(given).replace(/\.[a-z0-9]{1,10}$/, "");
-type Named = { readonly id: string; readonly name: string | null };
 
-/**
- * The file `given` names among `files`: its id or its name, either with or without its
- * extension. An exact id or name wins over a match without the extension.
- */
-export const fileNamed = <F extends Named>(files: ReadonlyArray<F>, given: string) =>
-  files.find(
-    (file) => plain(given) === plain(file.id) || plain(given) === plain(file.name ?? ""),
-  ) ??
-  files.find(
-    (file) =>
-      stem(given) === stem(file.id) || (file.name !== null && stem(given) === stem(file.name)),
-  );
+const chooseFile = (files: ReadonlyArray<SequencedChatFile>, given: string) => {
+  const want = plain(given);
+  const byId =
+    files.find((file) => plain(file.attachmentId) === want) ??
+    files.find((file) => stem(file.attachmentId) === stem(given));
+  if (byId !== undefined) return { _tag: "found" as const, file: byId };
+  const byName = files.filter((file) => file.name !== null && plain(file.name) === want);
+  if (byName.length > 0) {
+    const tied = byName.filter((file) => file.seq === byName[0]!.seq);
+    return tied.length === 1
+      ? { _tag: "found" as const, file: tied[0]! }
+      : { _tag: "tied" as const, matches: tied };
+  }
+  const byStem = files.filter((file) => file.name !== null && stem(file.name) === want);
+  if (byStem.length === 0) return { _tag: "none" as const };
+  if (new Set(byStem.map((file) => plain(file.name!))).size > 1)
+    return { _tag: "tied" as const, matches: byStem };
+  const tied = byStem.filter((file) => file.seq === byStem[0]!.seq);
+  return tied.length === 1
+    ? { _tag: "found" as const, file: tied[0]! }
+    : { _tag: "tied" as const, matches: tied };
+};
 
-/** The named files as they are on live messages of `chatId`, in the order named. */
+/** The named files as they are on live messages of `chatId`, in request order (undefined if absent). */
 export const chatFiles = Effect.fn("AvalonBrand.chatFiles")(function* (
   orgId: AvalonOrgId,
   chatId: string | undefined,
   given: ReadonlyArray<string>,
   shared: boolean,
 ) {
-  if (chatId === undefined || given.length === 0) return [];
+  if (chatId === undefined || given.length === 0) return given.map(() => undefined);
   const sql = yield* SqlClient.SqlClient;
-  const files = yield* sql<ChatFile>`SELECT a.attachment_id AS "attachmentId",
+  const files = yield* sql<SequencedChatFile>`SELECT a.attachment_id AS "attachmentId",
       (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
         WHERE json_extract(j.value, '$.id') = a.attachment_id) AS "mimeType",
       (SELECT json_extract(j.value, '$.name') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
-        WHERE json_extract(j.value, '$.id') = a.attachment_id) AS name
+        WHERE json_extract(j.value, '$.id') = a.attachment_id) AS name,
+      MAX(avalon_messages.seq) AS seq
     ${sentFileSource(sql, orgId, chatId, shared)}
     GROUP BY a.attachment_id ORDER BY MAX(avalon_messages.seq) DESC, a.attachment_id`;
-  const named = files.map((file) => ({ ...file, id: file.attachmentId }));
-  // The newest file a name fits: the owner may send "logo.png" twice.
-  return given.flatMap((one) => {
-    const file = fileNamed(named, one);
-    return file === undefined ? [] : [file];
-  });
+  const results: Array<ChatFile | undefined> = [];
+  for (const one of given) {
+    const picked = chooseFile(files, one);
+    if (picked._tag === "tied") {
+      const list = picked.matches
+        .slice(0, 6)
+        .map((file) => `${file.name ?? file.attachmentId} (${file.attachmentId})`)
+        .join(", ");
+      return yield* invalid(
+        `More than one file in this chat matches “${one}”: ${list}. Pass the attachment id you mean (for files_read, pass it as path).`,
+      );
+    }
+    results.push(picked._tag === "found" ? picked.file : undefined);
+  }
+  return results;
 });
 
 /** A stored file's bytes, read only when it is no larger than `cap`. */
