@@ -474,7 +474,7 @@ export const guessColumns = (
       return targets[index] === "skip" &&
         cells.length === looked &&
         new Set(cells).size >= looked * FITS_ENOUGH &&
-        cells.every((cell) => /\p{L}{2}/u.test(cell) && !cell.includes("@"))
+        cells.every((cell) => /\p{L}{2}/u.test(cell))
         ? [index]
         : [];
     });

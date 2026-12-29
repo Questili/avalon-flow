@@ -991,6 +991,14 @@ describe("SpaceTransfer", () => {
         yield* columns("Company Name\tWebsite Address", "Aster Foods\thttps://aster.test"),
         ["name", "skip"],
       );
+      // Two people called Ana stay two clients when no column names a firm.
+      assert.strictEqual(
+        (yield* columns(
+          "Email Address\tFirst Name\tLast Name",
+          "ana@aster.test\tAna\tRao\nana@birch.test\tAna\tShah",
+        ))[0],
+        "name",
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
