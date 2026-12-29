@@ -246,7 +246,12 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { guardMailFile, guardMailText } from "./mailSecretGuard.ts";
+import {
+  guardMailFile,
+  guardMailText,
+  isMailFile,
+  looksLikeSignInMail,
+} from "./mailSecretGuard.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -5550,6 +5555,15 @@ const make = Effect.gen(function* () {
       return yield* fail(
         "invalid_state",
         "That attachment is a forwarded mail, not a file. Read it with mail_read_thread and save its own attachments, each by its attachmentId. Nothing was saved.",
+      );
+    // What reading withholds, a copy in Files would hand over.
+    if (
+      isMailFile({ name: file.name, type: file.mimeType }) ||
+      file.within.some((mail) => looksLikeSignInMail(mail.subject, mail.text))
+    )
+      return yield* fail(
+        "invalid_state",
+        "That attachment is a mail saved as a file, or came with a sign-in mail, so agents can't save it. Ask the person to save it from the mail app. Nothing was saved.",
       );
     const fileSystem = yield* FileSystem.FileSystem.pipe(Effect.provide(files));
     const path = yield* Path.Path.pipe(Effect.provide(files));
