@@ -164,6 +164,7 @@ const makeLayer = (journal: string[] = []) =>
       Layer.mock(ThreadManagement.ThreadManagementService)({
         streamDomainEvents: Stream.empty,
         getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), providerInstanceId }),
+        getThreadRecords: () => Effect.succeed({ runs: [], turnItems: [], messages: [] } as never),
       }),
     ),
     Layer.provideMerge(
