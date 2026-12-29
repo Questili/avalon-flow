@@ -1993,6 +1993,7 @@ describe("a rule's row: one switch, and why it is off when nobody here switched 
     expect(row({ state: "paused", pausedWhy: "mailbox" })[1]).toBe(
       "Paused because this mailbox was disconnected.",
     );
+    expect(row({ setterDemoted: true, setterName: "Meera" })[1]).toMatch(/^Held: Meera/);
     expect(row({ wordingChanged: true })[1]).toMatch(/changed outside/);
     expect(row({ wordingChanged: true }, false)[1]).toBeNull();
   });

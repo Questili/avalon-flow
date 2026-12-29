@@ -677,7 +677,8 @@ export function avalonMailRuleRowNote(
   actions: Pick<AvalonMailRuleActions, "update" | "remove">,
 ): string | null {
   if (state.tone === "error") return actions.update || actions.remove ? state.detail : null;
-  return rule.state === "paused" && rule.pausedWhy !== "person" ? state.detail : null;
+  const said = rule.state === "paused" ? rule.pausedWhy === "person" : state.tone !== "attention";
+  return said ? null : state.detail;
 }
 
 export type AvalonMailRulesBlock =
