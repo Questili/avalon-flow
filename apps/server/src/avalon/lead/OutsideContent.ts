@@ -241,7 +241,7 @@ export const OUTSIDE_TOOLS = {
   // Avalon's own facts and the hold on one; nothing leaves the company.
   pulse_read: "allowed",
   pulse_handle: "allowed",
-  pulse_nudge: "allowed",
+  pulse_nudge: "refused",
   doc_create: "allowed",
   files_list: "allowed",
   files_read: "allowed",
