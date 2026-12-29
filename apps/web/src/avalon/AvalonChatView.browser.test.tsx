@@ -1253,8 +1253,11 @@ describe("marking a chat read", () => {
     await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
     expect(host.reads).toEqual([]);
 
-    await scrollToBottom(scroller());
-    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 30, covered: false }]));
+    // Landing on the message takes a few frames and can undo a scroll made meanwhile.
+    await vi.waitFor(async () => {
+      await scrollToBottom(scroller());
+      expect(host.reads).toEqual([{ seq: 30, covered: false }]);
+    });
   });
 
   it("does not mark read when opened at the New divider above more than a screen of unread messages, then marks read at the bottom", async () => {
