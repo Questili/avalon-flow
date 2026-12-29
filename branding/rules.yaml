@@ -988,6 +988,10 @@ text:
     from: T3 Tools
     to: Avalon Flow
     exact: true
+  - files: [scripts/build-desktop-artifact.ts]
+    from: MIT
+    to: MIT AND LicenseRef-FSL-1.1-MIT
+    exact: true
   # The launcher's StartupWMClass, read from the running Linux app's window (WM_CLASS
   # "com.gldroger.kin", "com.gldroger.Kin"), so docks match the window to Avalon's launcher.
   - files: [scripts/build-desktop-artifact.ts]

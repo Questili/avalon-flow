@@ -264,6 +264,18 @@
           "copyrights": ["Copyright 2010-2023 Mike Bostock"]
         }
       ]
+    },
+    {
+      "name": "T3 Code",
+      "bundles": ["desktop", "mobile", "web"],
+      "license": "MIT",
+      "noticeFile": "LICENSE-T3-CODE"
+    },
+    {
+      "name": "Avalon Flow",
+      "bundles": ["desktop", "mobile", "web"],
+      "license": "FSL-1.1-MIT",
+      "noticeFile": "LICENSE"
     }
   ],
   "packageOverrides": [
