@@ -1945,6 +1945,10 @@ it.effect(
       const act = (action: "run_now" | "turn_off" | "turn_on" | "remove") =>
         CheckIns.act(people, { orgId, scheduleId: made!.scheduleId, action });
       assert.include((yield* act("turn_off")).checkIns[0], { on: false });
+      // An edit before the pause is applied keeps it.
+      yield* move;
+      const edited = (yield* tasks.list()).tasks.find((row) => row.title === "Morning check-in");
+      assert.isFalse(edited!.enabled);
       assert.include((yield* Effect.flip(act("run_now"))).message, "paused");
       yield* drain;
       assert.include((yield* Effect.flip(act("run_now"))).message, "turn it on");
