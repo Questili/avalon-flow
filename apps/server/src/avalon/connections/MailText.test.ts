@@ -67,6 +67,18 @@ describe("MailText", () => {
     }
   });
 
+  it("counts only a picture as inline: Apple Mail marks a PDF so too, and it is a file", () => {
+    const headers = [{ name: "Content-Disposition", value: "inline" }];
+    const { attachments } = messageBody({
+      mimeType: "multipart/mixed",
+      parts: [
+        { mimeType: "application/pdf", filename: "invoice.pdf", headers },
+        { mimeType: "image/png", filename: "logo.png", headers },
+      ],
+    });
+    expect(attachments.map((one) => one.inline)).toEqual([undefined, true]);
+  });
+
   it("prefers the plain part and names attachments without reading them", () => {
     const body = messageBody({
       mimeType: "multipart/mixed",

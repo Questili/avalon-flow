@@ -27,7 +27,7 @@ import {
   type OutgoingFile,
   type OutgoingMail,
 } from "./MailProvider.ts";
-import { htmlToText } from "./MailText.ts";
+import { htmlToText, isPicture } from "./MailText.ts";
 import { calendarTimes } from "./calendarTimes.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import {
@@ -214,6 +214,8 @@ const ITEM = "#microsoft.graph.itemAttachment";
 const LISTED = "id,name,contentType,size,isInline";
 /** A file inside a forwarded mail: Graph names it only within that mail's attachment. */
 const NESTED = "#";
+const isInline = (file: unknown) =>
+  field(file, "isInline") === true && isPicture(text(field(file, "contentType")) ?? "");
 /**
  * A mail's attachment as the tools list it: a file, or a forwarded mail (an Outlook item), each
  * with its id; a link to a cloud file has none, since the mail holds no copy.
@@ -229,7 +231,7 @@ const graphFile = (file: unknown, within?: string) => {
     type: item ? "message/rfc822" : mailFileMimeType(text(field(file, "contentType"))),
     bytes: typeof size === "number" ? size : null,
     ...(readable ? { attachmentId: within === undefined ? id : `${within}${NESTED}${id}` } : {}),
-    ...(field(file, "isInline") === true ? { inline: true as const } : {}),
+    ...(isInline(file) ? { inline: true as const } : {}),
     ...(kind === "#microsoft.graph.referenceAttachment" ? { link: true as const } : {}),
   };
 };
@@ -846,7 +848,7 @@ const arrivalOf = Effect.fn("AvalonMicrosoft.arrival")(function* (
   const hasBillFile = list(field(attachments, "value")).some(
     (part) =>
       field(part, "@odata.type") === "#microsoft.graph.fileAttachment" &&
-      field(part, "isInline") !== true &&
+      !isInline(part) &&
       isCandidateBillFile(text(field(part, "name")), text(field(part, "contentType")), {
         automated: billing.automated,
         subject: arrival.subject,
