@@ -192,6 +192,9 @@ it("starts fields again from the record picked on a new one, and blank while not
     null,
     null,
   ]);
+  expect(
+    avalonFormKept(edit, { ...start, each: "" }, { ...other, each: "" }, "item", mSource),
+  ).toBe(null);
 });
 
 it("offers What I paid only when the form sets both who paid and what is owed", () => {

@@ -379,7 +379,7 @@ export function avalonFormKept(
 ): string | null {
   if (doable.id !== "edit" || pickedOn(draft, link) === pickedOn(start, link)) return null;
   const kept = doable.asks.filter(
-    ({ name, from }) => from === link && sameDraft(draft[name], start[name]),
+    ({ name, from }) => from === link && !blank(start[name]) && sameDraft(draft[name], start[name]),
   );
   return kept.length === 0 ? null : m(COPY.kept(kept.map(({ label }) => label).join(", ")));
 }
