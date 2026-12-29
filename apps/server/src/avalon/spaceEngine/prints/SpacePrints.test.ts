@@ -843,9 +843,9 @@ describe("SpacePrints", () => {
     );
   });
 
-  it.effect("prints only supported tax claims on an overseas invoice", () =>
+  it.effect("prints only supported tax claims on invoices and drafts", () =>
     Effect.gen(function* () {
-      const { clientId } = yield* seedCompany();
+      const { clientId, invoiceId } = yield* seedCompany();
       const prints = yield* SpacePrints.SpacePrints;
       const issue = Effect.fnUntraced(function* (patch: ProfilePatch, own: "yes" | "no") {
         yield* setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
@@ -881,6 +881,9 @@ describe("SpacePrints", () => {
       assert.notInclude(unregistered.lines!.join(" "), "T-77");
       assert.include(withLetter.lines!.join(" "), "T-77");
       assert.include(withLetter.notes, "AD290426000001");
+      yield* prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
+      assert.isTrue(lastSheet!.data.totals.some((one) => one.label.includes("18%")));
+      assert.isEmpty(lastSheet!.data.notes);
     }).pipe(Effect.provide(makeFullLayer(Effect.void, "file"))),
   );
 

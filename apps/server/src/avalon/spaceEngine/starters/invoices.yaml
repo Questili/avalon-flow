@@ -263,7 +263,7 @@ kinds:
       heading_now: "if(is_registered = 'no', 'Invoice', if(tax = 0 and abroad = 'no' and pays_own_tax = 'no', company.untaxed_invoice_name, company.invoice_name))"
       document: "if(blank(headed), heading_now, headed)"
       reverse_charge: "if(company.taxes_by_state = 'yes' and is_registered = 'yes', if(pays_own_tax = 'yes', 'Yes', 'No'), '')"
-      note_now: "if(company.tax_registered = 'no', company.not_registered_note, if(is_registered = 'no', '', if(tax > 0, if(abroad = 'yes', company.taxed_export_note, ''), if(pays_own_tax = 'yes', company.customer_pays_note, if(abroad = 'yes' and not blank(company.export_undertaking), company.export_note, '')))))"
+      note_now: "if(company.tax_registered = 'no', if(tax = 0, company.not_registered_note, ''), if(is_registered = 'no', '', if(tax > 0, if(abroad = 'yes', company.taxed_export_note, ''), if(pays_own_tax = 'yes', company.customer_pays_note, if(abroad = 'yes' and not blank(company.export_undertaking), company.export_note, '')))))"
       tax_note: "if(blank(headed), note_now, noted)"
       undertaking: "if(is_registered = 'yes' and abroad = 'yes' and tax = 0, company.export_undertaking, '')"
     rules:
@@ -2815,6 +2815,7 @@ examples:
             },
         }
       - { edit: a, with: { tax_percent: 18 } }
+      - { expect: { a.tax_note: "" } }
       - { refuse: { move: a, by: issue, with: { issued: 2026-12-22 } }, because: may_charge_tax }
       - { edit: a, with: { tax_percent: 0 } }
       - { move: a, by: issue, with: { issued: 2026-12-22 } }

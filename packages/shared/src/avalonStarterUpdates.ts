@@ -40,7 +40,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   invoices: [
     [
-      "6e9fb54e8d6567cd",
+      "8b619abe478e6062",
       msg("Invoice tax notes now reflect your registration and any export undertaking on file."),
     ],
     [
