@@ -45,8 +45,11 @@ import { AvalonConnections } from "../../connections/ConnectionsService.ts";
 import type { MailMessage } from "../../connections/MailProvider.ts";
 import { mailProviderOf } from "../../connections/mailProviders.ts";
 import { looksLikeSignInMail } from "../../connections/mailSecretGuard.ts";
-import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
-import { isCandidateBillFile } from "../../connections/MailSignals.ts";
+import {
+  billingSenderOf,
+  isCandidateBillFile,
+  normalizeAddress,
+} from "../../connections/MailSignals.ts";
 import { personConnections } from "../../connections/ConnectionRows.ts";
 import { cappedBackoffMs, DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
