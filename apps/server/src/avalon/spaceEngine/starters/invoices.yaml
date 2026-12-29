@@ -270,7 +270,7 @@ kinds:
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage = 'issued' or (received = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (received = 0 and tax_withheld = 0 and from_advance = 0)",
         }
       tax_fits:
         {
@@ -2228,6 +2228,7 @@ examples:
           add: payments,
           with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
         }
+      - { refuse: { move: inv, by: void }, because: void_keeps_cash }
       - {
           refuse:
             {
