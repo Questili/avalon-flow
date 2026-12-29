@@ -94,6 +94,8 @@ export type AddedRecord = {
   readonly rev: number;
   /** As on `Written`. */
   readonly unseen?: true;
+  /** The kind its import was of: one of another kind came in beside a record of this one. */
+  readonly of?: string;
 };
 /** A record that stays when others are taken back, and why. */
 export type Stayed = {

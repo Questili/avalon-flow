@@ -310,7 +310,7 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
     ? batch.records
     : toldOf(batch.records);
   return {
-    batch: { ...batch, records },
+    batch: { ...batch, records: records.map((one) => ({ ...one, of: batch.kind })) },
     kind,
     /** It also wrote what whoever asked was never told of, which nothing here takes back. */
     untold: records.length < batch.records.length,
@@ -368,7 +368,7 @@ const withOwnChanges = Effect.fn("SpaceTransfer.withOwnChanges")(function* (
     HAVING SUM(c.by_id IS NOT ${asker.person.personId}
       OR json_type(c.became, '$.stage') IS NOT NULL) = 0`;
   const own = new Map(rows.map((row) => [row.id, row.rev]));
-  return { own, records: records.map(({ id, rev }) => ({ id, rev: own.get(id) ?? rev })) };
+  return { own, records: records.map((one) => ({ ...one, rev: own.get(one.id) ?? one.rev })) };
 });
 
 /** What taking these imports back, with records added beside them, would remove and leave now. Changes nothing. */
