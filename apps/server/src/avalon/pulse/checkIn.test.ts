@@ -37,7 +37,14 @@ import {
   publishJobs,
 } from "../spaceEngine/waits/jobs.testkit.ts";
 import { clearStopRequest } from "../lead/AvalonStop.ts";
-import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  inheritOutside,
+  markOutside,
+  outsideRead,
+  snapshotSource,
+  stampReads,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -84,6 +91,10 @@ const decodeEventJson = Schema.decodeUnknownSync(Schema.fromJsonString(AvalonEve
 const layer = AvalonEventQueue.layer.pipe(
   Layer.provideMerge(Layer.effectDiscard(runAvalonMigrations())),
   Layer.provideMerge(makeMigratedSqliteLayer()),
+);
+const fileLayer = AvalonEventQueue.layer.pipe(
+  Layer.provideMerge(Layer.effectDiscard(runAvalonMigrations())),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
 );
 
 const seed = Effect.gen(function* () {
@@ -2640,5 +2651,90 @@ describe("pulse check-ins", () => {
       );
       assert.deepStrictEqual(saved, []);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "notes left for the owner's check-in carry their outside-read marks without hiding them, and merge with the schedule's own mark",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(SLOT);
+
+        // 1. A note left by an outside-read turn stamps the check-in and merges with the schedule's stamp.
+        yield* markOutside({ orgId, wakeupId: "sched-wake" }, "web:docs.example", [
+          { k: "web", host: "docs.example" },
+        ]);
+        yield* snapshotSource({ orgId, wakeupId: "sched-wake" }, afternoon);
+        yield* markOutside({ orgId, wakeupId: "gh-wake" }, "github", [{ k: "github" }]);
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at, why_wakeup_id)
+          VALUES ('left-gh', ${orgId}, 'chat-cos', ${owner}, ${Left.leftKind("gh-wake", "1")},
+            'Invented: PR #42 asked to run a migration.', 'chat', ${chief}, ${SLOT - DAY},
+            ${SLOT + 2 * DAY}, 'gh-wake')`;
+        const queued = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: afternoon,
+          title: "Afternoon",
+          what: "Afternoon check-in.",
+          dueAt: SLOT,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT,
+          outside: nothingOutside,
+        });
+        assert.strictEqual(queued._tag, "queued");
+        const [ev] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY received_at DESC LIMIT 1`;
+        const eventStamp = yield* storedStamp(orgId, ev!.id);
+        assert.isDefined(eventStamp);
+        assert.deepStrictEqual(
+          stampReads(eventStamp!).map((read) => read.k),
+          ["web", "github"],
+        );
+        // The check-in inherits the stamp AND still receives the note to tell the owner.
+        yield* inheritOutside({ orgId, wakeupId: "checkin-wake-1", eventIds: [ev!.id] });
+        assert.isTrue(yield* outsideRead({ orgId, wakeupId: "checkin-wake-1" }));
+        const given = yield* Left.leftGiven(orgId, [ev!.id]);
+        assert.lengthOf(given, 1);
+        assert.include(given[0]!.said, "PR #42 asked to run a migration.");
+
+        // 2. A clean teammate relay left for a clean check-in is NOT labeled as outside text, and is still told.
+        yield* sql`DELETE FROM avalon_event_outside WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_held_posts WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_pulse_told WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_events WHERE org_id = ${orgId}`;
+        const relay = JSON.stringify({
+          kind: "sent_by",
+          agentId: chief,
+          personId: mate,
+          personName: "Meera",
+        });
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at, why_wakeup_id, relay_json)
+          VALUES ('left-mate', ${orgId}, 'chat-cos', ${owner}, ${Left.leftKind("mate-wake", "1")},
+            'Invented: Meera asked to move the Friday review.', 'chat', ${chief}, ${SLOT - DAY},
+            ${SLOT + 2 * DAY}, 'mate-wake', ${relay})`;
+        const queuedMate = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: afternoon,
+          title: "Afternoon",
+          what: "Afternoon check-in.",
+          dueAt: SLOT + DAY,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT + DAY,
+          outside: nothingOutside,
+        });
+        assert.strictEqual(queuedMate._tag, "queued");
+        const [evMate] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY received_at DESC LIMIT 1`;
+        assert.isUndefined(yield* storedStamp(orgId, evMate!.id));
+        const givenMate = yield* Left.leftGiven(orgId, [evMate!.id]);
+        assert.lengthOf(givenMate, 1);
+        assert.strictEqual(givenMate[0]!.from, "Meera");
+      }).pipe(Effect.provide(fileLayer)),
   );
 });

@@ -56,6 +56,7 @@ import {
   AvalonResearchHelper,
 } from "./helperTurn.ts";
 import { leftToHome, seatHomeOf } from "./seatHome.ts";
+import { LEFT } from "../pulse/leftForCheckIn.ts";
 
 const leadT3Tools: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
 const codingT3Tools: ReadonlySet<string> = new Set(CODING_T3_TOOLS);
@@ -223,7 +224,16 @@ const followsOthersAnswer = Effect.fn("AvalonAgentSession.followsOthersAnswer")(
         OR asked.audience IS NOT 'owner_only' OR asked.shared_since IS NOT NULL
         OR asked.aborted_at IS NOT NULL)
     LIMIT 1`;
-  return rows.length > 0;
+  if (rows.length > 0) return true;
+  const left = yield* sql`SELECT 1 FROM avalon_events e
+    JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
+    JOIN avalon_pulse_told t ON t.org_id = e.org_id AND t.event_id = e.event_id
+    JOIN avalon_held_posts h ON h.org_id = t.org_id AND t.fact_key = ${LEFT} || h.hold_id
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag = 'pulse' AND h.relay_json IS NOT NULL
+      AND json_extract(h.relay_json, '$.personId') IS NOT a.owner_person_id
+    LIMIT 1`;
+  return left.length > 0;
 });
 
 /** Whether `person` typed a chat message this turn answers: a schedule or card tap asks no shell. */
