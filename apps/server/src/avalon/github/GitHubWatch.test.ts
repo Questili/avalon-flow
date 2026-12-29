@@ -1757,11 +1757,20 @@ describe("AvalonGitHubWatch", () => {
       assert.include(before, { repos: 2, problem: null, handledToday: 0 });
       yield* look(github);
       assert.lengthOf(told, 1);
+      const sql = yield* SqlClient.SqlClient;
+      const bell = sql`SELECT title FROM avalon_bell WHERE replaced = 0`;
       github.world.down = 401;
+      yield* look(github);
       yield* look(github);
       assert.lengthOf(told, 2);
       const after = yield* watchSummary(orgId, T0 + MINUTE);
       assert.include(after?.problem ?? "", "Reconnect GitHub");
+      // The owner hears once, until it works again.
+      assert.deepStrictEqual(yield* bell, [{ title: "Sign in to GitHub again" }]);
+      github.world.down = null;
+      yield* look(github);
+      assert.lengthOf(yield* bell, 0);
+      github.world.down = 401;
       const switches = Effect.map(repoList(orgId), (repos) =>
         repos.map(({ repo, fork, watched }) => ({ repo, fork, watched })),
       );

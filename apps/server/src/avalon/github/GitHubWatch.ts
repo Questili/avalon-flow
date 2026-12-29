@@ -29,6 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { tellOwners, untell } from "../bell/bell.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -243,10 +244,11 @@ export const ghApiLayer = Layer.effect(
   }),
 );
 
+const SIGNED_OUT = "GitHub signed Avalon Flow out. Reconnect GitHub in Settings → Connections.";
+const SIGN_IN_NEWS = "github-sign-in";
 /** The plain words for a failed look, and how to fix it. */
 const problemOf = (answer: ApiAnswer) => {
-  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text))
-    return "GitHub signed Avalon Flow out. Reconnect GitHub in Settings → Connections.";
+  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text)) return SIGNED_OUT;
   if (answer.status === 403 || answer.status === 404)
     return "This GitHub login can't read notifications. Reconnect GitHub, or use a token with the repo and notifications scopes.";
   if (answer.status === 0)
@@ -2347,11 +2349,24 @@ export const make = Effect.gen(function* () {
     }
     if (row === undefined || (options?.force !== true && now < row.nextAt)) return;
     // The Connections screen's watch line: told when it changes, not on every look.
-    const fail = (answer: ApiAnswer) =>
-      sql`UPDATE avalon_github_watch SET problem = ${problemOf(answer)}, next_at = ${now + RETRY_MS}
-        WHERE org_id = ${orgId}`.pipe(
-        Effect.andThen(row?.problem === null ? refresh.touch(orgId, "connections") : Effect.void),
-      );
+    const fail = Effect.fnUntraced(function* (answer: ApiAnswer) {
+      const problem = problemOf(answer);
+      yield* sql`UPDATE avalon_github_watch SET problem = ${problem}, next_at = ${now + RETRY_MS}
+        WHERE org_id = ${orgId}`;
+      if (row?.problem === null) yield* refresh.touch(orgId, "connections");
+      // Every watched repo goes quiet until an owner signs in again, so the owners hear once.
+      if (problem === SIGNED_OUT)
+        yield* tellOwners({
+          orgId,
+          news: {
+            id: `${SIGN_IN_NEWS}:${row?.checkedAt ?? 0}`,
+            about: SIGN_IN_NEWS,
+            title: "Sign in to GitHub again",
+            line: "Avalon Flow hears nothing from your repos until you do. It's in Settings › Connections.",
+            to: { _tag: "settings" },
+          },
+        });
+    });
     let reposChanged = false;
     // Repos stored before Avalon kept each one's id and account are read again now.
     const known = yield* knownRepos(orgId);
@@ -2626,6 +2641,8 @@ export const make = Effect.gen(function* () {
           notifications_modified = ${notifications.headers["last-modified"] ?? row.notificationsModified},
           events_etag = ${eventsResult.nextEtag ?? row.eventsEtag}
         WHERE org_id = ${orgId}`;
+    if (row.checkedAt === null || row.problem !== null)
+      yield* untell({ orgId, about: SIGN_IN_NEWS });
     if (row.checkedAt === null || row.problem !== null || reposChanged)
       yield* refresh.touch(orgId, "connections");
   });
