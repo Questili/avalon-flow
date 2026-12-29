@@ -1781,7 +1781,13 @@ const make = Effect.gen(function* () {
     }
     if (push.desktop !== false && (yield* desktop.listeningIn(orgId))) {
       const notices = [];
-      for (const [personId, { delivery, title, subject, landing, ordinary }] of recipients) {
+      const missedRun =
+        push.source?.startsWith(STORED_ID.missedCheckin) ||
+        push.source?.startsWith(STORED_ID.runSkipped);
+      for (const [personId, recipient] of recipients) {
+        // A silent desktop notice still opens a banner, unlike a phone's passive listing.
+        if (missedRun && recipient.reason === "quiet_hours") continue;
+        const { delivery, title, subject, landing, ordinary } = recipient;
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
