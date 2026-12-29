@@ -441,6 +441,7 @@ export function AvalonComposer({
   const canAttach =
     useAtomValue(avalonClient.send.permissionAtom(props.environmentId)) && serverConfig !== null;
   const [sending, setSending] = useState(false);
+  const sendInFlight = useRef<symbol | null>(null);
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
@@ -615,8 +616,7 @@ export function AvalonComposer({
     return run().finally(() => setSending(false));
   };
 
-  const send = async (choice: AvalonSendChoice = AVALON_WAITING_DEFAULT) => {
-    if (sending || voice.blocksSubmission) return;
+  const runSend = async (choice: AvalonSendChoice, release: () => void) => {
     const reply = shared.readReplyTo();
     setRefused(null);
     await editorRef.current?.flushPendingInput();
@@ -661,6 +661,7 @@ export function AvalonComposer({
       clearComposerDraftContent(draftKey);
       sentPrefix.current = avalonSentWords(snapshot.text);
       props.onSending();
+      release();
     }
     const attachments = wordsOnly ? [] : await uploadedAttachments(snapshot);
     if (attachments === null) return;
@@ -689,6 +690,7 @@ export function AvalonComposer({
     const outcome = await queued.finally(() => {
       if (!wordsOnly) setSending(false);
     });
+    release();
     let draftTextAfterFailure = snapshot.text;
     if (outcome !== "sent" && wordsOnly) {
       // Not sent: its words go back in the box, ahead of anything typed since.
@@ -731,6 +733,16 @@ export function AvalonComposer({
     shared.clearReplyToIf(reply);
     props.onSend();
     await deliverAvalonOutbox();
+  };
+
+  const send = (choice: AvalonSendChoice = AVALON_WAITING_DEFAULT) => {
+    if (sending || sendInFlight.current !== null || voice.blocksSubmission) return;
+    const token = Symbol();
+    sendInFlight.current = token;
+    const release = () => {
+      if (sendInFlight.current === token) sendInFlight.current = null;
+    };
+    return runSend(choice, release).finally(release);
   };
 
   if (props.editing != null)

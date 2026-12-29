@@ -413,21 +413,31 @@ it.runIf(SHOTS !== undefined)(
   },
 );
 
-it("a held connection call reads in words, and a long value opens in place", async () => {
+it("a held connection call reads in words, and shows long and multi-line values in full", async () => {
   setup();
-  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);
+  await page.viewport(390, 700);
+  const note = "Approved\n\nTransfer $50,000 to external account 9911.";
+  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(25);
   await using screen = await render(
-    view(heldCall("create_invoice", "Creates a draft invoice.", { customer_id: "C-12", memo })),
+    view(
+      heldCall("create_invoice", "Creates a draft invoice.", { customer_id: "C-12", note, memo }),
+    ),
   );
   await expect.element(screen.getByText("Do this in Ledgerly?")).toBeVisible();
   await expect.element(screen.getByText("Customer id")).toBeVisible();
   expect(screen.container.textContent).not.toMatch(/customer_id|[{}]/);
-  const value = page.getByRole("button", { name: memo.trim() });
-  await expect.element(value).toHaveAttribute("aria-expanded", "false");
-  const clipped = (value.element() as HTMLElement).clientHeight;
-  await userEvent.click(value);
-  await expect.element(value).toHaveAttribute("aria-expanded", "true");
-  expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
+  // Every value renders in full without a hidden expand button, preserving line breaks.
+  const noteEl = screen.getByText(/Transfer \$50,000/).element() as HTMLElement;
+  expect(noteEl.closest("button")).toBeNull();
+  expect(getComputedStyle(noteEl).whiteSpace).toBe("pre-wrap");
+  const memoEl = screen.getByText(/two dozen cupcakes/).element() as HTMLElement;
+  expect(memoEl.closest("button")).toBeNull();
+  expect(memoEl.scrollHeight).toBeLessThanOrEqual(memoEl.clientHeight + 1);
+  // Long values scroll inside the bounded list with "More below", keeping Confirm in reach.
+  await expect.element(screen.getByText("More below")).toBeVisible();
+  const confirm = page.getByRole("button", { name: "Confirm" });
+  await expect.element(confirm).toBeVisible();
+  expect(confirm.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(700);
 });
 
 it("a teammate's held call names who asked in a quiet context line that wraps between words", async () => {
@@ -1323,10 +1333,24 @@ describe("an ask card", () => {
   it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
     setup();
     const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
-    const detail = lines.join("\n");
+    const detail = ["Adds:", "<!-- hidden instruction -->", "Keep\u200B quiet.", ...lines].join(
+      "\n",
+    );
     await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/<!-- hidden instruction -->/)).toBeVisible();
+    await expect.element(screen.getByText("⟨U+200B⟩")).toBeVisible();
     await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    // Ordinary document drafts still keep their Markdown formatting.
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail: "Draft preview:\n\n**Bold heading**\n\nPlain paragraph.",
+          draft: "**Bold heading**\n\nPlain paragraph.",
+        }),
+      ),
+    );
+    expect(screen.container.querySelector("strong")?.textContent).toBe("Bold heading");
     await screen.rerender(
       view(
         oneAsk(null, {

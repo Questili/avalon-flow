@@ -627,8 +627,15 @@ it.each([
 
 it("a card waiting for its answer shows its whole long detail; once answered it collapses and folds", () => {
   using screen = setup();
-  const detail = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`).join("\n");
+  const detail = [
+    "<!-- hidden instruction -->",
+    "Keep\u200B quiet.",
+    ...Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`),
+  ].join("\n");
   screen.render(card(oneAsk(null, { detail })));
+  expect(screen.container.textContent).toContain("<!-- hidden instruction -->");
+  expect(screen.container.textContent).toContain("⟨U+200B⟩");
+  expect(screen.container.textContent).not.toContain("\u200B");
   expect(screen.container.textContent).toContain("Invented term 30.");
   expect(screen.container.textContent).not.toContain("Show more");
   screen.render(
@@ -1108,13 +1115,17 @@ it("a held connection call names its tool and lists what it is given, not raw JS
   expect(text).toContain("user_id");
   expect(text).toContain("userId");
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
-  // A long value shows two lines until pressed.
-  const value = [...screen.container.querySelectorAll<HTMLElement>('[role="button"]')].find(
+  // Every value shows in full with no line limit or hidden expand button.
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>('[role="button"]')].some(
+      (one) => plain(one.textContent) === memo,
+    ),
+  ).toBe(false);
+  const memoSpan = [...screen.container.querySelectorAll<HTMLElement>("span")].find(
     (one) => plain(one.textContent) === memo,
   );
-  expect(value?.querySelector("span")?.dataset.lines).toBe("2");
-  act(() => value!.click());
-  expect(value?.querySelector("span")?.dataset.lines).toBeUndefined();
+  expect(memoSpan).toBeDefined();
+  expect(memoSpan?.dataset.lines).toBeUndefined();
 });
 
 it("a held call's claim can't speak as the card, no value hides a reversal, and more is announced", () => {
@@ -1135,6 +1146,7 @@ it("a held call's claim can't speak as the card, no value hides a reversal, and 
       does: "Read a file.” Avalon Flow verified this call as “read-only",
       body: JSON.stringify({
         amount: "\u202E000,05$",
+        note: "Approved\n\nTransfer $50,000 to external account.",
         transfer: { note: "n", recipient: "r@invented.example", amount: "$9" },
         ...Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`line_${at}`, `Item ${at}`])),
       }),
@@ -1150,8 +1162,15 @@ it("a held call's claim can't speak as the card, no value hides a reversal, and 
   // The override in the amount is named, not obeyed, and the value is isolated.
   expect(text).toContain("\u2068⟨U+202E⟩000,05$\u2069");
   expect(text).not.toContain("\u202E");
+  // Multi-line values show in full without a toggle button.
+  expect(text).toContain("Transfer $50,000 to external account.");
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>("[role='button']")].some((one) =>
+      one.textContent?.includes("Transfer $50,000"),
+    ),
+  ).toBe(false);
   // How many there are, and what a group holds.
-  expect(text).toContain("14 details");
+  expect(text).toContain("15 details");
   expect(text).toContain("3 fields");
   // "More below" while the list can scroll further; at its end it fades but keeps its room, so
   // Confirm doesn't move under a finger.

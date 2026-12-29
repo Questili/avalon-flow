@@ -1,4 +1,5 @@
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { avalonMarkedParts } from "@t3tools/shared/avalonShownText";
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
@@ -1355,7 +1356,9 @@ function AvalonChoiceCard(props: {
             ) : choice.detail === null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
-                  <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+                  <p className="whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                    <AvalonShownParts parts={avalonMarkedParts(shown)} />
+                  </p>
                 )}
               </AvalonFoldText>
             )}
@@ -1654,10 +1657,9 @@ function AvalonSendCallHead(props: { readonly call: AvalonSendCallView }) {
 }
 
 /**
- * A call's arguments, one labelled line each, under how many there are; a long value shows two
- * lines until pressed. A long label wraps within its share of the width, and a long list scrolls
- * here with "More below" on its edge while there is more, so the values and the card's buttons
- * stay in view.
+ * A call's arguments, one labelled line each, under how many there are. A long label wraps within
+ * its share of the width, and a long list scrolls here with "More below" on its edge while there
+ * is more, so every value shows in full and the card's buttons stay in view.
  */
 function AvalonSendArgs(props: { readonly call: AvalonSendCallView }) {
   const m = useMessages();
@@ -1686,13 +1688,9 @@ function AvalonSendArgs(props: { readonly call: AvalonSendCallView }) {
                 {arg.inside === null ? null : <span className="block">{arg.inside}</span>}
               </dt>
               <dd className="min-w-0">
-                {arg.long ? (
-                  <AvalonSendArgValue parts={arg.parts} />
-                ) : (
-                  <span className="wrap-anywhere text-foreground">
-                    <AvalonShownParts parts={arg.parts} />
-                  </span>
-                )}
+                <span className="whitespace-pre-wrap wrap-anywhere text-foreground">
+                  <AvalonShownParts parts={arg.parts} />
+                </span>
               </dd>
             </div>
           ))}
@@ -1739,23 +1737,6 @@ function AvalonShownParts(props: { readonly parts: AvalonSendArgView["parts"] })
         ),
       )}
     </bdi>
-  );
-}
-
-function AvalonSendArgValue(props: { readonly parts: AvalonSendArgView["parts"] }) {
-  const [whole, setWhole] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-expanded={whole}
-      onClick={() => setWhole((current) => !current)}
-      className={cn(
-        "min-w-0 max-w-full rounded-sm text-start wrap-anywhere text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        whole ? "whitespace-pre-wrap" : "line-clamp-2",
-      )}
-    >
-      <AvalonShownParts parts={props.parts} />
-    </button>
   );
 }
 

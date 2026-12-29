@@ -1272,7 +1272,6 @@ describe("choice cards", () => {
           value: "C-12",
           parts: text("C-12"),
           inside: null,
-          long: false,
         },
         {
           key: "lineItems",
@@ -1280,7 +1279,6 @@ describe("choice cards", () => {
           value: "1, 2",
           parts: text("1, 2"),
           inside: "2 items",
-          long: false,
         },
         {
           key: "memo",
@@ -1288,7 +1286,6 @@ describe("choice cards", () => {
           value: "x".repeat(140),
           parts: text("x".repeat(140)),
           inside: null,
-          long: true,
         },
         {
           key: "paid",
@@ -1296,7 +1293,6 @@ describe("choice cards", () => {
           value: "false",
           parts: text("false"),
           inside: null,
-          long: false,
         },
       ],
     });
@@ -1383,6 +1379,13 @@ describe("choice cards", () => {
       { text: "000,05$", mark: false },
     ]);
     expect(reversed?.value).toBe("⟨U+202E⟩000,05$");
+    // Joiners that spell a word or an emoji stay; one tucked into Latin letters, or doubled, shows.
+    const joined = "क्\u200Dष नमस्\u200Cते \u{1F469}\u200D\u{1F4BB}";
+    const spelled = call(
+      { body: JSON.stringify({ note: `${joined} pay\u200Dee क\u200D\u200D` }) },
+      "Run x on Ledgerly?",
+    ).send?.call?.args?.[0];
+    expect(spelled?.value).toBe(`${joined} pay⟨U+200D⟩ee क\u200D⟨U+200D⟩`);
     // A group of fields says how many it holds; an empty list reads None, not a blank.
     const nested = call(
       { body: JSON.stringify({ transfer: { note: "n", recipient: "r", amount: "a" }, tags: [] }) },

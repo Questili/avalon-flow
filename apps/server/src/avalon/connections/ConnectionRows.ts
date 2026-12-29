@@ -25,7 +25,6 @@ import { turnAsker } from "../lead/Audience.ts";
 import { CHECK_IT } from "../lead/OutsideContent.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
-import { cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { openHeldCards, sealPlans, type ConnectionNotePlan } from "../widgets/cardPlans.ts";
 import {
@@ -567,7 +566,6 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
     (kind): ConnectionNotePlan => ({ kind, ...base }),
   );
   const actions = plans.map(connectionNoteShown);
-  const draft = cutText(input.note ?? "(clear note)", 2000);
   const lines = `${input.note === null ? "New note: clear it" : `New note: "${input.note}"`}\nNow: ${input.before === null ? "none" : `"${input.before}"`}`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -608,7 +606,6 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
                 : `Save this note on ${input.label}?`,
             detail: `${lines}\n\n${CHECK_IT}`,
             whileOpen: `Until you choose, ${input.label}'s note stays as it is.`,
-            draft,
             options: yesNo(actions),
             actions,
             untilAnswered: true,

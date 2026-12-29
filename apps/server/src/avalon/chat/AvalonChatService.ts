@@ -2145,6 +2145,7 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(cardTapError),
         )));
+    const finished = (reminder ?? scheduled)?.wake === false || runs || deferral !== null;
     const key = yield* CodingAgentTap;
     const body = yield* encodeAction({
       widgetId: request.widgetId,
@@ -2155,9 +2156,7 @@ const make = Effect.gen(function* () {
         ? {}
         : { text: key === undefined ? tap.text : `My coding agent “${key.label}”: ${tap.text}` }),
       // The server finished this tap itself, so it doesn't wake the lead.
-      ...((reminder ?? scheduled)?.wake === false || runs || deferral !== null
-        ? { handled: true }
-        : {}),
+      ...(finished ? { handled: true } : {}),
     }).pipe(Effect.mapError(() => invalidState));
     const previous = yield* repo.findClientMessage({
       ...member,
@@ -2421,7 +2420,7 @@ const make = Effect.gen(function* () {
       replyTo: widget.messageId,
       widgetId: widget.widgetId,
       clientId: { kind: "act", id: request.clientActionId },
-      ...(runs ? { replies: false as const } : {}),
+      ...(finished || widget.type === "deferral" ? { replies: false as const } : {}),
       keySource: key === undefined ? undefined : codingAgentSource(key.label),
     });
     if (sealed !== undefined && choice !== null)
