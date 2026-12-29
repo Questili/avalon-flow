@@ -25,6 +25,7 @@ import {
   createAvalonRulesEditor,
   avalonRuleAdd,
   avalonRuleRemove,
+  avalonRuleLine,
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
@@ -144,6 +145,13 @@ describe("the rules as a list", () => {
     expect(avalonRuleSet(BOOK, 2, " ")).toBe(avalonRuleRemove(BOOK, 2));
     expect(avalonRuleRemove(BOOK, 2)).toBe(
       "# Rules\n\n- Invented rule two.\n\nInvented rule three.\n",
+    );
+    // With rule one emptied but still open, the rule tapped next is still the one that changes.
+    const emptied = avalonRuleSet(BOOK, 2, "");
+    const tapped = avalonRuleRows(BOOK, BOOK)[1]!;
+    const line = avalonRuleLine(avalonRuleRows(emptied, BOOK), tapped);
+    expect(avalonRuleSet(emptied, line, "Changed.")).toBe(
+      "# Rules\n\n- Changed.\n\nInvented rule three.\n",
     );
     // A new rule goes last, marked as the last rule is; an empty one adds nothing.
     expect(avalonRuleAdd("- Invented rule one.\n\n", "Invented rule four.")).toBe(

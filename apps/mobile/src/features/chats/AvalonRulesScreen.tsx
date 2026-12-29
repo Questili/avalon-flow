@@ -13,6 +13,7 @@ import {
   avalonRulesView,
   avalonRuleAdd,
   avalonRuleRemove,
+  avalonRuleLine,
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
@@ -409,13 +410,21 @@ function AvalonRulesList(props: {
               row={row}
               disabled={view.saving}
               onEdit={() =>
-                setEditing({ line: row.line, value: row.text, before: view.text, from: held })
+                setEditing({
+                  line: avalonRuleLine(view.rows, row),
+                  value: row.text,
+                  before: view.text,
+                  from: held,
+                })
               }
               {...(row.fresh && added.has(row.text)
                 ? {
                     onDrop: () => {
                       setEditing(null);
-                      editor.type(held, avalonRuleRemove(view.text, row.line));
+                      editor.type(
+                        held,
+                        avalonRuleRemove(view.text, avalonRuleLine(view.rows, row)),
+                      );
                     },
                   }
                 : {})}
