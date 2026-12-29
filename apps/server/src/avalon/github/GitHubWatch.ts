@@ -103,6 +103,7 @@ const POSTS_KEPT_MS = 7 * 24 * HOUR_MS;
 const HANDLED_KEPT_MS = 30 * 24 * HOUR_MS;
 const PRUNE_EVERY_MS = 24 * HOUR_MS;
 const THREADS_PER_LOOK = 30;
+const AGENT_PULLS_PER_LOOK = 20;
 /**
  * Replies an agent makes in one issue or PR in an hour before it stops and says so: a loop guard on
  * someone else's repo, which holds whatever the host's limits say (`loopGuarded`).
@@ -1902,6 +1903,7 @@ export const make = Effect.gen(function* () {
   const weighed = new Map<AvalonOrgId, Map<string, Progress>>();
   /** Each agent PR's ETag as last read, per org, so an unchanged one costs a conditional call. */
   const pullTags = new Map<AvalonOrgId, Map<string, string>>();
+  const pullCursor = new Map<AvalonOrgId, number>();
   const pullTagsOf = (orgId: AvalonOrgId) => {
     const known = pullTags.get(orgId);
     if (known !== undefined) return known;
@@ -2549,20 +2551,29 @@ export const make = Effect.gen(function* () {
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    const agentPulls = yield* sql<{
+    const openPulls = yield* sql<{
       repo: string;
       number: number;
       headSha: string;
       etag: string | null;
     }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+      FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number`;
     // Only this org's tags: another org's look must not cost this one its conditional reads.
-    const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
+    const openKeys = new Set(openPulls.map((pull) => keyOf(pull.repo, pull.number)));
     const tags = pullTags.get(orgId);
     if (tags !== undefined) {
       for (const key of tags.keys()) if (!openKeys.has(key)) tags.delete(key);
       if (tags.size === 0) pullTags.delete(orgId);
     }
+    let agentPulls = openPulls;
+    if (openPulls.length > AGENT_PULLS_PER_LOOK) {
+      const start = (pullCursor.get(orgId) ?? 0) % openPulls.length;
+      agentPulls = [...openPulls.slice(start), ...openPulls.slice(0, start)].slice(
+        0,
+        AGENT_PULLS_PER_LOOK,
+      );
+      pullCursor.set(orgId, (start + AGENT_PULLS_PER_LOOK) % openPulls.length);
+    } else pullCursor.delete(orgId);
     for (const pull of agentPulls)
       if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(orgId, pull)))
         note(pull.repo, pull.number);

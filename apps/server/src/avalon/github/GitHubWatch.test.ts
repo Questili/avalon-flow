@@ -1597,6 +1597,66 @@ describe("AvalonGitHubWatch", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect(
+    "rotates through more than 20 open agent PRs without evicting ETags or holding cursors",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github);
+        const pulls = Array.from({ length: 21 }, (_, n) =>
+          github.openItem({
+            repo: REPO,
+            pull: true,
+            author: "invented-owner",
+            association: "OWNER",
+            title: `Agent change ${n + 1}`,
+            body: signed(`Closes #${n + 1}`, "Tech lead"),
+          }),
+        );
+        yield* look(github);
+        const sql = yield* SqlClient.SqlClient;
+        const sinceAt = () =>
+          sql<{ sinceAt: number }>`SELECT since_at AS "sinceAt" FROM avalon_github_watch
+          WHERE org_id = ${orgId}`.pipe(Effect.map((rows) => rows[0]!.sinceAt));
+        const before = yield* sinceAt();
+
+        // Poll 1 checks the first 20 open PRs and advances cursors (no later).
+        github.requests.length = 0;
+        yield* look(github);
+        assert.isAbove(yield* sinceAt(), before);
+        const polled1 = github.requests.filter((one) =>
+          one.call.startsWith(`GET repos/${REPO}/pulls/`),
+        );
+        assert.lengthOf(polled1, 20);
+        assert.isFalse(polled1.some((one) => one.call === `GET repos/${REPO}/pulls/${pulls[20]}`));
+
+        // Poll 2 rotates to the 21st PR while keeping its ETag conditional.
+        github.requests.length = 0;
+        yield* look(github);
+        const polled2 = github.requests.filter((one) =>
+          one.call.startsWith(`GET repos/${REPO}/pulls/`),
+        );
+        assert.lengthOf(polled2, 20);
+        const twentyFirst = polled2.find(
+          (one) => one.call === `GET repos/${REPO}/pulls/${pulls[20]}`,
+        );
+        assert.isDefined(twentyFirst);
+        assert.isTrue(twentyFirst!.conditional);
+
+        // A quiet CI failure on the 21st PR is caught on rotation without holding cursors.
+        github.setChecks({ repo: REPO, number: pulls[20]!, failing: ["ci-tests"] });
+        const beforeFailure = yield* sinceAt();
+        yield* look(github);
+        yield* look(github);
+        assert.isAbove(yield* sinceAt(), beforeFailure);
+        assert.deepStrictEqual(
+          (yield* events).map((trigger) => [trigger.kind, trigger.number]),
+          [["checks", pulls[20]]],
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   describe("issue triage settings", () => {
     const repo = "tidewater/dispatch";
     const triageTest = <E>(
