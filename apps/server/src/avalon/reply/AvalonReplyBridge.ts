@@ -72,7 +72,7 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
-import { privateDirectChat } from "../scheduled/personal.ts";
+import { privateDirectChat, teammateScheduleSql } from "../scheduled/personal.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   AvalonChatRepository,
@@ -3337,14 +3337,16 @@ const make = Effect.gen(function* () {
       startedAt: number;
       status: string;
     }>`SELECT e.event_id AS "eventId", json_extract(e.json, '$.checkIn.title') AS title,
-        json_extract(e.json, '$.origin.personId') AS "personId",
-        json_extract(e.json, '$.chatId') AS "chatId", e.agent_id AS "agentId",
+        COALESCE(s.private_to, CASE WHEN ${teammateScheduleSql(sql)} THEN s.said_by END) AS "personId",
+        s.chat_id AS "chatId", e.agent_id AS "agentId",
         e.state, w.status, COALESCE(json_array_length(e.json, '$.outside'), 0)
           + COALESCE(json_extract(e.json, '$.outsideNotListed'), 0) AS outside,
         (SELECT MIN(f.started_at) FROM avalon_wakeups f, json_each(f.event_ids) k
           WHERE f.org_id = w.org_id AND f.agent_id = w.agent_id AND k.value = e.event_id) AS "startedAt"
       FROM avalon_wakeups w, json_each(w.event_ids) j
       JOIN avalon_events e ON e.org_id = w.org_id AND e.event_id = j.value
+      LEFT JOIN avalon_schedules s ON s.org_id = e.org_id
+        AND s.schedule_id = json_extract(e.json, '$.checkIn.scheduleId')
       WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId} AND e.tag = 'pulse'
         AND json_extract(e.json, '$.checkIn.title') IS NOT NULL
       ORDER BY e.event_id`;

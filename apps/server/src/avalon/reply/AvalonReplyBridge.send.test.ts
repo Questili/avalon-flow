@@ -413,6 +413,16 @@ it.effect.each([
     ownerHears: true,
     said: "Afternoon check-in didn't run at 9:42 am (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
   },
+  {
+    name: "a co-owner's own mailbox check-in without an event origin",
+    personal: "co-owner",
+    said: "Afternoon check-in didn't run at 9:42 am (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
+  {
+    name: "a group Space trigger names its maker but belongs to the company",
+    space: true,
+    said: "Afternoon check-in didn't run at 3:12 pm (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
   { name: "the teammate left", personal: "left", said: undefined },
   { name: "another person joined", personal: "joined", said: undefined },
   { name: "a deliberate skip", skip: true, said: undefined },
@@ -438,18 +448,20 @@ it.effect.each([
   Effect.gen(function* () {
     const { bridge, owner, wakeupId, sql, services, direct, chats, projectId, runId, chatId } =
       yield* setup({
-        lane: row.personal ? "teammate" : "direct",
+        lane: row.personal ? "teammate" : row.space ? "shared-group" : "direct",
         event: ({ chatId }) =>
           Effect.succeed((base: WakeupEventBase): AvalonEvent => ({
             ...base,
             _tag: "pulse",
             provenance: { _tag: "system" },
             factKeys: [],
-            ...(row.personal
+            ...(row.space || (row.personal && row.personal !== "co-owner")
               ? { chatId, origin: { chatId, agentId, personId: AvalonPersonId.make("mate") } }
               : {}),
             checkIn: {
-              scheduleId: AvalonMemoryItemId.make("checkin-afternoon"),
+              scheduleId: AvalonMemoryItemId.make(
+                row.space ? "space-trig-invoices" : "checkin-afternoon",
+              ),
               title: "Afternoon check-in",
               what: "Invented: what is open.",
               slot: "2026-11-25",
@@ -471,6 +483,17 @@ it.effect.each([
               : {}),
           })),
       });
+    if (row.personal) {
+      const mine = row.personal === "co-owner";
+      yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+        source_event, said_by, audience, content_sha256, inbox_thread_id, check_in, private_to, created_at, updated_at)
+        VALUES ('afternoon', ${owner.orgId}, 'checkin-afternoon', ${agentId}, ${chatId}, 'set', 'mate',
+          'owner_only', 'hash', 'thread', 1, ${mine ? "mate" : null}, 0, 0)`;
+      if (mine) yield* sql`UPDATE avalon_people SET access='co_owner' WHERE person_id='mate'`;
+      else
+        yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${owner.orgId}, ${wakeupId}, 'personal-schedule:checkin-afternoon:set', 'mate')`;
+    }
     const quietHours =
       row.quiet === true ? { from: "05:29", to: "05:31" } : { from: "22:00", to: "04:00" };
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'Asia/Kolkata', '08:30',
@@ -551,6 +574,10 @@ it.effect.each([
       assert.deepStrictEqual(lines, row.said === undefined ? [] : [{ body: row.said, silent: 0 }]);
       return;
     }
+    if (row.space)
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'system'`,
+      );
     // It rings only when no notice of the cause rang, or is about to.
     const [line] = yield* sql<{ silent: number }>`SELECT silent FROM avalon_messages
       WHERE chat_id = ${direct.chatId} AND author_kind = 'system' ORDER BY seq DESC LIMIT 1`;
