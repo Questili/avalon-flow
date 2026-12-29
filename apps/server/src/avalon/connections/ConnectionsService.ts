@@ -246,7 +246,7 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { guardMailText } from "./mailSecretGuard.ts";
+import { guardMailFile, guardMailText } from "./mailSecretGuard.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -2152,8 +2152,7 @@ const make = Effect.gen(function* () {
             attachmentId,
             from: file.from,
             date: file.date,
-            name: file.name,
-            type: file.mimeType,
+            ...guardMailFile({ name: file.name, type: file.mimeType }),
             ...(mail === undefined
               ? { text: read.text }
               : {
@@ -2162,7 +2161,7 @@ const make = Effect.gen(function* () {
                     subject: guardMailText(mail.subject, mail.text).subject,
                     date: mail.date,
                     text: read.text,
-                    attachments: mail.attachments,
+                    attachments: mail.attachments.map(guardMailFile),
                   },
                 }),
           }),

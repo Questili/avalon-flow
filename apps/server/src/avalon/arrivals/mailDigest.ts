@@ -23,7 +23,7 @@ import { connectionById, toolsOf } from "../connections/ConnectionRows.ts";
 import { MAIL_TOOL, type MailMessage, receivedAmong } from "../connections/MailProvider.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
-import { guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
+import { guardMailFile, guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
@@ -310,7 +310,7 @@ const readHeld = Effect.fn("AvalonMailDigest.read")(function* (
                 ? []
                 : (message.body?.attachments ?? [])
                     .filter((file) => file.inline !== true)
-                    .map((file) => file.name),
+                    .map((file) => guardMailFile(file).name),
             },
           }),
     });
