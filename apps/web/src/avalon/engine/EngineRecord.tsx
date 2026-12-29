@@ -197,7 +197,7 @@ export function EngineRecordFields(props: {
       <RecordProperties
         kit={{
           ...kit,
-          edit: async (_list, _row, values) => {
+          edit: async (_list, edited, values) => {
             const [name, next] = Object.entries(values)[0] ?? [];
             const field = every.find((one) => one.name === name);
             if (field === undefined) return false;
@@ -210,7 +210,8 @@ export function EngineRecordFields(props: {
                   ? []
                   : [{ id: typed, text: typed }]
                 : typed;
-            const made = avalonCellCommand(look.row, field.column, draft, {
+            const at = { ...look.row, rev: edited.rev };
+            const made = avalonCellCommand(at, field.column, draft, {
               currency: avalonRowCurrency(look.row) ?? host.currency,
               ...(money || typeof next === "number" ? { decimalMark: "." as const } : { locale }),
               m,
@@ -221,7 +222,7 @@ export function EngineRecordFields(props: {
             }
             return (
               made.command === null ||
-              acts.send([made.command], look.row, {
+              acts.send([made.command], at, {
                 typed: {
                   [field.name]: money
                     ? formatAvalonMoney(money.minor, money.currency, { locale })

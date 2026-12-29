@@ -118,7 +118,7 @@ function FieldEditor(props: {
   const paused = busy || kit.mayChange === false;
   const current = row.values[field.name];
   const value = avalonSpaceDraft(field, current, kit.view.zone, locale);
-  const save = async (next: string) => {
+  const save = async (next: string, rev?: number) => {
     const values = avalonSpaceEdit(
       field,
       next,
@@ -132,7 +132,9 @@ function FieldEditor(props: {
       return false;
     }
     setBusy(true);
-    return kit.edit(props.list, row, values).finally(() => setBusy(false));
+    return kit
+      .edit(props.list, { ...row, rev: rev ?? row.rev }, values)
+      .finally(() => setBusy(false));
   };
   if (field.kind === "choice" || field.kind === "person") {
     const items =
@@ -199,8 +201,10 @@ function FieldEditor(props: {
       )}
     >
       <TextEditor
+        key={props.id}
         id={props.id}
         label={field.label}
+        rev={row.rev}
         disabled={busy}
         placeholder={
           field.kind === "money"
@@ -219,36 +223,38 @@ function FieldEditor(props: {
 function TextEditor(props: {
   readonly id: string;
   readonly label: string;
+  readonly rev: number;
   readonly value: string;
   readonly disabled?: boolean;
   readonly multiline?: boolean;
   readonly placeholder?: string;
-  readonly onSave: (next: string) => Promise<boolean>;
+  readonly onSave: (next: string, rev: number) => Promise<boolean>;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ readonly text: string; readonly rev: number } | null>(null);
   const shared = {
     id: props.id,
     "aria-label": props.label,
     placeholder: props.placeholder,
     disabled: props.disabled,
-    value: draft ?? props.value,
+    value: draft?.text ?? props.value,
     onBlur: () => {
-      if (draft === null || draft === props.value) {
+      if (draft === null || draft.text === props.value) {
         setDraft(null);
         return;
       }
-      void props.onSave(draft).then((ok) => {
+      void props.onSave(draft.text, draft.rev).then((ok) => {
         if (ok) setDraft(null);
       });
     },
   };
+  const onChange = (text: string) => setDraft((held) => ({ text, rev: held?.rev ?? props.rev }));
   return props.multiline === true ? (
     <Textarea
       dir="auto"
       unstyled
       className="w-full"
       {...shared}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Escape") setDraft(null);
       }}
@@ -260,7 +266,7 @@ function TextEditor(props: {
       unstyled
       className="w-full"
       {...shared}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Escape") setDraft(null);
         if (event.key === "Enter") event.currentTarget.blur();
