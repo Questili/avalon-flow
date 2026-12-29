@@ -271,8 +271,10 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
             yield* resumeSchedule(sql, input.orgId, current, now);
           }
           if (current.setupMissing === 1) {
+            // Its words may come from its maker's own mail: nobody else runs them as theirs.
             if (
-              yield* personalSetter(sql, input.orgId, row.scheduleId, "schedule", row.sourceEvent)
+              row.privateTo !== null ||
+              (yield* personalSetter(sql, input.orgId, row.scheduleId, "schedule", row.sourceEvent))
             )
               return yield* invalid("This one is someone's own. They can change it in Scheduled.");
             yield* sql`UPDATE avalon_schedules SET said_by = ${viewer.personId},
