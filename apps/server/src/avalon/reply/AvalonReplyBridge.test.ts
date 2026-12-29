@@ -1463,7 +1463,7 @@ it.effect.each([
       ),
     });
     if (row.measured === true) {
-      const due = Date.UTC(1969, 11, 24);
+      const due = Date.UTC(1969, 11, 28);
       yield* sql`INSERT INTO avalon_deferral_runs (org_id, item_id, state, due_at, on_due,
           snapshot_json, updated_at)
         VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
