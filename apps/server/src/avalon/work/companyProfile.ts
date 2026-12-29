@@ -418,8 +418,14 @@ export const recordingCurrency = Effect.fn("AvalonCompanyProfile.recordingCurren
 
 const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => {
   const { homeCurrency: _home, ...money } = moneyOf(stored.data);
+  const region = regionOf(money.country);
+  const hidden =
+    region !== undefined && !region.byState
+      ? { gstin: null, pan: null, placeOfSupply: null, sac: null, lutNumber: null, lutDate: null }
+      : {};
   return {
     ...stored.data,
+    ...hidden,
     ...money,
     daysOff: stored.data.daysOff ?? usualDaysOff(money.country),
     rev: stored.rev,

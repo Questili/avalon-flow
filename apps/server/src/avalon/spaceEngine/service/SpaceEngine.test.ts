@@ -24,7 +24,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
-import { newCompanyProfileJson, setProfile } from "../../work/companyProfile.ts";
+import { newCompanyProfileJson, readProfile, setProfile } from "../../work/companyProfile.ts";
+import { factsOfProfile } from "./companyFacts.ts";
 import budget from "../../avalonWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -2570,4 +2571,79 @@ screens:
     );
     assert.strictEqual(toUs.homeCurrency, "USD");
   }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect(
+  "switching country away from India hides Indian tax fields while keeping them for switching back and issued invoices",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner: Who = { id: "rhea", owner: true, roles: [] };
+      const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+      const indian = {
+        gstin: "29ABCDE1234F1Z5",
+        pan: "ABCDE1234F",
+        placeOfSupply: "Karnataka",
+        sac: "998314",
+        lutNumber: "AD290426000123A",
+        lutDate: "2026-04-01",
+      };
+      yield* setProfile(
+        orgId,
+        writer,
+        { country: "IN", homeCurrency: "INR", ...indian },
+        undefined,
+      );
+      const invInMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "in_inv", with: { what: "India work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "in_ln",
+          with: { invoice: "$in_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+        { do: "move", id: "$in_inv", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      const inInvId = idOf(invInMade, "in_inv");
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // Switching to a known non-state-tax country reads the six Indian fields as empty.
+      const gb = yield* setProfile(orgId, writer, { country: "GB" }, undefined);
+      assert.include(gb, {
+        country: "GB",
+        gstin: null,
+        pan: null,
+        placeOfSupply: null,
+        sac: null,
+        lutNumber: null,
+        lutDate: null,
+      });
+      assert.include(factsOfProfile(gb), {
+        state: null,
+        tax_code: null,
+        export_undertaking: null,
+      });
+      // New UK invoice and line do not inherit the stale Indian SAC code; the issued Indian invoice keeps it.
+      const invGbMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "gb_inv", with: { what: "UK work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "gb_ln",
+          with: { invoice: "$gb_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+      ]);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_inv")))?.cells.code);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_ln")))?.cells.code);
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // An unknown country keeps today's behaviour.
+      const unknown = yield* setProfile(orgId, writer, { country: "ZZ" }, undefined);
+      assert.include(unknown, indian);
+
+      // Changing back to India brings the stored values back.
+      yield* setProfile(orgId, writer, { country: "IN" }, undefined);
+      assert.include(yield* readProfile(orgId), indian);
+    }).pipe(Effect.provide(onDisk)),
 );
