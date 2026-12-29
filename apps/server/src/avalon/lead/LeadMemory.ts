@@ -123,8 +123,11 @@ import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import { closeWaiting, holdAsked, ON_THEIR_CARD, waitingSchedule } from "../widgets/askedCard.ts";
 import { everyText } from "../dayText.ts";
 import { holdUntilResumed, startHeld } from "../scheduled/controls.ts";
-import { privateDirectChat } from "../scheduled/personal.ts";
-import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
+import {
+  dropPersonalReminderSetup,
+  privateDirectChat,
+  recordPersonalSetup,
+} from "../scheduled/personal.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
