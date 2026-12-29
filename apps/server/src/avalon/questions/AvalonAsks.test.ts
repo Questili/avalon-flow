@@ -5180,6 +5180,47 @@ it.effect("an agent takes back its own Space card before anyone taps it, and no 
       yield* openCardLines({ orgId, agentId: AvalonAgentId.make("other"), chatId: direct.chatId }),
       [],
     );
+    // An older still-open Space card stays visible and withdrawable behind 50+ newer closed cards.
+    const fillerTask = yield* addTask(orgId, rhea.personId, { title: "Check stock" });
+    const fillerCard = yield* prepareActCard({
+      orgId,
+      askerId: rhea.personId,
+      owner: true,
+      draw: { ...drawnFor(rhea), wakeupId: lead.wakeupId },
+      commands: [{ do: "move", id: fillerTask, by: "finish" }],
+    });
+    for (let i = 1; i <= 50; i += 1) {
+      const card = yield* chat.ask(
+        { ...lead, hostPosted: true },
+        {
+          chatId: direct.chatId,
+          clientMessageId: `closed-space-${i}`,
+          question: `Closed space card ${i}?`,
+          detail: fillerCard.detail,
+          options: [
+            { label: fillerCard.button, kind: "yes" },
+            { label: "Not now", kind: "no" },
+          ],
+          actions: [{ label: fillerCard.button, line: fillerCard.line }, undefined],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId: direct.chatId,
+        widgetId: card.widgetId,
+        now: started,
+        plans: [{ optionId: "option-1", plan: fillerCard.plan }],
+      });
+      yield* sql`UPDATE avalon_widgets SET closed_at = ${started} WHERE widget_id = ${card.widgetId}`;
+    }
+    assert.deepStrictEqual(yield* lines, [
+      `${cardRef(again.widget.widgetId)}: your card "${again.question}" waits for a tap.`,
+    ]);
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId)))).message,
+      "already tapped or closed",
+    );
+    assert.include((yield* close(cardRef(again.widget.widgetId))).note, "Took back");
   }).pipe(Effect.provide(layer)),
 );
 
