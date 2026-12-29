@@ -4,7 +4,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { C } from "../lang.ts";
 import type { Rights } from "../service/rights.ts";
 import { kindWords } from "../service/words.ts";
-import { guessColumns, TITLE_WORDS, transferFields } from "./columns.ts";
+import { FIRM, guessColumns, TITLE_WORDS, transferFields } from "./columns.ts";
 
 /**
  * What a row can hold beside its own record: one record of another kind that can't be without it, as
@@ -84,9 +84,6 @@ export const sidesOf = (
       },
     ];
   });
-
-/** What a sheet calls the firm a person is at, when the plain "Name" beside it is the person's. */
-export const FIRM = ["company", "company name", "organisation", "organization", "firm", "business"];
 
 /**
  * Matches a sheet's columns to the fields of its record, then those left over to one record beside

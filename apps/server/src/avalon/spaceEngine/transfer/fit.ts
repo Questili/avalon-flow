@@ -12,11 +12,11 @@ import { kindWords } from "../service/words.ts";
 import { inTurns } from "../turns.ts";
 import { statementCsv } from "../feeds/statementTable.ts";
 import { cellFits } from "./cellFits.ts";
-import { TITLE_WORDS, transferFields } from "./columns.ts";
+import { FIRM, TITLE_WORDS, transferFields } from "./columns.ts";
 import { readingCsv } from "./csvFile.ts";
 import { loadNames, nameFinder } from "./matching.ts";
 import { choiceIn } from "./readCell.ts";
-import { FIRM, fieldOf, guessTargets, sidesOf, splitTarget } from "./sides.ts";
+import { fieldOf, guessTargets, sidesOf, splitTarget } from "./sides.ts";
 import { tableOf, type Csv } from "./table.ts";
 
 /** How well a sheet's columns and what is in them suit each kind of record. */
