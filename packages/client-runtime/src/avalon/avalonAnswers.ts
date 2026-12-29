@@ -123,7 +123,9 @@ export function avalonFailure(
   if (error.reason === "unavailable" && said === AVALON_READ_STOPPED)
     return { kind: "busy", text: said, retry: true };
   const own =
-    avalonPersonWords(said) || (error.reason === "invalid_state" && avalonWonConflictName(said))
+    avalonPersonWords(said) ||
+    (error.reason === "invalid_state" &&
+      (avalonWonConflictName(said) || said.endsWith(" is archived. Bring it back first.")))
       ? said
       : null;
   switch (error.reason) {

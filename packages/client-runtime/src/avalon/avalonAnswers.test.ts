@@ -85,6 +85,8 @@ describe("avalonFailure", () => {
     ];
     const conflict = "A Won rule is already on. Change “River_kickoff” instead.";
     expect(avalonFailure(refusal("invalid_state", conflict), "Couldn't save.").text).toBe(conflict);
+    const archived = "Ops_Tasks is archived. Bring it back first.";
+    expect(avalonFailure(refusal("invalid_state", archived), "Couldn't add.").text).toBe(archived);
     const hidden = [
       "There is no list x. A new list is proposed with list_define first.",
       "Give dueAt as a date.",

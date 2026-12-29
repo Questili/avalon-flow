@@ -72,6 +72,14 @@ export const harmless = (before: Def, after: Def) => {
   return true;
 };
 
+export const wasShipped = (space: string, body: string) => {
+  const revision = shortHash(body, 16);
+  return (
+    textsBefore(space).includes(body) ||
+    avalonStarterUpdates[space]?.slice(1).some(([id]) => id === revision)
+  );
+};
+
 export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
   { orgId, personId }: Asker,
   { store, drafts, check, goingBacks }: BuildDeps,
@@ -87,12 +95,7 @@ export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
     // A rolled-back host must not treat a future release as an old one. Never infer a baseline.
     if (!current.ready && current.version !== 1) continue;
     if (current.ready?.part || current.ready?.text !== undefined) continue;
-    const revision = shortHash(live.body, 16);
-    if (
-      !textsBefore(space).includes(live.body) &&
-      !avalonStarterUpdates[space]?.slice(1).some(([id]) => id === revision)
-    )
-      continue;
+    if (!wasShipped(space, live.body)) continue;
     const next = { space, body, version: live.version + 1 };
     const before = defsOf([live]).get(space);
     const after = defsOf([next]).get(space);

@@ -1,16 +1,26 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AvalonOrgId, type AvalonEngineCheckReport } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { ServerConfig } from "../../../config.ts";
+import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { checkOnce } from "../checker/full.ts";
 import { ofThisSearch, shippedPasses } from "../checker/passes.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
+import { bodyOf } from "../starters/bodies.ts";
+import { starterSources } from "../starters/starters.ts";
+import type { SpaceStore } from "../types.ts";
 import { makeSpaceBuild } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
-import { memoryDrafts } from "./drafts.ts";
+import { memoryDrafts, sqlDrafts, type DraftStore } from "./drafts.ts";
 
 const orgId = AvalonOrgId.make("org");
 const owner = { orgId, personId: "rhea", owner: true };
@@ -56,11 +66,13 @@ const SAMPLE_YAML_V2 = SAMPLE_YAML_V1.replace(
 );
 
 const makeStudio = (options?: {
+  readonly store?: SpaceStore;
+  readonly drafts?: DraftStore;
   /** What each check says, in place of a real search. */
   readonly says?: () => Effect.Effect<AvalonEngineCheckReport["result"]>;
 }) => {
-  const store = makeMemoryStore({ sources: [], today: () => "2026-12-22" });
-  const drafts = memoryDrafts();
+  const store = options?.store ?? makeMemoryStore({ sources: [], today: () => "2026-12-22" });
+  const drafts = options?.drafts ?? memoryDrafts();
   const people = () =>
     Effect.succeed([
       { id: "rhea", name: "Rhea Kapoor", owner: true, here: true },
@@ -101,7 +113,9 @@ const makeStudio = (options?: {
         revision: starters.find((one) => one.space === space)!.revision!,
       })),
     );
-  return { store, build, studio, pick };
+  const add = (space: string) =>
+    Effect.flatMap(pick(space), (input) => studio.starterAdd(owner, input));
+  return { store, build, studio, pick, drafts, add };
 };
 
 it.effect("lists ready-made starters, previews them by role, and drafts prerequisites on use", () =>
@@ -400,4 +414,81 @@ it.effect("a check that didn't finish is tried again by the next tap", () =>
     const again = yield* studio.starterAdd(owner, clients);
     assert.strictEqual(again._tag, "added");
   }),
+);
+
+const fileLayer = SpaceRecords.layer.pipe(
+  Layer.provideMerge(AvalonPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-starter-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+const fileStudio = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Acme', '2026-12-22T00:00:00.000Z')`;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', '2026-12-22T00:00:00.000Z', 'owner')`;
+  return makeStudio({ store: yield* SpaceRecords.SpaceRecords, drafts: yield* sqlDrafts });
+});
+
+it.effect("Add names the archived Space that stopped it, then works after Bring back", () =>
+  Effect.gen(function* () {
+    const { build, add, store } = yield* fileStudio;
+    assert.strictEqual((yield* add("clients"))._tag, "added");
+    yield* store.pause(orgId, "clients", true, "rhea");
+    const archived = yield* build.archive(owner, "clients");
+    for (const space of ["tasks", "invoices"]) {
+      const error = yield* add(space).pipe(Effect.flip);
+      assert.strictEqual(error.message, "Clients is archived. Bring it back first.");
+    }
+    assert.deepStrictEqual((yield* build.archived(owner)).spaces, [archived]);
+    assert.strictEqual((yield* build.bringBack(owner, { space: "clients" }))._tag, "live");
+    assert.isTrue((yield* store.company(orgId)).paused.has("clients"));
+    assert.strictEqual((yield* add("tasks"))._tag, "added");
+    yield* build.archive(owner, "tasks");
+    assert.strictEqual((yield* add("projects"))._tag, "added");
+  }).pipe(Effect.provide(fileLayer)),
+);
+
+it.effect("Add uses today's Projects after Invoices brought an older copy along", () =>
+  Effect.gen(function* () {
+    const { add, store, drafts, build } = yield* fileStudio;
+    const old = bodyOf("before/projects.1");
+    const asleep = ["projects", "deals", "tasks"];
+    const sources = starterSources()
+      .filter(({ space }) => ["clients", "invoices", ...asleep].includes(space))
+      .map((one) => (one.space === "projects" ? { ...one, body: old } : one));
+    const seeded = yield* store.publish(orgId, {
+      sources,
+      over: 0,
+      checkId: "old-host",
+      by: "rhea",
+      notes: asleep.map((space) => ({ did: "asleep" as const, space, engine: ENGINE_ID })),
+    });
+    assert.isTrue(seeded.ok);
+    yield* drafts.save(
+      {
+        orgId,
+        space: "projects",
+        body: old,
+        rev: 1,
+        at: 0,
+        by: "rhea",
+        brought: true,
+        keepBoth: [],
+      },
+      undefined,
+    );
+    assert.deepStrictEqual(yield* build.draftCards(owner), []);
+    // Add's own draft from a check that didn't finish is not someone's change.
+    const stopped = makeStudio({ store, drafts, says: () => Effect.succeed("unfinished") });
+    assert.strictEqual((yield* stopped.add("projects"))._tag, "failed");
+    assert.strictEqual((yield* add("projects"))._tag, "added");
+    const company = yield* store.company(orgId);
+    assert.isFalse(company.asleep.has("projects"));
+    assert.strictEqual(
+      company.sources.find((one) => one.space === "projects")?.body,
+      bodyOf("projects"),
+    );
+  }).pipe(Effect.provide(fileLayer)),
 );

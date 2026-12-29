@@ -40,7 +40,7 @@ import {
 } from "../starters/starters.ts";
 import type { Cmd, Shown, Source, SpaceStore, Who } from "../types.ts";
 import { readBody } from "./body.ts";
-import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
+import { ArchivedStarter, changedStarter, noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
 import { namedHolders, type Holder } from "./peopleWords.ts";
 import { markOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
@@ -396,9 +396,11 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { starters: out };
   });
 
-  const changedStarter = invalid("This Space changed. Open it again before adding it.");
   const addError = (error: AvalonChatError) =>
-    error.reason === "invalid_state" ? changedStarter : error;
+    // oxlint-disable-next-line effecttsgo/instance-of-schema -- the subclass, not the schema, marks it.
+    error.reason === "invalid_state" && !(error instanceof ArchivedStarter)
+      ? changedStarter
+      : error;
   const starterPage = Effect.fn("SpaceStudio.starterPage")(function* (
     asker: Asker,
     input: {
@@ -493,13 +495,13 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const ready = readyMade(company).find((one) => one.space === space);
     if (ready === undefined)
       return yield* invalid(`${name} can't be added beside the Spaces you have.`);
-    if (ready.body !== shipped.body) return yield* changedStarter;
     const all = yield* drafts.all(orgId);
     const was = all.find((one) => one.space === space);
-    const isTheirs = was !== undefined && !was.brought && was.body !== ready.body;
+    const isTheirs =
+      was !== undefined && !was.brought && ![ready.body, shipped.body].includes(was.body);
     if (isTheirs) return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
     // Refuse before writing even a draft: another Add may need this one while it is still asleep.
-    const changed = neededDrafts(company.sources, ready, all).find(isChanged);
+    const changed = neededDrafts(company.sources, shipped, all).find(isChanged);
     if (changed !== undefined)
       return yield* invalid(
         `${name} needs ${cachedStarters.defs.get(changed.space)?.name ?? capital(changed.space)}, which someone is changing. Publish that first.`,
@@ -515,7 +517,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     }
     // Nobody gets a role by this tap, whoever an agent's card had asked for.
     const asked = yield* build.askToPublish(asker, space, []).pipe(Effect.mapError(addError));
-    if (asked.draft.body !== ready.body)
+    if (asked.draft.body !== shipped.body)
       return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
     const { asks } = yield* build
       .publish(

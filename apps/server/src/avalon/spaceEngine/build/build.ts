@@ -51,7 +51,7 @@ import type {
   SpaceVersion,
   Who,
 } from "../types.ts";
-import { updateStarters } from "./automatic.ts";
+import { updateStarters, wasShipped } from "./automatic.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
@@ -151,6 +151,8 @@ export const noDraft = new AvalonChatError({
   reason: "not_found",
   message: "There is no draft of that Space.",
 });
+export class ArchivedStarter extends AvalonChatError {}
+export const changedStarter = invalid("This Space changed. Open it again before adding it.");
 const MOVED = "This card is out of date. Open the Space to see what changed.";
 
 const isSaid = Schema.is(AvalonChatError);
@@ -1275,17 +1277,36 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return yield* newer.takeFor(asker, space);
     const all = yield* drafts.all(asker.orgId);
     const was = all.find((one) => one.space === space);
-    const found = readyMade(company).find((one) => one.space === space);
+    const [slept] = company.asleep.has(space)
+      ? (yield* store.notes(asker.orgId, space)).flatMap(({ note }) =>
+          note.did === "asleep" ? [note] : [],
+        )
+      : [];
+    let found = readyMade(company).find((one) => one.space === space);
+    const starters = starterSources();
+    const shipped = starters.find((one) => one.space === space);
+    if (adding && found && shipped && found.body !== shipped.body) {
+      // Only a dependency nobody opened. A draft waiting for approval still means its old text.
+      if (
+        !slept ||
+        slept.put ||
+        company.paused.has(space) ||
+        (was && was.body !== shipped.body && (!was.brought || was.asked)) ||
+        !wasShipped(space, found.body)
+      )
+        return yield* changedStarter;
+      found = shipped;
+    }
     // One that went live and to sleep since is as good as none.
     const isLeft = was?.brought || (company.asleep.has(space) && was?.body === found?.body);
     if (found === undefined || (was && !isLeft))
       return yield* invalid(
         `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
       );
-    for (const one of neededDrafts(company.sources, found, starterSources()))
+    for (const one of neededDrafts(company.sources, found, starters))
       if (!all.some((had) => had.space === one.space))
         yield* save(asker, { space: one.space, body: one.body, brought: true });
-    const isNow = starterSources().some((one) => one.body === found.body);
+    const isNow = shipped?.body === found.body;
     const state = yield* save(asker, {
       space,
       body: found.body,
@@ -1294,11 +1315,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ? { ready: { text: found.body, ...(adding ? { adding: true as const } : {}) } }
         : {}),
     });
-    const [slept] = company.asleep.has(space)
-      ? (yield* store.notes(asker.orgId, space)).flatMap(({ note }) =>
-          note.did === "asleep" ? [note] : [],
-        )
-      : [];
     // Every publish since checked the whole company, this one in it. So waking it needs no other.
     if (slept?.engine !== deps.engine || !isSame(state.sources, company.sources)) return state;
     yield* remember(state, `asleep-${company.definition}`, {
@@ -1381,13 +1397,21 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     // check while Add was waiting, so compare the actual sources about to be committed.
     if (shipped !== undefined) {
       const adding = new Set([draft.space, ...state.met, ...state.beside.map((one) => one.space)]);
+      const archived =
+        state.returning &&
+        (yield* store.kept(asker.orgId)).find(
+          (one) => !one.live && !one.asleep && adding.has(one.space),
+        );
+      if (archived) {
+        const name = defsOf([archived]).get(archived.space)?.name ?? archived.space;
+        return yield* new ArchivedStarter({
+          reason: "invalid_state",
+          message: `${name} is archived. Bring it back first.`,
+        });
+      }
       if (
         draft.check?.report.result !== "passed" ||
         asked.gives?.length ||
-        (state.returning &&
-          (yield* store.kept(asker.orgId)).some(
-            (one) => !one.live && !one.asleep && adding.has(one.space),
-          )) ||
         state.reworded.length ||
         state.met.some((space) => !shipped.awake.has(space)) ||
         state.sources.some(
