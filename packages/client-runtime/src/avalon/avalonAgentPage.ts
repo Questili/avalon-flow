@@ -101,7 +101,7 @@ export const AVALON_AGENT_PAGE = {
   reachNone: "No outside accounts are connected.",
   reachDetail: "Every agent uses the same connections, only in your own chats with it.",
   playbooks: "Playbooks it follows",
-  playbooksNone: "No playbooks yet.",
+  playbooksNone: "No playbooks to show.",
   playbooksDetail:
     "Playbooks are how this agent does a kind of work. Open one to read it; an owner changes them in Files.",
   activity: "In hand",
@@ -291,7 +291,7 @@ export function avalonAgentWriteCharacterStarter(name: string, area: string): st
 export const AVALON_AGENT_CHANGES = {
   title: "Changed lately",
   detail: "Undo puts back what it replaced.",
-  none: "It hasn't changed anything yet.",
+  none: "No changes to show.",
   undo: "Undo",
   undoing: "Undoing…",
   undone: "Put back.",

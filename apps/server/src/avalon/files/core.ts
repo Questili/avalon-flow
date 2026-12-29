@@ -112,6 +112,7 @@ import {
   type FilesActor,
   filingRole,
   type Kind,
+  mayUndoRename,
   ownSight,
   peopleOf,
   reachIn,
@@ -4544,6 +4545,7 @@ export function build(
         ...(row.broughtBack === 1 ? { broughtBack: true as const } : {}),
         ...(row.undoneIn === null &&
         row.op !== "purge" &&
+        (row.op !== "rename" || mayUndoRename(viewer, row.actorId)) &&
         (item.recordId === null || DOC_UNDOABLE.has(row.op))
           ? { undoable: true as const }
           : {}),

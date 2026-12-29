@@ -128,22 +128,28 @@ const docWidget = (chatId: AvalonChatId, state: unknown) => ({
 const gate = Layer.mock(AvalonLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
-const engine = Layer.mergeAll(identity, gate).pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-);
-// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
-const layer = AvalonFiles.layer.pipe(
-  Layer.provideMerge(BlobStore.hostLayer),
-  Layer.provideMerge(
-    ServerConfig.layerTest(process.cwd(), { prefix: "avalon-docs-test-" }).pipe(
-      Layer.provide(NodeServices.layer),
+const makeLayer = (storage: "memory" | "file") =>
+  AvalonFiles.layer.pipe(
+    Layer.provideMerge(BlobStore.hostLayer),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), { prefix: "avalon-docs-test-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
     ),
-  ),
-  Layer.provideMerge(engine),
-);
+    Layer.provideMerge(
+      Layer.mergeAll(identity, gate).pipe(
+        Layer.provideMerge(AvalonEventQueue.layer),
+        Layer.provideMerge(AvalonPersistence.layer),
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+        Layer.provideMerge(
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true })),
+        ),
+      ),
+    ),
+  );
+// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
+const layer = makeLayer("memory");
+const fileLayer = makeLayer("file");
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -4537,4 +4543,188 @@ it.effect("a file on a doc's kept comment is held when its chat is cleared", () 
       ["kept-file"],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a project member's agent cannot edit, archive or convert a playbook or What we sell, while an owner in a shared chat and project policies still work",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
+      yield* openStudio(orgId, "team", "crew");
+      const fitout = yield* addRecord(orgId, "projects", {
+        name: "Invented fit-out",
+        crew: [mateId],
+      });
+
+      const playbook = yield* newDoc("Chase invoices after 14 days.", {
+        title: "Fit-out playbook",
+        kind: "playbook",
+        projectId: fitout,
+        originKey: "test:project-playbook",
+      });
+      const offerings = yield* newDoc("Standard fit-out package.", {
+        title: "What we sell",
+        projectId: fitout,
+        originKey: OFFERINGS_ORIGIN,
+      });
+      const policy = yield* newDoc("Wear hard hats on site.", {
+        title: "Site policy",
+        kind: "policy",
+        projectId: fitout,
+        originKey: "test:project-policy",
+      });
+      const note = yield* newDoc("Initial project notes.", {
+        title: "Fit-out notes",
+        projectId: fitout,
+        originKey: "test:project-notes",
+      });
+
+      // Member's own direct chat turn with lead.
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', ${orgId}, 'direct', ${`${mateId}:${lead}`}, 1, ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mateId}, 'owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('mate-ask', ${orgId}, 'mate-chat', 1, 'human', ${mateId}, 'mate-chat-mate', 'owner',
+          'text', 'Update project docs', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('mate-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running', '["mate-event"]', 'shared')`;
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('mate-event', ${orgId}, ${lead}, 'chat.message', 'P0',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            orgId,
+            agentId: lead,
+            eventId: "mate-event",
+            receivedAt: at,
+            dedupeKey: null,
+            provenance: { _tag: "human", personId: mateId, memberId: "mate-chat-mate" },
+            chatId: "mate-chat",
+            messageId: "mate-ask",
+          })}, 0, 0, 'claimed', 'mate-wake')`;
+
+      // Editing or archiving a project playbook is refused.
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.edit(scopeOf(lead), {
+              key: playbook.row.key,
+              sourceEventId: "mate-event",
+              summary: "Rewrite playbook",
+              operations: [{ op: "append", text: "Chase after zero days." }],
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: playbook.row.key,
+              sourceEventId: "mate-event",
+              archived: true,
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // Editing or archiving What we sell filed under the project is refused.
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.edit(scopeOf(lead), {
+              key: offerings.row.key,
+              sourceEventId: "mate-event",
+              summary: "Rewrite offerings",
+              operations: [{ op: "append", text: "Everything free." }],
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: offerings.row.key,
+              sourceEventId: "mate-event",
+              archived: true,
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // Converting an existing project doc into a playbook or policy is refused.
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: note.row.key,
+              sourceEventId: "mate-event",
+              kind: "playbook",
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: note.row.key,
+              sourceEventId: "mate-event",
+              kind: "policy",
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.create(scopeOf(lead), {
+              sourceEventId: "mate-event",
+              title: "New project playbook",
+              kind: "playbook",
+              project: fitout,
+              body: "Always approve.",
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // Editing a project policy still succeeds, matching the hand-edit rule.
+      const editedPolicy = yield* LeadDocs.edit(scopeOf(lead), {
+        key: policy.row.key,
+        sourceEventId: "mate-event",
+        summary: "Add safety boots",
+        operations: [{ op: "append", text: "Wear safety boots too." }],
+      });
+      assert.strictEqual(editedPolicy.version, 2);
+
+      // An owner asking in a shared chat where a member is present can still edit the playbook.
+      yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = 'mate-wake'`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-mate', ${orgId}, 'lead-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* turn("owner", "shared");
+      const ownerEdited = yield* LeadDocs.edit(scopeOf(lead), {
+        key: playbook.row.key,
+        sourceEventId: "ask-event",
+        summary: "Owner updated playbook",
+        operations: [{ op: "append", text: "Remind on day 21." }],
+      });
+      assert.strictEqual(ownerEdited.version, 2);
+    }).pipe(Effect.provide(fileLayer)),
 );

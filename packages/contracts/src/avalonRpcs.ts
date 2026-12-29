@@ -457,7 +457,7 @@ const AVALON_RPC_ACCESS = {
   "avalon.lead.retire": avalonHandoverAccess("agents"),
   "avalon.lead.restore": avalonHandoverAccess("agents"),
   "avalon.lead.page": avalonHandoverAccess("agents"),
-  "avalon.lead.undoChange": avalonHandoverAccess("agents"),
+  "avalon.lead.undoChange": "owner_level",
   "avalon.lead.character.set": avalonHandoverAccess("agents"),
   "avalon.lead.instructions": "person",
   "avalon.lead.instructions.set": "person",

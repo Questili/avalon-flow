@@ -128,11 +128,13 @@ export function AvalonAgentChanged(props: {
           );
         })
       )}
-      <View className="border-t border-border-subtle px-4 py-3">
-        <Text textRole="footnote" className="text-foreground-muted">
-          {AVALON_AGENT_CHANGES.detail}
-        </Text>
-      </View>
+      {canUndo && props.changed.some((change) => change.undo) ? (
+        <View className="border-t border-border-subtle px-4 py-3">
+          <Text textRole="footnote" className="text-foreground-muted">
+            {AVALON_AGENT_CHANGES.detail}
+          </Text>
+        </View>
+      ) : null}
     </>
   );
 }

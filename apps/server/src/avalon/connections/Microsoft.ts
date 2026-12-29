@@ -544,6 +544,23 @@ const calendarBase = (calendarId: string | undefined) =>
 /** The agent's page token is the link Graph gave; anything else starts at the first page. */
 const pageOr = (pageToken: string | undefined, first: string) =>
   pageToken === undefined ? { url: first, first: true } : { url: pageToken, first: false };
+const calendarPageUrl = (pageToken: string) => {
+  try {
+    const parsed = new URL(pageToken);
+    if (
+      parsed.origin !== "https://graph.microsoft.com" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      !parsed.pathname.startsWith("/v1.0/") ||
+      !parsed.pathname.toLowerCase().endsWith("/calendarview")
+    ) {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Reads paginated Graph collections, failing on repeated links or page-cap truncation. */
 const pagedValues = Effect.fn("AvalonMicrosoft.pagedValues")(function* (
@@ -1526,7 +1543,10 @@ const microsoft: MailVendor = {
       ),
     ),
   events: (context, query) => {
-    const at = pageOr(query.pageToken, `${calendarBase(query.calendarId)}/calendarView`);
+    const pageUrl = query.pageToken === undefined ? undefined : calendarPageUrl(query.pageToken);
+    if (query.pageToken !== undefined && pageUrl === undefined)
+      return failure("protocol", "That page link isn't one Avalon Flow gave.");
+    const at = pageOr(pageUrl, `${calendarBase(query.calendarId)}/calendarView`);
     return api(context, at.url, {
       params: at.first
         ? {

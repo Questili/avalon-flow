@@ -2221,8 +2221,12 @@ const make = Effect.gen(function* () {
     const removedHere =
       row.personId != null || (row.url === null && key === null)
         ? []
-        : yield* sql<{ connectionId: string; url: string | null }>`SELECT
-              connection_id AS "connectionId", url
+        : yield* sql<{
+            connectionId: string;
+            url: string | null;
+            teammatesAllowed: number;
+          }>`SELECT
+              connection_id AS "connectionId", url, teammates_allowed AS "teammatesAllowed"
             FROM avalon_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
               AND url_host = ${row.urlHost} AND COALESCE(account_key, '') = ${key ?? ""}
@@ -2232,6 +2236,10 @@ const make = Effect.gen(function* () {
       (removed) => (removed.url === null ? null : addressKey(removed.url)) === here,
     );
     const isReadd = priorRemoved !== undefined;
+    const teammatesAllowed =
+      priorRemoved !== undefined && row.kind === "remote"
+        ? priorRemoved.teammatesAllowed
+        : (row.teammatesAllowed ?? 1);
     // A second live connection to the same vendor (its host, preset or typed in) is its own:
     // nothing carries between the two, and its tools start not judged.
     const secondLive =
@@ -2258,14 +2266,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const now = row.createdAt;
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url,
-            url_host, auth, auth_header, reach, state, account_label, send_as_json, issuer,
-            resource, protocol_version, instructions_text, instructions_digest,
-            instructions_accepted_text, instructions_accepted_digest, created_at, updated_at,
-            listed_at, last_ok_at, person_id, account_key, inside_host)
+            url_host, auth, auth_header, reach, teammates_allowed, state, account_label,
+            send_as_json, issuer, resource, protocol_version, instructions_text,
+            instructions_digest, instructions_accepted_text, instructions_accepted_digest,
+            created_at, updated_at, listed_at, last_ok_at, person_id, account_key, inside_host)
           SELECT ${orgId}, ${row.connectionId}, ${row.preset}, ${row.label}, ${row.kind},
-            ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach}, 'active',
-            ${row.accountLabel}, ${row.sendAsJson}, ${signIn?.issuer ?? null},
-            ${signIn?.resource ?? null},
+            ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach},
+            ${teammatesAllowed}, 'active', ${row.accountLabel}, ${row.sendAsJson},
+            ${signIn?.issuer ?? null}, ${signIn?.resource ?? null},
             ${listed.protocolVersion}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${now}, ${now}, ${now}, ${now},
@@ -2307,6 +2315,7 @@ const make = Effect.gen(function* () {
                 readonly chosenBy: string | null;
               }
             | undefined;
+          let carriedOwnerOnlyAudience: string | null = null;
           if (priorRemoved !== undefined) {
             const [prevOwnerRow] = yield* sql<{
               connectionId: string;
@@ -2346,6 +2355,9 @@ const make = Effect.gen(function* () {
                 mode: choice.value.mode,
                 chosenBy: choice.value.setBy ?? null,
               };
+            } else if (prevOwnerRow !== undefined) {
+              // An owner_only audience also only holds; keep it even when no mode carried.
+              carriedOwnerOnlyAudience = clearOwnerModeMarks(prevOwnerRow.ownerMarksJson, false);
             }
           }
           const marks = marksByName.get(tool.name)!;
@@ -2357,7 +2369,8 @@ const make = Effect.gen(function* () {
             carried !== undefined && carried.pinDigest === digest && carried.marksJson !== null
               ? carried.marksJson
               : encodeStoredMarks(marks);
-          const storedOwnerMarksJson = carried === undefined ? null : carried.ownerMarksJson;
+          const storedOwnerMarksJson =
+            carried === undefined ? carriedOwnerOnlyAudience : carried.ownerMarksJson;
           yield* sql`INSERT INTO avalon_connection_tools (org_id, connection_id, tool_name,
               definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
               accepted_json, accepted_digest, accepted_at, marks_json, owner_marks_json)
