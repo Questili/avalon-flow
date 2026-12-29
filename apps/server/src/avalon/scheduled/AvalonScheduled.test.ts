@@ -283,8 +283,9 @@ it.effect("a check-in a co-owner changed keeps running after they leave", () =>
     assert.deepStrictEqual(yield* live, [{ live: 1 }]);
     // One written from the leaver's own mail stays off, whoever turns it on or edits it.
     yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}, private_to = ${coOwner.personId}`;
-    for (const taking of [act, save(owner, made!.scheduleId)])
-      assert.include((yield* taking.pipe(settings, Effect.flip)).message, "someone's own");
+    const edit = save(owner, made!.scheduleId);
+    assert.include((yield* act.pipe(settings, Effect.flip)).message, "someone's own");
+    assert.include((yield* Effect.flip(edit)).message, "someone's own");
     assert.deepStrictEqual(yield* live, [{ live: 0 }]);
   }).pipe(Effect.provide(layer)),
 );
