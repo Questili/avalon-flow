@@ -972,6 +972,28 @@ describe("SpaceTransfer", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("an email or web address in a client list is never the client's street", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const columns = (header: string, row: string) =>
+        Effect.map(
+          checkPaste("rhea", "clients", "clients", `${header}\n${row}`),
+          ({ mapping }) => mapping.columns,
+        );
+      assert.deepStrictEqual(
+        yield* columns(
+          "Email Address\tContact Person\tCompany Name\tOffice Address",
+          "ana@aster.test\tAna\tAster Foods\t1 Lake Road",
+        ),
+        ["contacts.emails", "contacts.name", "name", "address"],
+      );
+      assert.deepStrictEqual(
+        yield* columns("Company Name\tWebsite Address", "Aster Foods\thttps://aster.test"),
+        ["name", "skip"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "rows about one client are joined, and asked about where they say different things",
     () =>
