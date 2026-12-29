@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { AvalonDevFakes } from "../../connections/DevFakes.ts";
+import { guardMailText } from "../../connections/mailSecretGuard.ts";
 import { RoutineModel } from "../../reader/routineAsk.ts";
 import { capText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
@@ -94,27 +95,31 @@ export type MeaningAsk = {
   readonly fields: ReadonlyArray<MeantField>;
   readonly mail: FeedMail;
 };
-export const mailMeaningRequest = ({ record, fields, mail }: MeaningAsk) => ({
-  instruction: MAIL_MEANING_INSTRUCTION,
-  label: "What to read, and the mail",
-  data: encodeAsked({
-    record,
-    fields: fields.map((field) => {
-      const choices = choicesOf(field);
-      return {
-        field: field.name,
-        label: field.label,
-        type: choices === undefined ? (TYPES[field.kind] ?? "text") : "choice",
-        ...(field.of === undefined ? {} : { of: field.of }),
-        ...(field.need && !field.hasStart ? { needed: true as const } : {}),
-        ...(choices === undefined ? {} : { choices: choices.map((one) => one.label) }),
-      };
+export const mailMeaningRequest = ({ record, fields, mail }: MeaningAsk) => {
+  // Only what the model gets: a field marked by the words around it still reads the mail as it came.
+  const { subject, text } = guardMailText(mail.subject, mail.text);
+  return {
+    instruction: MAIL_MEANING_INSTRUCTION,
+    label: "What to read, and the mail",
+    data: encodeAsked({
+      record,
+      fields: fields.map((field) => {
+        const choices = choicesOf(field);
+        return {
+          field: field.name,
+          label: field.label,
+          type: choices === undefined ? (TYPES[field.kind] ?? "text") : "choice",
+          ...(field.of === undefined ? {} : { of: field.of }),
+          ...(field.need && !field.hasStart ? { needed: true as const } : {}),
+          ...(choices === undefined ? {} : { choices: choices.map((one) => one.label) }),
+        };
+      }),
+      mail: { ...mail, subject, text: capText(text, READ) },
     }),
-    mail: { ...mail, text: capText(mail.text, READ) },
-  }),
-  schema: MailMeaningReply,
-  directoryPrefix: "avalon-mail-meaning-",
-});
+    schema: MailMeaningReply,
+    directoryPrefix: "avalon-mail-meaning-",
+  };
+};
 
 export class MailReaderUnavailable extends Schema.TaggedError<MailReaderUnavailable>()(
   "MailReaderUnavailable",
