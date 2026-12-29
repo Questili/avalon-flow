@@ -1391,23 +1391,27 @@ it.effect(
       assert.deepStrictEqual([resumed.state, resumed.saidBy], ["on", zoya]);
       assert.isArray((yield* rules.history(teammates, zoyaRef)).entries);
       // An owner's pause and resume leave it Zoya's: hers to list, in her chat, run as her.
-      yield* rules.pause(owners, zoyaRef);
-      // Its last editor has left, which no longer holds it back once an owner resumes it.
-      yield* sql`UPDATE avalon_mail_rules SET edited_by = 'gone' WHERE rule_id = ${zoyaRef.ruleId}`;
-      const ownerResumed = yield* rules.resume(owners, {
-        ...zoyaRef,
-        agentId,
-        chatId,
-        tapId: "owner-resume",
-      });
-      assert.deepStrictEqual(
-        yield* sql`SELECT edited_by AS "editedBy" FROM avalon_mail_rules WHERE rule_id = ${zoyaRef.ruleId}`,
-        [{ editedBy: null }],
-      );
-      assert.deepStrictEqual(
-        [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
-        ["on", zoya, zoyaChat],
-      );
+      // Its last editor left or lost the mailbox, which no longer holds it back once resumed.
+      yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, created_at, access)
+        VALUES ('org', 'ravi', 'ravi', 'Ravi', '2026-11-27', 'member')`;
+      for (const editor of ["gone", "ravi"]) {
+        yield* rules.pause(owners, zoyaRef);
+        yield* sql`UPDATE avalon_mail_rules SET edited_by = ${editor} WHERE rule_id = ${zoyaRef.ruleId}`;
+        const ownerResumed = yield* rules.resume(owners, {
+          ...zoyaRef,
+          agentId,
+          chatId,
+          tapId: `owner-resume-${editor}`,
+        });
+        assert.deepStrictEqual(
+          yield* sql`SELECT edited_by AS "editedBy" FROM avalon_mail_rules WHERE rule_id = ${zoyaRef.ruleId}`,
+          [{ editedBy: null }],
+        );
+        assert.deepStrictEqual(
+          [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
+          ["on", zoya, zoyaChat],
+        );
+      }
       assert.deepStrictEqual(
         (yield* rules.list(teammates, { orgId })).rules.map(({ ruleId }) => ruleId),
         [theirs.ruleId],
