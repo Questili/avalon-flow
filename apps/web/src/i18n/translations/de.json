@@ -14567,6 +14567,7 @@
   "c932be3c932906ef": ["Nach ", ["folder"], " verschieben"],
   "4aafa58c2d3cda42": [["folder"], " enthält bereits etwas mit dem Namen ", ["name"], ", daher wurde nichts geändert."],
   "9cd56f34aa0ad64f": "Einrichtung",
+  "6dc351c96e1e2d79": "Standardmäßig überwacht Avalon Flow Repos, in die du in deinem Konto und deinen Organisationen pushen kannst. Agenten können automatisch Pull-Request-Reviews und Antworten auf Issues unter deinem GitHub-Namen veröffentlichen. Ändere das unter Repos Avalon Flow watches.",
   "a839e9165acca269": ["Code ", ["code"]],
   "21acacd3d18b43a5": "Code kopieren und GitHub öffnen",
   "b074319dbc0e27f4": "Füge ihn auf GitHub ein und wähle Authorize, auch für deine Organisationen. Diese Ansicht aktualisiert sich von selbst.",

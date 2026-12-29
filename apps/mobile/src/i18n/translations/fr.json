@@ -8936,6 +8936,7 @@
   "c932be3c932906ef": ["Déplacer vers ", ["folder"]],
   "4aafa58c2d3cda42": [["folder"], " contient déjà un élément nommé ", ["name"], ", rien n’a donc été modifié."],
   "9cd56f34aa0ad64f": "Configuration",
+  "6dc351c96e1e2d79": "Par défaut, Avalon Flow surveille les dépôts sur lesquels vous pouvez pousser dans votre compte et vos organisations. Les agents peuvent publier automatiquement des revues de pull requests et des réponses aux issues sous votre nom GitHub. Modifiez cela dans Repos Avalon Flow watches.",
   "a839e9165acca269": ["Code ", ["code"]],
   "21acacd3d18b43a5": "Copier le code et ouvrir GitHub",
   "b074319dbc0e27f4": "Collez-le sur GitHub et choisissez Authorize, pour vos organisations aussi. Cette page se met à jour toute seule.",

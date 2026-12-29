@@ -13756,6 +13756,7 @@
   "c932be3c932906ef": ["Move to ", ["folder"]],
   "4aafa58c2d3cda42": [["folder"], " already has something called ", ["name"], ", so nothing was changed."],
   "9cd56f34aa0ad64f": "Set-up",
+  "6dc351c96e1e2d79": "By default, Avalon Flow watches repos you can push to in your account and organizations. Agents can automatically post pull request reviews and issue replies under your GitHub name. Change this in Repos Avalon Flow watches.",
   "a839e9165acca269": ["Code ", ["code"]],
   "21acacd3d18b43a5": "Copy code and open GitHub",
   "b074319dbc0e27f4": "Paste it on GitHub and choose Authorize, for your organizations too. This updates by itself.",

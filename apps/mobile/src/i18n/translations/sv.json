@@ -8669,6 +8669,7 @@
   "c932be3c932906ef": ["Flytta till ", ["folder"]],
   "4aafa58c2d3cda42": [["folder"], " har redan något som heter ", ["name"], ", så inget ändrades."],
   "9cd56f34aa0ad64f": "Konfiguration",
+  "6dc351c96e1e2d79": "Som standard bevakar Avalon Flow repon som du kan pusha till i ditt konto och dina organisationer. Agenter kan automatiskt publicera granskningar av pull requests och svar på ärenden under ditt GitHub-namn. Ändra detta i Repos Avalon Flow watches.",
   "a839e9165acca269": ["Kod ", ["code"]],
   "21acacd3d18b43a5": "Kopiera koden och öppna GitHub",
   "b074319dbc0e27f4": "Klistra in den på GitHub och välj Authorize, även för dina organisationer. Det här uppdateras av sig självt.",

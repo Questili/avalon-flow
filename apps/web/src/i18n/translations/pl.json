@@ -15110,6 +15110,7 @@
   "c932be3c932906ef": ["Przenieś do ", ["folder"]],
   "4aafa58c2d3cda42": ["W ", ["folder"], " jest już coś o nazwie ", ["name"], ", więc nic nie zostało zmienione."],
   "9cd56f34aa0ad64f": "Konfiguracja",
+  "6dc351c96e1e2d79": "Domyślnie Avalon Flow obserwuje repozytoria, do których możesz wysyłać zmiany na swoim koncie i w organizacjach. Agenci mogą automatycznie publikować recenzje pull requestów i odpowiedzi w zgłoszeniach pod Twoją nazwą z GitHuba. Zmienisz to w Repos Avalon Flow watches.",
   "a839e9165acca269": ["Kod ", ["code"]],
   "21acacd3d18b43a5": "Skopiuj kod i otwórz GitHub",
   "b074319dbc0e27f4": "Wklej go na GitHubie i wybierz Authorize, także dla swoich organizacji. Ten widok odświeży się sam.",

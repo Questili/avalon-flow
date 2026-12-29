@@ -13297,6 +13297,7 @@
   "c932be3c932906ef": ["移动到 ", ["folder"]],
   "4aafa58c2d3cda42": [["folder"], " 中已有名为 ", ["name"], " 的内容，因此没有做任何更改。"],
   "9cd56f34aa0ad64f": "设置",
+  "6dc351c96e1e2d79": "默认情况下，Avalon Flow 会监视你的账号和组织中你有推送权限的仓库。智能体可能会以你的 GitHub 名称自动发表拉取请求评审和议题回复。可在 Repos Avalon Flow watches 中更改。",
   "a839e9165acca269": ["代码 ", ["code"]],
   "21acacd3d18b43a5": "复制代码并打开 GitHub",
   "b074319dbc0e27f4": "在 GitHub 上粘贴并选择 Authorize，你的组织也要授权。此处会自动更新。",
