@@ -18,6 +18,7 @@ import {
   readStatementFile,
   TOO_LARGE,
 } from "./statementFiles.ts";
+import { shownNumber } from "./sheetCells.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import {
   READER_LIMITS,
@@ -2152,6 +2153,21 @@ describe("statement files", () => {
       readTable([[{ text: "Hello" }]], { currency: "INR", dateOrder: "dmy" })._tag,
       "no_table",
     );
+  });
+
+  it("keeps the currency and the leading zeros a sheet shows with a number", () => {
+    for (const [value, code, shown] of [
+      [50.25, "[$€-407] #,##0.00", "50.25 €"],
+      [-50, '"$"#,##0.00_);("$"#,##0.00)', "-50 $"],
+      [15, "_-[$£-809]* #,##0.00_-", "15 £"],
+      [15, "[$USD] #,##0.00", "15 USD"],
+      [15, '#,##0" KGS"', "15"],
+      [15, "[$-409]#,##0", "15"],
+      [1234.5, "#,##0.00", "1234.5"],
+      [42, "00000", "00042"],
+      [4.5, "00", "4.5"],
+    ] as const)
+      assert.strictEqual(shownNumber(value, code, false), shown, code);
   });
 
   it("reads any other workbook as its own rows, with days and percentages as they show", async () => {

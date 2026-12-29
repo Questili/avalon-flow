@@ -166,7 +166,7 @@ const rowsOf = async (tab: Tab) => {
       line.map((cell) => {
         unsaved ||= cell.unsaved === true;
         const text = (cell.shown ?? cell.text).trim();
-        return cell.serial !== undefined && /^-?\d+\.\d+$/u.test(text) ? { text } : text;
+        return cell.serial !== undefined && /^-?\d+\.\d+(?: \S+)?$/u.test(text) ? { text } : text;
       }),
     ),
   );

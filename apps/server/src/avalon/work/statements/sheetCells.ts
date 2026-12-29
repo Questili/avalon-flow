@@ -1,3 +1,4 @@
+import { AVALON_NO_CURRENCY, parseAvalonMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { DAY_MS } from "../../durations.ts";
@@ -29,14 +30,25 @@ export const DAYS_1904 = 1_462;
 // A sheet keeps fifteen digits: 1234.0999999999999 is 1234.1 typed.
 export const sheetNumber = (number: number) => String(Number(number.toPrecision(15)));
 
+/** The currency a format writes beside its number: `[$€-407]`, or a symbol typed into it. */
+const currencyIn = (format: string) => {
+  const mark =
+    /\[\$([^\]-]+)/.exec(format)?.[1]!.trim() ??
+    /\p{L}*\p{Sc}/u.exec(format.replace(/\[[^\]]*\]|["\\]/g, ""))?.[0];
+  if (!mark) return "";
+  const read = parseAvalonMoney(`1 ${mark}`, AVALON_NO_CURRENCY);
+  return "money" in read ? ` ${mark}` : "";
+};
+
 export const shownNumber = (value: number, code: string, from1904: boolean) => {
   // Only the first part is for a number above nothing; words, colours and escapes aren't codes.
-  const bare = code
-    .split(";")[0]!
-    .replace(/"[^"]*"|\[[^\]]*\]|\\.|_.|\*./g, "")
-    .toLowerCase();
+  const format = code.split(";")[0]!;
+  const bare = format.replace(/"[^"]*"|\[[^\]]*\]|\\.|_.|\*./g, "").toLowerCase();
   if (bare.includes("%")) return `${sheetNumber(value * 100)}%`;
-  if (/^general$/.test(bare) || !/[dyhs]/.test(bare)) return sheetNumber(value);
+  if (/^0{2,}$/.test(bare) && Number.isInteger(value) && value >= 0)
+    return sheetNumber(value).padStart(bare.length, "0");
+  if (/^general$/.test(bare) || !/[dyhs]/.test(bare))
+    return sheetNumber(value) + currencyIn(format);
   const day = /[dy]/.test(bare);
   // 1900 counts a 29 February that never was, so its days are right from 1 March 1900.
   const serial = from1904 ? value + DAYS_1904 : value;
