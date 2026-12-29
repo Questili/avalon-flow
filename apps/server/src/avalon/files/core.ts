@@ -2416,6 +2416,8 @@ export function build(
     extra: Omit<NewRow, "kind" | "name" | "parentId"> & { readonly mimeType: string },
     /** An agent's file after an outside read, which then carries the turn's outside mark. */
     allowOutsideSave = false,
+    /** Saved with it, or not at all. */
+    also: ReadonlyArray<Step> = [],
   ) {
     const draft = draftOf(orgId);
     const made = yield* planNew(
@@ -2429,7 +2431,7 @@ export function build(
       "change",
       allowOutsideSave,
     );
-    yield* run(draft.steps);
+    yield* run([...draft.steps, ...also]);
     return made.fileId;
   });
 
