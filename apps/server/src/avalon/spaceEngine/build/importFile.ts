@@ -96,12 +96,12 @@ export const readImportFile = Effect.fn("SpaceImport.file")(function* (
     source: {
       _tag: "paste",
       text: table.csv,
-      numberColumns: "numberColumns" in table ? table.numberColumns : undefined,
+      numberColumns: table.numberColumns,
       name,
     } satisfies ImportInput["source"],
     from,
     ...("sheet" in table && table.sheet ? { sheet: table.sheet } : {}),
-    ...("currency" in table && table.currency ? { normalized: true } : {}),
+    ...("said" in table ? { said: table.said } : {}),
     ...("sheets" in table && table.sheets !== undefined ? { sheets: table.sheets } : {}),
   };
 });

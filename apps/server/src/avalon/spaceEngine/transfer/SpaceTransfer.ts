@@ -116,7 +116,15 @@ const make = Effect.gen(function* () {
           : Buffer.from("data" in source ? source.data : "", "base64");
       upload = yield* holdImportFile(orgId, personId, bytes, sha256Hex(bytes));
     }
-    again.set(batch, { ...asked, source: { _tag: "upload", name: file, upload } });
+    again.set(batch, {
+      ...asked,
+      source: {
+        _tag: "upload",
+        name: file,
+        upload,
+        ...("numberColumns" in source ? { numberColumns: source.numberColumns } : {}),
+      },
+    });
     for (const old of [...again.keys()].slice(0, -KEPT)) again.delete(old);
   });
   const heldStill = Effect.fnUntraced(function* (asker: SpaceAsker, batch: string) {

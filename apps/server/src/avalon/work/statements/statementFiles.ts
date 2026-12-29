@@ -8,12 +8,11 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";
 import { inflatedTooFar } from "./pdfStreamLimits.ts";
-import { DAYS_1904, formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
+import { DAYS_1904, formatCode, sheetNumber, sheetRows, shownNumber } from "./sheetCells.ts";
 import { statementRegion } from "./statementRegion.ts";
 import {
   type Cell,
   cellBudget,
-  columnFacts,
   type DayOrder,
   currenciesOfRows,
   currencyIn,
@@ -27,12 +26,10 @@ import {
   isDated,
   isTooLarge,
   lineText,
-  readFacts,
   readTable,
   type Direction,
   type Statement,
   type StatementAsk,
-  type StatementFacts,
   TooLarge,
 } from "./statementTable.ts";
 
@@ -42,23 +39,12 @@ import {
  * used for this one read and never kept, logged or returned here.
  */
 
-/** One PDF page's text laid out in its columns, and how many of its lines start with a date. */
-export type StatementPage = { readonly text: string; readonly dated: number };
 export type FileOutcome =
   | {
       readonly _tag: "read";
       readonly statement: Statement;
-      readonly format: StatementFormat;
       readonly sheet?: string;
       readonly sheets?: ReadonlyArray<string>;
-      /** A PDF's pages, so a lead can read them when Avalon's table reading doesn't add up. */
-      readonly pages?: ReadonlyArray<StatementPage> | undefined;
-    }
-  /** A PDF with text but no table Avalon could read: a lead reads its pages. */
-  | {
-      readonly _tag: "pages";
-      readonly pages: ReadonlyArray<StatementPage>;
-      readonly facts: StatementFacts;
     }
   /** A sheet that isn't a bank's, as its own rows with the column names first. Only when asked for. */
   | {
@@ -173,9 +159,6 @@ const statementLines = async (
 };
 
 const TAB_ROWS = 40;
-// Numeric spreadsheet cells are stored with a point, even in a workbook with comma-decimal text.
-const asPrinted = (cell: Cell, value: string, mark?: "." | ",") =>
-  mark === "," && cell.serial !== undefined ? value.replace(".", ",") : value;
 const rowsOf = async (tab: Tab) => {
   const table = sheetRows(
     (await tab.read()).map((line) =>
@@ -325,40 +308,37 @@ export const readStatementFile = async (
   });
   if (!Array.isArray(read)) return read as Failure;
   const pageLines = format === "pdf" ? (read as ReadonlyArray<ReadonlyArray<Line>>) : undefined;
-  const raw = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
   const lines =
-    options.decimalMark === "," && (format === "xlsx" || format === "xls")
-      ? raw.map((line) =>
-          line.map((cell) =>
-            cell.serial === undefined
-              ? cell
-              : { ...cell, text: asPrinted(cell, cell.text, options.decimalMark) },
-          ),
-        )
-      : raw;
-  const pages = pageLines?.map(pageText);
-  const whole = lines.map((line) => line.map((cell) => cell.text.trim()).join(" ")).join("\n");
+    pageLines === undefined
+      ? (read as ReadonlyArray<Line>)
+      : pageLines.flatMap((page, i) => {
+          // Letterheads before a repeated heading aren't continuations of the previous payment.
+          const start = i === 0 ? 0 : (findHeader(page)?.at ?? 0);
+          return start &&
+            !page
+              .slice(0, start)
+              .some(
+                (line) =>
+                  isDated(lineText(line).trimStart()) || /balance|\d[.,]\d/i.test(lineText(line)),
+              )
+            ? page.slice(start)
+            : page;
+        });
   const { own } = options;
   const header = findHeader(lines);
-  const [head, heading] =
-    header === undefined
-      ? [whole]
-      : [lines.slice(0, header.at).map(lineText).join("\n"), lineText(lines[header.at]!)];
-  const named = own === undefined ? [] : currenciesOfRows(lines);
+  const head = lines.slice(0, header?.at).map(lineText).join("\n");
+  const named = currenciesOfRows(lines, head);
   if (named.length > 1)
     return {
       _tag: "unreadable",
       reason: `Its lines are in more than one currency (${named.join(", ")}). Choose a file with one.`,
     };
   // A Currency column every row agrees on outranks the text.
-  const column = columnFacts(lines).currency ?? named[0] ?? null;
+  const column = named[0] ?? null;
   const found =
     column !== null
       ? currencyIn(`Currency ${column}`, home)
-      : currencyIn(whole, home, undefined, {
-          head,
-          ...(heading === undefined ? {} : { heading }),
-        });
+      : currencyIn(head, home, header && lineText(lines[header.at]!));
   if ("refused" in found) return { _tag: "unreadable", reason: found.refused };
   // Asked before an amount is read: how many decimals it has goes by the currency.
   const isOpen = found.isByName === true || found.choose !== undefined;
@@ -384,9 +364,13 @@ export const readStatementFile = async (
       : parsed;
   if (table._tag === "asks") return table;
   if (table._tag === "no_table")
-    return pages === undefined || table.hold
-      ? { _tag: "unreadable", reason: table.reason }
-      : { _tag: "pages", pages, facts: readFacts(lines, reading) };
+    return {
+      _tag: "unreadable",
+      reason:
+        format === "pdf" && !table.hold
+          ? table.reason + " Download it from the bank as CSV or Excel."
+          : table.reason,
+    };
   if (table.statement.rows.length > STATEMENT_CAPS.rows)
     return {
       _tag: "unreadable",
@@ -395,8 +379,6 @@ export const readStatementFile = async (
   return {
     _tag: "read",
     statement: table.statement,
-    format,
-    ...(pages === undefined ? {} : { pages }),
   };
 };
 
@@ -420,7 +402,7 @@ export const readPdfPages = async (
   const pages: Array<string> = [];
   let total = 0;
   const read = await pdfLines(bytes, undefined, true, (lines, numPages) => {
-    const text = pageText(lines).text;
+    const text = pageText(lines);
     if (total + text.length <= maxChars) {
       pages.push(text);
       total += text.length;
@@ -458,8 +440,7 @@ export const readPdfPages = async (
 // Helvetica's average advance at a statement's usual 8 to 9 points, so columns line up as text.
 const POINTS_PER_CHARACTER = 4;
 /** A page as text: each line's cells at their columns, so a reader can tell the columns apart. */
-const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
-  let dated = 0;
+const pageText = (lines: ReadonlyArray<Line>) => {
   const text = lines.map((line) => {
     let out = "";
     for (const cell of line) {
@@ -470,11 +451,9 @@ const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
       );
       out += " ".repeat(Math.max(out === "" ? 0 : 1, column - out.length)) + cell.text;
     }
-    const first = line.find((cell) => cell.text !== "");
-    if (first !== undefined && isDated(first.text)) dated += 1;
     return out.trimEnd();
   });
-  return { text: text.join("\n"), dated };
+  return text.join("\n");
 };
 
 type Failure = Exclude<FileOutcome, { _tag: "read" }>;
@@ -624,16 +603,26 @@ const xml = (on: {
   readonly close?: (name: string) => void;
 }) => {
   const parser = new SaxesParser({ xmlns: false });
-  parser.on("opentag", (tag) =>
+  let phonetic = false;
+  parser.on("opentag", (tag) => {
+    const name = tag.name.replace(/^\w+:/, "");
+    if (name === "rPh") phonetic = true;
     on.open?.(
-      tag.name.replace(/^\w+:/, ""),
+      name,
       Object.fromEntries(
         Object.entries(tag.attributes).map(([key, value]) => [key, String(value)]),
       ),
-    ),
-  );
-  parser.on("text", (value) => on.text?.(value));
-  parser.on("closetag", (tag) => on.close?.(tag.name.replace(/^\w+:/, "")));
+    );
+  });
+  // Both inline and shared strings may include a phonetic guide after the visible text.
+  parser.on("text", (value) => {
+    if (!phonetic) on.text?.(value);
+  });
+  parser.on("closetag", (tag) => {
+    const name = tag.name.replace(/^\w+:/, "");
+    if (name === "rPh") phonetic = false;
+    on.close?.(name);
+  });
   return parser;
 };
 
@@ -787,7 +776,7 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
               cell.column,
               finite
                 ? {
-                    text: String(number),
+                    text: sheetNumber(number),
                     serial: from1904 ? number + DAYS_1904 : number,
                     shown: shownNumber(
                       number,
@@ -952,7 +941,7 @@ const xlsTabs = (bytes: Uint8Array): ReadonlyArray<Tab> | Failure => {
   const names: Array<string> = [];
   let from1904 = false;
   const number = (value: number, style: number) => ({
-    text: String(value),
+    text: sheetNumber(value),
     serial: from1904 ? value + DAYS_1904 : value,
     shown: shownNumber(value, formatCode(styles[style] ?? 0, codes), from1904),
   });

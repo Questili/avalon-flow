@@ -132,7 +132,6 @@ it("reads a real-shaped XLSX and DOCX through both callers", async () => {
   assert.isUndefined(await typeMismatch("xlsx", book));
   const read = await readStatementFile(book);
   if (read._tag !== "read") return assert.fail(JSON.stringify(read));
-  assert.strictEqual(read.format, "xlsx");
   assert.strictEqual(read.statement.account, "4471");
   assert.deepStrictEqual(
     read.statement.rows.map((row) => [row.date, row.direction, row.amountMinor, row.reference]),

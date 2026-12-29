@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
+import { bankCsv, takesStatement } from "../feeds/statementTable.ts";
 import { readingCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
@@ -116,7 +117,8 @@ const tooMany = (rows: number) =>
 
 const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   asker: SpaceAsker,
-  source: ImportInput["source"],
+  { source, mapping }: ImportInput,
+  fields: ReadonlyArray<AvalonEngineTransferField>,
 ) {
   if (source._tag === "rows") {
     if (source.rows.length > AVALON_ENGINE_TRANSFER_MAX_ROWS)
@@ -125,7 +127,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
       headers: source.headers,
       rows: source.rows.map((cells, at) => ({ cells, line: at + 1 })),
     };
-    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined };
+    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined, notice: undefined };
   }
   let bytes: Uint8Array;
   let upload: AvalonImportUpload | undefined;
@@ -140,14 +142,20 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     bytes = held;
     upload = source.upload;
   }
+  const statement =
+    source._tag !== "paste" && /\.csv$/i.test(source.name) && takesStatement(fields)
+      ? yield* bankCsv(bytes, asker.home ?? AVALON_NO_CURRENCY, mapping?.columns.length)
+      : undefined;
+  const numeric =
+    statement?.numberColumns ?? ("numberColumns" in source ? source.numberColumns : undefined);
   const csv = yield* inTurns(
-    readingCsv(bytes, source._tag === "paste" ? source.numberColumns : undefined),
+    readingCsv(statement ? new TextEncoder().encode(statement.csv) : bytes, numeric),
   );
   if (isAvalonError(csv)) return yield* csv;
   if (csv.rows.length > AVALON_ENGINE_TRANSFER_MAX_ROWS) return yield* tooMany(csv.rows.length);
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source.name ?? PASTED, upload };
+  return { csv, fileName: source.name ?? PASTED, upload, notice: statement?.said };
 });
 
 const canCompare = (kind: CKind, name: string) =>
@@ -222,7 +230,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   )
     return yield* notAllowed("Your role can't fill every required field here.");
 
-  const { csv, fileName, upload } = yield* readSource(asker, input.source);
+  const { csv, fileName, upload, notice } = yield* readSource(asker, input, ownFields);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? AVALON_NO_CURRENCY;
   const { country, zone, team, people, fitsIn } = yield* cellFits(asker, c, home);
@@ -728,11 +736,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const year = asker.today.slice(0, 4);
   const asksDates = givenDates === undefined && dates.formats.length > 1;
   let asksMark = decimalMark !== undefined;
+  const typedColumns = csv.rows.some((row) => row.numeric !== undefined);
 
   const readHow = (field: AvalonEngineTransferField, at: Reading) => {
     const { name } = field;
-    const row =
-      input.source._tag === "paste" && input.source.numberColumns ? sourceRow(at, name) : undefined;
+    const row = typedColumns ? sourceRow(at, name) : undefined;
     const numeric =
       row &&
       edits[String(row.row)]?.[name] === undefined &&
@@ -1135,6 +1143,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       ),
   );
   const notices = [
+    ...(notice ? [notice] : []),
     ...(csv.above === undefined ? [] : [`${ABOVE_NAMES}: ${csv.above.join("; ").slice(0, 200)}`]),
     ...(csv.left ?? [])
       .slice(0, ROWS_NAMED)

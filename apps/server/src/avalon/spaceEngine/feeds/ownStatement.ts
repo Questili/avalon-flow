@@ -81,7 +81,6 @@ const problemIn = (
       return stopped(outcome.reason);
     case "scanned":
       return stopped(`This file is a scan, so its lines can't be read. ${ELSE}`);
-    case "pages":
     case "sheet":
       return stopped(`No list of payments was found in this file. ${ELSE}`);
     case "read": {

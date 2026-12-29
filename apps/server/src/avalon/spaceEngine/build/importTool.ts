@@ -364,11 +364,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
       adds: [...new Set(said.flatMap((one) => [one, splitTarget(one).side ?? one]))],
       ...(same === undefined ? {} : { same }),
       ...(input.dates === undefined ? {} : { dateFormat: input.dates }),
-      ...(read && "normalized" in read
-        ? { decimalMark: "." as const }
-        : input.decimal === undefined
-          ? {}
-          : { decimalMark: input.decimal }),
+      ...(input.decimal === undefined ? {} : { decimalMark: input.decimal }),
     },
   };
   const plan = yield* planImport(asker, checked, true);
@@ -464,15 +460,12 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   const sheet = read && "sheet" in read ? read.sheet : undefined;
   const sheets = read && "sheets" in read ? read.sheets : undefined;
   const omitted = sheets?.filter((one) => one !== sheet) ?? [];
-  const detail = sheet
-    ? [
-        `Sheet: “${sheet}”.`,
-        ...(omitted.length
-          ? [`Not imported: ${omitted.map((one) => `“${one}”`).join(", ")}.`]
-          : []),
-        words.detail,
-      ].join("\n")
-    : words.detail;
+  const detail = [
+    ...(sheet ? [`Sheet: “${sheet}”.`] : []),
+    ...(omitted.length ? [`Not imported: ${omitted.map((one) => `“${one}”`).join(", ")}.`] : []),
+    ...(read && "said" in read ? [read.said] : []),
+    words.detail,
+  ].join("\n");
   yield* postImportCard(lead, orgId, {
     question,
     detail,
