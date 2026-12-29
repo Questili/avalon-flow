@@ -27,6 +27,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as GitHubClient from "@t3tools/source-control-github/shared/definition";
 
+import { untell } from "../bell/bell.ts";
 import { capText, oneLine } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
@@ -43,6 +44,8 @@ import { AvalonGhTool } from "./ghTool.ts";
  * keeps the login where it always does: the OS keyring, or `hosts.yml` in its config folder.
  */
 
+/** What the owners are told when GitHub signs Avalon Flow out. */
+export const SIGN_IN_NEWS = "github-sign-in";
 const HOST = "github.com";
 const DEVICE_URL = "https://github.com/login/device";
 /** GitHub's device codes last 15 minutes; gh gives up a little after. */
@@ -522,6 +525,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
         yield* clearWatch;
       }),
     );
+    yield* untell({ orgId, about: SIGN_IN_NEWS });
     yield* touched;
     return yield* view();
   }, settle);

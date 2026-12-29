@@ -34,7 +34,7 @@ import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { pullRequestAbout } from "../questions/rules.ts";
-import { AvalonGitHubLogin } from "../connections/GitHubLogin.ts";
+import { AvalonGitHubLogin, SIGN_IN_NEWS } from "../connections/GitHubLogin.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -245,7 +245,6 @@ export const ghApiLayer = Layer.effect(
 );
 
 const SIGNED_OUT = "GitHub signed Avalon Flow out. Reconnect GitHub in Settings → Connections.";
-const SIGN_IN_NEWS = "github-sign-in";
 /** The plain words for a failed look, and how to fix it. */
 const problemOf = (answer: ApiAnswer) => {
   if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text)) return SIGNED_OUT;
@@ -2359,7 +2358,7 @@ export const make = Effect.gen(function* () {
         yield* tellOwners({
           orgId,
           news: {
-            id: `${SIGN_IN_NEWS}:${row?.checkedAt ?? 0}`,
+            id: `${SIGN_IN_NEWS}:${row?.checkedAt ?? row?.startedAt}`,
             about: SIGN_IN_NEWS,
             title: "Sign in to GitHub again",
             line: "Avalon Flow hears nothing from your repos until you do. It's in Settings › Connections.",

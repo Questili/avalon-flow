@@ -1790,6 +1790,16 @@ describe("AvalonGitHubWatch", () => {
       assert.strictEqual((yield* watchSummary(orgId, T0))?.repos, 1);
       yield* setRepo({ orgId, repo: null }, T0);
       assert.strictEqual((yield* watchSummary(orgId, T0))?.repos, 2);
+      // Another login signed out before its first look is news each time.
+      for (const user of ["second-login", "third-login"]) {
+        github.world.user = user;
+        github.world.down = 401;
+        yield* look(github);
+        assert.lengthOf(yield* bell, 1);
+        github.world.down = null;
+        yield* look(github);
+        assert.lengthOf(yield* bell, 0);
+      }
     }).pipe(
       Effect.provide(layer),
       Effect.provideService(AvalonRefreshObserver, {
