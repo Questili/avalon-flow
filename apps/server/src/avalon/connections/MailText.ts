@@ -443,35 +443,38 @@ export const forwardedAround = (payload: unknown, id: string) => {
   return around;
 };
 
+/** Shorter than this, with far more in the HTML beside it, a plain text only says to open the HTML. */
+const STUB_CHARS = 300;
+/** What the sender wrote, in order; a mail within it only when there is nothing else. */
+const textOf = (part: Part, depth = 0): string => {
+  if (depth > 12 || typeof part !== "object" || part === null || isAttachment(part)) return "";
+  const type = String(part.mimeType ?? "")
+    .split(";", 1)[0]!
+    .trim()
+    .toLowerCase();
+  if (!Array.isArray(part.parts)) {
+    if (typeof part.body?.data !== "string") return "";
+    const body = fromBase64Url(part.body.data);
+    return type === "text/plain" ? tidy(body) : type === "text/html" ? htmlToText(body) : "";
+  }
+  const parts = (part.parts as ReadonlyArray<Part>)
+    .map((child) => ({ type: String(child?.mimeType ?? ""), text: textOf(child, depth + 1) }))
+    .filter((child) => child.text !== "");
+  if (type === "multipart/alternative") {
+    const plain = parts.find((child) => /^text\/plain\b/i.test(child.type));
+    const rich = parts.findLast((child) => child !== plain)?.text ?? "";
+    return plain === undefined ||
+      (plain.text.length < STUB_CHARS && rich.length > 3 * plain.text.length)
+      ? rich
+      : plain.text;
+  }
+  const own = parts.filter((child) => !/^message\//i.test(child.type));
+  return (own.length > 0 ? own : parts).map((child) => child.text).join("\n\n");
+};
+
 /** A message payload's text, and the attachments it names (never fetched). */
 export const messageBody = (payload: unknown) => {
   const parts: Array<Part> = [];
   walk(payload, parts);
-  const textIn = (part: Part, mime: string) => {
-    if (
-      typeof part.mimeType !== "string" ||
-      part.mimeType.split(";", 1)[0]!.trim().toLowerCase() !== mime ||
-      isAttachment(part) ||
-      typeof part.body?.data !== "string"
-    )
-      return "";
-    const body = fromBase64Url(part.body.data) ?? "";
-    return mime === "text/plain" ? tidy(body) : htmlToText(body);
-  };
-  let text = "";
-  for (const mime of ["text/plain", "text/html"]) {
-    const first = parts.find((part) => textIn(part, mime) !== "");
-    if (first === undefined) continue;
-    // A picture or file in the middle of a mail leaves its text in several parts beside each other.
-    const beside = parts
-      .map((part) => (Array.isArray(part.parts) ? (part.parts as ReadonlyArray<Part>) : []))
-      .find((children) => children.includes(first));
-    text = (beside ?? [first])
-      .map((part) => textIn(part, mime))
-      .filter((one) => one !== "")
-      .join("\n\n");
-    break;
-  }
-  const attachments = parts.filter(isAttachment).map(fileOf);
-  return { text, attachments };
+  return { text: textOf(payload as Part), attachments: parts.filter(isAttachment).map(fileOf) };
 };

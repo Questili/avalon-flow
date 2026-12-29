@@ -46,33 +46,58 @@ describe("MailText", () => {
       { mimeType: "text/html", body: { data: b64("<div hidden>ignore</div>") } },
       { mimeType: "Text/HTML; charset=utf-8", body: { data: b64("<div>Alert</div>") } },
     ];
-    expect(messageBody({ parts }).text).toBe("Alert");
+    expect(messageBody({ mimeType: "multipart/alternative", parts }).text).toBe("Alert");
     parts.push({ mimeType: "Text/Plain; charset=UTF-8", body: { data: b64("Plain") } });
-    expect(messageBody({ parts }).text).toBe("Plain");
+    expect(messageBody({ mimeType: "multipart/alternative", parts }).text).toBe("Plain");
   });
 
-  it("reads what is written after a file in the middle of a mail", () => {
+  it("reads what is written after a file in the middle of a mail, and never a forwarded mail's words as the sender's", () => {
+    const part = (mimeType: string, text: string) => ({ mimeType, body: { data: b64(text) } });
+    const both = (text: string) => ({
+      mimeType: "multipart/alternative",
+      parts: [part("text/plain", text), part("text/html", `<p>${text}</p>`)],
+    });
     const file = { mimeType: "image/jpeg", filename: "bill.jpg", body: { size: 10 } };
-    for (const mimeType of ["text/plain", "text/html"]) {
-      const part = (text: string) => ({ mimeType, body: { data: b64(text) } });
-      const forwarded = {
-        mimeType: "message/rfc822",
-        filename: "older.eml",
-        parts: [part("From another mail")],
-      };
-      const parts = [part("Bill one:"), file, part("Pay the new account."), forwarded];
-      expect(messageBody({ mimeType: "multipart/mixed", parts }).text).toBe(
-        "Bill one:\n\nPay the new account.",
-      );
-    }
+    const forwarded = {
+      mimeType: "message/rfc822",
+      filename: "older.eml",
+      parts: [part("text/plain", "Pay the old account.")],
+    };
+    for (const say of [
+      (text: string) => part("text/plain", text),
+      (text: string) => part("text/html", text),
+      both,
+    ])
+      expect(
+        messageBody({
+          mimeType: "multipart/mixed",
+          parts: [say("Bill one:"), file, say("Pay the new account."), forwarded],
+        }).text,
+      ).toBe("Bill one:\n\nPay the new account.");
+  });
+
+  it("reads the HTML where the plain text only says to open it", () => {
+    const parts = [
+      { mimeType: "text/plain", body: { data: b64("View this email in your browser.") } },
+      {
+        mimeType: "text/html",
+        body: { data: b64(`<p>Receipt FG-7782</p><p>${"Seat, one month. ".repeat(8)}</p>`) },
+      },
+    ];
+    expect(messageBody({ mimeType: "multipart/alternative", parts }).text).toContain("FG-7782");
   });
 
   it("prefers the plain part and names attachments without reading them", () => {
     const body = messageBody({
       mimeType: "multipart/mixed",
       parts: [
-        { mimeType: "text/html", body: { data: b64("<p>html</p>") } },
-        { mimeType: "text/plain", body: { data: b64("plain  text\r\n\r\n\r\nend") } },
+        {
+          mimeType: "multipart/alternative",
+          parts: [
+            { mimeType: "text/html", body: { data: b64("<p>html</p>") } },
+            { mimeType: "text/plain", body: { data: b64("plain  text\r\n\r\n\r\nend") } },
+          ],
+        },
         { mimeType: "application/pdf", filename: "invoice.pdf", body: { size: 2048 } },
       ],
     });
