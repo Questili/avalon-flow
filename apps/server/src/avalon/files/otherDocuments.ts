@@ -63,7 +63,7 @@ const ODF_TAGS: Record<string, string> = {
   "draw:page": "section",
 };
 
-/** The most cells one repeated cell stands for: past that it only fills a sheet's empty edge. */
+/** The most cells one repeated cell stands for: a longer run only fills a sheet's empty edge. */
 const REPEATS = 64;
 /**
  * Each cell closed by a bar, so a blank one keeps its place, and written as often as it stands for.
@@ -81,7 +81,7 @@ const cellsApart = (xml: string) => {
     if (close !== "/") {
       out += xml.slice(at, tag.index);
       const times = Number(attribute(whole, "table:number-columns-repeated") ?? 1);
-      open = { from: tag.index + whole.length, times: Math.min(REPEATS, times || 1) };
+      open = { from: tag.index + whole.length, times: times <= REPEATS ? times : 1 };
       at = open.from;
     }
     if (close !== "/" && !rest.endsWith("/")) continue;

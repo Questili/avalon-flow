@@ -793,7 +793,8 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
           const text = cell.type === "s" ? (strings[Number(cell.value)] ?? "") : cell.value;
           const number = cell.type === "n" && cell.value !== "" ? Number(cell.value) : undefined;
           const finite = number !== undefined && Number.isFinite(number);
-          const isUnsaved = cell.isFormula && cell.value === "";
+          // A saved result that is blank is text (`str`); one never worked out has no type.
+          const isUnsaved = cell.isFormula && cell.value === "" && cell.type !== "str";
           if (cell.column !== undefined)
             place(
               row,
