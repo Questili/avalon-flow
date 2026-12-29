@@ -522,9 +522,9 @@ const others = [
   [
     "Stock.ods",
     content(
-      '<table:table table:name="Stock"><table:table-row><table:table-cell>\n<text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
+      '<table:table table:name="Stock"><table:table-row><table:table-cell><text:p>Item</text:p></table:table-cell><table:table-cell><text:p>Out</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"><text:p>In</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16380"/></table:table-row><table:table-row><table:table-cell>\n<text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><office:annotation><dc:creator>Asha</dc:creator><text:p>Check</text:p></office:annotation><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
     ),
-    "Pallets 10\nCrates",
+    "Item | Out | In | In\nPallets | | [Comment: Asha Check] 10\nCrates",
   ],
   ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}\n"],
   [

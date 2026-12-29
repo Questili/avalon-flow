@@ -160,9 +160,11 @@ const statementLines = async (
 
 const TAB_ROWS = 40;
 const rowsOf = async (tab: Tab) => {
+  let unsaved = false;
   const table = sheetRows(
     (await tab.read()).map((line) =>
       line.map((cell) => {
+        unsaved ||= cell.unsaved === true;
         const text = (cell.shown ?? cell.text).trim();
         return cell.serial !== undefined && /^-?\d+\.\d+$/u.test(text) ? { text } : text;
       }),
@@ -173,6 +175,7 @@ const rowsOf = async (tab: Tab) => {
     row.flatMap((value, i) => (typeof value === "string" ? [] : [i])),
   );
   return {
+    unsaved,
     rows: table.map((row) => row.map((value) => (typeof value === "string" ? value : value.text))),
     ...(numberColumns.some((row) => row.length) ? { numberColumns } : {}),
   };
@@ -243,8 +246,14 @@ export const readSheetFile = async (
       (tab) => options.sheet === undefined || tab.name === options.sheet,
     );
     for (const tab of named) {
-      const table = await rowsOf(tab);
+      const { unsaved, ...table } = await rowsOf(tab);
       const { rows } = table;
+      if (unsaved)
+        return {
+          _tag: "unreadable",
+          reason:
+            "This sheet has formulas without their results, so some figures would come in blank. Open and save it in Excel or Google Sheets, then import it again.",
+        };
       if (rows.length > STATEMENT_CAPS.rows)
         return tooLarge(`This sheet has more than ${STATEMENT_CAPS.rows} rows.`);
       if (rows.length > 1)
@@ -535,6 +544,21 @@ const pdfLines = async (
             ]
           : [],
       );
+      // What was typed into a form's fields stands apart from the page's own text.
+      const typed: typeof items = [];
+      for (const field of await page.getAnnotations()) {
+        const value: unknown = field.fieldValue;
+        const said =
+          field.fieldType === "Btn" ? (field.checkBox && value !== "Off" ? "[x]" : "") : value;
+        const text = (Array.isArray(said) ? said.join(", ") : typeof said === "string" ? said : "")
+          .replaceAll(/\s+/g, " ")
+          .trim();
+        if (text === "" || field.hidden === true) continue;
+        const [x, bottom, right, top] = field.rect as [number, number, number, number];
+        const beside = items.find((item) => item.y >= bottom - 2 && item.y <= top);
+        typed.push({ text, x, y: beside?.y ?? bottom + 3, width: right - x });
+      }
+      items.push(...typed);
       characters += items.reduce((sum, item) => sum + item.text.trim().length, 0);
       const lines: Array<Line> = [];
       for (const line of groupLines(items)) {

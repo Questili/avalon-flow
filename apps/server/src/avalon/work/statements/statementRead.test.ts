@@ -736,6 +736,45 @@ describe("statement files", () => {
     assert.match(second[first]!, /03\/05\/26 +41771200000043.+ {20,}36,000\.00 +298,198\.15$/);
   });
 
+  it("reads what was typed into a PDF form beside its labels", async () => {
+    const page = "BT /F1 9 Tf 40 700 Td (Vendor name:) Tj 0 -40 Td (Bank account number:) Tj ET";
+    const field = (value: string, y: number, more = "/FT /Tx") =>
+      `<< /Type /Annot /Subtype /Widget ${more} /T (f${y}) /V ${value} /F 4 /Rect [200 ${y} 400 ${y + 20}] /P 3 0 R >>`;
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] >> >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>",
+      `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      field("(Kestrel Logistics)", 695),
+      field("(1234 5678)", 655),
+      field("()", 600),
+    ];
+    const outcome = await readPdfPages(
+      text(
+        `%PDF-1.7\n${objects.map((body, i) => `${i + 1} 0 obj\n${body}\nendobj\n`).join("")}trailer << /Root 1 0 R /Size 9 >>\n%%EOF`,
+      ),
+    );
+    if (outcome._tag !== "text") return assert.fail(JSON.stringify(outcome));
+    assert.deepStrictEqual(
+      outcome.pages[0]!.split("\n").map((line) => line.trim().replaceAll(/ +/g, " ")),
+      ["Vendor name: Kestrel Logistics", "Bank account number: 1234 5678"],
+    );
+  });
+
+  it("imports no sheet whose formulas came without their results", async () => {
+    const cell = (ref: string, value: string) => `<c r="${ref}" t="str"><v>${value}</v></c>`;
+    const sheet = (total: string) =>
+      workbook(
+        `<row r="1">${cell("A1", "Team")}${cell("B1", "Total")}</row>` +
+          `<row r="2">${cell("A2", "Sales")}<c r="B2"><f>8000+9500</f>${total}</c></row>`,
+      );
+    const blank = await readSheetFile(sheet(""));
+    if (blank._tag !== "unreadable") return assert.fail(JSON.stringify(blank));
+    assert.include(blank.reason, "without their results");
+    assert.strictEqual((await readSheetFile(sheet("<v>17500</v>")))._tag, "sheet");
+  });
+
   it("asks for a statement PDF's password, refuses a wrong one and opens with the right one", async () => {
     const locked = fixture("statement-layout-a-locked.pdf");
     assert.deepStrictEqual(await readStatementFile(locked), { _tag: "needs_password" });
