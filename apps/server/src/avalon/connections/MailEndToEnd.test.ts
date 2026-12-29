@@ -4008,7 +4008,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 data: "",
                 forwarded: {
                   from: "Bank <alerts@bank.example>",
-                  subject: "Your sign-in code",
+                  subject: "Your sign-in code is 551204",
                   body: "Use 551204 to sign in.",
                   files: [],
                 },

@@ -246,6 +246,7 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
+import { guardMailText } from "./mailSecretGuard.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -2158,7 +2159,7 @@ const make = Effect.gen(function* () {
               : {
                   forwardedMail: {
                     from: mail.from,
-                    subject: mail.subject,
+                    subject: guardMailText(mail.subject, mail.text).subject,
                     date: mail.date,
                     text: read.text,
                     attachments: mail.attachments,
