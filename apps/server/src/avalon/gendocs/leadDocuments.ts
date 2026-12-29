@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 
 import { isOrgPaused } from "../lead/orgState.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { shown } from "../docs/leadDocs.ts";
+import { docViewer, shown } from "../docs/leadDocs.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { givenForKey, makeDocument, type Requester } from "./make.ts";
 import { recipeLabelled, undoRecipe as undoLabelled } from "./recipeLabels.ts";
@@ -211,6 +211,7 @@ export const make = leadTool("AvalonDocuments.make", (lead, input: DocumentInput
       requester: yield* requesterOf(lead, input.sourceEventId),
       jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}::${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
       admit: stillAdmitted(lead, "avalon_document", input),
+      viewer: docViewer(lead),
     });
     for (const one of made.written) yield* shown(lead, one, true);
     return {

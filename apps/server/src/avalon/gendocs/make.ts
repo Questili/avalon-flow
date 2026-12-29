@@ -14,10 +14,11 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../docs/writer.ts";
-import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
+import type { AvalonViewer } from "../work/teamView.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
@@ -69,6 +70,7 @@ export type MakeRequest = {
   readonly jobKey: string;
   /** Checked again in the transaction that files the result: still allowed to make it. */
   readonly admit: Effect.Effect<void, AvalonChatError, SqlClient.SqlClient>;
+  readonly viewer: Effect.Effect<AvalonViewer, AvalonChatError | SqlError, SqlClient.SqlClient>;
   /** Render without filing: the owner's preview. */
   readonly preview?: boolean;
 };
@@ -126,7 +128,7 @@ const fromDoc = Effect.fn("AvalonDocMaker.fromDoc")(function* (
     return yield* invalid(
       `The ${recipe.name} recipe doesn't lay out a doc's text; the report recipe does. ${NOTHING}`,
     );
-  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, AVALON_OWNER_LEVEL);
+  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, yield* request.viewer);
   const latest = yield* Docs.versionOf(request.orgId, row.recordId);
   if (latest === undefined || latest.bodyKind !== "markdown")
     return yield* invalid(

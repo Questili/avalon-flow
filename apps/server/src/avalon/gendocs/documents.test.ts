@@ -162,7 +162,7 @@ const gate = Layer.unwrap(
     }),
   ),
 );
-const sqlite = makeMigratedSqliteLayer();
+const sqlite = makeMigratedSqliteLayer({ storage: "file" });
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ChatRepository.layer),
@@ -502,6 +502,145 @@ describe("recipe documents", () => {
         ],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "making a document from another doc respects the chat's viewer rights, not owner level",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const mateId = AvalonPersonId.make("zoya");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_docs)
+          VALUES (${mateId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member', 1)`;
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${mateId}, 'files', '', ${ownerId}, 0)`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('zoya-chat', ${orgId}, 'direct', ${`${mateId}:${lead}`}, 1, ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('zoya-chat-zoya', ${orgId}, 'zoya-chat', 'person', ${mateId}, 'member', ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES ('zoya-chat-lead', ${orgId}, 'zoya-chat', 'agent', ${lead}, 'member', ${at})`;
+
+        // Owner-only confidential text doc, owner-only file doc, and a shared text doc Zoya can see.
+        const ownerSecret = yield* Docs.create(
+          orgId,
+          { actor: { _tag: "system" }, via: "import" },
+          {},
+          {
+            title: "Invented: Founder salary plan",
+            body: "# Salaries\n\nConfidential owner figures.\n",
+            owner: { _tag: "person", personId: ownerId },
+            summary: "Created",
+            sensitive: true,
+            originKey: "test:owner-secret",
+          },
+        );
+        const ownerPdf = yield* OwnerDocs.render(people, {
+          orgId,
+          recipe: "report",
+          doc: ownerSecret.row.key,
+          title: "Owner PDF",
+          clientRequestId: "owner-render-1",
+        });
+        assert.isTrue(ownerPdf.sensitive);
+        const ownerFileKey = ownerPdf.documents[0]!.key;
+
+        const sharedDoc = yield* Docs.create(
+          orgId,
+          { actor: { _tag: "system" }, via: "import" },
+          {},
+          {
+            title: "Invented: Team handbook",
+            body: "# Handbook\n\nShared notes for everyone.\n",
+            owner: { _tag: "person", personId: ownerId },
+            summary: "Created",
+            sensitive: false,
+            originKey: "test:team-handbook",
+          },
+        );
+
+        // Start a shared turn from Zoya's direct chat (she holds the Files handover).
+        yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE status = 'running'`;
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+            started_at, status, event_ids, audience)
+          VALUES ('wake-zoya', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running',
+            '["event-zoya"]', 'shared')`;
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+            created_at)
+          VALUES ('msg-zoya', ${orgId}, 'zoya-chat', 1, 'human', ${mateId}, 'zoya-chat-zoya',
+            'member', 'text', 'Make PDFs from these docs', '[]', 'posted', ${at})`;
+        const zoyaEvent = {
+          _tag: "chat.message",
+          orgId,
+          agentId: lead,
+          eventId: "event-zoya",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: mateId, memberId: "zoya-chat-zoya" },
+          chatId: "zoya-chat",
+          messageId: "msg-zoya",
+        };
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('event-zoya', ${orgId}, ${lead}, 'chat.message', 'P0',
+            ${JSON.stringify(zoyaEvent)}, 0, 0, 'claimed', 'wake-zoya')`;
+
+        const cardsBefore = shownCards.length;
+        const missing = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Missing",
+            recipe: "report",
+            doc: "D-999",
+            sourceEventId: "event-zoya",
+          }),
+        );
+        const secretDenied = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Leak",
+            recipe: "report",
+            doc: ownerSecret.row.key,
+            sourceEventId: "event-zoya",
+          }),
+        );
+        const fileDenied = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Probe file",
+            recipe: "report",
+            doc: ownerFileKey,
+            sourceEventId: "event-zoya",
+          }),
+        );
+        assert.strictEqual(secretDenied._tag, "AvalonChatError");
+        assert.strictEqual(fileDenied._tag, "AvalonChatError");
+        if (secretDenied._tag === "AvalonChatError")
+          assert.strictEqual(secretDenied.reason, "not_found");
+        if (fileDenied._tag === "AvalonChatError")
+          assert.strictEqual(fileDenied.reason, "not_found");
+        assert.strictEqual(
+          secretDenied.message.replace(ownerSecret.row.key, "KEY"),
+          missing.message.replace("D-999", "KEY"),
+        );
+        assert.strictEqual(
+          fileDenied.message.replace(ownerFileKey, "KEY"),
+          missing.message.replace("D-999", "KEY"),
+        );
+        assert.strictEqual(shownCards.length, cardsBefore);
+
+        // A doc Zoya can see still renders cleanly.
+        const allowed = yield* LeadDocuments.make(scope, {
+          title: "Team handbook PDF",
+          recipe: "report",
+          doc: sharedDoc.row.key,
+          sourceEventId: "event-zoya",
+        });
+        assert.lengthOf(allowed.documents, 1);
+        assert.isUndefined(allowed.sensitive);
+      }).pipe(Effect.provide(layer)),
   );
 });
 

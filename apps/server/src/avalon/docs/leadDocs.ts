@@ -852,13 +852,17 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
 });
 export const create = leadTool("AvalonDocTools.create", runCreate);
 
+export const docViewer = Effect.fn("AvalonDocTools.docViewer")(function* (lead: Lead) {
+  const team = yield* viewOf(lead);
+  return team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople(team.people);
+});
+
 /**
  * A doc this turn may read, and which of its versions: in one others read, only one they all see,
  * else none at all.
  */
 const readable = Effect.fn("AvalonDocTools.readable")(function* (lead: Lead, key: string) {
-  const team = yield* viewOf(lead);
-  const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople(team.people);
+  const viewer = yield* docViewer(lead);
   const row = yield* Docs.docRow(lead.orgId, { key }, viewer);
   return { row, seen: yield* Docs.versionsSeen(lead.orgId, viewer, row) };
 });

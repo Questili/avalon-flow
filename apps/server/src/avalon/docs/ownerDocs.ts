@@ -920,6 +920,7 @@ export const render = Effect.fn("AvalonDocs.render")(function* (
     requester: { _tag: "owner", personId: person.personId, writer: ownerWriter(person) },
     jobKey: `owner:${person.personId}:${input.clientRequestId}`,
     admit: ownerAtSave(person, owner),
+    viewer: Effect.succeed(AVALON_OWNER_LEVEL),
     preview: input.preview === true,
   });
   const previewBytes = made.files.reduce((sum, file) => sum + file.bytes.length, 0);
