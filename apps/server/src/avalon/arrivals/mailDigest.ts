@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { tell } from "../bell/bell.ts";
+import { tell, untell } from "../bell/bell.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import {
   type AvalonConnections,
@@ -685,10 +685,22 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const over = yield* sql<{ orgId: AvalonOrgId; about: string }>`
+    SELECT b.org_id AS "orgId", b.about FROM avalon_connections c
+    JOIN avalon_bell b ON b.org_id = c.org_id AND b.person_id = c.person_id
+      AND b.about = 'own-mailbox:' || c.connection_id AND b.replaced = 0
+    WHERE c.state != 'needs_sign_in' OR c.removed_at IS NOT NULL`;
+  for (const one of over) yield* untell(one);
   // Their digest is quiet when nothing came, so its end has to be said.
-  const signedOut = yield* sql<{ orgId: AvalonOrgId; personId: string; id: string; name: string }>`
+  const signedOut = yield* sql<{
+    orgId: AvalonOrgId;
+    personId: string;
+    about: string;
+    since: number;
+    name: string;
+  }>`
     SELECT c.org_id AS "orgId", c.person_id AS "personId",
-      'own-mailbox:' || c.connection_id || ':' || c.updated_at AS id,
+      'own-mailbox:' || c.connection_id AS about, c.updated_at AS since,
       COALESCE(c.account_label, c.label) AS name
     FROM avalon_connections c
     JOIN avalon_people p ON p.org_id = c.org_id AND p.person_id = c.person_id
@@ -696,13 +708,14 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
     WHERE c.state = 'needs_sign_in' AND c.removed_at IS NULL AND c.paused_at IS NULL
       AND c.preset IN ${sql.in(MAIL_PRESETS)}
     ORDER BY c.org_id, c.connection_id`;
-  for (const { orgId, personId, id, name } of signedOut)
+  for (const { orgId, personId, about, since, name } of signedOut)
     yield* tell({
       orgId,
       personId,
       news: [
         {
-          id,
+          id: `${about}:${since}`,
+          about,
           title: `Sign in to ${name} again`,
           line: "Avalon Flow can't read your mailbox until you do. It's in Settings › Connections › Your mailboxes.",
           to: { _tag: "settings" },

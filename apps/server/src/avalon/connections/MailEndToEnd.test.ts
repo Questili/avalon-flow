@@ -2005,13 +2005,24 @@ it.effect("a member hears once that their own mailbox signed out, and nobody els
         who: string;
         title: string;
       }>`SELECT person_id AS who, title FROM avalon_bell
-        WHERE news_id LIKE 'own-mailbox:%' ORDER BY seq`;
+        WHERE about LIKE 'own-mailbox:%' AND replaced = 0 ORDER BY seq`;
       yield* pass;
       assert.lengthOf(yield* told, 0);
       yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in' WHERE connection_id = ${own}`;
       yield* pass;
       yield* pass;
-      assert.deepStrictEqual(yield* told, [{ who: member, title: `Sign in to ${MEERA} again` }]);
+      const notice = { who: member, title: `Sign in to ${MEERA} again` };
+      assert.deepStrictEqual(yield* told, [notice]);
+      // Signed in again, the notice goes; signed out again, there is one, not two.
+      yield* sql`UPDATE avalon_connections SET state = 'active' WHERE connection_id = ${own}`;
+      yield* pass;
+      assert.lengthOf(yield* told, 0);
+      yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in', updated_at = updated_at + 1
+        WHERE connection_id = ${own}`;
+      yield* pass;
+      yield* sql`UPDATE avalon_connections SET updated_at = updated_at + 1 WHERE connection_id = ${own}`;
+      yield* pass;
+      assert.deepStrictEqual(yield* told, [notice]);
     }),
   ),
 );
