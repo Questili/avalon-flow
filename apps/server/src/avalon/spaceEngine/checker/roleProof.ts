@@ -15,7 +15,7 @@ import {
   takenBy,
   walk,
 } from "../lang.ts";
-import { type Check, isKept, linkSources } from "../engine.ts";
+import { type Check, freshOnRepeat, isKept, linkSources } from "../engine.ts";
 import { allReads, directReads, grantsBy, isLink, maySet, shows } from "../sight.ts";
 
 // Answers go through `eyes`, so taking a hidden record away changes only who opens what, what is filled in or refused,
@@ -290,7 +290,8 @@ const bringsNext = (c: C, k: CKind) =>
 function opensNext(c: C, k: CKind, see: Node): boolean {
   // A date near its day moves on with it.
   const fresh = Object.values(k.fields).filter((f) => !isKept(k, f) || f.ty.t === "date");
-  const emptied = new Set(fresh.filter((f) => f.d.auto && !f.start).map((f) => f.name));
+  const reset = fresh.filter((f) => (f.d.auto && !f.start) || freshOnRepeat(k, f));
+  const emptied = new Set(reset.map((f) => f.name));
   const isOf = (n: Node, changed: (name: string) => boolean) =>
     allReads(c, n, k.name).some(({ steps, name }) => {
       const [step] = steps;

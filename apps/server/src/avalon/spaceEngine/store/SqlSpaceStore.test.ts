@@ -2481,6 +2481,45 @@ it.effect.each(["memory", "sqlite"])(
     }).pipe(Effect.provide(memory)),
 );
 
+it.effect("a new month needs its own invoice date and personal payment", () =>
+  Effect.gen(function* () {
+    const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2027-01-31T09:00") });
+    yield* published(store, "org", COMPANIES.work!);
+    const every = { due: "2027-01-31", repeat_every: "month" };
+    const rent = { what: "Rent", amount: 10000, ...every };
+    const personal = { bought: "2027-01-01", funded_by: "rhea", payback: "owed" };
+    wrote(
+      yield* act(store, "org", "start", [
+        { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bill",
+          with: { what: "Retainer", client: "$client", typed_total: 10000, ...every },
+        },
+        { do: "move", id: "$bill", by: "issue", with: { issued: "2027-01-01" } },
+        { do: "add", kind: "expenses", with: { ...rent, ...personal } },
+        { do: "add", kind: "expenses", with: { ...rent, ...personal, what: "Hosting" } },
+        { do: "add", kind: "expenses", with: { ...rent, what: "Hosting", due: "2027-02-28" } },
+      ]),
+    );
+    const made = yield* store.rounds("org", owner, {
+      ids: ["expenses:1", "expenses:2"],
+      via: "repeats",
+      since: NOW,
+    });
+    const bill = (yield* store.record("org", owner, "expenses:4"))!.cells;
+    const draft = (yield* store.record("org", owner, "invoices:2"))!.cells;
+    assert.deepEqual(
+      [draft.issued, bill.bought, bill.funded_by, bill.payback, bill.owed_back],
+      [null, null, null, null, 0],
+    );
+    assert.deepEqual(made, ["expenses:4"]);
+    assert.include(bill, { what: "Rent", due: "2027-02-28", to_pay: 10000 });
+    assert.include(draft, { due: "2027-02-28", typed_total: 10000 });
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it.effect("a manually entered draft covers one invoice with matching lines, never two", () =>
   Effect.gen(function* () {
     const store = yield* newStore;

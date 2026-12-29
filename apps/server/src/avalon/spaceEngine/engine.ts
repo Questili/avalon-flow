@@ -584,12 +584,22 @@ function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined
     return giving.length > 0 && !giving.some((g) => after.includes(g));
   });
 }
+export const freshOnRepeat = (k: CKind, f: Field) => {
+  if (!k.repeat || k.repeat.roll || f.name === k.repeat.on) return false;
+  const optional = ({ d, start, name }: Field) =>
+    !d.need && !start && !d.need_at?.includes(k.stages[0] ?? "") && name !== k.repeat?.every;
+  const { day, payer, payback } = k.d.takes?.bills ?? {};
+  if (f.ty.t === "date") return optional(f) && (!!f.d.need_at?.length || f.name === day);
+  if (f.name !== payer && f.name !== payback) return false;
+  return [payer, payback].every((name) => !name || optional(k.fields[name]!));
+};
 /**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, what the app
  * fills in, and a file or a tick, which were about that time. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
   f.name !== k.repeat?.on &&
+  !freshOnRepeat(k, f) &&
   f.name !== k.d.tick &&
   (f.d.need === true || f.d.type !== "file") &&
   f.d.type !== "serial" &&
