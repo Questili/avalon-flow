@@ -87,10 +87,13 @@ const cellsApart = (xml: string) => {
     if (close !== "/" && !rest.endsWith("/")) continue;
     // A cell holds a paragraph: its line ends with the row, not with it.
     const inside = xml.slice(open!.from, tag.index).replace(/<\/text:p>\s*$/, "");
-    const one = `<table:table-cell>${inside} |</table:table-cell>`;
+    // Blank ones share a cell, so a long sheet with wide gaps stays within what repeats may add.
+    const isBlank = inside.trim() === "";
+    const one = isBlank ? " |" : `<table:table-cell>${inside} |</table:table-cell>`;
     const extra = Math.max(0, Math.min(open!.times - 1, Math.floor(left / one.length)));
     left -= extra * one.length;
-    out += one.repeat(1 + extra);
+    const all = one.repeat(1 + extra);
+    out += isBlank ? `<table:table-cell>${all}</table:table-cell>` : all;
     at = tag.index + whole.length;
     open = undefined;
   }
