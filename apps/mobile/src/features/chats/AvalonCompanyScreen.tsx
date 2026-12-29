@@ -163,6 +163,7 @@ function Profile(
     if (!outcome.ok && !outcome.changed) setCountryProblem(outcome.problem);
   };
   const empty = avalonCompanyEmpty(profile);
+  const quickCountry = canEdit && (waiting || (profile.country ?? null) === null);
   const region = avalonDeviceRegion();
   const offer =
     canEdit && waiting
@@ -193,7 +194,7 @@ function Profile(
       {props.stale ? (
         <AvalonWorkStaleNotice environmentId={environmentId} onRetry={props.onRefresh} />
       ) : null}
-      {canEdit ? (
+      {quickCountry ? (
         <ListSection
           {...(waiting ? { title: m(AVALON_COUNTRY_FIRST.title) } : {})}
           {...(!empty && !profile.country ? { footer: m(AVALON_COUNTRY_FIRST.detail) } : {})}
@@ -230,7 +231,7 @@ function Profile(
         <EmptyState variant="plain" title={AVALON_COMPANY.title} detail={AVALON_COMPANY.empty} />
       ) : (
         avalonCompanyGlance(profile).map((section) => {
-          const rows = section.rows.filter((row) => !canEdit || row.id !== "country");
+          const rows = section.rows.filter((row) => !quickCountry || row.id !== "country");
           if (rows.length === 0) return null;
           return (
             <ListSection key={section.title} title={section.title}>
