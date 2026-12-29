@@ -287,8 +287,25 @@ describe("SpaceTransfer", () => {
       yield* seed;
       const read = (rows: string) =>
         checkPaste("rhea", "spending", "expenses", "What for,Amount,Notes\n" + rows);
+      for (const rows of [
+        "Lamp,1,200,",
+        "Lamp,1,200,\nBook,2,500,",
+        "Lamp,₹123,456.70,",
+        "Lamp,-2,500,",
+      ]) {
+        const error = yield* Effect.flip(read(rows));
+        assert.include(error.message, "line 2");
+        assert.include(error.message, "quotes");
+      }
+      assert.isTrue((yield* read("Lamp,1,200")).ready);
+      assert.isTrue((yield* read("Lamp,40,Office,\nBook,55,Desk")).ready);
+      for (const separator of [",", ";", "\t"]) {
+        const text = "What for,Amount,Notes\nLamp,40,Office,\nBook,55".replaceAll(",", separator);
+        assert.isTrue((yield* checkPaste("rhea", "spending", "expenses", text)).ready);
+      }
       for (const [rows, line] of [
         ["Lamp,1,200,Office", 2],
+        ["Lamp,40,Office,DR", 2],
         ['Lamp,40,"Office\nBook,55,Desk', 2],
         ['"Desk\nlamp",40,"Office', 3],
         ["Lamp,1,200,\nBook,55,Desk", 2],

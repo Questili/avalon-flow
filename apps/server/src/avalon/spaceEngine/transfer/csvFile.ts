@@ -155,10 +155,13 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
   const width = table.headers.length;
-  const uniform = table.rows.every((row) => row.cells.length === table.rows[0]!.cells.length);
+  const splitAmount = (a: string, b?: string) =>
+    /^[-\p{Sc}]?\s*\d{1,3}$/u.test(a.trim()) && /^\d{3}(\.\d+)?$/.test(b?.trim() ?? "");
   for (const { cells, line } of table.rows) {
     if (cells.length <= width) continue;
-    if (!uniform || cells.slice(width).some((value) => value.trim() !== ""))
+    if (separator === "," && cells.some((cell, i) => splitAmount(cell, cells[i + 1])))
+      return invalid(`Put the amount on line ${line} in quotes, like "1,200".`);
+    if (cells.slice(width).some((value) => value.trim() !== ""))
       return invalid(`Check line ${line}. It has more cells than headings.`);
   }
   return table;
