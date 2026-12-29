@@ -3078,6 +3078,13 @@ it.effect(
         [relayed.ok, relayed.value.message],
         [false, REPO_READ_REFUSAL("Zoya Sheikh")],
       );
+      for (const [tool, args] of [
+        ["avalon_send", { text: "Late alerts fire after 15 minutes.", level: "quiet" }],
+        ["avalon_skip", { note: "Already answered." }],
+      ] as const) {
+        const reply = yield* callAs("tech", tool, args);
+        assert.notStrictEqual(reply.value.message, REPO_READ_REFUSAL("Zoya Sheikh"));
+      }
       assert.isTrue((yield* callAs("tech", "people_read", {})).ok);
       assert.isTrue((yield* read({ repo: APP, path: "README.md" })).ok);
       // The owner's own turn has no such limit.

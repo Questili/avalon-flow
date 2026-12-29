@@ -15,6 +15,8 @@ export const guide =
   "Each box is where your message to an agent stands, as you would see it in your chat. Each arrow is something that happens: you send, a trigger (a check-in, a GitHub event, a pulse fact) queues an event instead, the agent starts on it, writes (held until its turn ends), writes the same answer again, sends its message itself, ends its turn quietly with avalon_skip, posts a chart, thinks, sends you a message for someone else (a nudge or relay), you press Stop, its run ends and what it held posts, its turn ends or fails, a turn a trigger started is asked once to send what it wrote, someone joins the chat while it works, you are made a member while it works, or Avalon Flow restarts. Red boxes are where a rule below breaks. The model covers two messages from you, four tries at starting, one restart (the turn lost or picked up again), a floor that can close, a Stop, and up to two people joining mid-turn; it follows your first message, a question or request; your second is a reaction or another agent's answer, which may need no reply, or a trigger's event, whose turn speaks only through avalon_send. “Working…” shows while the agent works on it and clears when the turn ends.";
 
 export const rules: Record<string, string> = {
+  SkippedDraftPrivate:
+    "A draft the agent chose not to send stays private, even with another question on its way.",
   NeverTwo:
     "Each message you send gets at most one reply or one plain failure line, never two. A reply in several bubbles is one reply.",
   NoteOnlyForBrokenPromise:
@@ -56,6 +58,21 @@ export const rules: Record<string, string> = {
 export const bounds = { wide: { Wide: "TRUE" } };
 
 export const variants = [
+  {
+    name: "pending-leaks-draft",
+    breaks: "SkippedDraftPrivate",
+    what: "a follow-up the agent has not heard makes a quiet turn publish its skipped draft",
+  },
+  {
+    name: "finish-unheard",
+    breaks: "AskedBeforeSilence",
+    what: "earlier work closes a question the runner claimed but the agent never heard",
+  },
+  {
+    name: "skip-loses-later",
+    breaks: "AskedBeforeSilence",
+    what: "a skip discards the answer to a message heard afterwards",
+  },
   {
     name: "fail-then-tell",
     breaks: "EveryMessageAnswered",
@@ -338,6 +355,7 @@ export const state = (vars: Vars) => {
   if (told === 1 && ev === "claimed" && first(vars, "covered") === false)
     return "Answered, and the agent starts on it again";
   if (told === 1) return Number(first(vars, "replies")) === 1 ? "Replied" : "Failure line shown";
+  if (ev === "steering") return "Waiting for the agent to read it";
   if (ev === "queued")
     return Number(record(first(vars, "tries"))["n"]) > 0 ? "Waiting to try again" : "Sent, waiting";
   if (ev === "claimed")
@@ -380,6 +398,8 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "Claim":
       return "The agent starts on it";
     case "Steer":
+      return "The server takes your message for the running turn";
+    case "Hear":
       return "Your next message joins the running turn";
     case "LeadWrites":
       return "The agent writes its reply (held until the turn ends)";

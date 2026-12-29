@@ -4970,6 +4970,7 @@ describe("WakeupRunner", () => {
           steered: Effect.fn("test.steered")(function* (_orgId, _wakeupId, steer) {
             for (const id of steer?.eventIds ?? []) steered.add(id);
             if (steered.size === ids.length - 1) yield* Deferred.succeed(allSteered, undefined);
+            return true;
           }),
           end: (input) => Effect.sync(() => void ended.push(input.wakeupId)),
           failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)),

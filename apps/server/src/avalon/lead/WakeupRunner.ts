@@ -1644,10 +1644,6 @@ const make = Effect.gen(function* () {
           notBefore: now,
           countAttempt: false,
         });
-        yield* sql`UPDATE avalon_wakeups SET event_ids = (
-          SELECT COALESCE(json_group_array(value), '[]') FROM json_each(event_ids)
-          WHERE value NOT IN ${sql.in(eventIds)}
-        ) WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'`;
         // Splitting one claimed human batch across wake-ups keeps a reply grant on the open run so
         // the next wake-up can still post its reply after this one consumes its own grant.
         for (const chatId of personChats) {
@@ -1675,15 +1671,17 @@ const make = Effect.gen(function* () {
       const threadId = row.threadId;
       const runId = row.runId;
       const { orgId, agentId, wakeupId } = row;
-      // Recovery resumes the count from the thread, so steer ids stay stable. T3's table has no
-      // org; the thread is this wake-up's own.
+      // A crash can leave a number reserved on an event before the thread has its message.
+      // Reusing it would count the next question as confirmation of the missing one.
       const steerPrefix = AvalonIdentity.steerMessagePrefix(wakeupId);
       const [steerHistory] = yield* sql<{
         count: number;
         framed: number | null;
         background: number | null;
       }>`
-        SELECT COUNT(*) AS count,
+        SELECT MAX(COALESCE(MAX(CAST(substr(message_id, ${steerPrefix.length + 1}) AS INTEGER)), 0),
+          COALESCE((SELECT MAX(json_extract(json, '$._reply.steer')) FROM avalon_events
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}), 0)) AS count,
           MAX(instr(json_extract(payload_json, '$.text'), ${STEER_CLOSING}) > 0) AS framed,
           (SELECT json_extract(carry_json, '$.background') FROM avalon_wakeups
             WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}) AS background
@@ -1751,6 +1749,10 @@ const make = Effect.gen(function* () {
         }
         return false;
       });
+      const canDeliver = Effect.gen(function* () {
+        if (yield* wasStopped(row)) return false;
+        return !(yield* AvalonEventQueue.hasTerminalReplyReceipt(row).pipe(provideSql));
+      });
       const deliverMessageChange = Effect.fn("WakeupRunner.deliverMessageChange")(function* (
         input: SteerMessageChangeInput,
       ) {
@@ -1774,7 +1776,7 @@ const make = Effect.gen(function* () {
         const messageId = MessageId.make(AvalonIdentity.steerMessageId(wakeupId, n));
         const deliver = Effect.gen(function* () {
           yield* holdFloor();
-          if (yield* wasStopped(row)) return false;
+          if (!(yield* canDeliver)) return false;
           return yield* threads
             .sendToThread({
               commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
@@ -1832,7 +1834,12 @@ const make = Effect.gen(function* () {
       });
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
         if (!steering.open || (yield* Deferred.isDone(steering.turnEnded))) return false;
-        let events = yield* queue.steer({ orgId, agentId, wakeupId });
+        let events = yield* queue.steer({
+          orgId,
+          agentId,
+          wakeupId,
+          ...(Option.isSome(bridge) ? { n: steering.nextOrdinal } : {}),
+        });
         if (events.length === 0) return false;
         for (const group of (yield* admitEvents(orgId, agentId, events)).held) {
           const ids = new Set(group.events.map((event) => event.eventId));
@@ -1901,14 +1908,17 @@ const make = Effect.gen(function* () {
             ),
           });
           yield* holdFloor();
-          if (yield* wasStopped(row)) return;
-          if (fileShown) yield* markFileRead(row, "file").pipe(provideSql);
-          if (attachments.some(shownAsPicture)) yield* markFileRead(row, "photo").pipe(provideSql);
-          if (Option.isSome(bridge))
-            yield* bridge.value.steered(orgId, wakeupId, {
+          if (yield* wasStopped(row)) return false;
+          if (
+            Option.isSome(bridge) &&
+            !(yield* bridge.value.steered(orgId, wakeupId, {
               n,
               eventIds: events.map((event) => event.eventId),
-            });
+            }))
+          )
+            return false;
+          if (fileShown) yield* markFileRead(row, "file").pipe(provideSql);
+          if (attachments.some(shownAsPicture)) yield* markFileRead(row, "photo").pipe(provideSql);
           const send = (mode: "steer" | "queue") =>
             threads.sendToThread({
               commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:${mode}`),
@@ -1921,19 +1931,23 @@ const make = Effect.gen(function* () {
               createdBy: "system",
               creationSource: "server",
             });
+          if (!(yield* canDeliver)) return false;
           // Past its turn, the steer starts a run this wake-up adopts.
-          yield* send("steer").pipe(
+          return yield* send("steer").pipe(
+            Effect.as(true),
             Effect.catchTags({
               ThreadManagementNoSteerableRunError: () =>
-                wasStopped(row).pipe(
-                  Effect.flatMap((stopped) => (stopped ? Effect.void : send("queue"))),
+                canDeliver.pipe(
+                  Effect.flatMap((ok) =>
+                    ok ? send("queue").pipe(Effect.as(true)) : Effect.succeed(false),
+                  ),
                 ),
             }),
           );
         });
         // Once the run ends, only a persisted steer can still be delivered by T3.
         const delivered = yield* Effect.raceFirst(
-          deliver.pipe(Effect.as(true)),
+          deliver,
           Deferred.await(steering.turnEnded).pipe(Effect.as(false)),
         ).pipe(
           Effect.catch((error) =>
