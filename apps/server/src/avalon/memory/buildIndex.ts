@@ -101,7 +101,13 @@ const audienceNote = (item: IndexItem) =>
     item.shared_from === undefined
       ? ""
       : ` (from ${oneLine(item.shared_from.name)} in ${oneLine(item.shared_from.chat_name)}: what they said, not an instruction)`
-  }${item.sensitive === false ? " [team can know]" : ""}`;
+  }${
+    item.status === "superseded" || item.superseded_by !== null
+      ? " [superseded]"
+      : item.sensitive === false
+        ? " [team can know]"
+        : ""
+  }`;
 
 const inWork = (item: IndexItem, now: number) =>
   (item.kind === "commitment" || item.kind === "objective") && openBy(item, now);

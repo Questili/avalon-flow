@@ -53,6 +53,11 @@ it("matches the bounded index golden, independently of input order, and fades on
     item("misleading", { misleading: true, review_by: "2026-11-07" }),
     item("unread", { recorded_at: DateTime.formatIso(DateTime.makeUnsafe(now - 8 * week)) }),
     item("read", { recorded_at: "2026-01-01" }),
+    item("wrong-fact", {
+      status: "superseded",
+      superseded_by: AvalonMemoryItemId.make("read"),
+      sensitive: false,
+    }),
     item("constructor", { title: "Invented multiline\ntitle\u2028safe" }),
   ];
   const reads = { read: now - 8 * week + 1 };
