@@ -967,6 +967,13 @@ roles:
           { do: "add", kind: "bills", with: { account: "$acc", amount: 730000 } },
           { do: "add", kind: "loans_out", with: { what: "Drill", holder: "rhea", due: TODAY } },
           { do: "add", kind: "bills", with: { account: "$acc", amount: 910000, private: "yes" } },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 25000000, private: "yes" } },
+          {
+            do: "add",
+            kind: "bills",
+            with: { account: "$acc", amount: 150000000, private: "yes" },
+          },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 23000000, private: "yes" } },
         ],
       });
       if (!("ok" in added)) throw new Error(JSON.stringify(added));
@@ -976,6 +983,23 @@ roles:
         "a private record",
       );
       assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
+      for (const hiddenAmount of [
+        "Does 250 thousand work?",
+        "Does 250k work?",
+        "Does 0.25 million work?",
+        "Does 1.5 million work?",
+        "Does 1,5 million work?",
+        "Does 0.23 million work?",
+      ])
+        assert.include((yield* unreadableBy(orgId, dev, hiddenAmount)) ?? "", "a sum");
+      // Counts, phone numbers, years, and sub-thousand or unit-suffixed figures are not flagged.
+      assert.isUndefined(
+        yield* unreadableBy(
+          orgId,
+          dev,
+          "4 thousand users, 2 million views, 250km away, ref ab250k, 0.5k leaflets, call +91 98765 43210.",
+        ),
+      );
       // A field of a record she opens, but may not read, says no more than one she can't open.
       const repeated = "Orbit pays in sixty days, 5,500 a visit, ok?";
       assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
