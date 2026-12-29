@@ -688,7 +688,6 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
           ),
         }
       : undefined;
-  if (gap && !gapNotice) return;
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (gapNotice) yield* chats!.notice(gapNotice);

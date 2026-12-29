@@ -2197,7 +2197,7 @@ it.effect("own mail not read or handed on comes once in a later hour; gone mail 
 });
 
 it.effect(
-  "a person's own mailbox coming back after more than a week posts one private gap line and waits if it can't",
+  "a person's own mailbox coming back after more than a week posts one private gap line, and goes on without it if it can't",
   () =>
     setUp((fake) =>
       Effect.gen(function* () {
@@ -2218,7 +2218,7 @@ it.effect(
         // 10 days offline -> gap on next read.
         yield* TestClock.adjust("10 days");
 
-        // When the private chat cannot be reached, the cursor must not advance.
+        // With no private chat to say it in, reading goes on.
         const cos = `cos-${member}`;
         const chats = yield* ChatService.AvalonChatService;
         yield* sql`UPDATE avalon_chats SET archived_at = 1 WHERE org_id = ${orgId} AND chat_id = ${cos}`;
@@ -2236,17 +2236,19 @@ it.effect(
           },
           yield* Clock.currentTimeMillis,
         );
-        assert.strictEqual(yield* cursorOf, beforeCursor);
+        const wentOn = yield* cursorOf;
+        assert.notStrictEqual(wentOn, beforeCursor);
         assert.lengthOf(yield* noticesOf, 0);
 
-        // Once the private chat is available again, one private gap line posts and cursor moves on.
+        // With the chat there, the next long gap posts one private line.
+        yield* TestClock.adjust("10 days");
         yield* sql`UPDATE avalon_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${cos}`;
         yield* pass;
         const posted = yield* noticesOf;
         assert.lengthOf(posted, 1);
         assert.strictEqual(posted[0]!.chatId, cos);
         assert.include(posted[0]!.body, MEERA);
-        assert.notStrictEqual(yield* cursorOf, beforeCursor);
+        assert.notStrictEqual(yield* cursorOf, wentOn);
         // No personal arrival row is written.
         assert.lengthOf(
           yield* sql`SELECT 1 FROM avalon_arrivals WHERE org_id = ${orgId} AND connection_id = ${own}`,
