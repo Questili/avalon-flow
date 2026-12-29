@@ -1108,7 +1108,7 @@ it.effect(
       });
       assert.deepStrictEqual(yield* rules.runNow(owners, { orgId, ruleId: missed.ruleId }), {
         status: "no_match",
-        message: "No mail in the last 30 days matches this rule.",
+        message: "None of the newest 50 emails match this rule. Older ones weren't checked.",
       });
       assert.deepStrictEqual(calls.slice(1).flat(), [
         "m-202",
@@ -1163,6 +1163,11 @@ it.effect(
         FROM avalon_events`,
         [{ agent_id: agentId, tag: "pulse", chat_id: chatId, rule_id: rule.ruleId, manual: 1 }],
       );
+      yield* sql`DELETE FROM avalon_arrivals WHERE arrival_id LIKE 'a-%' AND noticed_at <= 152`;
+      assert.deepStrictEqual(yield* rules.runNow(owners, { orgId, ruleId: missed.ruleId }), {
+        status: "no_match",
+        message: "No matching mail found.",
+      });
     }).pipe(withWorkLimitsForTest(true), Effect.provide(sqlLayer)),
 );
 

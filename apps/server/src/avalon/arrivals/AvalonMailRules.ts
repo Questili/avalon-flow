@@ -798,7 +798,10 @@ const make = Effect.gen(function* () {
         if (chosen === undefined)
           return {
             status: "no_match",
-            message: "No mail in the last 30 days matches this rule.",
+            message:
+              eligible.length > RUN_HEADERS
+                ? `None of the newest ${RUN_HEADERS} emails match this rule. Older ones weren't checked.`
+                : "No matching mail found.",
           } satisfies AvalonMailRuleRunNow;
         const arrivalId = chosen.candidate.arrivalId;
         const [stored] = yield* sql<Candidate>`SELECT arrival_id AS "arrivalId",
@@ -815,7 +818,7 @@ const make = Effect.gen(function* () {
         )
           return {
             status: "no_match",
-            message: "No mail in the last 30 days matches this rule.",
+            message: "No matching mail found.",
           } satisfies AvalonMailRuleRunNow;
         const now = yield* Clock.currentTimeMillis;
         const eventId = yield* wakeRuleMail(
