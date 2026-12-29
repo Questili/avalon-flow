@@ -5824,6 +5824,47 @@ it.effect.each(
   ),
 );
 
+it.effect("a card nobody answered in a day leaves Needs you", () =>
+  Effect.andThen(
+    TestClock.setTime(PAYMENT_TEST_START),
+    Effect.gen(function* () {
+      const { owner, orgId, chatOf, services, chats } = yield* ambermill;
+      const repo = Context.get(services, AvalonChatRepository);
+      const threadId = ThreadId.make("chief-thread");
+      const post = (clientMessageId: string, untilAnswered?: true) =>
+        chats.ask(
+          {
+            _tag: "agent",
+            hostPosted: true,
+            orgId,
+            agentId: AvalonAgentId.make("chief"),
+            ownerPersonId: owner.personId,
+            threadId,
+          },
+          {
+            chatId: chatOf("chief"),
+            clientMessageId,
+            question: "Publish the Space?",
+            options: [
+              { label: "Publish", kind: "yes" },
+              { label: "Not now", kind: "no" },
+            ],
+            ...(untilAnswered === undefined ? {} : { untilAnswered }),
+          },
+        );
+      const timed = yield* post("timed");
+      const kept = yield* post("kept", true);
+      const waiting = Effect.map(repo.listOpenWaiting(owner), (items) =>
+        items.map((item) => item.widgetId),
+      );
+      yield* settle(orgId, PAYMENT_TEST_START + 86_400_000 - 1000);
+      assert.include(yield* waiting, timed.widgetId);
+      yield* settle(orgId, PAYMENT_TEST_START + 86_400_000);
+      assert.deepStrictEqual(yield* waiting, [kept.widgetId]);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
 it.effect(
   "refuses a dismissal's scheduled repeat but takes a new subject or the person's own word",
   () =>

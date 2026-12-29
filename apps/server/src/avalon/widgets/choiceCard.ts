@@ -178,6 +178,11 @@ export const choiceCardState = (input: AskInput): AvalonChoiceCardState => {
   };
 };
 
+export const QUESTION_EXPIRED = {
+  title: "Question expired",
+  text: "This question expired without an answer.",
+};
+
 /**
  * Unanswered cards take taps for a day after they were posted (`AVALON_CHOICE_CARD_TTL_MS`); an
  * open question's card takes them until the question closes it.

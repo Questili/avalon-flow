@@ -1631,7 +1631,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const outcome: AvalonChoiceOutcome | undefined = expired
-      ? { title: "Question expired", text: "This question expired without an answer." }
+      ? ChoiceCard.QUESTION_EXPIRED
       : orphan
         ? { title: "Question closed", text: "This question is no longer available." }
         : row !== undefined && row.state !== "open"
