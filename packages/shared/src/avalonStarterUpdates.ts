@@ -108,6 +108,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    ["74a6ae3791e18fec", msg("A hidden project's subscriptions are now hidden from its lead too.")],
     ["3c5fd882ace0ba53", msg("Repayments keep the name of the person paid back.")],
     [
       "e309d6321106ff8a",

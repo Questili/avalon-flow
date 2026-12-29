@@ -2220,10 +2220,12 @@ roles:
     orders: {see: all, show: [title, ref, amount, tax_id, note, paid, owed], do: [add, edit, approve]}
     receipts: {see: all, show: [order, amount, note], do: [add, reverse]}
 `;
-      const actStore = makeMemoryStore({
+      const actStore = yield* spaceStore();
+      yield* actStore.publish(orgId, {
         sources: [{ space: "orders", version: 1, body: ORDERS_V1 }],
-        today: () => "2026-12-22",
-        home: "INR",
+        over: 0,
+        checkId: "check",
+        by: rhea,
       });
       const actBuild = makeSpaceBuild({
         store: actStore,
@@ -2478,10 +2480,12 @@ roles:
 screens:
   quote: {of: quotes, info: {record: [name, total], lead: [total]}}
 `;
-      const multiStore = makeMemoryStore({
+      const multiStore = actStore;
+      yield* multiStore.publish(orgId, {
         sources: [{ space: "quotes", version: 1, body: MULTI_CUR }],
-        today: () => "2026-12-22",
-        home: "INR",
+        over: (yield* multiStore.company(orgId)).definition,
+        checkId: "check-quotes",
+        by: rhea,
       });
       const multiBuild = makeSpaceBuild({
         store: multiStore,
@@ -2714,7 +2718,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* seed;
-      const { on, client, job, send } = yield* jobs;
+      yield* TestClock.setTime(Date.parse(at));
+      const kept = yield* spaceStore();
+      yield* kept.publish(orgId, { sources: [jobsSource], over: 0, checkId: "check", by: rhea });
+      const { on, client, job, send } = yield* jobsOn(kept);
       const prepare = (commands: ReadonlyArray<Cmd>) =>
         prepareActCard({
           orgId,
