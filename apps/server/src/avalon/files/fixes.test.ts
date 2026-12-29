@@ -351,11 +351,15 @@ describe("Files, the first review's fix round", () => {
         ownerInv.id,
       );
       assert.strictEqual((yield* files.get(orgId, owner, { id: teamInv.id })).item.id, teamInv.id);
-      // Case-folded collision also refuses for the viewer who sees both.
+      // The name exactly as written wins; one that fits both only loosely refuses.
       const upper = yield* upload(owner, company, "Contract.txt", "upper");
       itemOf(yield* files.label(orgId, owner, upper.id, "owners"));
       const lower = yield* upload(member, company, "contract.txt", "lower");
-      const caseAmbig = yield* failure(files.get(orgId, owner, { path: "Company/Contract.txt" }));
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { path: "Company/Contract.txt" })).item.id,
+        upper.id,
+      );
+      const caseAmbig = yield* failure(files.get(orgId, owner, { path: "Company/CONTRACT.txt" }));
       assert.strictEqual(caseAmbig.reason, "invalid_state");
       assert.include(caseAmbig.message, upper.id);
       assert.include(caseAmbig.message, lower.id);

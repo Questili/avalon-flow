@@ -246,7 +246,9 @@ const stem = (given: string) => plain(given).replace(/\.[a-z0-9]{1,10}$/, "");
 
 const chooseFile = (files: ReadonlyArray<SequencedChatFile>, given: string) => {
   const want = plain(given);
-  const byId = files.find((file) => plain(file.attachmentId) === want);
+  const byId =
+    files.find((file) => plain(file.attachmentId) === want) ??
+    files.find((file) => stem(file.attachmentId) === stem(given));
   if (byId !== undefined) return { _tag: "found" as const, file: byId };
   const byName = files.filter((file) => file.name !== null && plain(file.name) === want);
   if (byName.length > 0) {

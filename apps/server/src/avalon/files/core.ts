@@ -1850,7 +1850,9 @@ export function build(
         viewer,
         candidates.map((row) => row.fileId),
       );
-      const matches = candidates.filter((row) => shown.has(row.fileId));
+      const visibleOnes = candidates.filter((row) => shown.has(row.fileId));
+      const exact = visibleOnes.filter((row) => row.name === name);
+      const matches = exact.length > 0 ? exact : visibleOnes;
       if (matches.length === 0) return yield* notFound;
       if (matches.length > 1) {
         const list = matches.map((row) => `${row.name} (${row.fileId})`).join(", ");
