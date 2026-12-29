@@ -1300,6 +1300,10 @@ describe("pulse check-ins", () => {
         const chat = AvalonChatId.make("chat-meera");
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
           VALUES (${chat}, ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at)
+          VALUES ('mate', ${orgId}, ${chat}, 'person', ${mate}, NULL, 'member', ${stamp}),
+            ('agent', ${orgId}, ${chat}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
         yield* job("Invented site copy", MONDAY - DAY, mate);
         yield* job("Invented board pack", MONDAY - DAY);
         const toldTo = (person: AvalonPersonId) =>
@@ -1376,9 +1380,6 @@ describe("pulse check-ins", () => {
         });
         assert.deepStrictEqual(next, { _tag: "nothing_new", advanceOutsideCursor: false });
         // While the last check-in is unread, what was left waits with it instead of piling up.
-        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
-            agent_id, role, joined_at)
-          VALUES ('agent', ${orgId}, ${chat}, 'agent', ${chief}, 'member', ${stamp})`;
         yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
             author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
             author_role, kind, body, intent, mentions_json, status, created_at, posting_wakeup_id)
