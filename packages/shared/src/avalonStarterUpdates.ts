@@ -40,6 +40,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   invoices: [
     [
+      "352a9c21a562f849",
+      msg(
+        "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting.",
+      ),
+    ],
+    [
       "19b169cece117975",
       msg(
         "Credit notes now share the invoice tax down to the last coin. Voiding one leaves the others unchanged.",
@@ -60,6 +66,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["ad01c801dabc485a", null],
   ],
   overview: [
+    ["c89e8449858a642b", msg("Payments in now lists and totals only money received.")],
     [
       "44642cb7c9ffa967",
       msg("What you received now counts other income too, such as a gift, a grant or a salary."),

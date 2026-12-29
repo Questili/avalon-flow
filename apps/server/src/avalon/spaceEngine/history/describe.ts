@@ -13,7 +13,16 @@ import {
 import type { C, CKind, T } from "../lang.ts";
 import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
-import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
+import {
+  formatMoneyValue,
+  isLong,
+  PRIVATE,
+  shownAuto,
+  stageLabels,
+  titleOf,
+  typeIn,
+  UNNAMED_FILE,
+} from "../service/shapes.ts";
 import { titleFields } from "../service/titleFields.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
@@ -211,20 +220,8 @@ const formatTypedValue = (
         : String(value);
     case "bool":
       return value ? "Yes" : "No";
-    case "money": {
-      if (typeof value === "number")
-        return formatAvalonMoney(
-          value,
-          type.cur === "home" ? lookup.home : (currency ?? lookup.home),
-        );
-      if (typeof value === "object" && !Array.isArray(value)) {
-        const parts = Object.entries(value)
-          .filter(([, minor]) => minor !== 0)
-          .map(([code, minor]) => formatAvalonMoney(minor, code));
-        return parts.length > 0 ? parts.join(", ") : formatAvalonMoney(0, lookup.home);
-      }
-      return String(value);
-    }
+    case "money":
+      return formatMoneyValue(type, value, currency, lookup.home, ", ");
     case "num": {
       const formatted =
         typeof value === "number" && type.places !== undefined
@@ -273,23 +270,6 @@ const isLongDiff = (
   (from !== null && (from.length > 80 || from.includes("\n"))) ||
   (to !== null && (to.length > 80 || to.includes("\n")));
 
-const drawn = new WeakMap<C, ReadonlySet<string>>();
-
-/** Every word this Space's pages are drawn from, so a field no page names can be told apart. */
-const drawnWords = (c: C): ReadonlySet<string> => {
-  const known = drawn.get(c);
-  if (known) return known;
-  const words = new Set<string>();
-  const walk = (part: unknown): void => {
-    if (typeof part === "string") for (const word of part.match(/\w+/g) ?? []) words.add(word);
-    else if (Array.isArray(part)) part.forEach(walk);
-    else if (part !== null && typeof part === "object") Object.values(part).forEach(walk);
-  };
-  walk(c.def.screens);
-  drawn.set(c, words);
-  return words;
-};
-
 /**
  * Formats one logged change for a specific viewer. Returns undefined when the change only touched
  * fields this viewer can't see (so it is neither shown nor counted).
@@ -319,8 +299,9 @@ export const buildHistoryEntry = (input: {
   for (const name of keys) {
     if (!who.owner && !(name in row.cells)) continue;
     const type = kind ? typeIn(kind, name) : undefined;
-    const from = formatTypedValue(kind, name, type, change.was[name], row.currency, lookup);
-    const to = formatTypedValue(kind, name, type, change.became[name], row.currency, lookup);
+    const cur = row.currencies?.[name] ?? row.currency;
+    const from = formatTypedValue(kind, name, type, change.was[name], cur, lookup);
+    const to = formatTypedValue(kind, name, type, change.became[name], cur, lookup);
     if (from === to) continue;
     // Skip the automatic starting stage on record creation so the summary stays concise.
     if (change.op === "add" && name === "stage" && change.became[name] === defaultStage) continue;
@@ -333,9 +314,10 @@ export const buildHistoryEntry = (input: {
     });
   }
   // What the app notes for itself and no page shows only confuses beside what a person did.
-  const told = all.filter(
-    (one) => !kind?.fields[one.field]?.d.auto || drawnWords(c).has(one.field),
-  );
+  const told = all.filter((one) => {
+    const field = kind?.fields[one.field];
+    return !field?.d.auto || shownAuto(c, field);
+  });
   const changes = told.length > 0 ? told : all;
 
   /** Its page and the line itself already say what was added, and to what. */

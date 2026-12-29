@@ -9753,5 +9753,7 @@
   "cb404cc2a72af30e": "You have it",
   "cb3ec659867f3230": ["More in ", ["space"]],
   "318bf9ff411ecb99": "All changes",
-  "fb6e2a5626ec1b1f": "All totals"
+  "fb6e2a5626ec1b1f": "All totals",
+  "115d10c39ed0e5e3": "Payments in now lists and totals only money received.",
+  "ff18518782438bce": "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting."
 }

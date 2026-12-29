@@ -2490,3 +2490,132 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
     assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect("Money's Payments in only lists and totals money received", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    yield* act("rhea", [
+      {
+        do: "add",
+        kind: "advances",
+        as: "adv",
+        with: { client, amount: 20_000, paid_on: "2026-12-01" },
+      },
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Menu", client, typed_total: 150_000, tax_percent: 0 },
+      },
+      { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "money received", amount: 100_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "tax withheld", amount: 10_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: {
+          invoice: "$inv",
+          how: "from advance",
+          advance: "$adv",
+          amount: 20_000,
+          paid_on: "2026-12-11",
+        },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "refund", amount: 5_000, paid_on: "2026-12-12" },
+      },
+    ]);
+    const list = yield* engine.list(as("rhea"), {
+      orgId,
+      space: "overview",
+      screen: "home",
+      block: "home.recent_in",
+    });
+    assert.strictEqual(list.count, 1);
+    assert.deepEqual(list.total, {
+      _tag: "money",
+      amounts: [{ minor: 100_000, currency: "INR" }],
+    });
+    assert.deepEqual(
+      list.rows.map((row) => row.cells.how),
+      ["money received"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "sent invoices drop amount and tax edits while offering void and telling when payments block it",
+  () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "unpaid",
+          with: { what: "Unpaid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$unpaid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "paid",
+          with: { what: "Paid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$paid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: "$paid", how: "money received", amount: 40_000, paid_on: TODAY },
+        },
+      ]);
+      assert.strictEqual(made._tag, "done", JSON.stringify(made));
+      if (made._tag !== "done") return;
+      const unpaidId = made.wrote.find((w) => w.as === "unpaid")!.id;
+      const paidId = made.wrote.find((w) => w.as === "paid")!.id;
+
+      const offeredOn = (record: string) =>
+        engine
+          .page(as("rhea"), { orgId, space: "invoices", record })
+          .pipe(Effect.map((page) => page.about?.can.map((one) => one.id) ?? []));
+
+      const unpaidCan = yield* offeredOn(unpaidId);
+      assert.notInclude(unpaidCan, "correct");
+      assert.notInclude(unpaidCan, "correct_tax");
+      assert.include(unpaidCan, "void");
+
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct", with: { typed_total: 90_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct_tax", with: { typed_tax: 10_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "move", id: unpaidId, by: "void" }]))._tag,
+        "done",
+      );
+
+      assert.include(yield* act("rhea", [{ do: "move", id: paidId, by: "void" }]), {
+        _tag: "refused",
+        say: "Take the payments back or give the money back first.",
+      });
+    }).pipe(Effect.provide(onDisk)),
+);

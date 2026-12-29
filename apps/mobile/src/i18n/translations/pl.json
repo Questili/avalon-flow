@@ -10911,5 +10911,7 @@
   "cb404cc2a72af30e": "Zajmujesz się tym",
   "cb3ec659867f3230": ["Więcej w: ", ["space"]],
   "318bf9ff411ecb99": "Wszystkie zmiany",
-  "fb6e2a5626ec1b1f": "Wszystkie sumy"
+  "fb6e2a5626ec1b1f": "Wszystkie sumy",
+  "115d10c39ed0e5e3": "Wpłaty pokazują i sumują teraz wyłącznie faktycznie otrzymane pieniądze.",
+  "ff18518782438bce": "Wysłanych faktur nie można już edytować pod kątem kwoty ani podatku; zamiast tego anuluj i wystaw ponownie albo wystaw fakturę korygującą. Faktury cykliczne korzystają z aktualnych danych klienta; usuń stare dane z oczekujących już wersji roboczych."
 }

@@ -27,13 +27,15 @@ const common = <A>(all: ReadonlyArray<Readonly<Record<string, A>>>): Record<stri
 /** One record as each of them reads it, down to what they all read alike. */
 export const rowTogether = (rows: readonly [RawRow, ...ReadonlyArray<RawRow>]): RawRow => {
   const [mine] = rows;
-  const { closed: _closed, ...row } = mine;
+  const { closed: _closed, currencies: _currencies, ...row } = mine;
   const cells = common<Raw>(rows.map((one) => one.cells));
+  const currencies = common<string>(rows.map((one) => one.currencies ?? {}));
   const closed = mine.closed?.filter((at) => rows.every((one) => one.closed?.includes(at)));
   return {
     ...row,
     stage: "stage" in cells ? mine.stage : null,
     cells,
+    ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
     ...(closed?.length ? { closed } : {}),
   };
 };
@@ -84,12 +86,21 @@ export const storeTogether = (store: SpaceStore, others: ReadonlyArray<Who>): Sp
   });
   const rightsIn = (org: string, who: Who) =>
     Effect.map(store.company(org), ({ c }) => rightsTogether(c, who, others));
-  const shown = (row: RawRow, rights: Pick<Rights, "reads">): RawRow => ({
-    ...row,
-    cells: Object.fromEntries(
-      Object.entries(row.cells).filter(([name]) => rights.reads(row.kind, name)),
-    ),
-  });
+  const shown = (row: RawRow, rights: Pick<Rights, "reads">): RawRow => {
+    const { currencies: prevCurrencies, ...rest } = row;
+    const currencies = prevCurrencies
+      ? Object.fromEntries(
+          Object.entries(prevCurrencies).filter(([name]) => rights.reads(row.kind, name)),
+        )
+      : undefined;
+    return {
+      ...rest,
+      cells: Object.fromEntries(
+        Object.entries(row.cells).filter(([name]) => rights.reads(row.kind, name)),
+      ),
+      ...(currencies && Object.keys(currencies).length > 0 ? { currencies } : {}),
+    };
+  };
   const reads: Reads = {
     record: Effect.fnUntraced(function* (org, who, id) {
       const rows = yield* each(who, (one) => store.record(org, one, id));

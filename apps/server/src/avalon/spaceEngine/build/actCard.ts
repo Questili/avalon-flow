@@ -1,5 +1,4 @@
 import {
-  formatAvalonMoney,
   avalonDayName,
   type AvalonAskBlock,
   AvalonChatError,
@@ -30,14 +29,13 @@ import type { C, CKind } from "../lang.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
-import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
+import { formatMoneyValue, ownTitle, shownAuto, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { toldOf } from "../service/told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
 import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
 import { addWord, capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
@@ -131,14 +129,12 @@ const fieldLabel = (held: CKind, name: string): string => {
 /** Another record may take the number before the tap. */
 const numberSays = (number: string) => `${number}, or the next free one`;
 /** What the app keeps by itself and nobody asked for, or a "no" that is as if it weren't there. */
-const isUnasked = (
-  { name, d, ty }: CKind["fields"][string],
-  value: Raw | undefined,
-  typed: object,
-) =>
-  !Object.hasOwn(typed, name) &&
-  ((d.auto === true && (ty.t === "choice" || ty.t === "num" || ty.t === "text")) ||
-    (ty.t === "choice" && value === "no"));
+const isUnasked = (c: C, field: CKind["fields"][string], value: Raw | undefined, typed: object) =>
+  !Object.hasOwn(typed, field.name) &&
+  ((field.d.auto === true &&
+    !shownAuto(c, field) &&
+    (field.ty.t === "choice" || field.ty.t === "num" || field.ty.t === "text")) ||
+    (field.ty.t === "choice" && value === "no"));
 
 /** The amounts a record's own page leads with: what a step on it is really about. */
 const leadAmounts = (c: C, kind: string): ReadonlyArray<string> =>
@@ -178,11 +174,7 @@ export const formatValue = (
   const each = (say: (id: string) => string) => idsIn(value).map(say).join(", ");
   switch (ty?.t) {
     case "money":
-      return typeof value === "number"
-        ? formatAvalonMoney(value, currency ?? home)
-        : Object.entries(treeOf(value))
-            .map(([code, minor]) => formatAvalonMoney(Number(minor), code))
-            .join(" + ");
+      return formatMoneyValue(ty, value, currency, home);
     case "num":
       return ty.unit ? `${String(value)} ${ty.unit}` : String(value);
     case "choice":
@@ -631,12 +623,12 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       const prior = before?.cells[name];
       const label = fieldLabel(held, name);
       if (one.reversed || before === undefined) {
-        if (isBlank(next) || isUnasked(field, next, typed)) continue;
+        if (isBlank(next) || isUnasked(c, field, next, typed)) continue;
         if (field.d.type === "serial" && before === undefined)
           lines.push({ label, value: numberSays(value(name, next)) });
         else lines.push({ label, value: value(name, next) });
       } else if (!sameRaw(prior, next)) {
-        if (isUnasked(field, next, typed)) continue;
+        if (isUnasked(c, field, next, typed)) continue;
         if (field.d.type === "serial") lines.push({ label, value: numberSays(value(name, next)) });
         else if (isBlank(prior)) lines.push({ label, value: value(name, next, "Cleared") });
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });

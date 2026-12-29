@@ -10211,5 +10211,7 @@
   "cb404cc2a72af30e": "Está com você",
   "cb3ec659867f3230": ["Mais em ", ["space"]],
   "318bf9ff411ecb99": "Todas as alterações",
-  "fb6e2a5626ec1b1f": "Todos os totais"
+  "fb6e2a5626ec1b1f": "Todos os totais",
+  "115d10c39ed0e5e3": "Pagamentos recebidos agora lista e soma apenas o dinheiro efetivamente recebido.",
+  "ff18518782438bce": "Faturas enviadas não permitem mais editar valor ou imposto; anule e emita novamente ou emita uma nota de crédito. Faturas recorrentes seguem os dados atuais do cliente; limpe os dados antigos em qualquer rascunho recorrente já aguardando."
 }

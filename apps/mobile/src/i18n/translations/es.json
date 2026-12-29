@@ -10256,5 +10256,7 @@
   "cb404cc2a72af30e": "Lo tienes tú",
   "cb3ec659867f3230": ["Más en ", ["space"]],
   "318bf9ff411ecb99": "Todos los cambios",
-  "fb6e2a5626ec1b1f": "Todos los totales"
+  "fb6e2a5626ec1b1f": "Todos los totales",
+  "115d10c39ed0e5e3": "Pagos recibidos ahora muestra y suma solo el dinero que entró.",
+  "ff18518782438bce": "Las facturas enviadas ya no permiten editar el importe ni los impuestos; anúlala y vuelve a emitirla o emite una nota de crédito. Las facturas recurrentes usan los datos actuales del cliente; borra los datos antiguos en cualquier borrador recurrente que ya esté esperando."
 }
