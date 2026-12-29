@@ -2642,9 +2642,13 @@ it.effect(
       const unknown = yield* setProfile(orgId, writer, { country: "ZZ" }, undefined);
       assert.include(unknown, indian);
 
-      // Changing back to India brings the stored values back, whatever was said of the other tax.
-      yield* setProfile(orgId, writer, { country: "GB" }, undefined);
-      yield* setProfile(orgId, writer, { taxRegistered: false }, undefined);
+      // A country whose own tax rules aren't known here hides them too.
+      assert.include(yield* setProfile(orgId, writer, { country: "KE" }, undefined), {
+        gstin: null,
+        sac: null,
+      });
+
+      // Changing back to India brings the stored values back.
       yield* setProfile(orgId, writer, { country: "IN" }, undefined);
       assert.include(yield* readProfile(orgId), indian);
     }).pipe(Effect.provide(onDisk)),
