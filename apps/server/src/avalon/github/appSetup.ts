@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient } from "effect/http";
@@ -83,6 +84,7 @@ export interface SetupOutcome {
 }
 
 interface Pending {
+  readonly people: ReadonlyArray<PersonIdentity>;
   readonly orgId: AvalonOrgId;
   readonly by: string;
   readonly expiresAt: number;
@@ -176,7 +178,8 @@ export const make = Effect.gen(function* () {
     return named?.name ?? "the owner";
   });
 
-  const start = Effect.fn("AvalonGitHubAppSetup.start")(function* (
+  /** Who is setting it up, if they still may and there is no App yet. */
+  const mayMake = Effect.fn("AvalonGitHubAppSetup.mayMake")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: AvalonOrgId,
   ) {
@@ -189,6 +192,14 @@ export const make = Effect.gen(function* () {
       return yield* refuse(
         "Avalon Flow already has a GitHub App. Disconnect it first to make another.",
       );
+    return by;
+  });
+
+  const start = Effect.fn("AvalonGitHubAppSetup.start")(function* (
+    people: ReadonlyArray<PersonIdentity>,
+    orgId: AvalonOrgId,
+  ) {
+    const by = yield* mayMake(people, orgId);
     const company = yield* companyName(orgId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => undefined),
@@ -202,6 +213,7 @@ export const make = Effect.gen(function* () {
     const state = NodeCrypto.randomBytes(24).toString("base64url");
     const defaultName = `Avalon Flow for ${company ?? "my company"}`.slice(0, NAME_MAX).trim();
     pending.set(state, {
+      people,
       orgId,
       by,
       expiresAt: now + STATE_TTL_MS,
@@ -265,6 +277,15 @@ export const make = Effect.gen(function* () {
         ok: false,
         title: "GitHub sent no usable code",
         detail: "Start again from Avalon Flow's Settings → Connections → GitHub.",
+      } satisfies SetupOutcome;
+    // An hour may have passed: they may have left, or someone else made the App first.
+    const may = yield* Effect.result(mayMake(entry.people, entry.orgId));
+    if (Result.isFailure(may))
+      return {
+        ok: false,
+        title: "Avalon Flow isn't using this App",
+        detail: `${may.failure.message} You can delete the one you just made on GitHub.`,
+        link: { label: "Your GitHub Apps", url: "https://github.com/settings/apps" },
       } satisfies SetupOutcome;
     const answer = yield* client
       .execute(githubRequest("POST", `app-manifests/${code}/conversions`))
