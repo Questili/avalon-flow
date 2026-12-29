@@ -421,6 +421,11 @@ const personName = Effect.fn("AvalonAsks.personName")(function* (
   return person?.name;
 });
 
+const noLongerTheirs = new AvalonChatError({
+  reason: "widget_changed",
+  message: "You can no longer decide this.",
+});
+
 const mayAnswerRole = Effect.fn("AvalonAsks.mayAnswerRole")(function* (
   ask: AskRow,
   personId: AvalonPersonId,
@@ -1713,7 +1718,24 @@ const make = Effect.gen(function* () {
 
   const answer = Effect.fn("AvalonAsks.answer")(function* (input: Answer) {
     const [row] = yield* byId(input.orgId, input.askId);
-    if (row === undefined || !(yield* mayAnswerRole(row, input.personId))) return yield* notAllowed;
+    if (row === undefined) return yield* notAllowed;
+    if (!(yield* mayAnswerRole(row, input.personId))) {
+      if (
+        input.via !== "tap" ||
+        row.ending !== null ||
+        row.recipient !== "person" ||
+        row.personId !== input.personId ||
+        (yield* personName(row.orgId, input.personId)) === undefined
+      )
+        return yield* notAllowed;
+      // Asked of them alone, who may no longer decide: any tap puts it away.
+      yield* end(row, "moot", yield* Clock.currentTimeMillis, {
+        title: "Closed",
+        text: noLongerTheirs.message,
+        refused: true,
+      });
+      return noLongerTheirs;
+    }
     const readable =
       row.protected !== 0 ||
       row.recipient !== "person" ||
