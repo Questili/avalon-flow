@@ -7513,6 +7513,60 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  it.effect.each(["google", "microsoft"] as const)(
+    "skips localized replies and forwards on %s while keeping fresh invoices with a References header",
+    (provider) =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const address = provider === "google" ? ACCOUNTS : HELLO;
+            const box = yield* connect(fake, provider, address);
+            yield* readMail(box);
+            yield* approved();
+            yield* TestClock.adjust("1 minute");
+            const pdf = Buffer.from("%PDF-1.4 invoice").toString("base64");
+            const file = (name: string) => [{ name, mimeType: "application/pdf", data: pdf }];
+            // Localized headerless replies and forwards with ASCII or fullwidth colons.
+            for (const [index, mail] of (
+              [
+                { subject: "AW: Rechnung 201", files: file("aw.pdf") },
+                { subject: "WG: Rechnung 202", files: file("wg.pdf") },
+                { subject: "TR: Facture 203", files: file("tr.pdf") },
+                { subject: "Doorst: Factuur 204", files: file("doorst.pdf") },
+                { subject: "転送：請求書 205", files: file("jp-fwd.pdf") },
+              ] as const
+            ).entries()) {
+              fake.deliver({
+                ...billMail,
+                to: address,
+                subject: mail.subject,
+                files: mail.files,
+                at: NOW + index + 1,
+              });
+            }
+            // Fresh invoice with a regular colon and a References header (used by some billing systems to group automated bills) still passes.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice: #208",
+              headers: { References: "<billing-series@inkspot.example>" },
+              files: file("fresh-208.pdf"),
+              at: NOW + 20,
+            });
+            yield* readMail(box);
+            yield* drain();
+            const queued = yield* sql<{ state: string }>`
+              SELECT state FROM avalon_bill_mail WHERE org_id = ${orgId}`;
+            assert.deepStrictEqual(queued, [{ state: "done" }]);
+            const reads = yield* sql<{ mimeType: string }>`
+              SELECT mime_type AS "mimeType" FROM avalon_bill_reads`;
+            assert.deepStrictEqual(reads, [{ mimeType: "application/pdf" }]);
+          }),
+        { storage: "file" },
+      ),
+  );
+
   it.effect(
     "offers a billing sender card for an unconfirmed non-automated mail with a bill file and says so",
     () =>
