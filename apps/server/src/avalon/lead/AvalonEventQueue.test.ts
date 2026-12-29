@@ -2127,6 +2127,95 @@ describe("AvalonEventQueue", () => {
   );
 
   it.effect(
+    "uncounted release keeps a last-retry or manually retried request queued while still closing replied rows",
+    () =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        const chatId = AvalonChatId.make("chat-lead-a");
+
+        // 1. A request waiting for its 4th try (attempts = 3 after three failed starts).
+        yield* queue.enqueue(yield* event("fourth-try", "chat.message"));
+        yield* TestClock.adjust("20 seconds");
+        for (const [attempt, delay] of [
+          [1, "15 seconds"],
+          [2, "60 seconds"],
+          [3, "15 minutes"],
+        ] as const) {
+          const w = input(`fourth-${attempt}`);
+          assert.lengthOf(yield* Effect.scoped(queue.claim(w)), 1);
+          yield* queue.finish({ ...w, status: "failed" });
+          yield* TestClock.adjust(delay);
+        }
+        const deferred = input("fourth-deferred");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(deferred)), 1);
+        const deferredOut = yield* queue.release({
+          ...deferred,
+          countAttempt: false,
+          budgetDeferred: true,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(deferredOut, { released: 1, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts, budget_deferred FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "queued", attempts: 3, budget_deferred: 1 }],
+        );
+
+        // 2. A failed request manually retried via Try again (attempts = 4) and then paused.
+        yield* TestClock.adjust("60 seconds");
+        const fourthFinal = input("fourth-final");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(fourthFinal)), 1);
+        const exhausted = yield* queue.finish({ ...fourthFinal, status: "failed" });
+        assert.deepStrictEqual(exhausted.failedEventIds, [AvalonEventId.make("fourth-try")]);
+
+        assert.isTrue(
+          yield* queue.retryFailedChatRequest({
+            orgId: AvalonOrgId.make("a"),
+            chatId,
+            eventId: AvalonEventId.make("fourth-try"),
+            wakeupId: fourthFinal.wakeupId,
+          }),
+        );
+        yield* TestClock.adjust("20 seconds");
+        const manual = input("manual-paused");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(manual)), 1);
+        const pausedOut = yield* queue.release({
+          ...manual,
+          countAttempt: false,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(pausedOut, { released: 1, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "queued", attempts: 4 }],
+        );
+
+        // 3. Replied rows released without counting an attempt still finish as 'done'.
+        yield* TestClock.adjust("60 seconds");
+        const repliedWake = input("manual-replied");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(repliedWake)), 1);
+        yield* sql`UPDATE avalon_events SET replied_at = 1 WHERE event_id = 'fourth-try'`;
+        const repliedOut = yield* queue.release({
+          ...repliedWake,
+          countAttempt: false,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(repliedOut, { released: 0, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "done", attempts: 4 }],
+        );
+      }).pipe(
+        Effect.provide(
+          AvalonEventQueue.layer.pipe(
+            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
     "requeues only reconciled unfinished wakeups after restart, preserving attempts and organization isolation",
     () =>
       Effect.gen(function* () {
