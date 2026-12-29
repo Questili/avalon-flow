@@ -59,7 +59,7 @@ export const directRuleLead = Effect.fn("AvalonMailRules.directLead")(function* 
   const [lead] = yield* sql<{
     name: string;
     ownerPersonId: AvalonPersonId;
-    threadId: string | null;
+    threadId: string;
   }>`
     SELECT l.name, a.owner_person_id AS "ownerPersonId",
       ${turnThreadSql(sql, "l", sql`${chatId}`)} AS "threadId"
