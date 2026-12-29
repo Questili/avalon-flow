@@ -37,6 +37,7 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as Queue from "./AvalonEventQueue.ts";
 import * as RoutineContent from "./RoutineContent.ts";
 import type { MorningFacts } from "./routines.ts";
+import { deferralWidgetId } from "../triggers/deferrals.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { agentId, orchestrationHarness, orgId, seed } from "./WakeupRunner.testkit.ts";
 
@@ -975,19 +976,32 @@ it.effect(
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE avalon_people SET github_login = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        const widgetId = deferralWidgetId(orgId, "def-standup");
+        const chat = yield* Chat.AvalonChatService;
+        yield* chat.notice({
+          audience: "chat",
+          orgId,
+          chatId: AvalonChatId.make("owner-chat"),
+          messageId: AvalonMessageId.make(widgetId),
+          body: "Deferred to Mon 9 Nov, 10:00",
+        });
+        yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+            revision, state_json, awaiting_json, updated_at)
+          VALUES (${widgetId}, ${orgId}, 'owner-chat', ${widgetId}, 'native', 'deferral', 1, '{}', '[]',
+            ${timestamp})`;
         const facts = yield* readMorning();
         assert.isFalse(facts.quiet);
         assert.deepStrictEqual(
-          facts.dueToday.map((r) => r.title),
-          ["Start the rate-limit work"],
+          facts.dueToday.map((r) => [r.title, r.widgetId]),
+          [["Start the rate-limit work", widgetId]],
         );
         assert.deepStrictEqual(
           facts.dueThisWeek.map((r) => r.title),
           ["Ship the SDK"],
         );
         assert.deepStrictEqual(
-          facts.overdue.map((r) => r.title),
-          ["Docs for the API"],
+          facts.overdue.map((r) => [r.title, r.note]),
+          [["Docs for the API", "since Thu 5 Nov, no ping yet"]],
         );
         assert.deepStrictEqual(
           facts.objectives.map((r) => r.title),
@@ -1080,16 +1094,16 @@ it.effect(
         const body = yield* content.eveningFacts(orgId, agentId);
         assert.isNotNull(body);
         const facts = JSON.parse(body) as {
-          promised: Array<{ title: string }>;
+          promised: Array<{ title: string; note?: string }>;
           slipped: Array<{ title: string; note?: string }>;
-          dueTomorrow: Array<{ title: string }>;
+          dueTomorrow: Array<{ title: string; note?: string }>;
           failedWakeups: number;
           units: number;
           cacheHitRate: number;
         };
         assert.deepStrictEqual(
-          facts.promised.map((r) => r.title),
-          ["Review the billing PR"],
+          facts.promised.map((r) => [r.title, r.note]),
+          [["Review the billing PR", "sam"]],
         );
         assert.deepStrictEqual(
           facts.slipped.map((r) => [r.title, r.note]),
@@ -1099,8 +1113,8 @@ it.effect(
           ],
         );
         assert.deepStrictEqual(
-          facts.dueTomorrow.map((r) => r.title),
-          ["Review the billing PR"],
+          facts.dueTomorrow.map((r) => [r.title, r.note]),
+          [["Review the billing PR", "12:00"]],
         );
         assert.strictEqual(facts.failedWakeups, 1);
         assert.strictEqual(facts.units, 150000);
