@@ -448,6 +448,10 @@ const make = Effect.gen(function* () {
     const inbox = yield* inboxThread(input.orgId, input.agentId, projectId, model).pipe(
       Effect.catch(failed("The schedule could not be saved.")),
     );
+    // Before the task: a tick may apply a waiting pause between the two reads.
+    const waiting = input.existing
+      ? (yield* readScheduleByTask(sql, taskId))?.pendingEnabled
+      : undefined;
     const existing = input.existing ? yield* readNativeTask(sql, taskId) : undefined;
     // Unbound, plan mode and approval-required: if the sink were ever bypassed, a run is harmless.
     const upsert = yield* decodeUpsert({
@@ -456,11 +460,11 @@ const make = Effect.gen(function* () {
         : { id: taskId, requireExisting: true }),
       title: input.title,
       prompt: input.prompt,
-      // A change keeps a pause set in the Scheduled tasks screen.
+      // A change keeps a pause, set here or in the Scheduled tasks screen.
       enabled:
         existing === undefined
           ? !input.startPaused
-          : input.resume === true || existing.enabled === 1,
+          : input.resume === true || (waiting ?? existing.enabled) === 1,
       schedule: {
         type: "fixed_time",
         timeOfDay: input.around === true ? windowStart(input.every.at) : input.every.at,
