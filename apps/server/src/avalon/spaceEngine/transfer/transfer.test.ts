@@ -141,17 +141,20 @@ const SHELF = {
 };
 const sources = [...starterSources(), SHELF];
 
-const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+const database = (storage: "file" | "memory") =>
+  AvalonPersistence.layer.pipe(
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
 const engineLayer = SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer));
-const testLayer = Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
-  Layer.provideMerge(SpaceViews.layer),
-  Layer.provideMerge(engineLayer),
-  Layer.provideMerge(database),
-);
+const withDatabase = (storage: "file" | "memory") =>
+  Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
+    Layer.provideMerge(SpaceViews.layer),
+    Layer.provideMerge(engineLayer),
+    Layer.provideMerge(database(storage)),
+  );
+const testLayer = withDatabase("memory");
 
 const as = (name: string) => [
   { _tag: "person" as const, orgId, personId: AvalonPersonId.make(name) },
@@ -279,6 +282,29 @@ const importPaste = Effect.fnUntraced(function* (
 });
 
 describe("SpaceTransfer", () => {
+  it.effect("refuses a shifted amount or a quote that swallows the next expense", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const read = (rows: string) =>
+        checkPaste("rhea", "spending", "expenses", "What for,Amount,Notes\n" + rows);
+      for (const [rows, line] of [
+        ["Lamp,1,200,Office", 2],
+        ['Lamp,40,"Office\nBook,55,Desk', 2],
+        ['"Desk\nlamp",40,"Office', 3],
+        ["Lamp,1,200,\nBook,55,Desk", 2],
+      ] as const) {
+        const error = yield* Effect.flip(read(rows));
+        assert.include(error.message, `line ${line}`);
+      }
+      yield* importPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,',
+      );
+    }).pipe(Effect.provide(withDatabase("file"))),
+  );
+
   it("escapes spreadsheet formulas while keeping plain signed numbers numeric", () => {
     assert.strictEqual(escapeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
     assert.strictEqual(escapeCsvCell("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");

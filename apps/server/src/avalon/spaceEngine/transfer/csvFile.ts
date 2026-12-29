@@ -93,6 +93,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   let cells: Array<string> = [];
   let cell = "";
   let quoted = false;
+  let quoteLine = 0;
   let line = 1;
   let startLine = 1;
   let dataRows = 0;
@@ -125,6 +126,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
       continue;
     }
     if (char === '"' && cell.trim() === "") {
+      quoteLine = line;
       quoted = true;
       cell = "";
     } else if (char === separator) {
@@ -142,6 +144,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
         );
     } else cell += char;
   }
+  if (quoted) return invalid(`Close the quote opened on line ${quoteLine}.`);
   if (cell !== "" || cells.length > 0) endRecord();
   if (dataRows > AVALON_IMPORT_MAX_ROWS)
     return invalid(
@@ -151,6 +154,13 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   if (table === undefined) return invalid("The file is empty.");
   if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
+  const width = table.headers.length;
+  const uniform = table.rows.every((row) => row.cells.length === table.rows[0]!.cells.length);
+  for (const { cells, line } of table.rows) {
+    if (cells.length <= width) continue;
+    if (!uniform || cells.slice(width).some((value) => value.trim() !== ""))
+      return invalid(`Check line ${line}. It has more cells than headings.`);
+  }
   return table;
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
