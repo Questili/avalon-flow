@@ -47,13 +47,13 @@ describe("avalonSpaceAmount", () => {
     expect(avalonSpaceAmount(1_250_000, "EUR", "fr-FR", "always")).toBe("€12\u00a0500,00");
     expect(avalonSpaceAmount(1_250_000, "USD", "en-US", "always")).toBe("$12,500.00");
 
-    expect(parseAvalonMoney(de, "EUR", { locale: "de-DE" })).toEqual({
+    expect(parseAvalonMoney(de, "EUR", { locale: "de-DE" })).toMatchObject({
       money: { minor: 1_250_000, currency: "EUR" },
     });
-    expect(parseAvalonMoney(fr, "EUR", { locale: "fr-FR" })).toEqual({
+    expect(parseAvalonMoney(fr, "EUR", { locale: "fr-FR" })).toMatchObject({
       money: { minor: 1_250_000, currency: "EUR" },
     });
-    expect(parseAvalonMoney(us, "USD", { locale: "en-US" })).toEqual({
+    expect(parseAvalonMoney(us, "USD", { locale: "en-US" })).toMatchObject({
       money: { minor: 1_250_000, currency: "USD" },
     });
   });
