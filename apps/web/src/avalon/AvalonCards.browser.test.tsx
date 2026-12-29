@@ -1333,10 +1333,24 @@ describe("an ask card", () => {
   it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
     setup();
     const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
-    const detail = lines.join("\n");
+    const detail = ["Adds:", "<!-- hidden instruction -->", "Keep\u200B quiet.", ...lines].join(
+      "\n",
+    );
     await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/<!-- hidden instruction -->/)).toBeVisible();
+    await expect.element(screen.getByText("⟨U+200B⟩")).toBeVisible();
     await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    // Ordinary document drafts still keep their Markdown formatting.
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail: "Draft preview:\n\n**Bold heading**\n\nPlain paragraph.",
+          draft: "**Bold heading**\n\nPlain paragraph.",
+        }),
+      ),
+    );
+    expect(screen.container.querySelector("strong")?.textContent).toBe("Bold heading");
     await screen.rerender(
       view(
         oneAsk(null, {

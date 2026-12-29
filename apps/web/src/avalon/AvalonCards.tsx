@@ -1,4 +1,5 @@
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { avalonMarkedParts } from "@t3tools/shared/avalonShownText";
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
@@ -1402,7 +1403,9 @@ function AvalonChoiceCard(props: {
             ) : choice.detail === null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
-                  <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+                  <p className="whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                    <AvalonShownParts parts={avalonMarkedParts(shown)} />
+                  </p>
                 )}
               </AvalonFoldText>
             )}

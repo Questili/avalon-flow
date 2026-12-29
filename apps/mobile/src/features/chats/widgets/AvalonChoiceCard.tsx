@@ -1,4 +1,5 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import { avalonMarkedParts } from "@t3tools/shared/avalonShownText";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "../components/AvalonFold";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
@@ -259,10 +260,11 @@ function SendArgs(props: { readonly call: SendCallView }) {
 type SendArgParts = NonNullable<SendCallView["args"]>[number]["parts"];
 
 /** A value as it goes, isolated from the text around it, each invisible character in it named. */
-function ShownParts(props: { readonly parts: SendArgParts }) {
+function ShownParts(props: { readonly parts: SendArgParts; readonly isolate?: boolean }) {
+  const isolate = props.isolate !== false;
   return (
     <>
-      {"\u2068"}
+      {isolate ? "\u2068" : null}
       {props.parts.map((part, index) =>
         part.mark ? (
           // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
@@ -274,7 +276,7 @@ function ShownParts(props: { readonly parts: SendArgParts }) {
           <Fragment key={index}>{part.text}</Fragment>
         ),
       )}
-      {"\u2069"}
+      {isolate ? "\u2069" : null}
     </>
   );
 }
@@ -1208,7 +1210,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
                   <Text textRole="footnote" className="text-foreground-secondary">
-                    {shown}
+                    <ShownParts parts={avalonMarkedParts(shown)} isolate={false} />
                   </Text>
                 )}
               </AvalonFoldText>

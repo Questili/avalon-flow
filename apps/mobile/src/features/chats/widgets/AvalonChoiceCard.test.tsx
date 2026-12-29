@@ -630,8 +630,15 @@ it.each([
 
 it("a card waiting for its answer shows its whole long detail; once answered it collapses and folds", () => {
   using screen = setup();
-  const detail = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`).join("\n");
+  const detail = [
+    "<!-- hidden instruction -->",
+    "Keep\u200B quiet.",
+    ...Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`),
+  ].join("\n");
   screen.render(card(oneAsk(null, { detail })));
+  expect(screen.container.textContent).toContain("<!-- hidden instruction -->");
+  expect(screen.container.textContent).toContain("⟨U+200B⟩");
+  expect(screen.container.textContent).not.toContain("\u200B");
   expect(screen.container.textContent).toContain("Invented term 30.");
   expect(screen.container.textContent).not.toContain("Show more");
   screen.render(
