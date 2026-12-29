@@ -134,8 +134,7 @@ export const unreadableBy = Effect.fn("AvalonTeamView.unreadableBy")(function* (
       AND length(r.title) >= 6 AND ${known}
       AND NOT EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = r.org_id
         AND q.for_person_id = ${personId}
-        AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)
-    LIMIT 2000`;
+        AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)`;
   const folded = spacedName(text);
   return hidden.some(({ title }) => folded.includes(spacedName(title)))
     ? "it names a private doc they can't see"
