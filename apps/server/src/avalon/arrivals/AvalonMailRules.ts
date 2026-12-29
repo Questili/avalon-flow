@@ -481,7 +481,10 @@ const make = Effect.gen(function* () {
     );
     yield* directLead(orgId, maker, lead.agentId, lead.chatId);
     const now = yield* Clock.currentTimeMillis;
+    // Whoever resumes it has read its wording, so an editor who left no longer holds it back.
     yield* sql`UPDATE avalon_mail_rules SET state = 'on', paused_why = NULL, said_by = ${maker},
+      edited_by = (SELECT p.person_id FROM avalon_people p WHERE p.org_id = avalon_mail_rules.org_id
+        AND p.person_id = avalon_mail_rules.edited_by AND p.removed_at IS NULL),
       agent_id = ${lead.agentId}, chat_id = ${lead.chatId}, source_event = ${tapId}, updated_at = ${now},
       activation = activation + 1
       WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;

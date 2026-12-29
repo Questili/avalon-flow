@@ -1,5 +1,5 @@
 import { canResume, heldAfterOutside, paused, resumeSchedule } from "../scheduled/controls.ts";
-import { personalSetter } from "../scheduled/personal.ts";
+import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import {
   personAccess,
   PRIVATE_SCHEDULE_TITLE,
@@ -178,6 +178,10 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     existing?.scheduleId ??
     AvalonMemoryItemId.make(`checkin-${now.toString(36)}-${person.personId}`);
   const around = existing === undefined || existing.looseAt !== null;
+  // It runs on its setter's word: whoever only changes it leaves it theirs while they may set one.
+  const keeps =
+    existing !== undefined &&
+    (yield* ownerRoutineSetter(sql, input.orgId, existing.saidBy, existing.sourceEvent));
   const { every, ownerTime } = yield* keptTime(
     input.orgId,
     { agentId: lead.agentId, scheduleId },
@@ -192,7 +196,7 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     existing: existing !== undefined,
     chatId: existing?.chatId ?? AvalonChatId.make(lead.chatId),
     sourceEvent: `${STORED_ID.settings}check-ins:${input.orgId}`,
-    saidBy: person.personId,
+    saidBy: keeps ? existing.saidBy : person.personId,
     title: input.title,
     prompt: input.what,
     every,

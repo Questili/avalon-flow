@@ -61,9 +61,11 @@ import { makeNativeTap } from "../triggers/nativeTap.ts";
 import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/AvalonTriggerScheduler.ts";
 import * as TriggerService from "../triggers/AvalonTriggerService.ts";
+import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
 import * as Native from "../triggers/avalonSchedules.ts";
+import { scheduleState } from "../triggers/scheduleLive.ts";
 import { nativeScheduler } from "../triggers/avalonSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
@@ -237,6 +239,35 @@ it.effect("Run now refuses a paused task and keeps one active native run", () =>
         AND fire_id LIKE 'ns:%:tap:%:manual' ORDER BY fire_id`,
       1,
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a check-in a co-owner changed keeps running after they leave", () =>
+  Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const agentId = AvalonAgentId.make("lead-a");
+    const save = (by: PersonIdentity, scheduleId?: AvalonMemoryItemId) =>
+      CheckIns.save([by], {
+        orgId,
+        agentId,
+        ...(scheduleId === undefined ? {} : { scheduleId }),
+        title: "Studio check-in",
+        what: `Written by ${by.personId}.`,
+        at: "09:00",
+        days: [1, 2, 3],
+      }).pipe(Effect.provide(scheduleIdentity(agentId, ThreadId.make("settings"))));
+    const live = sql<{ live: number }>`SELECT live FROM (${scheduleState(sql)})
+      WHERE org_id = ${orgId} AND title = 'Studio check-in'`;
+    const [made] = (yield* save(owner)).checkIns;
+    yield* save(coOwner, made!.scheduleId);
+    yield* sql`UPDATE avalon_people SET removed_at = '2026-12-06' WHERE person_id = ${coOwner.personId}`;
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
+    // One whose setter is gone is taken over by whoever changes it next.
+    yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}`;
+    assert.deepStrictEqual(yield* live, [{ live: 0 }]);
+    yield* save(owner, made!.scheduleId);
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
   }).pipe(Effect.provide(layer)),
 );
 
