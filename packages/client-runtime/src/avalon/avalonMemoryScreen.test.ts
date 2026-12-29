@@ -95,7 +95,7 @@ describe("what the owner's leads remember", () => {
     expect(view.rows.map((row) => (row.type === "section" ? row.title : row.item.itemId))).toEqual([
       "The team can know",
       "ours",
-      "Only you",
+      "Owners only",
       "mine",
     ]);
     // A short list has no search box, unless it opened searched (a search result): then the box
@@ -359,11 +359,12 @@ describe("what the owner's leads remember", () => {
 });
 
 describe("the team memory switch", () => {
-  it("names the action, never a section that shows only once something is in it", () => {
+  it("names owners rather than a single person, and never a section that may be hidden", () => {
     for (const line of [AVALON_MEMORY_TEAM_SWITCH.on, AVALON_MEMORY_TEAM_SWITCH.off]) {
       expect(line).not.toContain("The team can know");
-      expect(line).toContain("let the team know");
     }
+    expect(AVALON_MEMORY_TEAM_SWITCH.on).toContain("stays with owners");
+    expect(AVALON_MEMORY_TEAM_SWITCH.off).toContain("let the team know");
   });
 });
 
