@@ -2490,3 +2490,84 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
     assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect("reversing a home-currency payment unlocks changing the company's home currency", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+    yield* setProfile(orgId, writer, { country: "IN", homeCurrency: "INR" }, undefined);
+    const made = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "expenses",
+        as: "exp",
+        with: { what: "Desk", amount: 10_000, bought: TODAY },
+      },
+      {
+        do: "add",
+        kind: "money_out",
+        as: "pay",
+        with: { expense: "$exp", amount: 10_000, left_bank: 10_000, paid_on: TODAY },
+      },
+    ]);
+    if (made._tag !== "done") throw new Error(JSON.stringify(made));
+    const paid = idOf(made, "pay");
+    // Live home-currency payment locks homeCurrency.
+    const locked = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    ).pipe(Effect.flip);
+    assert.include(locked, { _tag: "AvalonChatError", reason: "invalid_state" });
+
+    // Reversing the payment releases the lock so homeCurrency can be corrected.
+    assert.strictEqual((yield* act("rhea", [{ do: "reverse", id: paid }]))._tag, "done");
+    const moved = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    );
+    assert.strictEqual(moved.homeCurrency, "GBP");
+
+    // A kind with two home-money columns (OR clause) must also ignore reversed rows on the second column.
+    const { definition: current } = yield* store.company(orgId);
+    const twoHome = `space: petty
+name: Petty
+kinds:
+  entries:
+    words: { one: Entry, many: Entries, add: New entry }
+    fields:
+      title: { words: Title, type: text, need: true }
+      first_home: { words: First, type: money, currency: home }
+      second_home: { words: Second, type: money, currency: home }
+screens:
+  home:
+    list: { list: entries, show: [title, first_home, second_home] }
+`;
+    const pub = yield* store.publish(orgId, {
+      sources: [...sources, { space: "petty", version: 1, body: twoHome }],
+      over: current,
+      checkId: "petty-home",
+      by: "rhea",
+    });
+    assert.isTrue(pub.ok);
+    const second = yield* act("rhea", [
+      { do: "add", kind: "entries", with: { title: "Coffee", second_home: 500 } },
+    ]);
+    if (second._tag !== "done") throw new Error(JSON.stringify(second));
+    assert.strictEqual(
+      (yield* act("rhea", [{ do: "reverse", id: second.wrote[0]!.id }]))._tag,
+      "done",
+    );
+    const toUs = yield* setProfile(
+      orgId,
+      writer,
+      { country: "US", homeCurrency: "USD" },
+      undefined,
+    );
+    assert.strictEqual(toUs.homeCurrency, "USD");
+  }).pipe(Effect.provide(onDisk)),
+);
