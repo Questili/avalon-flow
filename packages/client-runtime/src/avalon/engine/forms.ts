@@ -890,7 +890,7 @@ const SHOWN = 160;
 /** What someone else saved in the same fields meanwhile, and that a second save writes over it. */
 const overtakenSays = (
   over: NonNullable<Extract<AvalonEngineActResult, { readonly _tag: "refused" }>["over"]>,
-  doable: AvalonEngineDoable,
+  doable: { readonly asks: ReadonlyArray<Pick<AvalonEngineColumn, "name" | "label" | "type">> },
   m: M,
   look: AvalonLookContext,
 ) => {
@@ -922,7 +922,7 @@ const overtakenSays = (
 
 export const avalonRefusal = (
   answer: Extract<AvalonEngineActResult, { readonly _tag: "refused" }>,
-  doable?: AvalonEngineDoable,
+  doable?: { readonly asks: ReadonlyArray<Pick<AvalonEngineColumn, "name" | "label" | "type">> },
   m: M = mSource,
   /** The record whose page the form stands on: nobody needs to be sent there. */
   about?: string,

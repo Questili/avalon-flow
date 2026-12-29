@@ -14,8 +14,12 @@ const AMOUNT = new RegExp(
   "iu",
 );
 
-// "3k" is a sum only where the words around it are about money: "3k followers" is a count.
-const THOUSANDS = new RegExp(`${FIGURE}\\s?k\\b`, "iu");
+// "3k" or "250 thousand" is a sum only where the words around it are about money, not a count of things.
+const NOT_PLURAL_COUNT = `(?:${AVALON_MONEY_WORD}|was|has|does|goes|this|yes|its|towards|always|perhaps|besides|otherwise|seems|sounds|looks|feels|works|covers|includes|remains|means|takes|makes|gets|gives|keeps|fits|needs|pays|costs|leaves|brings|comes|buys|exceeds|equals)`;
+const THOUSANDS = new RegExp(
+  `${FIGURE}\\s?(?:k|thousand|million|billion)\\b(?![ \\t]+(?!${NOT_PLURAL_COUNT}\\b)(?:[\\p{L}]{2,}(?<![su])s|people)\\b)`,
+  "iu",
+);
 
 const MONEY_CONTEXT =
   /\b(?:budget|cost|costs|price|priced|pay|pays|paid|payment|fee|fees|invoice|invoiced|quote|quoted|salary|rate|owe|owed|owes|spend|spent|charge|charged|bill|billed|refund|deposit|advance|revenue|profit|loss|discount|money|amount|cash)\b/i;
@@ -57,6 +61,8 @@ const SCALE: Readonly<Record<string, number>> = {
   billion: 1e9,
 };
 
+const SCALE_AFTER = new RegExp(`^\\s?(k|thousand|million|billion|${SIZE_WORD})\\b`, "i");
+
 /** The first words in `text` that read as an amount of money, or undefined. */
 export const sumIn = (text: string) =>
   (
@@ -73,9 +79,20 @@ export const figuresIn = (text: string) => {
   const keep = (n: number) => {
     if (Number.isSafeInteger(n) && n >= 1000) found.add(n);
   };
-  for (const [run] of text.matchAll(FIGURE_RUN)) {
+  for (const match of text.matchAll(FIGURE_RUN)) {
+    const run = match[0];
     keep(Number(run.replace(/\D/g, "")));
     keep(Number(run.replace(/[.,]\d{1,2}$/, "").replace(/\D/g, "")));
+    if (/[\p{L}\p{N}_.]$/u.test(text.slice(0, match.index))) continue;
+    const unit = SCALE_AFTER.exec(text.slice(match.index + run.length))?.[1]?.toLowerCase();
+    if (unit === undefined) continue;
+    const factor = unit === "k" ? 1e3 : unit === "cr" ? 1e7 : SCALE[unit]!;
+    const [, whole, frac] = /^([\d,.'’ \u00a0\u202f]+)[.,](\d{1,2})$/.exec(run) ?? [];
+    keep(
+      whole !== undefined
+        ? Number(whole.replace(/\D/g, "")) * factor + Number(frac) * (factor / 10 ** frac!.length)
+        : Number(run.replace(/\D/g, "")) * factor,
+    );
   }
   let total = 0;
   let current = 0;

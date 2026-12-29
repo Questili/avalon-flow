@@ -973,6 +973,183 @@ describe("EnginePage", () => {
     ]);
   });
 
+  it("asks per field on concurrent edits, keeps both drafts, and handles offline and disjoint saves", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    const withRev = (rev: number, cells: Record<string, string>) => {
+      const row = { ...view.about!.row, rev, cells };
+      return {
+        ...view,
+        about: { ...view.about!, row },
+        blocks: [{ ...view.blocks[0]!, row } as (typeof view.blocks)[number]],
+      };
+    };
+    await using screen = await render(<Screen view={view} host={{ act }} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const shelf = screen.getByRole("textbox", { name: "Shelf" });
+
+    // Two fields conflict at once: both keep their typed drafts and each asks in turn.
+    await name.fill("Red thread");
+    await shelf.fill("C3");
+    await expect.poll(() => sent.length).toBe(1);
+    await screen.rerender(
+      <Screen view={withRev(2, { name: "Green thread", shelf: "Z9" })} host={{ act }} />,
+    );
+    await userEvent.keyboard("{Enter}");
+    expect(sent[0]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { name: "Red thread" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { name: "Green thread" } },
+    });
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { shelf: "C3" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { shelf: "Z9" } },
+    });
+    const alert = () => page.getByRole("dialog").getByRole("alert");
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “Green thread” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “Z9” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(name).toHaveValue("Red thread");
+    await expect.element(shelf).toHaveValue("C3");
+
+    // Re-saving Name sends rev 2; a third change (rev 3) asks again before rev 3 saves.
+    await name.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent[2]).toEqual({ do: "edit", id: "items:1", rev: 2, with: { name: "Red thread" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 3, by: "Arjun Patel", cells: { name: "Gold thread" } },
+    });
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Arjun Patel changed this to “Gold thread” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await name.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(4);
+    expect(sent[3]).toEqual({ do: "edit", id: "items:1", rev: 3, with: { name: "Red thread" } });
+    answer({ _tag: "done", seq: 421, wrote: [{ id: "items:1", kind: "items", rev: 4 }] });
+
+    // Escape in Shelf puts the saved value back without saving.
+    await shelf.click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(shelf).toHaveValue("Z9");
+
+    // Offline failure keeps the draft and does not move rev, so a later conflict still asks.
+    await screen.rerender(
+      <Screen view={withRev(4, { name: "Red thread", shelf: "Z9" })} host={{ act }} />,
+    );
+    await shelf.fill("D4");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(5);
+    expect(sent[4]).toEqual({ do: "edit", id: "items:1", rev: 4, with: { shelf: "D4" } });
+    answer({ _tag: "unsent", say: "Offline.", retry: true });
+    await expect.element(shelf).toHaveValue("D4");
+    await screen.rerender(
+      <Screen view={withRev(5, { name: "Red thread", shelf: "E5" })} host={{ act }} />,
+    );
+    await shelf.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(6);
+    expect(sent[5]).toEqual({ do: "edit", id: "items:1", rev: 4, with: { shelf: "D4" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 5, by: "Zoya Khan", cells: { shelf: "E5" } },
+    });
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “E5” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+
+    // Disjoint-field save merges quietly; a server-merged jump (rev 5 -> 7) does not advance queued edits.
+    await screen.rerender(
+      <Screen view={withRev(5, { name: "Red thread", shelf: "E5" })} host={{ act }} />,
+    );
+    await name.fill("Blue thread");
+    await shelf.fill("F6");
+    await expect.poll(() => sent.length).toBe(7);
+    await userEvent.keyboard("{Enter}");
+    answer({ _tag: "done", seq: 422, wrote: [{ id: "items:1", kind: "items", rev: 7 }] });
+    await expect.poll(() => sent.length).toBe(8);
+    expect(sent[7]).toEqual({ do: "edit", id: "items:1", rev: 5, with: { shelf: "F6" } });
+  });
+
+  it("keeps a German quantity 1,234 as 1.234 across a conflict retry", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    const row = { ...view.about!.row, cells: { quantity: 1.25 } };
+    const item: AvalonEnginePageView = {
+      ...view,
+      about: { ...view.about!, row },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            {
+              name: "quantity",
+              label: "Quantity",
+              type: { _tag: "number", places: 3 },
+              editable: true,
+              worked: false,
+            },
+          ],
+        },
+      ],
+    };
+    await using screen = await render(<Screen view={item} host={{ act }} />, { locale: "de" });
+    const qty = screen.getByRole("textbox", { name: "Quantity" });
+    await qty.fill("1,234");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { quantity: 1.234 } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { quantity: 1.45 } },
+    });
+    await expect
+      .element(page.getByRole("dialog").getByRole("alert"))
+      .toHaveTextContent(
+        "Zoya Khan hat das nach dem Öffnen auf “1,45” geändert. Speichere noch einmal, um deine Fassung zu behalten.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(qty).toHaveValue("1,234");
+    await qty.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ do: "edit", id: "items:1", rev: 2, with: { quantity: 1.234 } });
+  });
+
   it("folds a record's blank fields, keeps one button beside its menu, and leads back on a phone", async () => {
     const opened: Array<string | null> = [];
     const text = (name: string, label: string) => ({

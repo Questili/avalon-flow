@@ -29,7 +29,7 @@ import type {
   AvalonEnginePageView,
   AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
@@ -98,12 +98,10 @@ export function useEngineActs(input: {
 }) {
   const { host } = input;
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [refused, setRefused] = useState<{
-    readonly title: string;
-    readonly answer: AvalonRefusal;
-  } | null>(null);
+  const [refused, setRefused] = useState<Array<{ title: string; answer: AvalonRefusal }>>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
   const place = engineUndoPlace({ target: host.target, me: host.undoPersonId ?? host.me });
@@ -271,6 +269,12 @@ export function useEngineActs(input: {
   // A record's saves go one after another. The next may have been made on the page from before the
   // last one landed: what this person just saved is not somebody else's change.
   const { saving, own } = ahead.saves;
+  const over = useRef(new Map<string, number>());
+  const overKey = (c: AvalonEngineCommand) => {
+    if (c.do !== "edit") return "";
+    const names = Object.keys(c.with);
+    return names.length === 1 ? `${c.id}:${names[0]}` : "";
+  };
   const inTurn = <A,>(id: string, run: () => Promise<A>): Promise<A> => {
     const before = saving.get(id);
     const sent = before === undefined ? run() : before.then(run);
@@ -288,13 +292,16 @@ export function useEngineActs(input: {
     for (const command of commands) {
       if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined) continue;
       const rev = revOf(answer, command.id);
-      if (rev !== undefined && rev > command.rev) own.set(`${command.id}@${command.rev}`, rev);
+      if (rev !== undefined && rev === command.rev + 1)
+        own.set(`${command.id}@${command.rev}`, rev);
+      if (answer._tag === "done") over.current.delete(overKey(command));
     }
   };
   const sinceOwn = (command: AvalonEngineCommand): AvalonEngineCommand => {
     if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined)
       return command;
-    let rev = command.rev;
+    const told = over.current.get(overKey(command));
+    let rev = told !== undefined && told > command.rev ? told : command.rev;
     for (let next; (next = own.get(`${command.id}@${rev}`)) !== undefined;) rev = next;
     return rev === command.rev ? command : { ...command, rev };
   };
@@ -334,8 +341,17 @@ export function useEngineActs(input: {
     ownSaved(commands, answer);
     saved(answer, commands, row, ran, toastSpace);
     void access.saved(answer, commands);
-    if (answer._tag === "refused" && !(typed !== undefined && askWhole(row, 1, { typed, answer })))
-      setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
+    if (answer._tag === "refused") {
+      const { over: hit } = answer;
+      if (hit)
+        for (const name of Object.keys(hit.cells)) over.current.set(`${row.id}:${name}`, hit.rev);
+      if (!(typed !== undefined && askWhole(row, 1, { typed, answer }))) {
+        const look = { now: host.now, zone: host.zone, locale, m };
+        const fields = hit && { asks: input.columns(row.kind) };
+        const refusal = avalonRefusal(answer, fields, m, row.id, look);
+        setRefused((h) => [...h, { title: row.title, answer: refusal }]);
+      }
+    }
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
     refocus();
     return answer;
@@ -421,12 +437,15 @@ export function useEngineActs(input: {
       )}
       {/* Asked once the form is gone: it may stay for another. */}
       {asking === null ? <EngineGiveAccessDialog access={access} /> : null}
-      {refused === null ? null : (
-        <AvalonSettingsDialog title={refused.title} onClose={() => setRefused(null)}>
+      {refused[0] === undefined ? null : (
+        <AvalonSettingsDialog
+          title={refused[0].title}
+          onClose={() => setRefused((h) => h.slice(1))}
+        >
           <Refusal
-            answer={refused.answer}
+            answer={refused[0].answer}
             onOpen={(row) => {
-              setRefused(null);
+              setRefused([]);
               host.open(row);
             }}
           />

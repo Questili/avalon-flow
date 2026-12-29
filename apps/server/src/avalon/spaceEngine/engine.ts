@@ -544,7 +544,7 @@ function allowed(
   const sent = cmd.do === "reverse" ? {} : (cmd.with ?? {});
   const at = k.part ? top(c, s, was ?? find(s, sent[k.part.field] as Cell)) : was;
   const grants = at
-    ? made.has(at.id)
+    ? k.part && made.has(at.id)
       ? e.who.roles.flatMap((r) => c.roles[r]?.[at.kind] ?? [])
       : e.through(at)
     : e.who.roles.flatMap((r) => c.roles[r]?.[topKind(c, kind)] ?? []);
