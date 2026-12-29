@@ -5824,6 +5824,36 @@ it.effect.each(
   ),
 );
 
+it.effect("company details asked for on a card that ran out don't come back on the next one", () =>
+  Effect.andThen(
+    TestClock.setTime(PAYMENT_TEST_START),
+    Effect.gen(function* () {
+      const { sql, chats, owner, chatOf, wake } = yield* ambermill;
+      const ask = Effect.fn("test.askProfile")(function* (body: string, set: object) {
+        const message = yield* chats.send(owner, {
+          chatId: chatOf("chief"),
+          body,
+          clientMessageId: body,
+        });
+        yield* wake("chief", message);
+        const asked = yield* callAs("chief", "company_profile", { set });
+        assert.isTrue(asked.ok, JSON.stringify(asked.value));
+        const [card] = yield* sql<{ detail: string }>`SELECT
+            json_extract(state_json, '$.detail') AS detail FROM avalon_widgets
+          WHERE type = 'choice' ORDER BY rowid DESC LIMIT 1`;
+        return card!.detail;
+      });
+      yield* ask("Bank", { bank: { accountNumber: "000000001234" } });
+      const next = yield* ask("Code", { bank: { bankName: "Invented Bank" } });
+      assert.include(next, "000000001234");
+      yield* TestClock.adjust("1 day");
+      const late = yield* ask("Branch", { bank: { branch: "Fort" } });
+      assert.include(late, "Fort");
+      assert.notInclude(late, "000000001234");
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
 it.effect("a card nobody answered in a day leaves Needs you", () =>
   Effect.andThen(
     TestClock.setTime(PAYMENT_TEST_START),

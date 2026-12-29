@@ -1,4 +1,5 @@
 import {
+  AVALON_CHOICE_CARD_TTL_MS,
   AVALON_DEFAULT_HOME_CURRENCY,
   AVALON_NO_CURRENCY,
   AVALON_TEXT_LOCALE,
@@ -919,8 +920,13 @@ export const waitingPatch = Effect.fn("AvalonCompanyProfile.waitingPatch")(funct
   rev: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ patch: string }>`SELECT patch_json AS patch FROM avalon_profile_changes
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev} AND widget_id IS NOT NULL
+  const askedSince = iso((yield* Clock.currentTimeMillis) - AVALON_CHOICE_CARD_TTL_MS);
+  const [row] = yield* sql<{
+    patch: string;
+  }>`SELECT patch_json AS patch FROM avalon_profile_changes c
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev}
+      AND EXISTS (SELECT 1 FROM avalon_widgets w WHERE w.org_id = c.org_id
+        AND w.widget_id = c.widget_id AND w.closed_at IS NULL AND w.updated_at > ${askedSince})
       AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
     ORDER BY proposed_at DESC, change_id LIMIT 1`;
   return row === undefined ? undefined : yield* decodePatch(row.patch);
