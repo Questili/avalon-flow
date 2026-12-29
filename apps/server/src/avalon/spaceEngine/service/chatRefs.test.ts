@@ -1021,4 +1021,45 @@ roles:
       assert.deepStrictEqual(late, [false, true]);
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "withholds a private doc's title past 2,000 qualifying sensitive docs on a database file",
+    () => {
+      const fileDb = AvalonPersistence.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-doc-titles-" })),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Workshop', ${AT_ISO})`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${AT_ISO}, 'owner'),
+            ('dev', ${orgId}, 'dev', 'Dev', ${AT_ISO}, NULL)`;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let i = 1; i <= 2005; i += 1) {
+              const title = i === 2005 ? "Harbourline Q4 Retainer" : `Private Proposal ${i}`;
+              yield* sql`INSERT INTO avalon_docs (
+                  org_id, record_id, key, title, owner_kind, owner_id,
+                  sensitive, team_shared, created_by_kind, origin_key, created_at, updated_at
+                ) VALUES (
+                  ${orgId}, ${`doc-${i}`}, ${`D-${i}`}, ${title}, 'person', 'rhea',
+                  1, 0, 'person', ${`origin-${i}`}, ${NOW_MS}, ${NOW_MS}
+                )`;
+            }
+          }),
+        );
+        assert.strictEqual(
+          yield* unreadableBy(orgId, dev, "Ask about Private Proposal 1 tomorrow."),
+          "it names a private doc they can't see",
+        );
+        assert.strictEqual(
+          yield* unreadableBy(orgId, dev, "Let us discuss harbourline   q4 retainer tomorrow."),
+          "it names a private doc they can't see",
+        );
+        assert.isUndefined(yield* unreadableBy(orgId, dev, "Let us meet tomorrow morning."));
+      }).pipe(Effect.provide(fileDb));
+    },
+  );
 });
