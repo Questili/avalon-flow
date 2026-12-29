@@ -1,6 +1,8 @@
 import {
   type AvalonAgentId,
   type AvalonChatId,
+  avalonMailGapText,
+  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonPulseOutsideLine,
@@ -32,10 +34,14 @@ import {
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { directChat } from "../lead/directChat.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { RoutineModel } from "../reader/routineAsk.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
+import { anchorZone } from "../triggers/avalonSchedules.ts";
+import { textLocale } from "../work/companyProfile.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts } from "./ruleMatch.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
@@ -630,7 +636,13 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
     personId,
   );
   const mails = reads.map((one) => one.mail);
-  const agentId = mails.length === 0 ? undefined : (yield* matchAgents(orgId, mails))(mails[0]!);
+  const gap = first.gap ?? found.gap;
+  const agentId =
+    mails.length > 0
+      ? (yield* matchAgents(orgId, mails))(mails[0]!)
+      : gap
+        ? (yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN }))?.agentId
+        : undefined;
   const chatId =
     agentId === undefined ? undefined : yield* directChat(orgId, personId, agentId, deps.chats);
   // Mail the helper can't read still gets its line: "Not read by the helper: open it."
@@ -659,8 +671,27 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
   const stillOwed = [...unread, ...unsent]
     .toSorted((a, b) => a.first - b.first)
     .slice(-OWN_OWED_MAX);
+  const chats = Option.getOrUndefined(deps.chats);
+  const canGap = !!(chats && agentId && chatId);
+  const gapNotice =
+    gap && canGap && (yield* privateDirectChat(sql, orgId, chatId, personId, agentId))
+      ? {
+          orgId,
+          chatId,
+          messageId: AvalonMessageId.make(
+            `own-mail-gap:${shortHash(`${connectionId}\0${gap.from}\0${gap.to}`, 32)}`,
+          ),
+          audience: "chat" as const,
+          body: avalonMailGapText(
+            { mailbox: row.accountLabel ?? row.label, ...gap },
+            { zone: yield* anchorZone(orgId, { personId }), locale: yield* textLocale(orgId) },
+          ),
+        }
+      : undefined;
+  if (gap && !gapNotice) return;
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      if (gapNotice) yield* chats!.notice(gapNotice);
       if (chatId !== undefined && mails.length > 0)
         yield* wakeMatches(orgId, now, [
           digestMatch(mails, numbered, { personId, chatId }, arrived.length - listed.length),

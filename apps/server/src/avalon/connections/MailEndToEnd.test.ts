@@ -2196,6 +2196,94 @@ it.effect("own mail not read or handed on comes once in a later hour; gone mail 
   );
 });
 
+it.effect(
+  "a person's own mailbox coming back after more than a week posts one private gap line and waits if it can't",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const given: Array<ReadonlyArray<DigestMail>> = [];
+        const { own, pass } = yield* ownDigestSetUp(fake, given);
+        const cursorOf = Effect.gen(function* () {
+          const [row] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
+            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          return row?.cursor ?? null;
+        });
+        const noticesOf = sql<{ chatId: string; body: string; kind: string }>`SELECT
+            chat_id AS "chatId", body, kind
+          FROM avalon_messages
+          WHERE org_id = ${orgId} AND kind = 'system' AND body LIKE '%Couldn''t read%'
+          ORDER BY seq`;
+        const beforeCursor = yield* cursorOf;
+        // 10 days offline -> gap on next read.
+        yield* TestClock.adjust("10 days");
+
+        // When the private chat cannot be reached, the cursor must not advance.
+        const cos = `cos-${member}`;
+        const chats = yield* ChatService.AvalonChatService;
+        yield* sql`UPDATE avalon_chats SET archived_at = 1 WHERE org_id = ${orgId} AND chat_id = ${cos}`;
+        yield* digestOwnMail(
+          {
+            connections: yield* AvalonConnections,
+            digester: readingDigester(given),
+            budget: Option.none(),
+            chats: Option.some({
+              ...chats,
+              createDirect: () =>
+                Effect.fail(new AvalonChatError({ reason: "not_found", message: "Down." })),
+            }),
+            retryAt: new Map(),
+          },
+          yield* Clock.currentTimeMillis,
+        );
+        assert.strictEqual(yield* cursorOf, beforeCursor);
+        assert.lengthOf(yield* noticesOf, 0);
+
+        // Once the private chat is available again, one private gap line posts and cursor moves on.
+        yield* sql`UPDATE avalon_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${cos}`;
+        yield* pass;
+        const posted = yield* noticesOf;
+        assert.lengthOf(posted, 1);
+        assert.strictEqual(posted[0]!.chatId, cos);
+        assert.include(posted[0]!.body, MEERA);
+        assert.notStrictEqual(yield* cursorOf, beforeCursor);
+        // No personal arrival row is written.
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM avalon_arrivals WHERE org_id = ${orgId} AND connection_id = ${own}`,
+          0,
+        );
+        // Running again posts nothing more.
+        yield* TestClock.adjust("1 hour");
+        yield* pass;
+        assert.lengthOf(yield* noticesOf, 1);
+
+        // An owed mail waiting alongside a later gap (expired history position) still wakes the agent as well as posting the gap line.
+        yield* TestClock.adjust("2 minutes");
+        const [owedMsg] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kiran"]);
+        fake.failRead(owedMsg!.id, 500);
+        yield* TestClock.adjust("1 hour");
+        yield* pass;
+        fake.failRead(owedMsg!.id, null);
+        // Backdate the cursor's timestamp past 7 days while keeping the owed mail fresh (< 24h).
+        const staleAt = (yield* Clock.currentTimeMillis) - 8 * 86_400_000;
+        yield* sql`UPDATE avalon_connection_cursors
+          SET mail_cursor = json_set(mail_cursor, '$.at', ${staleAt})
+          WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        yield* TestClock.adjust("1 hour");
+        yield* pass;
+        assert.lengthOf(yield* noticesOf, 2);
+        const wakes = yield* digestEvents;
+        assert.isTrue(
+          wakes.some(
+            (ev) =>
+              ev._tag === "pulse" &&
+              (ev.outside ?? []).some((line) => line.subject === "Dinner plans with Kiran"),
+          ),
+        );
+      }),
+    ),
+);
+
 it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
   "a member's own mail isn't read with the mailbox %s",
   (how) =>
