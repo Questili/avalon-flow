@@ -17,7 +17,7 @@ export const homeMoneyKept = Effect.fn("AvalonCompanyProfile.homeMoneyKept")(fun
     if (kept.length === 0) continue;
     const some = kept.map((one) => `${columnOf(one.field)} IS NOT NULL`).join(" OR ");
     const [row] = yield* sql.unsafe<{ rid: number }>(
-      `SELECT rid FROM ${tableOf(table.kind)} WHERE ${some} LIMIT 1`,
+      `SELECT rid FROM ${tableOf(table.kind)} WHERE gone_at IS NULL AND (${some}) LIMIT 1`,
     );
     if (row !== undefined) return true;
   }

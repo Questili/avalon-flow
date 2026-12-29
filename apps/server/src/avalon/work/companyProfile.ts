@@ -416,10 +416,20 @@ export const recordingCurrency = Effect.fn("AvalonCompanyProfile.recordingCurren
   return (yield* recordingMoney(orgId, ask)).homeCurrency;
 });
 
+/** India's own tax fields aren't asked in a country without state taxes. */
+const hidesStateTax = (country: string | null | undefined) => {
+  const region = regionOf(country);
+  return region !== undefined && !region.byState;
+};
+
 const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => {
   const { homeCurrency: _home, ...money } = moneyOf(stored.data);
+  const hidden = hidesStateTax(money.country)
+    ? { gstin: null, pan: null, placeOfSupply: null, sac: null, lutNumber: null, lutDate: null }
+    : {};
   return {
     ...stored.data,
+    ...hidden,
     ...money,
     daysOff: stored.data.daysOff ?? usualDaysOff(money.country),
     rev: stored.rev,
@@ -675,7 +685,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
           ? patch.taxRegistered === false
           : data.taxRegistered === false && typeof patch.gstin !== "string" && !moved;
       const next: AvalonCompanyProfileData = notRegistered
-        ? { ...merged, gstin: null, taxRegistered: false }
+        ? { ...merged, ...(hidesStateTax(country) ? {} : { gstin: null }), taxRegistered: false }
         : merged;
       // Only a saved country ends the wait; a logo, a name or "no country" keeps it.
       const stillPending = pending && (next.country ?? null) === null;

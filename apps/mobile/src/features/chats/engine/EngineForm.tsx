@@ -15,6 +15,7 @@ import {
   avalonFieldSent,
   avalonFormAmount,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormMark,
   avalonFormParts,
   avalonFormSettled,
@@ -305,7 +306,8 @@ export function EngineForm(props: EngineFormProps) {
         note={
           field.type._tag === "person"
             ? unseen(field.name, m)
-            : (field.name === "private" && sharedNote) || null
+            : (field.name === "private" && sharedNote) ||
+              avalonFormKept(doable, avalonFormStart(doable, row, locale), draft, field.name, m)
         }
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.

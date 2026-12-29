@@ -436,7 +436,7 @@ export const settleStranded = Effect.fn("AvalonPulse.settleStranded")(function* 
       CROSS JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
       JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
     WHERE w.org_id = ${orgId} AND w.status NOT IN ('running', 'completed')
-      AND w.started_at > ${now - 7 * DAY_MS} AND e.tag = 'pulse' AND e.state = 'done'
+      AND w.started_at > ${now - 30 * DAY_MS} AND e.tag = 'pulse' AND e.state = 'done'
       AND json_extract(e.json, '$.checkIn') IS NOT NULL AND json_extract(e.json, '$._settled') IS NULL
     ORDER BY +w.wakeup_id`;
   for (const turn of cut)

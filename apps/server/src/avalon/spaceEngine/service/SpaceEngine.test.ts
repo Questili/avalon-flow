@@ -24,7 +24,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
-import { newCompanyProfileJson, setProfile } from "../../work/companyProfile.ts";
+import { newCompanyProfileJson, readProfile, setProfile } from "../../work/companyProfile.ts";
+import { factsOfProfile } from "./companyFacts.ts";
 import budget from "../../avalonWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -2855,4 +2856,182 @@ it.effect("refuses unknown figure periods on new Spaces and bounds this_week on 
     });
     assert.isUndefined(byName.get("sold in this_quarter"));
   }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("reversing a home-currency payment unlocks changing the company's home currency", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+    yield* setProfile(orgId, writer, { country: "IN", homeCurrency: "INR" }, undefined);
+    const made = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "expenses",
+        as: "exp",
+        with: { what: "Desk", amount: 10_000, bought: TODAY },
+      },
+      {
+        do: "add",
+        kind: "money_out",
+        as: "pay",
+        with: { expense: "$exp", amount: 10_000, left_bank: 10_000, paid_on: TODAY },
+      },
+    ]);
+    if (made._tag !== "done") throw new Error(JSON.stringify(made));
+    const paid = idOf(made, "pay");
+    // Live home-currency payment locks homeCurrency.
+    const locked = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    ).pipe(Effect.flip);
+    assert.include(locked, { _tag: "AvalonChatError", reason: "invalid_state" });
+
+    // Reversing the payment releases the lock so homeCurrency can be corrected.
+    assert.strictEqual((yield* act("rhea", [{ do: "reverse", id: paid }]))._tag, "done");
+    const moved = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    );
+    assert.strictEqual(moved.homeCurrency, "GBP");
+
+    // A kind with two home-money columns (OR clause) must also ignore reversed rows on the second column.
+    const { definition: current } = yield* store.company(orgId);
+    const twoHome = `space: petty
+name: Petty
+kinds:
+  entries:
+    words: { one: Entry, many: Entries, add: New entry }
+    fields:
+      title: { words: Title, type: text, need: true }
+      first_home: { words: First, type: money, currency: home }
+      second_home: { words: Second, type: money, currency: home }
+screens:
+  home:
+    list: { list: entries, show: [title, first_home, second_home] }
+`;
+    const pub = yield* store.publish(orgId, {
+      sources: [...sources, { space: "petty", version: 1, body: twoHome }],
+      over: current,
+      checkId: "petty-home",
+      by: "rhea",
+    });
+    assert.isTrue(pub.ok);
+    const second = yield* act("rhea", [
+      { do: "add", kind: "entries", with: { title: "Coffee", second_home: 500 } },
+    ]);
+    if (second._tag !== "done") throw new Error(JSON.stringify(second));
+    assert.strictEqual(
+      (yield* act("rhea", [{ do: "reverse", id: second.wrote[0]!.id }]))._tag,
+      "done",
+    );
+    const toUs = yield* setProfile(
+      orgId,
+      writer,
+      { country: "US", homeCurrency: "USD" },
+      undefined,
+    );
+    assert.strictEqual(toUs.homeCurrency, "USD");
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect(
+  "switching country away from India hides Indian tax fields while keeping them for switching back and issued invoices",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner: Who = { id: "rhea", owner: true, roles: [] };
+      const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+      const indian = {
+        gstin: "29ABCDE1234F1Z5",
+        pan: "ABCDE1234F",
+        placeOfSupply: "Karnataka",
+        sac: "998314",
+        lutNumber: "AD290426000123A",
+        lutDate: "2026-04-01",
+      };
+      yield* setProfile(
+        orgId,
+        writer,
+        { country: "IN", homeCurrency: "INR", ...indian },
+        undefined,
+      );
+      const invInMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "in_inv", with: { what: "India work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "in_ln",
+          with: { invoice: "$in_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+        { do: "move", id: "$in_inv", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      const inInvId = idOf(invInMade, "in_inv");
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // Switching to a known non-state-tax country reads the six Indian fields as empty.
+      const gb = yield* setProfile(orgId, writer, { country: "GB" }, undefined);
+      assert.include(gb, {
+        country: "GB",
+        gstin: null,
+        pan: null,
+        placeOfSupply: null,
+        sac: null,
+        lutNumber: null,
+        lutDate: null,
+      });
+      assert.include(factsOfProfile(gb), {
+        state: null,
+        tax_code: null,
+        export_undertaking: null,
+      });
+      // New UK invoice and line do not inherit the stale Indian SAC code; the issued Indian invoice keeps it.
+      const invGbMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "gb_inv", with: { what: "UK work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "gb_ln",
+          with: { invoice: "$gb_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+      ]);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_inv")))?.cells.code);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_ln")))?.cells.code);
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // An unknown country keeps today's behaviour.
+      const unknown = yield* setProfile(orgId, writer, { country: "ZZ" }, undefined);
+      assert.include(unknown, indian);
+
+      // Changing back to India brings the stored values back, whatever was said of the other tax.
+      yield* setProfile(orgId, writer, { country: "GB" }, undefined);
+      yield* setProfile(orgId, writer, { taxRegistered: false }, undefined);
+      yield* setProfile(orgId, writer, { country: "IN" }, undefined);
+      assert.include(yield* readProfile(orgId), indian);
+    }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("a draft invoice's edit form says which answers came from its client", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "inv", with: { what: "Menu", client } },
+    ]);
+    const page = yield* engine.page(as("rhea"), {
+      orgId,
+      space: "invoices",
+      record: idOf(made, "inv"),
+    });
+    const edit = page.about!.can.find(({ id }) => id === "edit")!;
+    assert.deepEqual(
+      edit.asks.filter(({ from }) => from === "client").map(({ name }) => name),
+      ["days_to_pay", "tax_percent"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
 );

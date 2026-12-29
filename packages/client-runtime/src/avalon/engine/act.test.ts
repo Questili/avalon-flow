@@ -18,6 +18,7 @@ import {
   avalonFieldSent,
   avalonAmountCurrency,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormParts,
   avalonFormStart,
   avalonIsSwitch,
@@ -179,6 +180,18 @@ it("starts fields again from the record picked on a new one, and blank while not
   // Never the price of the one picked before.
   expect(avalonFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
   expect(avalonFormTold(opened, new Map())).toEqual({});
+
+  // One already there keeps its price, and says so until it is typed over.
+  const edit = { ...opened, id: "edit" };
+  const other = { ...start, item: [{ id: "items:2", text: "Two" }] };
+  const says = (draft: AvalonEngineDraft, doable = edit) =>
+    avalonFormKept(doable, start, draft, "item", mSource);
+  expect(says(other)).toBe("Still as before: Each. Check before you save.");
+  expect([says(start), says({ ...other, each: "600" }), says(other, opened)]).toEqual([
+    null,
+    null,
+    null,
+  ]);
 });
 
 it("offers What I paid only when the form sets both who paid and what is owed", () => {
