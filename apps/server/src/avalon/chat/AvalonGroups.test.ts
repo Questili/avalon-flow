@@ -1927,6 +1927,17 @@ it.effect(
       yield* onTeam(sam.personId);
       yield* groups.joinCompany(orgId, sam.personId);
       assert.include(yield* names(on.chatId), "Sam");
+      // The one answering is retired and another takes over from it, in here too.
+      yield* sql`UPDATE avalon_chat_members SET left_at = '2026-01-01T00:00:00.000Z'
+        WHERE chat_id = ${on.chatId} AND agent_id = ${tech}`;
+      yield* groups.succeedInCompany(orgId, tech, tech);
+      assert.notInclude(yield* names(on.chatId), "Tech lead");
+      yield* groups.succeedInCompany(orgId, growth, tech);
+      assert.include(yield* names(on.chatId), "Tech lead");
+      assert.deepStrictEqual(
+        yield* sql`SELECT lead_agent_id AS lead FROM avalon_chats WHERE chat_id = ${on.chatId}`,
+        [{ lead: tech }],
+      );
       yield* say(sam, on.chatId, "Hello all");
       // Off: nobody answers there, the people stay and read what was said.
       const off = (yield* groups.setCompany([owner], { orgId, leadAgentId: null })).chat!;
