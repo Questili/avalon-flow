@@ -18,7 +18,10 @@ import {
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { avalonAskedRecord } from "@t3tools/client-runtime/avalon/engine/waits";
+import {
+  avalonAskedRecord,
+  avalonOpenSpaceWaitsSummary,
+} from "@t3tools/client-runtime/avalon/engine/waits";
 import {
   avalonDirectory,
   avalonMeIn,
@@ -29,7 +32,10 @@ import {
   avalonDismissAllDone,
   avalonDismissAllProblem,
 } from "@t3tools/client-runtime/avalon/avalonWorkHome";
-import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
+import {
+  rereadAvalonHome,
+  useAvalonHome,
+} from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonWaitingId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -94,7 +100,7 @@ import {
   useAvalonHostAt,
   useAvalonInbox,
 } from "./useAvalonHost";
-import { useAvalonInboxShown, useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
+import { useAvalonInboxShown, useAvalonOpenState } from "./useAvalonSidebarAttention";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 import { EngineWaitsSection } from "./engine/EngineWaitsSection";
 import { useAvalonPageTitle } from "./avalonPageTitle";
@@ -134,7 +140,8 @@ function useAvalonWaitingView(
   const held = useAvalonInbox();
   const { host, reread } = held;
   const state = useAvalonInboxShown(held.state, props);
-  const spaceWaits = useAvalonOpenSpaceWaits(props);
+  const open = useAvalonOpenState(props);
+  const spaceWaits = avalonOpenSpaceWaitsSummary(open.value);
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(environmentId));
   const readNews = useAtomCommand(avalonBell.read, { reportFailure: false });
   const [filter, setFilter] = useState<AvalonHomeFilter>("all");
@@ -200,6 +207,7 @@ function useAvalonWaitingView(
     viewerPersonId,
     waiting,
     spaceWaits,
+    openPending: open.pending,
     waitingTotal,
     orderedWaitsFor,
     chats,
@@ -308,6 +316,7 @@ function AvalonWaitingContent(props: {
     viewerPersonId,
     waiting,
     spaceWaits,
+    openPending,
     waitingTotal,
     orderedWaitsFor,
     chats,
@@ -321,6 +330,30 @@ function AvalonWaitingContent(props: {
   const showsOthers = filter === "all" && orderedWaitsFor.length > 0;
   const showsNews = filter !== "needsYou" && hasNews;
   const filteredOut = !showsNeeds && !showsOthers && !showsNews;
+  const openFallback =
+    openPending === "loading" ? (
+      <div role="status" aria-label={gt`Loading`}>
+        <SpaceRowSkeletons rows={3} />
+      </div>
+    ) : openPending === "failed" ? (
+      <div className="flex flex-col items-start gap-3">
+        <Alert variant="error">
+          <AlertDescription>{m(AVALON_HOME.failedNeeds)}</AlertDescription>
+        </Alert>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            void rereadAvalonHome(appAtomRegistry, avalonClient, avalonBell, {
+              environmentId,
+              orgId: props.orgId,
+            })
+          }
+        >
+          {m(AVALON_RETRY)}
+        </Button>
+      </div>
+    ) : null;
 
   return (
     <>
@@ -339,7 +372,9 @@ function AvalonWaitingContent(props: {
       >
         {dismissAll.done}
       </p>
-      {empty ? (
+      {empty && openFallback !== null ? (
+        openFallback
+      ) : empty ? (
         <Empty size="compact" data-avalon-caught-up="">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -368,7 +403,9 @@ function AvalonWaitingContent(props: {
               </Toggle>
             ))}
           </ToggleGroup>
-          {filteredOut ? (
+          {filteredOut && filter !== "news" && openFallback !== null ? (
+            openFallback
+          ) : filteredOut ? (
             <Empty size="compact">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
