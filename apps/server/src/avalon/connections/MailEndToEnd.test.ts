@@ -12853,32 +12853,44 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     ),
   );
 
-  it.effect("a removed Outlook account's owed card still names Outlook", () =>
-    setUp((fake, cards) =>
-      Effect.gen(function* () {
-        const connections = yield* AvalonConnections;
-        const hello = yield* connect(fake, "microsoft", HELLO);
-        const inbound = fake.deliver({
-          to: HELLO,
-          from: CLIENT,
-          subject: "Invoice question",
-          body: "Is GST included?",
-          at: NOW - 60_000,
-        });
-        yield* wake({ person: owner });
-        yield* callTool(HELLO, "mail_reply", { threadId: inbound.threadId, body: "Yes." });
-        fake.setDown(HELLO, true);
-        const broke = yield* tap(cards.at(-1)!.widgetId, owner);
-        assert.strictEqual(broke !== undefined && "state" in broke && broke.state, "failed");
-        yield* connections.remove(people(owner), { orgId, connectionId: hello });
-        const later = (yield* Clock.currentTimeMillis) + 1;
-        const [owed] = yield* connections.interruptedSends(orgId, later);
-        if (owed?.fresh === undefined) return assert.fail("the failed mail is on no card");
-        assert.strictEqual(owed.fresh.label, HELLO);
-        const fresh = yield* connections.freshAsk(orgId, owed.fresh, NOW);
-        assert.strictEqual(fresh?.card.question, "Send this reply from Outlook?");
-      }),
-    ),
+  it.effect(
+    "a removed Outlook account's waiting mail closes, and its owed card still names it",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          const inbound = fake.deliver({
+            to: HELLO,
+            from: CLIENT,
+            subject: "Invoice question",
+            body: "Is GST included?",
+            at: NOW - 60_000,
+          });
+          yield* wake({ person: owner });
+          yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Hi",
+            body: "x",
+          });
+          const waiting = cards.at(-1)!;
+          yield* callTool(HELLO, "mail_reply", { threadId: inbound.threadId, body: "Yes." });
+          fake.setDown(HELLO, true);
+          const broke = yield* tap(cards.at(-1)!.widgetId, owner);
+          assert.strictEqual(broke !== undefined && "state" in broke && broke.state, "failed");
+          const closed: Array<string> = [];
+          yield* connections.remove(people(owner), { orgId, connectionId: hello }, (ids, text) =>
+            Effect.sync(() => closed.push(...ids.map((id) => `${id}: ${text}`))),
+          );
+          assert.deepStrictEqual(closed, [`${waiting.widgetId}: ${MAILBOX_GONE}`]);
+          const later = (yield* Clock.currentTimeMillis) + 1;
+          const [owed] = yield* connections.interruptedSends(orgId, later);
+          if (owed?.fresh === undefined) return assert.fail("the failed mail is on no card");
+          assert.strictEqual(owed.fresh.label, HELLO);
+          const fresh = yield* connections.freshAsk(orgId, owed.fresh, NOW);
+          assert.strictEqual(fresh?.card.question, "Send this reply from Outlook?");
+        }),
+      ),
   );
 
   it.effect(
