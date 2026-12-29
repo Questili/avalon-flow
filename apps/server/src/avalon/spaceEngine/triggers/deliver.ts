@@ -79,12 +79,18 @@ const isQueueRefusal = Schema.is(
 const isRefusal = (error: unknown) =>
   isQueueRefusal(error) || (isChatError(error) && error.reason !== "unavailable");
 
+const CHAT_GONE = "Its chat is no longer available.";
+const MAKER_NOT_THERE = "The person who set this is no longer in its chat.";
+
 export type DeliveryDeps = {
   readonly store: SpaceStore;
   readonly eventQueue: Option.Option<AvalonEventQueue["Service"]>;
 };
 
-/** The chat an agent is asked in and everyone who reads it there, or why it can't be. */
+/**
+ * The chat an agent is asked in and everyone who reads it there. Undefined while no agent can take
+ * it; the reason once it never can again.
+ */
 const destinationOf = Effect.fn("SpaceTriggers.destination")(function* (
   orgId: AvalonOrgId,
   trigger: DecodedTrigger,
@@ -93,22 +99,24 @@ const destinationOf = Effect.fn("SpaceTriggers.destination")(function* (
   const sql = yield* SqlClient.SqlClient;
   const asked =
     action.agentId ?? (yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN }))?.agentId;
-  if (asked === undefined) return "no agent looks after this company yet";
-  const [lead] = yield* sql<{ agentId: string; ownerChatId: string }>`
-    SELECT l.agent_id AS "agentId", l.owner_chat_id AS "ownerChatId"
+  if (asked === undefined) return undefined;
+  const [lead] = yield* sql<{ agentId: string; ownerChatId: string; paused: number }>`
+    SELECT l.agent_id AS "agentId", l.owner_chat_id AS "ownerChatId",
+      a.paused_at IS NOT NULL AS paused
     FROM avalon_leads l
     JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     WHERE l.org_id = ${orgId} AND l.agent_id = ${asked}
-      AND a.role = 'lead' AND a.retired_at IS NULL AND a.paused_at IS NULL`;
-  if (lead === undefined) return "that agent is paused or retired";
+      AND a.role = 'lead' AND a.retired_at IS NULL`;
+  if (lead === undefined) return "Its agent has been retired.";
+  if (lead.paused === 1) return undefined;
   const agentId = AvalonAgentId.make(lead.agentId);
   const chatId =
     action.chatId ??
     (yield* directChatWith(sql, orgId, trigger.madeBy, agentId)) ??
     AvalonChatId.make(lead.ownerChatId);
   const readers = yield* chatMembers(orgId, chatId);
-  if (readers === undefined) return "that chat is no longer available";
-  if (!readers.includes(trigger.madeBy)) return "the person who set this is no longer in that chat";
+  if (readers === undefined) return CHAT_GONE;
+  if (!readers.includes(trigger.madeBy)) return MAKER_NOT_THERE;
   return { chatId, readers, agentId };
 });
 
@@ -170,7 +178,7 @@ const oncePerRecord = (some: ReadonlyArray<FireCandidate>) => [
   ).values(),
 ];
 
-/** Whom a trigger tells and what of it is theirs, or why it can tell nobody. */
+/** Whom a trigger tells and what of it is theirs, or why it can never tell them again. */
 const toldBy = Effect.fn("SpaceTriggers.toldBy")(function* (
   store: SpaceStore,
   orgId: AvalonOrgId,
@@ -184,10 +192,10 @@ const toldBy = Effect.fn("SpaceTriggers.toldBy")(function* (
   if (action._tag === "tell_person")
     return (yield* activePerson(orgId, action.personId))
       ? new Map([[action.personId, some]])
-      : "the recipient is no longer in the company";
+      : "Whoever it tells is no longer in the company.";
   const members = yield* chatMembers(orgId, action.chatId);
-  if (members === undefined) return "that chat is no longer available";
-  if (!members.includes(trigger.madeBy)) return "the person who set this is no longer in that chat";
+  if (members === undefined) return CHAT_GONE;
+  if (!members.includes(trigger.madeBy)) return MAKER_NOT_THERE;
   return new Map(
     members.flatMap((id) => {
       const theirs = some.filter(
@@ -202,7 +210,8 @@ const toldBy = Effect.fn("SpaceTriggers.toldBy")(function* (
  * Executes one firing of a trigger, for one thing or for many at once as one notice with the count:
  * loop protection, what everyone it reaches may read, the hourly limit, and once only. The news
  * or wake and the note that it ran are saved together or not at all, so trouble that passes fails
- * here and the next tick tries again. "limit" when it may do no more this hour.
+ * here and the next tick tries again. "limit" when it may do no more this hour, `gone` when who or
+ * what it reaches is gone for good.
  */
 export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   deps: DeliveryDeps,
@@ -275,7 +284,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
           AvalonPersonId.make((fact._tag === "record" && fact.holders?.[0]) || ""),
         )
       : yield* toldBy(deps.store, orgId, company, trigger, action, facts);
-    if (typeof them === "string") return yield* skip(`Skipped because ${them}.`);
+    if (typeof them === "string") return { gone: them };
     const [{ fact: first }] = facts as [FireCandidate, ...ReadonlyArray<FireCandidate>];
     const by =
       first._tag === "record" && (late || first.given !== undefined) ? first.by : undefined;
@@ -503,7 +512,8 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     return "done" as const;
   }
   const to = yield* destinationOf(orgId, trigger, action);
-  if (typeof to === "string") return yield* skip(`Skipped because ${to}.`);
+  if (to === undefined) return yield* skip("Skipped because its agent is paused.");
+  if (typeof to === "string") return { gone: to };
   const alike = yield* readAlike(deps.store, orgId, company, to.readers, facts, moment);
   if (typeof alike === "string")
     return yield* skip(`Skipped because someone in that chat ${alike}.`);

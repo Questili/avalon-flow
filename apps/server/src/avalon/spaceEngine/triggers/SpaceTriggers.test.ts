@@ -755,6 +755,24 @@ describe("SpaceTriggers", () => {
         });
         assert.strictEqual(back.madeBy.name, "CoOwner");
         assert.strictEqual(back.state, "active");
+
+        // Whoever it tells leaves: it switches off and says so, rather than skip each record.
+        yield* sql`UPDATE avalon_people SET removed_at = ${`${DAY_1}T12:00:00.000Z`}
+          WHERE org_id = ${orgId} AND person_id = ${zoya}`;
+        yield* writeLoan(AvalonPersonId.make("coowner"), true, [
+          { do: "add", kind: "loans", with: { item: "After Zoya" } },
+        ]);
+        yield* TestClock.adjust("1 minute");
+        yield* triggers.tickOrg(orgId);
+        const after = yield* triggers.list(coowner, { orgId });
+        assert.deepInclude(
+          after.triggers.find((one) => one.triggerId === tellZoya.triggerId),
+          { state: "paused", pausedWhy: "Whoever it tells is no longer in the company." },
+        );
+        assert.include(
+          (yield* toldTo(AvalonPersonId.make("coowner"))).at(-1)?.line,
+          "Switched off. Whoever it tells",
+        );
       }).pipe(Effect.provide(baseLayer)),
   );
 
