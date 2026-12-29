@@ -33,6 +33,7 @@ import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
 import { inTurn } from "../store/readTurns.ts";
 import { compileSources } from "../company.ts";
+import { throughKey } from "../keyRole.ts";
 import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
@@ -2633,4 +2634,44 @@ it.effect("adding a record in one step never lets a role edit or move someone el
     ]);
     assert.strictEqual(quoteWithLine._tag, "done");
   }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect(
+  "an owner's coding agent keeps seeing invoice totals after a company detail changes",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const by = { _tag: "person", personId: AvalonPersonId.make("rhea") } as const;
+      yield* setProfile(orgId, by, { country: "IN" }, undefined);
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "c", with: { name: "Tidewell" } },
+        { do: "add", kind: "invoices", as: "inv", with: { what: "Website", client: "$c" } },
+        {
+          do: "add",
+          kind: "lines",
+          with: { invoice: "$inv", what: "Build", qty: 1, rate: 100_000 },
+        },
+        { do: "move", id: "$inv", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "secret",
+          with: { what: "Private", client: "$c", private: "yes" },
+        },
+      ]);
+      const invoice = idOf(made, "inv");
+      const secret = idOf(made, "secret");
+      const keyWho = throughKey("rhea");
+
+      const before = yield* store.record(orgId, keyWho, invoice);
+      assert.include(before?.cells, { net: 100_000, total: 100_000, owed: 100_000 });
+      assert.isUndefined(yield* store.record(orgId, keyWho, secret));
+
+      yield* setProfile(orgId, by, { country: "GB" }, undefined);
+
+      const after = yield* store.record(orgId, keyWho, invoice);
+      assert.include(after?.cells, { net: 100_000, total: 100_000, owed: 100_000 });
+      assert.isUndefined(yield* store.record(orgId, keyWho, secret));
+    }).pipe(Effect.scoped, Effect.provide(onDisk)),
 );

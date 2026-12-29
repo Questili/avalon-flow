@@ -84,15 +84,17 @@ export function wayOf(c: C, who: Asker, g: CGrant, kind: string, name: string): 
 }
 /** For each kind a formula names, the grants that give everything it names of that kind. */
 export type Lens = ReadonlyMap<string, ReadonlyArray<CGrant>>;
-const lenses = new WeakMap<Node, Map<string, Lens | undefined>>();
+const lenses = new WeakMap<C, WeakMap<Node, Map<string, Lens | undefined>>>();
 /**
  * The records a formula may stand on, so no role lends its records to another role's fields.
  * Undefined when nothing gives some of what it names: then this person may not have the answer.
  */
 export function lensOf(c: C, who: Asker, node: Node, kind: string): Lens | undefined {
   const roles = who.roles.join(" ");
-  let known = lenses.get(node);
-  if (!known) lenses.set(node, (known = new Map()));
+  let byNode = lenses.get(c);
+  if (!byNode) lenses.set(c, (byNode = new WeakMap()));
+  let known = byNode.get(node);
+  if (!known) byNode.set(node, (known = new Map()));
   if (known.has(roles)) return known.get(roles);
   const lens = narrowed(c, who, directReads(c, node, kind), (g, r) =>
     c.kinds[r.kind]!.values[r.name]
