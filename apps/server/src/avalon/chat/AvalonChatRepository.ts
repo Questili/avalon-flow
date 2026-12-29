@@ -153,7 +153,7 @@ type InsertMessage = Omit<AvalonMessage, "seq" | "authorRole" | "clientMessageId
   /** Pictures Avalon drew for this agent: each doc version is read here, in the write's transaction. */
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Avalon itself (worker task cards, a failed send's mail again) posts outside a wake-up.
-  readonly serverPosted?: true | "mail_rule";
+  readonly serverPosted?: true;
   /** What Avalon's own line quotes of an agent's words (`quoting`). */
   readonly names?: ReadonlyArray<NamedKey> | undefined;
   /** Who wrote a notice's words (`OutsideMediaComposer`), when Avalon posts them for an agent. */
@@ -2890,8 +2890,8 @@ const make = Effect.gen(function* () {
                   reason: "not_found",
                   message: "Avalon Flow record not found.",
                 });
-              // Avalon may post a mail rule proposal before its destination lead has run a turn.
-              if (input.serverPosted !== "mail_rule") {
+              // Avalon's own post is no turn's: the lead may have had none, or its last thread ended.
+              if (input.serverPosted === undefined) {
                 const thread = yield* requireRecord(
                   agentThreadOne({ orgId: input.orgId, threadId: author.threadId }),
                 );

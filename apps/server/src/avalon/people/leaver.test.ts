@@ -481,6 +481,25 @@ it.effect(
 
 // Avalon's own leaver card is one ask to the owner level: it waits until the owner or a co-owner
 // answers it, it expires or the leaver comes back, ends once, and wakes no agent.
+it.effect.each(["had no turn yet", "last thread ended"])(
+  "the owners are asked who takes a leaver's work when the lead's %s",
+  (state) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, sql } = ctx;
+        const threadId = ThreadId.make("chief-thread");
+        if (state === "last thread ended")
+          yield* (yield* AvalonIdentity).endAgentThread({ orgId, threadId });
+        else {
+          yield* sql`UPDATE avalon_leads SET thread_id = NULL WHERE org_id = ${orgId}`;
+          yield* sql`DELETE FROM avalon_agent_threads WHERE org_id = ${orgId}`;
+        }
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        assert.lengthOf(yield* cards(ctx), 1);
+      }),
+    ),
+);
+
 it.effect("leaver: its card is an ask that lives until answered, expiry or moot", () =>
   run((ctx) =>
     Effect.gen(function* () {

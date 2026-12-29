@@ -1296,7 +1296,7 @@ it.effect(
         orgId: person.orgId,
         chatId: direct.chatId,
         audience: "chat",
-        serverPosted: "mail_rule",
+        serverPosted: true,
         messageId: AvalonMessageId.make("direct-preview-compact"),
         clientMessageId: null,
         author: {
