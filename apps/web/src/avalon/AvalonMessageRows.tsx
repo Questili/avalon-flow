@@ -23,10 +23,8 @@ import {
   avalonAskInPlace,
   avalonAskRefStatus,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import { avalonDraftMarkdown } from "@t3tools/client-runtime/avalon/avalonMessageText";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import {
-  AVALON_UNSENT_OUTSIDE_MEDIA,
   avalonMessageOutsideMedia,
   type AvalonOutsideMediaPlace,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
@@ -50,7 +48,6 @@ import {
   type AvalonMentionName,
 } from "@t3tools/client-runtime/avalon/avalonMentions";
 import {
-  avalonAgentAvatar,
   avalonSentences,
   type AvalonAvatarView,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
@@ -73,7 +70,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -115,7 +112,6 @@ import { AvalonWait } from "./AvalonWait";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
-type DraftRow = Extract<AvalonFeedRow, { readonly type: "draft" }>;
 type RelayRow = Extract<AvalonFeedRow, { readonly type: "relay" }>;
 
 const timeFormat = avalonWhenFormat("time");
@@ -905,42 +901,6 @@ function AvalonReactMenu(props: {
   );
 }
 
-const noDraftTextAtom: Atom.Atom<string | null> = Atom.make<string | null>(null);
-
-/** A reply still streaming, in the bubble its message will take. */
-export function AvalonDraftRow(props: {
-  readonly row: DraftRow;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-  /** A direct chat has one lead, so its reply needs no name. */
-  readonly direct: boolean | undefined;
-  /** Live streaming text for this draft; falls back to `row.draft.text` when omitted. */
-  readonly draftTextAtom?: Atom.Atom<string | null>;
-}) {
-  const { row } = props;
-  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
-  const text = avalonDraftMarkdown(liveText ?? row.draft.text);
-  const label = avalonSentences([
-    `${row.authorLabel}, agent`,
-    avalonPlainText(text),
-    "Still writing",
-  ]);
-  return (
-    <AvalonOutsideMediaPlaceContext
-      value={{ place: AVALON_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
-    >
-      <div className={cn(ROW, rowSpacing(row.continues), "items-start")}>
-        {row.showAuthor && props.direct === false ? (
-          <HeadLine label={row.authorLabel} avatar={avalonAgentAvatar(row.draft.agentId)} />
-        ) : null}
-        <div role="article" aria-label={label} className={OTHER_BUBBLE}>
-          <AvalonBody markdown={text} environmentId={props.environmentId} />
-        </div>
-      </div>
-    </AvalonOutsideMediaPlaceContext>
-  );
-}
-
 /**
  * A message its agent took back: one quiet line in its place. The owner side may open what it
  * said; the server sends those words to no one else.
@@ -980,11 +940,7 @@ const NOTICE_LINK =
 
 /** A line from Avalon itself, such as a reply that failed: muted, centred, never a bubble. */
 export function AvalonSystemRow(props: {
-  /** A notice's heading: the line then reads as a small card, its heading first. */
-  readonly title?: string | null;
   readonly body: string;
-  /** Opens Settings on Agents, for the notice that no agent is running; null offers nothing. */
-  readonly onOpenAgents?: (() => void) | null;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
   /** Where the line is, and what it names that this reader may open. */
@@ -995,26 +951,7 @@ export function AvalonSystemRow(props: {
   };
 }) {
   const m = useMessages();
-  const title = props.title ?? null;
-  const onOpenAgents = props.onOpenAgents ?? null;
-  if (title === null && props.onRetry === null && avalonIsRawDiagnosticNoise(props.body))
-    return null;
-  if (title !== null)
-    return (
-      <div className="mx-auto w-full max-w-4xl px-4 py-2">
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-4">
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium text-foreground">{title}</p>
-            <p className="text-sm text-muted-foreground">{props.body}</p>
-          </div>
-          {onOpenAgents === null ? null : (
-            <Button size="sm" onClick={onOpenAgents}>
-              Open agents
-            </Button>
-          )}
-        </div>
-      </div>
-    );
+  if (props.onRetry === null && avalonIsRawDiagnosticNoise(props.body)) return null;
   const { names } = props;
   const { whole, parts } = avalonNoticeParts(props.body, names?.links);
   return (
@@ -1152,68 +1089,36 @@ export function AvalonRelayRow(props: {
     );
   }
   const body = row.message.body;
-  const words = (markdown: string) => (
-    <AvalonBody
-      markdown={markdown}
-      environmentId={props.environmentId}
-      outsideMedia={avalonMessageOutsideMedia(row.message)}
-    />
-  );
-  const sent = row.relay === "sent_by";
-  const label = sent ? `Sent by ${row.agentLabel}` : `${row.agentLabel} replied`;
+  const label = `Sent by ${row.agentLabel}`;
   // Folded as T3 folds a message from another thread: the whole of it is in the chat it came from.
-  if (row.summary !== null)
-    return (
-      <div className={cn(ROW, "pt-3", "items-start")}>
-        <div
-          role="article"
-          aria-label={`${label}, ${time}: ${avalonPlainText(body)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className={cn(RELAY_SURFACE, expanded && "w-full")}
-        >
-          <FoldedMessageHeader
-            icon={sent ? ArrowRightIcon : ReplyIcon}
-            label={label}
-            summary={row.summary}
-            expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
-          />
-          {row.afterReading === undefined ? null : (
-            <p aria-hidden className="-mt-1 px-3 pb-2 text-xs text-muted-foreground">
-              {row.afterReading}
-            </p>
-          )}
-          {expanded ? (
-            <div className="flex max-h-96 flex-col gap-1 overflow-auto px-3 pb-3">
-              {words(body)}
-            </div>
-          ) : null}
-        </div>
-        {files}
-      </div>
-    );
-  // Held open: a reply holding a card, a figure, or a question to answer.
   return (
     <div className={cn(ROW, "pt-3", "items-start")}>
       <div
         role="article"
-        aria-label={`${label}, ${time}: ${avalonPlainText(body)}`}
-        className={cn(RELAY_SURFACE, "gap-1 px-3.5 py-2")}
+        aria-label={`${label}, ${time}: ${avalonPlainText(body)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
+        className={cn(RELAY_SURFACE, expanded && "w-full")}
       >
-        <p aria-hidden className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {sent ? (
-            <ArrowRightIcon className="size-3.5 shrink-0" />
-          ) : (
-            <ReplyIcon className="size-3.5 shrink-0" />
-          )}
-          {label}
-          <span className="tabular-nums">· {time}</span>
-        </p>
-        <AvalonMessagePieces
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          pieces={avalonMessagePieces(body, row.message)}
-          words={words}
+        <FoldedMessageHeader
+          icon={ArrowRightIcon}
+          label={label}
+          summary={row.summary ?? avalonPlainText(body)}
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
         />
+        {row.afterReading === undefined ? null : (
+          <p aria-hidden className="-mt-1 px-3 pb-2 text-xs text-muted-foreground">
+            {row.afterReading}
+          </p>
+        )}
+        {expanded ? (
+          <div className="flex max-h-96 flex-col gap-1 overflow-auto px-3 pb-3">
+            <AvalonBody
+              markdown={body}
+              environmentId={props.environmentId}
+              outsideMedia={avalonMessageOutsideMedia(row.message)}
+            />
+          </div>
+        ) : null}
       </div>
       {files}
     </div>

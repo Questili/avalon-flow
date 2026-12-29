@@ -3,10 +3,7 @@ import {
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 
-import {
-  AVALON_AGENTS_PAGE,
-  AVALON_OTHER_PROVIDER_AGENTS,
-} from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { AVALON_AGENTS_PAGE } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { AVALON_BILL_SENDERS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import { AVALON_BRAND } from "@t3tools/client-runtime/avalon/avalonBrand";
 import { AVALON_CHATS_SETTLE } from "@t3tools/client-runtime/avalon/avalonChatListRows";
@@ -217,12 +214,6 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_TEAM_PAGE.talkTo,
     to: "/settings/company",
     searchTerms: ["avalon team agent company chat who everyone talks to"],
-  },
-  {
-    id: "avalon-other-agents",
-    title: AVALON_OTHER_PROVIDER_AGENTS.section,
-    to: "/settings/company",
-    searchTerms: ["avalon experiments other providers background model agents use"],
   },
   {
     id: "avalon-team",

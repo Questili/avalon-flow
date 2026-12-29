@@ -1,5 +1,4 @@
 import {
-  AVALON_PULSE_LATER_SENSES,
   AVALON_CHAT_WS_METHODS,
   AVALON_PEOPLE_WS_METHODS,
   type EnvironmentId,
@@ -25,7 +24,6 @@ import {
   type AvalonOrgGetInput,
   type AvalonBriefsInput,
   type AvalonCheckInsInput,
-  type AvalonPulseListInput,
   type AvalonOpenSubscribeInput,
   type AvalonMemoryListInput,
   type AvalonMemoryReadRulesInput,
@@ -331,11 +329,6 @@ export function makeAvalonClient<R, ER>(
     tag: "avalon.org.get",
   });
   const readOrgState = avalonGuardedRead(orgStateRead);
-  const pulseRead = createAvalonRpcCommand(runtime, {
-    label: "avalon:pulse:read",
-    tag: "avalon.pulse.read",
-  });
-  const readPulse = avalonGuardedRead(pulseRead);
   const checkInsRead = createAvalonRpcCommand(runtime, {
     label: "avalon:checkIns:read",
     tag: "avalon.checkIns.list",
@@ -1293,14 +1286,6 @@ export function makeAvalonClient<R, ER>(
         key: ({ input }) => `${input.messageId}|${input.emoji}`,
       },
     }),
-    memoryUndo: createAvalonRpcCommand(runtime, {
-      label: "avalon:memory:undo",
-      tag: "avalon.memory.undo",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => `${input.widgetId}:${input.itemId}`,
-      },
-    }),
     /** What the owner's leads remember, and who may know each thing. */
     memory: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:memory",
@@ -1347,15 +1332,6 @@ export function makeAvalonClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     /** The owner's daily limit. The host announces no change to it, so a set re-reads it here. */
-    /** What needs attention, handled ones included; read again whenever the host's facts move. */
-    attention: createAvalonQueryAtomFamily(runtime, {
-      label: "avalon:pulse",
-      execute: Effect.fn("AvalonClient.attention")(function* (input: AvalonPulseListInput) {
-        return yield* readPulse({ ...input, acceptSenses: AVALON_PULSE_LATER_SENSES });
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: avalonRefreshOn("pulse"),
-    }),
     liveViewer,
     /** What is open for the viewer, one list Home and every badge read. */
     openLive: createEnvironmentSubscriptionAtomFamily(runtime, {

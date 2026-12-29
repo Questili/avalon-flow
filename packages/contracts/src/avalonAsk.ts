@@ -5,7 +5,6 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import { AVALON_MESSAGE_BODY_MAX_LENGTH, AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
 
 import { AvalonText, AvalonTrimmedText, NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
-import { ChatAttachmentId } from "./chatAttachment.ts";
 
 export const AVALON_ASK_BLOCKS_VERSION = 1;
 
@@ -24,24 +23,10 @@ const showBlocks = [
     fallback,
   }),
   Schema.Struct({
-    type: Schema.Literal("figure"),
-    name: AvalonTrimmedText.check(Schema.isMaxLength(60)),
-    label,
-    value: AvalonText.check(Schema.isMaxLength(80)),
-    fallback,
-  }),
-  Schema.Struct({
     type: Schema.Literal("table"),
     rows: Schema.Array(
       Schema.Struct({ label, value: fieldValue, was: Schema.optionalKey(fieldValue) }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
-    fallback,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("file"),
-    attachmentId: ChatAttachmentId,
-    name: AvalonTrimmedText.check(Schema.isMaxLength(200)),
-    mimeType: AvalonTrimmedText.check(Schema.isMaxLength(100)),
     fallback,
   }),
 ] as const;
@@ -54,7 +39,6 @@ const askBlocks = [
     format: Schema.optionalKey(Schema.Literals(["text", "amount", "date", "email", "number"])),
   }),
   Schema.Struct({ type: Schema.Literal("words"), ...inputFields }),
-  Schema.Struct({ type: Schema.Literal("attach"), ...inputFields }),
 ] as const;
 
 const showTypes = new Set<string>(showBlocks.map((block) => block.fields.type.literal));
@@ -117,7 +101,6 @@ export const AvalonAskSubmit = Schema.Struct({
   values: Schema.optionalKey(Schema.Record(id, fieldValue)),
   /** A person's own words, bounded only as a message is, by the wire. */
   words: Schema.optionalKey(AvalonText.check(Schema.isMaxLength(AVALON_MESSAGE_BODY_MAX_LENGTH))),
-  attachmentId: Schema.optionalKey(ChatAttachmentId),
 });
 export type AvalonAskSubmit = typeof AvalonAskSubmit.Type;
 

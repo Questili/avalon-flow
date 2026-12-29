@@ -84,16 +84,6 @@ export const avalonCurrency = (code: string): AvalonCurrencyInfo => {
   };
 };
 
-/** Received major units per one owed major unit, rounded to six places. Owed must be positive. */
-export const avalonImpliedRate = (owed: AvalonMoney, received: AvalonMoney): string => {
-  const microsPerUnit = 1_000_000n;
-  const scale = avalonCurrency(owed.currency).decimals - avalonCurrency(received.currency).decimals;
-  const numerator = BigInt(received.minor) * microsPerUnit * 10n ** BigInt(Math.max(scale, 0));
-  const denominator = BigInt(owed.minor) * 10n ** BigInt(Math.max(-scale, 0));
-  const micros = (numerator * 2n + denominator) / (denominator * 2n);
-  return `${micros / microsPerUnit}.${String(micros % microsPerUnit).padStart(6, "0")}`;
-};
-
 /** Digits grouped with commas: thousands, or lakh and crore (12,34,567). */
 export const avalonGroupDigits = (digits: string, grouping: AvalonCurrencyInfo["grouping"]) =>
   grouping === "indian" && digits.length > 3
@@ -488,30 +478,5 @@ export const AVALON_MONEY_WORD = `(?:${[
     (code) => !/^(?:ALL|AMD|ANG|BAM|BOB|COP|CUP|GEL|LAK|MAD|MOP|PEN|RON|SOS|TOP|TRY)$/.test(code),
   ),
 ].join("|")})`;
-
 // Keep even an unsupported currency word in a mail quote, so it cannot become local money.
 const moneyWord = new RegExp(`^${AVALON_MONEY_WORD}$`, "iu");
-
-const EDGES = /^[("'“‘[]+|[)"'”’\]:;,!?]+$|\.$/gu;
-/**
- * Whether free text holds a figure `parseAvalonMoney` reads as money by its marks alone: a symbol,
- * a code, a currency word or a multiplier ("₹4,200", "0 INR", "45k"). A bare "4,200 owed" isn't,
- * and a three-letter code counts only in capitals, so "try 3 options" stays words.
- */
-export const mentionsAvalonMoney = (text: string) => {
-  const words = text.split(/[\s/]+/u).map((word) => word.replace(EDGES, ""));
-  const near = (word: string | undefined) =>
-    word === undefined || (/^[a-z]{3}$/iu.test(word) && word !== word.toUpperCase()) ? "" : word;
-  return words.some((word, index) => {
-    if (!/\d/u.test(word) || /^[a-z]\d/iu.test(word)) return false;
-    const [before, after] = [near(words[index - 1]), near(words[index + 1])];
-    return [`${before} ${word} ${after}`, `${before} ${word}`, `${word} ${after}`, word].some(
-      (said) =>
-        "money" in parseAvalonMoney(said, "XXX", { decimalMark: "." }) ||
-        ([...said.matchAll(PART)].some(
-          ([part]) => !/^[ml]$/iu.test(part) && scales.has(part.toLowerCase()),
-        ) &&
-          "money" in parseAvalonMoney(said, "USD")),
-    );
-  });
-};

@@ -9,7 +9,6 @@ import {
   AVALON_AGENTS_COPY,
   AVALON_AGENTS_PAGE,
   AVALON_BACKGROUND_MODEL,
-  AVALON_OTHER_PROVIDER_AGENTS,
   avalonBackgroundModel,
   avalonLeadModelName,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
@@ -22,7 +21,6 @@ import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Radio, RadioGroup } from "../components/ui/radio-group";
-import { Switch } from "../components/ui/switch";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -30,65 +28,20 @@ import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
-import {
-  AvalonManagedDetail,
-  avalonManagedControlProps,
-  useAvalonManagedBy,
-} from "./settings/AvalonManagedSetting";
+import { AvalonManagedDetail, useAvalonManagedBy } from "./settings/AvalonManagedSetting";
 import {
   AvalonSettingsRow,
   AvalonSettingsSection,
   AvalonSettingsStatus,
 } from "./settings/AvalonSettingsLayout";
-import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /**
- * Settings → Agents, below the list: what new agents start on, then the experiment that lets
- * agents run on other providers. Host switches stay with owners.
+ * Settings → Agents, below the list: what new agents start on.
  */
 export function AvalonAgentDefaultsSections(props: AvalonWorkTarget) {
-  const owner = useAvalonOwnerLevel(props.environmentId);
   const canSet = useAtomValue(avalonClient.agentDefaultsSet.permissionAtom(props.environmentId));
-  return (
-    <>
-      {canSet ? <CompanyDefault {...props} /> : null}
-      {owner && AVALON_OTHER_PROVIDER_AGENTS.available ? <OtherProviderAgents {...props} /> : null}
-    </>
-  );
-}
-
-/** The host's experimental switch that lets agents use providers behind a switch; it saves on flip. */
-function OtherProviderAgents(props: AvalonWorkTarget) {
-  const settings = useEnvironmentSettings(props.environmentId);
-  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
-  const managedBy = useAvalonManagedBy(props.environmentId, "avalonNonClaudeAgents");
-  return (
-    <AvalonSettingsSection
-      title={AVALON_OTHER_PROVIDER_AGENTS.section}
-      searchId="avalon-other-agents"
-    >
-      <AvalonSettingsRow
-        title={AVALON_OTHER_PROVIDER_AGENTS.row}
-        wrap
-        detail={
-          <AvalonManagedDetail managedBy={managedBy} id="avalon-other-agents-lock">
-            {AVALON_OTHER_PROVIDER_AGENTS.rowDetail(AVALON_OTHER_PROVIDER_AGENTS.signInWeb)}
-          </AvalonManagedDetail>
-        }
-        control={
-          <Switch
-            checked={settings.avalonNonClaudeAgents}
-            onCheckedChange={(checked) =>
-              void updateSettings({ avalonNonClaudeAgents: Boolean(checked) })
-            }
-            aria-label={AVALON_OTHER_PROVIDER_AGENTS.row}
-            {...avalonManagedControlProps(managedBy, "avalon-other-agents-lock")}
-          />
-        }
-      />
-    </AvalonSettingsSection>
-  );
+  return canSet ? <CompanyDefault {...props} /> : null;
 }
 
 /** The host's model for background checks, in its three states; a form changes it and takes it back. */

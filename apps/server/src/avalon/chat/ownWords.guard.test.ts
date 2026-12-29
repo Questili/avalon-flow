@@ -12,7 +12,6 @@ const OWN_WORD = "own word, through typedSql/typedBy; the rest checks the event 
 const SHOWN = "attribution: who wrote it, shown, counted or quoted; grants nothing";
 const WAKES = "waking, queueing or stopping a person's own turn; no authority beyond it";
 const AUDIENCE = "who could read a turn: excluding copies only narrows it";
-const TAP = "a card tap is that person's own act; take private copies only text";
 const ROUTINE = "system or routine events, told apart from a person's";
 
 const READERS: Record<string, readonly [human: number, provenance: number, key: number, string]> = {
@@ -54,11 +53,9 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "avalon/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "avalon/lead/Retirement.ts": [1, 0, 0, SHOWN],
-  "avalon/lead/declinedSection.ts": [1, 0, 0, SHOWN],
   "avalon/lead/groupDigest.ts": [1, 0, 0, SHOWN],
   "avalon/lead/queueForMessage.ts": [2, 0, 0, WAKES],
   "avalon/lead/quietRunCard.ts": [0, 1, 0, ROUTINE],
-  "avalon/lead/routeCard.ts": [1, 0, 0, TAP],
   "avalon/lead/secretAddressee.ts": [0, 2, 0, OWN_WORD],
   "avalon/lead/sessionAudience.ts": [2, 8, 0, AUDIENCE],
   "avalon/lead/workFor.ts": [4, 0, 0, SHOWN],
@@ -77,7 +74,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/shell/setUp.ts": [2, 0, 0, SHOWN],
   "avalon/tasksKey/chat.ts": [1, 0, 0, SHOWN],
   "avalon/triggers/deferralOrigin.ts": [0, 3, 0, SHOWN],
-  "avalon/triggers/ownerCheck.ts": [1, 3, 0, TAP],
   "avalon/agentReasons/AvalonWhy.ts": [3, 1, 0, SHOWN],
   "avalon/agentReasons/triggerSources.ts": [1, 0, 0, SHOWN],
   "avalon/agentReasons/turnWrites.ts": [1, 0, 0, SHOWN],

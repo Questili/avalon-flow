@@ -461,7 +461,6 @@ it.effect("a question is raised once at its day, then waits for its answer", () 
       const decisions: Array<AvalonDecision> = [];
       const saved = yield* Deferred.make<void>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -588,7 +587,6 @@ it.effect("the owner's plain answer on an avalon_ask card is a decision; a dismi
       const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
       const saved = yield* Queue.unbounded<AvalonDecision>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -3294,10 +3292,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           Effect.map((page) => page.hits.map((hit) => hit.key)),
         );
       assert.include(yield* found("zoya"), priced.key);
-      assert.notInclude(
-        (yield* OwnerDocs.list(arjun, { orgId })).docs.map((doc) => doc.key),
-        priced.key,
-      );
       assert.notInclude(yield* found("arjun"), priced.key);
       // Without Docs, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.

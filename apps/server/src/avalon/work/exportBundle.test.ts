@@ -97,7 +97,6 @@ const org = (orgId: AvalonOrgId, name: string, personId: AvalonPersonId) =>
         items: (company) => memory.items(company),
         readRulesBook: (company) =>
           memory.readRulesBook(company, "").pipe(Effect.map(({ book }) => book)),
-        undo: () => Effect.die("read only"),
         retire: () => Effect.die("read only"),
         restore: () => Effect.die("read only"),
         relabel: () => Effect.die("read only"),

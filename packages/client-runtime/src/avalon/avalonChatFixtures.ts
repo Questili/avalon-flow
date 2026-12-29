@@ -4,14 +4,11 @@ import type {
   AvalonChatHistoryInput,
   AvalonChatHistoryResult,
   AvalonChatId,
-  AvalonChatStreamEvent,
   AvalonMemberId,
   AvalonMessage,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonPresence,
-  AvalonWakeupId,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -121,75 +118,4 @@ export function readAvalonFixtureHistory(
   const older = all.filter((message) => message.seq < input.beforeSeq);
   const messages = older.slice(-input.limit);
   return { messages, widgets: [], hasMore: older.length > messages.length };
-}
-
-const FIXTURE_REPLY =
-  "Found it. The flake is the shared clock in `payments.test.ts`: two tests advance it at once.\n\n- freeze the clock per test\n- drop the 2 s sleep\n\nI'll open the PR once checks pass.";
-
-/**
- * A scripted lead turn for the fixture chat, as the reply bridge would stream it after `seq`:
- * presence through thinking, a tool label and writing, the reply in 250 ms deltas, its durable
- * message, then a stall that offers Stop.
- * @public Mobile's dev fixture chat replays it.
- */
-export function avalonFixtureReplyScript(
-  seq: number,
-  startMs: number,
-): ReadonlyArray<{ readonly atMs: number; readonly event: AvalonChatStreamEvent }> {
-  const iso = (ms: number) => new Date(startMs + ms).toISOString();
-  const wakeupId = `fixture-wakeup-${seq}` as AvalonWakeupId;
-  const draftId = `fixture-item-${seq}`;
-  const presence = (atMs: number, state: AvalonPresence["state"], label: string | null = null) => ({
-    atMs,
-    event: {
-      _tag: "presence",
-      agentId: AVALON_FIXTURE_AGENT,
-      presence: {
-        agentId: AVALON_FIXTURE_AGENT,
-        wakeupId,
-        state,
-        label,
-        startedAt: iso(0),
-        since: iso(atMs),
-      },
-    } as const,
-  });
-  const words = FIXTURE_REPLY.split(/(?<=\s)/);
-  const deltas = [];
-  let offset = 0;
-  for (let index = 0; index < words.length; index += 3) {
-    const text = words.slice(index, index + 3).join("");
-    deltas.push({
-      atMs: 4_000 + deltas.length * 250,
-      event: { _tag: "draft", draftId, agentId: AVALON_FIXTURE_AGENT, offset, text } as const,
-    });
-    offset += text.length;
-  }
-  const doneMs = 4_000 + deltas.length * 250 + 500;
-  const message: AvalonMessage = {
-    ...fixtureMessage(seq + 1),
-    messageId: `fixture-reply-${seq}` as AvalonMessageId,
-    clientMessageId: `reply:${draftId}`,
-    body: FIXTURE_REPLY,
-    createdAt: iso(doneMs),
-  };
-  return [
-    presence(0, "thinking", "Thinking"),
-    presence(1_500, "working", "Checking memory"),
-    presence(3_500, "writing", "Writing a reply"),
-    ...deltas,
-    { atMs: doneMs, event: { _tag: "message", message } },
-    {
-      atMs: doneMs,
-      event: {
-        _tag: "draft",
-        draftId,
-        agentId: AVALON_FIXTURE_AGENT,
-        offset,
-        text: "",
-        end: { messageId: message.messageId },
-      },
-    },
-    presence(doneMs + 1_000, "stalled"),
-  ];
 }

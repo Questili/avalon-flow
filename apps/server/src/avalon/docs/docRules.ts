@@ -281,10 +281,3 @@ export const docFileGone = (sql: SqlClient.SqlClient) =>
         WHERE t.org_id = s.org_id AND t.trashed_at IS NOT NULL
           AND t.file_id IN (SELECT value FROM json_each(s.chain_json)))))
     OR ${docFilePurged(sql)})`;
-
-/** What a client's Docs list shows this person of doc `r`'s money. */
-export const docClientMoneySeen = (
-  sql: SqlClient.SqlClient,
-  personId: AvalonPersonId | Statement.Fragment,
-) =>
-  sql`((NOT ${docMoneyKind(sql)} OR ${docPlaceOn(sql, personId, "sees_money")}) OR ${docOwnMoneyDraft(sql, personId)})`;

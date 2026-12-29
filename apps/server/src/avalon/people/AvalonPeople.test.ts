@@ -83,7 +83,7 @@ import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as TeamView from "../work/teamView.ts";
-import { list as docsList } from "../docs/ownerDocs.ts";
+import { search as docsSearch } from "../docs/ownerDocs.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -330,7 +330,6 @@ it.effect(
         readRulesBook: () => Effect.succeed(book),
         saveRulesBook: (input, check) =>
           Effect.map(check, (changedBy) => ({ ...book, text: input.text, changedBy })),
-        undo: () => Effect.die("Unused"),
         relabel: () => Effect.die("Unused"),
         retire: () => Effect.die("Unused"),
         restore: () => Effect.die("Unused"),
@@ -2295,7 +2294,7 @@ it.effect(
           return {
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
-              docs: yield* refusedBy(docsList(people, { orgId })),
+              docs: yield* refusedBy(docsSearch(people, { orgId, text: "a" })),
             },
           };
         });
@@ -5665,11 +5664,12 @@ it.effect(
         (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
         1,
       );
-      yield* LeadProvision.allow({
+      yield* LeadProvision.reachSet({
         editor: raviEditor,
         orgId,
-        agentId: chief,
-        personId: meera.personId,
+        a: { kind: "person", personId: meera.personId },
+        b: { kind: "agent", agentId: chief },
+        restricted: false,
       });
       assert.strictEqual(
         (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
@@ -5825,14 +5825,6 @@ it.effect(
       });
       assert.strictEqual(liftOwn._tag, "refused");
       if (liftOwn._tag === "refused") assert.include(liftOwn.message, "Ask an owner");
-      // Through a card's yes too: no letting themselves back to an agent.
-      const grantOwn = yield* LeadProvision.allow({
-        editor: raviEditor,
-        orgId,
-        agentId: chief,
-        personId: ravi.personId,
-      }).pipe(Effect.flip);
-      assert.include(grantOwn.message, "Ask an owner");
       // Their own access is an owner's to remove, as it was before they held People.
       assert.strictEqual(
         refusal(

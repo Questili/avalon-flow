@@ -61,7 +61,6 @@ import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
 import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
 import type { AvalonWhy } from "./agentReasons/AvalonWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
-import type { ActionGateway } from "./operations/ActionGateway.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
 import type { BlobStore } from "./storage/BlobStore.ts";
 import type { ScopedMemoryStore } from "./storage/ScopedMemoryStore.ts";
@@ -71,7 +70,6 @@ export type Services =
   | BlobStore
   | ScopedMemoryStore
   | Operations
-  | ActionGateway
   | AvalonWhy
   | AvalonAsks
   | SpaceBuilding

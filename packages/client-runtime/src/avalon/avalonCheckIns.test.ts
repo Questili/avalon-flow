@@ -141,11 +141,10 @@ describe("the phone's brief sheet", () => {
       "days",
     ]);
     expect(avalonBriefSheetFields({ brief: { kind: "evening" } })).toEqual(["on", "time"]);
-    expect(avalonBriefSheetFields({ checkIn: checkIn("checkin-weekly", ["pipeline"]) })).toEqual([
+    expect(avalonBriefSheetFields({ checkIn: checkIn("checkin-weekly") })).toEqual([
       "on",
       "time",
       "days",
-      "pipeline",
     ]);
     expect(avalonBriefSheetFields({ checkIn: checkIn("sched-1") })).toEqual(["on", "time", "days"]);
   });

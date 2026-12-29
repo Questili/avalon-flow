@@ -96,7 +96,6 @@
     "apps/server/src/avalon/pulse/people.test.ts",
     "apps/server/src/avalon/push/AvalonPushSender.test.ts",
     "apps/server/src/avalon/tasksKey/mcp.test.ts",
-    "apps/server/src/avalon/triggers/ownerCheck.test.ts",
     "apps/server/src/avalon/triggers/pings.test.ts",
     "apps/server/src/avalon/triggers/routines.testkit.ts",
     "apps/server/src/avalon/triggers/watchdogs.test.ts",
@@ -108,7 +107,6 @@
     "apps/server/src/provider/Drivers/AntigravityDriver.avalon.test.ts",
     "apps/web/src/components/ChatMarkdown.avalon.browser.test.tsx",
     "apps/web/src/components/settings/EnvironmentsMap.avalon.browser.test.tsx",
-    "apps/web/src/avalon/AvalonCheckIns.browser.test.tsx",
     "apps/web/src/avalon/AvalonFilePreview.browser.test.tsx",
     "apps/web/src/avalon/AvalonGitHubConnect.browser.test.tsx",
     "apps/web/src/avalon/AvalonMyMailbox.browser.test.tsx",
@@ -121,7 +119,6 @@
     "branding/avalonLocalPhoneCrash.test.ts"
   ],
   "3": [
-    "apps/mobile/src/features/chats/components/AvalonJoinedBanner.test.tsx",
     "apps/mobile/src/features/chats/components/AvalonLanguageRow.test.tsx",
     "apps/mobile/src/features/chats/components/AvalonScrollView.test.tsx",
     "apps/mobile/src/lib/avalonJoinRefusals.test.ts",

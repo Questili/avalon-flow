@@ -113,24 +113,8 @@ export const weekMeasure = Effect.fn("AvalonWeekMeasure.read")(function* (input:
       WHERE json_array_length(g.state_json, '$.options') >= 2
         AND EXISTS (SELECT 1 FROM avalon_waiting i WHERE i.org_id = g.org_id AND i.chat_id = g.chat_id
           AND i.widget_id = g.widget_id AND i.created_at < ${before})
-    ), approvals AS (
-      SELECT w.wakeup_id, m.chat_id, m.seq,
-        (SELECT MIN(strftime('%Y-%m-%dT%H:%M:%fZ', k.accepted_at / 1000.0, 'unixepoch'))
-          FROM avalon_grants k WHERE k.org_id = a.org_id AND k.action_id = a.action_id) AS answered,
-        NULL AS changed,
-        CASE WHEN a.state = 'rejected' THEN
-          strftime('%Y-%m-%dT%H:%M:%fZ', a.updated_at / 1000.0, 'unixepoch') END AS dismissed
-      FROM turns w JOIN avalon_pending_actions a ON a.org_id = w.org_id
-        AND a.requested_by_agent_id = w.agent_id AND a.requested_by_thread_id = w.thread_id
-        AND a.created_at >= w.started_at AND a.created_at < COALESCE(w.ended_at, ${until})
-      JOIN avalon_widgets g ON g.org_id = a.org_id AND g.type = 'approval'
-        AND json_extract(g.state_json, '$.actionId') = a.action_id
-      JOIN avalon_messages m ON m.org_id = g.org_id AND m.chat_id = g.chat_id
-        AND m.message_id = g.message_id AND m.status = 'posted' AND m.created_at < ${before}
-      WHERE EXISTS (SELECT 1 FROM avalon_waiting i WHERE i.org_id = g.org_id AND i.chat_id = g.chat_id
-        AND i.widget_id = g.widget_id AND i.reason = 'approval' AND i.created_at < ${before})
     ), cards AS (
-      SELECT * FROM choices UNION ALL SELECT * FROM approvals
+      SELECT * FROM choices
     )`;
 
   const [totals] = yield* sql<TurnCounts>`${turnsAndCards}, outcomes AS (

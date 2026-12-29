@@ -118,20 +118,18 @@ it.each([
   },
 );
 
-it.each([
-  "avalon.files.emptyTrash",
-  "avalon.files.setAudience",
-  "avalon.files.label",
-  "avalon.files.check",
-])("requires the chat scope and the files handover for %s, never a tasks key", (tag) => {
-  expect(clientRpcRequiredScopes(tag, {})).toEqual([AuthAvalonChatScope]);
-  const access = avalonRpcAccess(tag);
-  expect(access).toBe(avalonHandoverAccess("files"));
-  if (access === undefined) throw new Error("Missing Files access entry");
-  expect(avalonAccessAllows("owner", access)).toBe(true);
-  expect(avalonAccessAllows("co_owner", access)).toBe(true);
-  expect(avalonAccessAllows("member", access, [{ thing: "files" }])).toBe(true);
-  expect(avalonAccessAllows("member", access)).toBe(false);
-  expect(avalonAccessAllows(null, access)).toBe(false);
-  expect(AVALON_RPC_AGGREGATES[tag as keyof typeof AVALON_RPC_AGGREGATES]).toBe("avalon-files");
-});
+it.each(["avalon.files.emptyTrash", "avalon.files.setAudience", "avalon.files.label"])(
+  "requires the chat scope and the files handover for %s, never a tasks key",
+  (tag) => {
+    expect(clientRpcRequiredScopes(tag, {})).toEqual([AuthAvalonChatScope]);
+    const access = avalonRpcAccess(tag);
+    expect(access).toBe(avalonHandoverAccess("files"));
+    if (access === undefined) throw new Error("Missing Files access entry");
+    expect(avalonAccessAllows("owner", access)).toBe(true);
+    expect(avalonAccessAllows("co_owner", access)).toBe(true);
+    expect(avalonAccessAllows("member", access, [{ thing: "files" }])).toBe(true);
+    expect(avalonAccessAllows("member", access)).toBe(false);
+    expect(avalonAccessAllows(null, access)).toBe(false);
+    expect(AVALON_RPC_AGGREGATES[tag as keyof typeof AVALON_RPC_AGGREGATES]).toBe("avalon-files");
+  },
+);

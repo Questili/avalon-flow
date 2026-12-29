@@ -54,7 +54,6 @@ import {
   avalonMessageLinks,
   avalonNoteParts,
   avalonMarkReadRearms,
-  avalonRowSeq,
   avalonSeqToMarkRead,
   avalonNewLineSeq,
   avalonNextNewLineHold,
@@ -475,7 +474,7 @@ describe("rows", () => {
     expect(row).toMatchObject({ type: "message", authorLabel: "Avalon Flow" });
   });
 
-  it("draws one agent's words in another's chat by who sent or answered them", () => {
+  it("draws one agent's words in another's chat by who sent them", () => {
     const system = { kind: "system" as const, author: { _tag: "system" as const } };
     const rows = messageRows(
       [
@@ -489,31 +488,9 @@ describe("rows", () => {
               "mail from lena@brightwell.example: New bank details; an attached file; a web search; a calendar",
           },
         }),
-        agentMessage(2, {
-          ...system,
-          body: "Kept the March run\nDone: Pristine runs (changed)",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(3, {
-          ...system,
-          body: "## Cash\n\n- Runway is 14 months.\n- Dev's hire fits.\n\nNothing else moves.",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(4, {
-          ...system,
-          body: "Runway is 14 months.\n\nShould I hold Dev's hire?",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(5, {
-          ...system,
-          body: 'Spend by month.\n```avalon_chart\n{"type":"bar"}\n```',
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
       ],
       viewer,
     ).filter((row) => row.type === "relay");
-    // Both directions fold to their first line; a reply ending on a question or holding a figure
-    // stays open, so nothing to answer or look at hides behind the fold.
     expect(rows).toMatchObject([
       {
         relay: "sent_by",
@@ -522,14 +499,6 @@ describe("rows", () => {
         afterReading:
           "Sent after reading: mail from lena@brightwell.example: New bank details; an attached file and 2 more",
       },
-      {
-        relay: "reply_from",
-        agentLabel: "Tech lead",
-        summary: "Kept the March run.",
-      },
-      { relay: "reply_from", summary: "Cash." },
-      { relay: "reply_from", summary: null },
-      { relay: "reply_from", summary: null },
     ]);
     expect(rows.filter((row) => "afterReading" in row)).toHaveLength(1);
     // A person's words the agent passed on read as theirs, carried by the agent.
@@ -637,24 +606,12 @@ describe("rows", () => {
       "A teammate gave you Sample logo files, due Fri 20 Nov.",
       "A teammate gave you 2 tasks:\n• Sample a\n• Sample b",
     ]);
-    // The no-agent notice leads with its heading and offers the way to Agents.
-    const noAgent = {
-      ...notice(6, `${STORED_ID.noLead}o1:since:1`),
-      body: "No agent is running\n\nNobody is watching for you right now.",
-    };
-    expect(systemRows([noAgent])).toMatchObject([
-      {
-        title: "No agent is running",
-        text: "Nobody is watching for you right now.",
-        openAgents: true,
-      },
-    ]);
-    // Any other notice keeps its whole text and its buttons, however its first paragraph reads.
+    // Any notice keeps its whole text and its buttons, however its first paragraph reads.
     expect(
       systemRows([
         { ...notice(6, `${STORED_ID.levelLowered}e1`), body: "Posted the review\n\nTwo comments." },
       ]),
-    ).toMatchObject([{ title: null, text: "Posted the review\n\nTwo comments." }]);
+    ).toMatchObject([{ text: "Posted the review\n\nTwo comments." }]);
     const withheld = {
       ...notice(6, `${STORED_ID.noReply}w1`),
       body: "The lead's reply couldn't be posted: Avalon Flow couldn't post it for a reason it didn't expect, and logged why.",
@@ -767,21 +724,12 @@ describe("rows", () => {
   });
 });
 
-describe("streaming replies", () => {
+describe("reply ordering", () => {
   const reply = (seq: number, draftId: string, body: string) =>
     agentMessage(seq, { floorRunId: "r", clientMessageId: `reply:${draftId}`, body });
-  // The fixture's clock, not a local one, so no time zone puts a gap before the message.
-  const draft = (seq: number, draftId: string, text: string) => ({
-    draftId,
-    agentId: AVALON_FIXTURE_AGENT,
-    text,
-    startedAt: agentMessage(seq).createdAt,
-  });
   const streamingAt = new Date(Date.parse(agentMessage(3).createdAt) + 60_000);
   const shape = (rows: ReadonlyArray<AvalonFeedRow>) =>
-    rows.map((row) =>
-      row.type === "message" || row.type === "draft" ? [row.key, row.showAuthor] : row.type,
-    );
+    rows.map((row) => (row.type === "message" ? [row.key, row.showAuthor] : row.type));
 
   it("shows one agent's messages from a run as grouped bubbles, not a fold", () => {
     const rows = messageRows(
@@ -816,22 +764,12 @@ describe("streaming replies", () => {
       sourceWakeupId: AvalonWakeupId.make("later-turn"),
     };
     const prior = ownMessage(1);
-    const delta = {
-      _tag: "draft" as const,
-      draftId: "tidewater",
-      agentId: AVALON_FIXTURE_AGENT,
-      offset: 0,
-      text: text.body,
-      sourceWakeupId,
-    };
-    const live = applyAvalonChatEvent(feed([prior, question, doc]), delta, text.createdAt);
-    const order = (rows: ReadonlyArray<AvalonMessage>, drafts = emptyAvalonChat.drafts) =>
-      shape(messageRows(rows, viewer, streamingAt, drafts)).map((row) =>
+    const order = (rows: ReadonlyArray<AvalonMessage>) =>
+      shape(messageRows(rows, viewer, streamingAt)).map((row) =>
         typeof row === "string" ? row : row[0],
       );
     expect([
-      order(live.messages),
-      order(live.messages, live.drafts),
+      order([prior, question, doc]),
       order([prior, question, doc, text, next, otherTurn]),
       order([
         prior,
@@ -858,7 +796,6 @@ describe("streaming replies", () => {
       ]),
     ]).toEqual([
       ["fixture-1", "m2", "m3"],
-      ["fixture-1", "reply:tidewater", "m2", "m3"],
       ["fixture-1", "reply:tidewater", "m2", "m3", "m5", "m6"],
       ["fixture-1", "reply:tidewater", "m2", "m5"],
       ["fixture-1", "m2", "m6", "reply:tidewater"],
@@ -1031,22 +968,6 @@ describe("streaming replies", () => {
       message: changed,
     });
   });
-
-  it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {
-    const before = [ownMessage(1), reply(2, "a", "First.")];
-    const streaming = messageRows(before, viewer, streamingAt, [draft(3, "b", "Sec")]);
-    const landed = messageRows([...before, reply(3, "b", "Second.")], viewer);
-    expect(shape(streaming)).toEqual(shape(landed));
-    expect(streaming[2]).toMatchObject({ type: "draft", authorLabel: "Tech lead" });
-    expect(avalonRowSeq(streaming[2]!)).toBe(0);
-    // The first reply of a turn carries the author line while streaming and after.
-    expect(shape(messageRows([ownMessage(1)], viewer, streamingAt, [draft(2, "a", "Fi")]))).toEqual(
-      [
-        ["fixture-1", false],
-        ["reply:a", true],
-      ],
-    );
-  });
 });
 
 describe("progress updates", () => {
@@ -1069,7 +990,7 @@ describe("progress updates", () => {
   const first = update(2, "Reading the bank feed and November's invoices first.");
   const second = update(4, "Found 3 mismatches; checking which are timing.");
   const keys = (messages: ReadonlyArray<AvalonMessage>, clearUpdates: boolean) =>
-    messageRows(messages, viewer, undefined, [], clearUpdates).map((row) => row.key);
+    messageRows(messages, viewer, undefined, clearUpdates).map((row) => row.key);
 
   // Viewers get the keys stripped (`messageForViewer`), so both shapes must draw alike.
   it.each([

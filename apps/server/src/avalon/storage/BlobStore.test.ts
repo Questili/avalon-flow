@@ -4,11 +4,16 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonOrgId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as SqlClient from "effect/sql/SqlClient";
 import { vi } from "vite-plus/test";
 
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { collectBlobGarbage, recordBlobRef, withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 
 const withTempStore = <A, E>(
@@ -322,5 +327,253 @@ describe("BlobStore", () => {
         }
       }),
     ),
+  );
+});
+
+describe("BlobRefs", () => {
+  const orgId = AvalonOrgId.make("org-blob-refs");
+  const withRefsEnv = <A, E>(
+    fn: (
+      blobs: BlobStore.BlobStore["Service"],
+      sql: SqlClient.SqlClient,
+    ) => Effect.Effect<A, E, BlobStore.BlobStore | SqlClient.SqlClient>,
+  ) =>
+    withTempStore((_rootDir, blobs) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at)
+          VALUES (${orgId}, 'Invented Studio', '2026-01-01T00:00:00.000Z')`;
+        return yield* fn(blobs, sql);
+      }).pipe(
+        Effect.provideService(BlobStore.BlobStore, blobs),
+        Effect.provide(makeMigratedSqliteLayer()),
+      ),
+    );
+
+  it.effect("a file's blob stays while the file holds it and goes once nothing does", () =>
+    withRefsEnv((blobs, sql) =>
+      Effect.gen(function* () {
+        const brief = yield* blobs.put(new TextEncoder().encode("Harbor brief"));
+        const other = yield* blobs.put(new TextEncoder().encode("name,pay\nravi,100"));
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, sha256, bytes, created_at, changed_at, changed_by_kind)
+          VALUES (${orgId}, 'root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, 1, 1, 'system'),
+            (${orgId}, 'file-brief', 2, 'file', 'root', 'brief.txt', 'brief.txt', 'brief.txt',
+              'brief.txt', ${brief.sha256}, ${brief.bytes}, 1, 1, 'system'),
+            (${orgId}, 'file-other', 3, 'file', 'root', 'pay.csv', 'pay.csv', 'pay.csv',
+              'pay.csv', ${other.sha256}, ${other.bytes}, 1, 1, 'system')`;
+        yield* recordBlobRef({
+          orgId,
+          kind: "file",
+          key: "file-brief",
+          sha256: brief.sha256,
+          bytes: brief.bytes,
+          scopeId: null,
+        });
+        yield* recordBlobRef({
+          orgId,
+          kind: "file",
+          key: "file-other",
+          sha256: other.sha256,
+          bytes: other.bytes,
+          scopeId: null,
+        });
+
+        yield* collectBlobGarbage({ minAgeMs: 0 });
+        assert.isTrue(yield* blobs.has(brief.sha256));
+        assert.isTrue(yield* blobs.has(other.sha256));
+
+        yield* sql`UPDATE avalon_files SET sha256 = NULL WHERE org_id = ${orgId}
+          AND file_id = 'file-brief'`;
+        yield* collectBlobGarbage({ minAgeMs: 0 });
+        assert.isFalse(yield* blobs.has(brief.sha256));
+        assert.isTrue(yield* blobs.has(other.sha256));
+      }),
+    ),
+  );
+
+  it.effect(
+    "interrupting collectBlobGarbage holds the unlink gate until the async unlink loop settles",
+    () =>
+      withRefsEnv((blobs, sql) =>
+        Effect.gen(function* () {
+          const first = yield* blobs.put(new TextEncoder().encode("interrupt-gc-blob-one"));
+          const second = yield* blobs.put(new TextEncoder().encode("interrupt-gc-blob-two"));
+          const firstPath = yield* blobs.pathFor(first.sha256);
+          const secondPath = yield* blobs.pathFor(second.sha256);
+          yield* Effect.promise(() =>
+            Promise.all([
+              NodeFS.promises.utimes(firstPath, 0, 0),
+              NodeFS.promises.utimes(secondPath, 0, 0),
+            ]),
+          );
+
+          const realLstat = NodeFS.promises.lstat.bind(NodeFS.promises);
+          const targetPaths = new Set([firstPath, secondPath]);
+          const lstatCounts = new Map<string, number>();
+          const enteredUnlinkLstat = yield* Deferred.make<void>();
+          let releaseLstat!: () => void;
+          const holdLstat = new Promise<void>((resolve) => {
+            releaseLstat = resolve;
+          });
+
+          const spy = vi.spyOn(NodeFS.promises, "lstat").mockImplementation(((
+            target: NodeFS.PathLike,
+            options?: Parameters<typeof NodeFS.promises.lstat>[1],
+          ) => {
+            const filePath = String(target);
+            if (targetPaths.has(filePath)) {
+              const seen = (lstatCounts.get(filePath) ?? 0) + 1;
+              lstatCounts.set(filePath, seen);
+              // Call 1 per blob is Phase 1 scan; call 2 is inside unlinkBatch while holding the gate.
+              if (seen === 2) {
+                Deferred.doneUnsafe(enteredUnlinkLstat, Exit.void);
+                return holdLstat.then(() => realLstat(target, options as never));
+              }
+            }
+            return realLstat(target, options as never);
+          }) as typeof NodeFS.promises.lstat);
+
+          return yield* Effect.gen(function* () {
+            const gcFiber = yield* collectBlobGarbage({ minAgeMs: 0 }).pipe(
+              Effect.provideService(BlobStore.BlobStore, blobs),
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.forkChild,
+            );
+
+            yield* Deferred.await(enteredUnlinkLstat);
+
+            const interruptFiber = yield* Fiber.interrupt(gcFiber).pipe(Effect.forkChild);
+            let guardEntered = false;
+            const commitFiber = yield* withBlobRefGuard(
+              Effect.gen(function* () {
+                guardEntered = true;
+                yield* recordBlobRef({
+                  orgId,
+                  kind: "attachment",
+                  key: "k-first",
+                  sha256: first.sha256,
+                  bytes: first.bytes,
+                  scopeId: null,
+                });
+                yield* recordBlobRef({
+                  orgId,
+                  kind: "attachment",
+                  key: "k-second",
+                  sha256: second.sha256,
+                  bytes: second.bytes,
+                  scopeId: null,
+                });
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            ).pipe(Effect.forkChild);
+
+            for (let i = 0; i < 5; i += 1) yield* Effect.yieldNow;
+            assert.isFalse(guardEntered);
+
+            releaseLstat();
+            yield* Fiber.join(interruptFiber);
+            yield* Fiber.join(commitFiber);
+
+            assert.isTrue(guardEntered);
+            assert.isTrue(yield* blobs.has(first.sha256));
+            assert.isTrue(yield* blobs.has(second.sha256));
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                releaseLstat();
+                spy.mockRestore();
+              }),
+            ),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "atomic activeGuards check and unlink-gate acquisition never admits a writer across a yield window",
+    () =>
+      withRefsEnv((blobs, sql) =>
+        Effect.gen(function* () {
+          for (const [round, minAgeMs] of [0, 60_000, 0, 60_000, 0, 60_000].entries()) {
+            const placed = yield* blobs.put(new TextEncoder().encode(`yield-race-blob-${round}`));
+            const blobPath = yield* blobs.pathFor(placed.sha256);
+            yield* Effect.promise(() => NodeFS.promises.utimes(blobPath, 0, 0));
+
+            const committed: Array<string> = [];
+            const gcFiber = yield* collectBlobGarbage({ minAgeMs }).pipe(
+              Effect.provideService(BlobStore.BlobStore, blobs),
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.forkChild,
+            );
+            const writers = yield* Effect.forEach([0, 1, 2, 3, 4], (yields) =>
+              Effect.gen(function* () {
+                for (let i = 0; i < yields; i += 1) yield* Effect.yieldNow;
+                yield* withBlobRefGuard(
+                  Effect.gen(function* () {
+                    const exists = yield* blobs.has(placed.sha256);
+                    if (!exists) return;
+                    yield* Effect.yieldNow;
+                    yield* recordBlobRef({
+                      orgId,
+                      kind: "attachment",
+                      key: `yield-race-${round}-${yields}`,
+                      sha256: placed.sha256,
+                      bytes: placed.bytes,
+                      scopeId: null,
+                    });
+                    committed.push(placed.sha256);
+                  }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+                );
+              }).pipe(Effect.forkChild),
+            );
+
+            yield* Fiber.join(gcFiber);
+            for (const writer of writers) yield* Fiber.join(writer);
+
+            if (committed.length > 0) {
+              assert.isTrue(
+                yield* blobs.has(placed.sha256),
+                `round ${round} (minAgeMs=${minAgeMs}): committed ref lost its blob`,
+              );
+            }
+          }
+        }),
+      ),
+  );
+
+  it.effect(
+    "interrupting explicit collectBlobGarbage while waiting for an active guard exits immediately",
+    () =>
+      withRefsEnv((blobs, sql) =>
+        Effect.gen(function* () {
+          const placed = yield* blobs.put(new TextEncoder().encode("interrupt-while-waiting"));
+          const blobPath = yield* blobs.pathFor(placed.sha256);
+          yield* Effect.promise(() => NodeFS.promises.utimes(blobPath, 0, 0));
+
+          const guardEntered = Deferred.makeUnsafe<void>();
+          const releaseGuard = Deferred.makeUnsafe<void>();
+          const guardFiber = yield* withBlobRefGuard(
+            Effect.gen(function* () {
+              Deferred.doneUnsafe(guardEntered, Exit.void);
+              yield* Deferred.await(releaseGuard);
+            }),
+          ).pipe(Effect.forkChild);
+
+          yield* Deferred.await(guardEntered);
+
+          const gcFiber = yield* collectBlobGarbage({ minAgeMs: 0 }).pipe(
+            Effect.provideService(BlobStore.BlobStore, blobs),
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.forkChild,
+          );
+
+          for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+
+          yield* Fiber.interrupt(gcFiber);
+
+          Deferred.doneUnsafe(releaseGuard, Exit.void);
+          yield* Fiber.join(guardFiber);
+        }),
+      ),
   );
 });

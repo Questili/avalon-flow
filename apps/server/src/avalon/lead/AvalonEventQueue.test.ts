@@ -1998,35 +1998,6 @@ describe("AvalonEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("transient read retry cap enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(yield* event("transient-read"));
-      yield* TestClock.adjust("20 seconds");
-      for (const attempt of [1, 2]) {
-        const receipt = input(`read-${attempt}`);
-        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
-        const result = yield* queue.release({
-          ...receipt,
-          attemptLimit: "read",
-          countAttempt: true,
-        });
-        assert.deepStrictEqual(
-          result.failedEventIds,
-          attempt === 2 ? [AvalonEventId.make("transient-read")] : [],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
-            FROM avalon_events WHERE event_id = 'transient-read'`,
-          [{ marker: 1 }],
-        );
-        yield* TestClock.adjust("5 minutes");
-      }
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
   it.effect.each([true, false])("retry caps enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed();
@@ -2373,11 +2344,12 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
       yield* sql`SELECT wakeup_id FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${messageId}`,
       [{ wakeup_id: null }],
     );
-    const why = yield* diagnostics.turns({ orgId, chatId, messageId });
+    const why = yield* diagnostics.turns({ orgId, chatId });
     assert.deepStrictEqual(
       why.entries.map(({ kind, code, wakeupId }) => [kind, code, wakeupId]),
       [
         ["turn", "usage_limit", wakeupId],
+        ["message", "no_turn", null],
         ["event", "usage_limit", wakeupId],
       ],
     );
@@ -2389,15 +2361,6 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
         messageId,
       },
     );
-    const noTurn = yield* diagnostics.turns({
-      orgId,
-      chatId,
-      messageId: AvalonMessageId.make("no-turn-message"),
-    });
-    assert.deepStrictEqual(
-      noTurn.entries.map(({ kind, code }) => [kind, code]),
-      [["message", "no_turn"]],
-    );
     const blockedId = AvalonMessageId.make("no-turn-message");
     const companyMessages = function* () {
       return (yield* diagnostics.turns({ orgId })).entries
@@ -2408,35 +2371,20 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
     yield* sql`UPDATE avalon_messages SET why_no_turn = 'reach_restricted'
       WHERE org_id = ${orgId} AND message_id = ${blockedId}`;
     assert.deepStrictEqual(yield* companyMessages(), [[blockedId, "reach_restricted"]]);
-    const codes = function* (noTurn?: true) {
-      const input = noTurn === undefined ? { orgId } : { orgId, noTurn };
-      return (yield* diagnostics.turns(input)).entries.map(({ kind, code }) => [kind, code]);
-    };
-    assert.deepInclude(yield* codes(), ["turn", "usage_limit"]);
-    assert.deepStrictEqual(yield* codes(true), [["message", "reach_restricted"]]);
-    assert.deepStrictEqual(
-      (yield* diagnostics.turns({ orgId, messageId: blockedId })).entries.map(
-        ({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code],
-      ),
-      [["message", chatId, blockedId, "reach_restricted"]],
+    assert.deepInclude(
+      (yield* diagnostics.turns({ orgId })).entries.map(({ kind, code }) => [kind, code]),
+      ["turn", "usage_limit"],
     );
+    assert.isEmpty((yield* diagnostics.turns({ orgId: AvalonOrgId.make("other") })).entries);
     assert.isEmpty(
-      (yield* diagnostics.turns({ orgId: AvalonOrgId.make("other"), messageId: blockedId }))
-        .entries,
-    );
-    assert.isEmpty(
-      (yield* diagnostics.turns({
-        orgId,
-        chatId: AvalonChatId.make("somewhere-else"),
-        messageId: blockedId,
-      })).entries,
+      (yield* diagnostics.turns({ orgId, chatId: AvalonChatId.make("somewhere-else") })).entries,
     );
     const refusal = "Invented internal refusal wording";
     yield* queue.enqueue(yield* event(blockedId, "chat.message"), { refusal });
-    const refused = yield* diagnostics.turns({ orgId, messageId: blockedId });
-    assert.deepStrictEqual(
-      refused.entries.map(({ kind, chatId, code }) => [kind, chatId, code]),
-      [["event", chatId, "reach_restricted"]],
+    const refused = yield* diagnostics.turns({ orgId, chatId });
+    assert.deepInclude(
+      refused.entries.map(({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code]),
+      ["event", chatId, blockedId, "reach_restricted"],
     );
     assert.notInclude(JSON.stringify(refused), refusal);
     const wrongOrg = yield* diagnostics.turns({ orgId: AvalonOrgId.make("other"), chatId });
@@ -2460,7 +2408,7 @@ it.effect("includes a quick completed turn that only succeeded on a provider ret
     yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
       VALUES ('one', 'example-thread', 'example-run', 1, 'root-one', 'codex', 'provider-thread', 'failed', '{}')`;
-    const filter = { orgId, chatId: AvalonChatId.make("chat-lead-a"), wakeupId };
+    const filter = { orgId, chatId: AvalonChatId.make("chat-lead-a") };
     assert.isEmpty((yield* diagnostics.turns(filter)).entries);
     yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)

@@ -52,24 +52,12 @@ export type AvalonAskAddressee =
 export type AvalonAskShowView =
   | { readonly kind: "text"; readonly text: string; readonly heading: boolean }
   | {
-      readonly kind: "figure";
-      readonly name: string;
-      readonly label: string;
-      readonly value: string;
-    }
-  | {
       readonly kind: "table";
       readonly rows: ReadonlyArray<{
         readonly label: string;
         readonly value: string;
         readonly was: string | null;
       }>;
-    }
-  | {
-      readonly kind: "file";
-      readonly attachmentId: string;
-      readonly name: string;
-      readonly mimeType: string;
     }
   /** A block this build doesn't know: its plain words. */
   | { readonly kind: "fallback"; readonly text: string };
@@ -84,7 +72,6 @@ export type AvalonAskInputView =
       readonly format: "text" | "amount" | "date" | "email" | "number";
     }
   | { readonly kind: "words"; readonly id: string; readonly label: string }
-  | { readonly kind: "attach"; readonly id: string; readonly label: string }
   | { readonly kind: "fallback"; readonly text: string };
 
 export interface AvalonAskButtonView {
@@ -158,17 +145,6 @@ const showView = (block: AvalonAskBlock): AvalonAskShowView => {
       kind: "table",
       rows: block.rows.map((row) => ({ label: row.label, value: row.value, was: row.was ?? null })),
     };
-  }
-  if ("attachmentId" in block) {
-    return {
-      kind: "file",
-      attachmentId: block.attachmentId,
-      name: block.name,
-      mimeType: block.mimeType,
-    };
-  }
-  if ("name" in block) {
-    return { kind: "figure", name: block.name, label: block.label, value: block.value };
   }
   return { kind: "fallback", text: block.fallback };
 };
@@ -515,7 +491,7 @@ export function avalonHomeAskBar(
   );
 }
 
-/** What the person typed or added, by input id: words for `value` and `words`, an id for `attach`. */
+/** What the person typed, by input id. */
 export type AvalonAskFilled = Readonly<Record<string, string>>;
 
 /** What a fill card's submit sends: typed values, else the host's suggestion for untouched ones. */
@@ -526,7 +502,6 @@ function avalonAskSubmit(
 ): AvalonAskSubmit {
   const values: Record<string, string> = {};
   let words: string | undefined;
-  let attachmentId: string | undefined;
   for (const input of ask) {
     if (input.kind === "fallback") continue;
     const typed = filled[input.id];
@@ -534,15 +509,13 @@ function avalonAskSubmit(
       const value = typed ?? input.suggestion;
       if (value !== null) values[input.id] = value;
     } else if (typed !== undefined && typed.trim() !== "") {
-      if (input.kind === "words") words = typed;
-      else attachmentId = typed;
+      words = typed;
     }
   }
   return {
     button: buttonId,
     ...(Object.keys(values).length === 0 ? {} : { values }),
     ...(words === undefined ? {} : { words }),
-    ...(attachmentId === undefined ? {} : { attachmentId }),
   };
 }
 

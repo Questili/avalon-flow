@@ -1839,28 +1839,3 @@ export const history = Effect.fn("AvalonDocs.history")(function* (
     ORDER BY pv.version DESC LIMIT ${page.limit}`;
   return rows;
 });
-
-/** Latest versions of many docs at once, for a list page. */
-export const latestOf = Effect.fn("AvalonDocs.latestOf")(function* (
-  orgId: AvalonOrgId,
-  recordIds: ReadonlyArray<string>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  if (recordIds.length === 0) return new Map<string, VersionRow>();
-  const rows = yield* sql<
-    VersionRow & { readonly recordId: string }
-  >`SELECT v.record_id AS "recordId",
-      v.version, v.title, v.body, v.kind, v.summary, v.operations_json AS "operationsJson",
-      v.base_version AS "baseVersion", v.restored_from AS "restoredFrom",
-      v.actor_kind AS "actorKind", v.actor_id AS "actorId", v.via, v.wakeup_id AS "wakeupId",
-      v.chat_id AS "chatId", v.answered_message_id AS "answeredMessageId",
-      v.answered_author_kind AS "answeredAuthorKind", v.answered_author_id AS "answeredAuthorId",
-      v.audience, v.body_kind AS "bodyKind", v.file_json AS "fileJson",
-      v.outside_source AS "outsideSource", v.created_at AS "createdAt", ${ownerCols(sql, "v")}
-    FROM avalon_doc_versions v
-    WHERE v.org_id = ${orgId} AND v.record_id IN ${sql.in(recordIds)}
-      AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
-        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-    ORDER BY v.record_id`;
-  return new Map(rows.map((row) => [row.recordId, row]));
-});

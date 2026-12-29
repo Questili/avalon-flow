@@ -1108,7 +1108,7 @@ const anchorDirectory = async (
 };
 
 /** Opens an existing directory by its path without following a symlink on its final name. */
-export const openAnchoredDirectory = (
+const openAnchoredDirectory = (
   directoryPath: string,
   options?: { readonly followFinal?: boolean },
 ): Promise<AnchoredDirectory | RefusedOpen> =>
@@ -1120,7 +1120,7 @@ export const openAnchoredDirectory = (
   );
 
 /** Opens the folder `name` inside `parent`, never following a link, relative to its descriptor. */
-export const openChildDirectory = (
+const openChildDirectory = (
   parent: AnchoredDirectory,
   name: string,
 ): Promise<AnchoredDirectory | RefusedOpen> =>
@@ -1129,7 +1129,7 @@ export const openChildDirectory = (
   );
 
 /** Whether an anchored directory's path still names the exact same non-symlink directory. */
-export const isAnchoredDirectoryStillThere = (anchor: AnchoredDirectory): Promise<boolean> =>
+const isAnchoredDirectoryStillThere = (anchor: AnchoredDirectory): Promise<boolean> =>
   NodeFS.promises.lstat(anchor.path, { bigint: true }).then(
     (info) =>
       info.isDirectory() &&
@@ -1225,7 +1225,7 @@ const openFromAnchoredDirectory = async (
 };
 
 /** `openFromAnchoredDirectory`, then every byte it holds, read through that same descriptor. */
-export const readFromAnchoredDirectory = async (
+const readFromAnchoredDirectory = async (
   anchor: AnchorOf,
   fileName: string,
   options?: ChildOptions,

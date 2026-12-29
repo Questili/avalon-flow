@@ -3,7 +3,6 @@ import {
   AVALON_CHECK_INS,
   AVALON_WEEKDAYS,
   avalonCheckInDraft,
-  avalonCheckInPipeline,
   avalonCheckInName,
   avalonCoveredLine,
   avalonCheckInTimeHelp,
@@ -16,11 +15,10 @@ import type { AvalonCheckIn, AvalonCheckInsResult } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
 import {
   Select,
   SelectItem,
@@ -28,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -94,29 +91,17 @@ export function AvalonCheckInEditor(
         if (removed) props.onRemoved?.();
         return removed;
       }}
-      onPipeline={async (scheduleId, on) =>
-        settled(
-          await act({
-            environmentId,
-            input: { orgId, scheduleId, action: on ? "numbers_on" : "numbers_off" },
-          }),
-        )
-      }
       onClose={props.onClose}
     />
   );
 }
 
-/**
- * Add a check-in, or change one's name, words, time and days; its agent stays. Everything in it,
- * the weekly brief's pipeline switch too, saves on Save.
- */
-export function CheckInDialog(props: {
+/** Add a check-in, or change one's name, words, time and days; its agent stays. */
+function CheckInDialog(props: {
   readonly checkIn: AvalonCheckIn | null;
   readonly result: AvalonCheckInsResult;
   readonly onSave: (draft: AvalonCheckInDraft) => Promise<boolean>;
   readonly onRemove: (scheduleId: AvalonCheckIn["scheduleId"]) => Promise<boolean>;
-  readonly onPipeline: (scheduleId: AvalonCheckIn["scheduleId"], on: boolean) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
   const { checkIn, result } = props;
@@ -126,9 +111,6 @@ export function CheckInDialog(props: {
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [failed, setFailed] = useState(false);
-  const shownPipeline = avalonCheckInPipeline(checkIn);
-  const [pipeline, setPipeline] = useState(shownPipeline);
-  const pipelineId = useId();
   const edit = (patch: Partial<AvalonCheckInDraft>) => setDraft({ ...draft, ...patch });
   const agentName = (agentId: string | null) =>
     result.agents.find((agent) => agent.agentId === agentId)?.name ?? checkIn?.agentName ?? "";
@@ -140,12 +122,7 @@ export function CheckInDialog(props: {
     if (ok) props.onClose();
     else setFailed(true);
   };
-  const submit = () =>
-    finish(async () => {
-      if (!(await props.onSave(draft))) return false;
-      if (checkIn === null || pipeline === null || pipeline === shownPipeline) return true;
-      return props.onPipeline(checkIn.scheduleId, pipeline);
-    });
+  const submit = () => finish(() => props.onSave(draft));
   return (
     <>
       <AvalonSettingsFormDialog
@@ -172,7 +149,7 @@ export function CheckInDialog(props: {
             </Button>
           )
         }
-        typed={avalonFormTyped(opened, draft) || pipeline !== shownPipeline}
+        typed={avalonFormTyped(opened, draft)}
         onSubmit={() => void submit()}
         onClose={props.onClose}
       >
@@ -254,20 +231,6 @@ export function CheckInDialog(props: {
             )}
           </AvalonSettingsField>
         </div>
-        {pipeline === null ? null : (
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor={pipelineId}>{AVALON_CHECK_INS.pipeline}</Label>
-              <p className="text-xs text-muted-foreground">{AVALON_CHECK_INS.pipelineDetail}</p>
-            </div>
-            <Switch
-              id={pipelineId}
-              checked={pipeline}
-              disabled={busy}
-              onCheckedChange={setPipeline}
-            />
-          </div>
-        )}
         <AvalonSettingsField label={AVALON_CHECK_INS.what} help={AVALON_CHECK_INS.whatHelp}>
           {(ids) => (
             <Textarea

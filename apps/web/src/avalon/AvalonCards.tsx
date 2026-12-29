@@ -3,7 +3,6 @@ import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/aval
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
-import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { msg, useGT, useMessages } from "gt-react";
@@ -15,19 +14,13 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
   AVALON_OPEN_RECORD,
-  AVALON_CARD_RECEIPT_COPY,
   AVALON_MISSING_CARD_TEXT,
-  AVALON_OWNER_CHECK_COPY,
   avalonBillBatchReceipt,
   avalonCardView,
   avalonDeferralReceipt,
   avalonMailRuleReceipt,
-  avalonMemoryChangesReceipt,
-  avalonOwnerCheckReceipt,
   avalonTaskCardWithoutThread,
   type AvalonDigestCardView,
-  type AvalonOwnerCheckCardView,
-  type AvalonOwnerCheckItemView,
   type AvalonTaskCardView,
   type AvalonTaskTone,
   AVALON_CARD_COPY,
@@ -45,7 +38,6 @@ import {
   avalonSendEditDirty,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
-  avalonChoiceUndoOffer,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
   avalonChoiceClosedLine,
@@ -93,7 +85,6 @@ import {
   avalonAskWordsOnTap,
   avalonAskWidgetView,
   type AvalonAskButtonView,
-  type AvalonAskFilled,
   type AvalonAskView,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
@@ -110,11 +101,6 @@ import {
   type AvalonDeferralCardView,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { avalonQuestionBar } from "@t3tools/client-runtime/avalon/avalonCardBar";
-import {
-  avalonMemoryUndoFailureText,
-  type AvalonMemoryChangeItemView,
-  type AvalonMemoryChangesCardView,
-} from "@t3tools/client-runtime/avalon/avalonMemoryChangesPresentation";
 import {
   AVALON_DOC_FILE_COPY,
   avalonDocCardDraft,
@@ -371,8 +357,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
       );
     case "digest":
       return <AvalonDigestCard digest={view.digest} />;
-    case "memory_changes":
-      return <AvalonMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
     case "doc":
       return (
         <AvalonDocCard
@@ -410,10 +394,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
           viewerPersonId={props.viewerPersonId}
           readOnly={props.readOnly === true}
         />
-      );
-    case "owner_check":
-      return (
-        <AvalonOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />
       );
     case "missing":
       return (
@@ -1063,13 +1043,10 @@ function AvalonChoiceCard(props: {
   const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const { filled } = useAtomValue(avalonAskAnswerAtom(heldKey));
   const fill = (id: string, value: string) => fillAvalonAsk(appAtomRegistry, heldKey, id, value);
-  // Files stay with the row that shows their names, so none is sent unseen.
-  const [attached, setAttached] = useState<AvalonAskFilled>({});
   const wordsOnTap = blocks === null ? null : avalonAskWordsOnTap(blocks);
   const [wordsOpen, setWordsOpen] = useState(
     () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
   );
-  const [uploading, setUploading] = useState<ReadonlySet<string>>(new Set());
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
@@ -1130,7 +1107,7 @@ function AvalonChoiceCard(props: {
           avalonSendCheckPending(warnedView, ticked),
         );
   const busy = switching || pending !== null || editBusy !== null;
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
+  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -1212,20 +1189,15 @@ function AvalonChoiceCard(props: {
     }
     if (pending !== null) return;
     const revision = choice.revision;
-    const send = avalonAskSend(
-      appAtomRegistry,
-      heldKey,
-      { ...filled, ...attached },
-      {
-        newId: randomUUID,
-        post: async (input) => {
-          const result = await post({ environmentId, input });
-          return AsyncResult.isFailure(result)
-            ? { ok: false, cause: squashAtomCommandFailure(result) }
-            : { ok: true };
-        },
+    const send = avalonAskSend(appAtomRegistry, heldKey, filled, {
+      newId: randomUUID,
+      post: async (input) => {
+        const result = await post({ environmentId, input });
+        return AsyncResult.isFailure(result)
+          ? { ok: false, cause: squashAtomCommandFailure(result) }
+          : { ok: true };
       },
-    );
+    });
     const { widgetId } = choice;
     const outcome = await send({ widgetId, revision, view, button }, button.id, () => {
       setPending(button.id);
@@ -1280,12 +1252,6 @@ function AvalonChoiceCard(props: {
     if (id === wordsOnTap?.button.id) return setWordsOpen(!wordsOpen);
     void tapAsk(blocks, button);
   };
-  const undoOffer = avalonChoiceUndoOffer(
-    choice,
-    { ownerLevel: props.ownerLevel, canAct },
-    { pending, status },
-  );
-
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1298,19 +1264,7 @@ function AvalonChoiceCard(props: {
       >
         {AVALON_CHOICE_DISMISS_COPY.undo}
       </Button>
-    ) : undoOffer === null ? null : (
-      <Button
-        variant="ghost-muted"
-        size="xs"
-        aria-label={undoOffer.label}
-        title={undoOffer.line}
-        aria-busy={undoOffer.busy}
-        disabled={undoOffer.disabled}
-        onClick={() => void undo()}
-      >
-        {undoOffer.label}
-      </Button>
-    );
+    ) : null;
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1340,9 +1294,7 @@ function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={
-          phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />
-        }
+        notice={phase === "open" ? null : <CardNotice notice={status?.notice} />}
       >
         <CardFrame
           borderless
@@ -1367,7 +1319,7 @@ function AvalonChoiceCard(props: {
             )}
             <p className="font-medium text-foreground">{question}</p>
             {blocks !== null ? (
-              <AvalonAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
+              <AvalonAskShows show={blocks.show} fold={cardFold} />
             ) : choice.send !== null ? (
               <AvalonSendDetail
                 send={choice.send}
@@ -1458,28 +1410,11 @@ function AvalonChoiceCard(props: {
                     ask={blocks === null || wordsOnTap !== null ? [] : blocks.ask}
                     filled={filled}
                     disabled={pending !== null || blocks?.mayTap !== true}
-                    environmentId={environmentId}
                     onFill={fill}
                     onEnter={() => {
                       const [first] = bar.buttons;
                       if (first !== undefined) pressBar(first.id);
                     }}
-                    onAttach={(id, attachmentId) =>
-                      setAttached((current) => {
-                        const next = { ...current };
-                        if (attachmentId === undefined) delete next[id];
-                        else next[id] = attachmentId;
-                        return next;
-                      })
-                    }
-                    onUploading={(id, busy) =>
-                      setUploading((current) => {
-                        const next = new Set(current);
-                        if (busy) next.add(id);
-                        else next.delete(id);
-                        return next;
-                      })
-                    }
                   />
                   <AvalonCardBar
                     bar={bar}
@@ -1490,7 +1425,7 @@ function AvalonChoiceCard(props: {
                           ? null
                           : pending
                     }
-                    disabled={busy || uploading.size > 0}
+                    disabled={busy}
                     askedBy={choice.askedBy}
                     open={wordsOpen ? (wordsOnTap?.button.id ?? null) : null}
                     onPress={pressBar}
@@ -1543,9 +1478,7 @@ function AvalonChoiceCard(props: {
           {blocks?.status == null || openAsk ? null : (
             <p className="text-xs text-muted-foreground">{blocks.status}</p>
           )}
-          {undone === null && undoOffer === null ? null : (
-            <p className="text-xs text-muted-foreground">{undone ?? undoOffer?.line}</p>
-          )}
+          {undone === null ? null : <p className="text-xs text-muted-foreground">{undone}</p>}
         </CardFrame>
       </AvalonReviewStatusLine>
     </>
@@ -2311,233 +2244,5 @@ function AvalonCountdownLine(props: { readonly startsAt: number }) {
     <p className="text-xs font-medium text-muted-foreground">
       {avalonDeferralCountdown(props.startsAt, nowMs)}
     </p>
-  );
-}
-
-function AvalonMemoryChangesCard(props: {
-  readonly changes: AvalonMemoryChangesCardView;
-  readonly environmentId: EnvironmentId;
-}) {
-  const m = useMessages();
-  const { changes, environmentId } = props;
-  const canUndo = useAtomValue(avalonClient.memoryUndo.permissionAtom(environmentId));
-  const send = useAtomCommand(avalonClient.memoryUndo, { reportFailure: false });
-  const [pending, setPending] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ readonly itemId: string; readonly text: string } | null>(
-    null,
-  );
-
-  const undo = async (item: AvalonMemoryChangeItemView) => {
-    if (pending !== null) return;
-    setPending(item.itemId);
-    setFailed(null);
-    const result = await send({
-      environmentId,
-      input: { orgId: changes.orgId, widgetId: changes.widgetId, itemId: item.itemId },
-    });
-    setPending(null);
-    if (AsyncResult.isFailure(result))
-      setFailed({
-        itemId: item.itemId,
-        text: avalonMemoryUndoFailureText(squashAtomCommandFailure(result)),
-      });
-  };
-
-  const copy = AVALON_CARD_RECEIPT_COPY;
-  const undoTap = (item: AvalonMemoryChangeItemView) => {
-    const failure = failed?.itemId === item.itemId ? failed.text : null;
-    if (item.undo === "undone")
-      return <span className="text-xs font-medium text-muted-foreground">{m(copy.undone)}</span>;
-    if (item.undo === "stale")
-      return (
-        <span className="text-xs font-medium text-warning-foreground">{m(copy.changedSince)}</span>
-      );
-    return canUndo ? (
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-label={m(copy.undoItem(item.line))}
-        aria-busy={pending === item.itemId}
-        disabled={pending !== null}
-        onClick={() => void undo(item)}
-      >
-        {failure === null ? m(copy.undo) : m(AVALON_RETRY)}
-      </Button>
-    ) : null;
-  };
-  // One change keeps its Undo beside the line; several keep theirs inside, one tap away.
-  const [only] = changes.items;
-  const single = changes.items.length === 1 && changes.more === null ? only : undefined;
-  return (
-    <AvalonReceiptLine
-      {...avalonMemoryChangesReceipt(changes, m)}
-      accessibilityLabel={single?.accessibilityLabel}
-      action={single === undefined || single.undo === "undone" ? null : undoTap(single)}
-      notice={
-        failed === null ? null : (
-          <p role="alert" className="mt-1 text-xs font-medium text-destructive-foreground">
-            {failed.text}
-          </p>
-        )
-      }
-    >
-      {single === undefined ? (
-        <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-card/60 p-3 text-xs">
-          <ul className="flex flex-col gap-1">
-            {changes.items.map((item) => (
-              <li key={item.itemId} className="flex items-center gap-2">
-                <p
-                  aria-label={item.accessibilityLabel}
-                  className={cn(
-                    "min-w-0 flex-1",
-                    item.undo === "undone" ? "text-muted-foreground" : "text-foreground",
-                  )}
-                >
-                  {item.line}
-                </p>
-                {undoTap(item)}
-              </li>
-            ))}
-          </ul>
-          {changes.more === null ? null : <p className="text-muted-foreground">{changes.more}</p>}
-        </div>
-      ) : null}
-    </AvalonReceiptLine>
-  );
-}
-
-type OwnerCheckAction = "keep" | "update" | "drop";
-
-function AvalonOwnerCheckCard(props: {
-  readonly ownerCheck: AvalonOwnerCheckCardView;
-  readonly environmentId: EnvironmentId;
-}) {
-  const { ownerCheck, environmentId } = props;
-  const gt = useGT();
-  const m = useMessages();
-  const canWidgetAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
-  const post = useWidgetPost(environmentId);
-  const [pending, setPending] = useState<{
-    readonly itemId: string;
-    readonly actionId: OwnerCheckAction;
-  } | null>(null);
-  const [notice, setNotice] = useState<AvalonCardNotice | null>(null);
-
-  const act = async (item: AvalonOwnerCheckItemView, actionId: OwnerCheckAction) => {
-    if (pending !== null) return;
-    setPending({ itemId: item.itemId, actionId });
-    setNotice(null);
-    const result = await post({
-      widgetId: ownerCheck.widgetId,
-      revision: ownerCheck.revision,
-      actionId,
-      value: item.itemId,
-      clientActionId: randomUUID(),
-    });
-    setPending(null);
-    if (!result.ok) setNotice(avalonActionFailureNotice(result.cause));
-  };
-
-  const handledLabel = (handled: NonNullable<AvalonOwnerCheckItemView["handled"]>) => {
-    switch (handled) {
-      case "keep":
-        return gt({ context: "memory review status, item kept" })`Kept`;
-      case "update":
-        return gt({ context: "memory review status, item updated" })`Updated`;
-      case "drop":
-        return gt({ context: "memory review status, item dropped" })`Dropped`;
-    }
-  };
-
-  const title = m(AVALON_OWNER_CHECK_COPY.title);
-  const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
-
-  const receipt = avalonOwnerCheckReceipt(ownerCheck, m);
-  if (receipt !== null)
-    return (
-      <AvalonReceiptLine {...receipt} accessibilityLabel={receipt.status}>
-        <div className="rounded-xl border border-border/60 bg-card/60 p-3">
-          <ul className="flex flex-col divide-y divide-border/60">
-            {ownerCheck.items.map((item) => (
-              <li
-                key={item.itemId}
-                className="flex items-center justify-between gap-2 py-1.5 text-xs"
-              >
-                <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
-                {item.handled === null ? null : (
-                  <span className="shrink-0 font-medium text-muted-foreground">
-                    {handledLabel(item.handled)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </AvalonReceiptLine>
-    );
-
-  return (
-    <CardFrame eyebrow={eyebrow} label={title}>
-      <p className="font-medium text-foreground">{title}</p>
-      <ul className="flex flex-col divide-y divide-border/60">
-        {ownerCheck.items.map((item) => {
-          const itemPending = pending?.itemId === item.itemId ? pending.actionId : null;
-          return (
-            <li key={item.itemId} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p
-                    className={cn(
-                      "text-sm",
-                      item.handled !== null ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    {item.title}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{item.reason}</p>
-                </div>
-                {item.handled === null ? null : (
-                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                    {handledLabel(item.handled)}
-                  </span>
-                )}
-              </div>
-              {ownerCheck.canAct && canWidgetAct && item.handled === null ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "keep"}
-                    onClick={() => void act(item, "keep")}
-                  >
-                    {gt({ context: "verb, keeps a memory note" })`Keep`}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "update"}
-                    onClick={() => void act(item, "update")}
-                  >
-                    {gt({ context: "verb, updates a memory note" })`Update`}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "drop"}
-                    onClick={() => void act(item, "drop")}
-                  >
-                    {gt({ context: "verb, drops a memory note" })`Drop`}
-                  </Button>
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      <CardNotice notice={notice} />
-    </CardFrame>
   );
 }

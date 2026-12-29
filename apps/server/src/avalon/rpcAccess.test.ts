@@ -42,7 +42,6 @@ import { layerAvalonAuthTest, pairSession } from "./auth/ProofKeySessions.testki
 import { AvalonIdentity, AvalonIdentityConfig } from "./chat/AvalonIdentity.ts";
 import * as Repository from "./chat/AvalonChatRepository.ts";
 import type { Services } from "./AvalonServer.ts";
-import { AVALON_READ_RPCS } from "./readRpcs.ts";
 import { admits, forPerson, servedWsRpcGroup } from "./rpcHandlers.ts";
 import { countryFirstMessage } from "./work/companyProfile.ts";
 
@@ -109,7 +108,6 @@ const MEMBER = [
   // row and no one else's (`MailEndToEnd.test.ts` pins that the owner level can't reach it).
   "avalon.connections.mine",
   "avalon.connections.mineAdd",
-  "avalon.connections.mineCalendar",
   "avalon.connections.mineRemove",
   "avalon.connections.mineSetKey",
   "avalon.connections.mineSignInFinish",
@@ -161,8 +159,6 @@ const MEMBER = [
   "avalon.engine.quickAdd",
   "avalon.engine.resolveKey",
   "avalon.engine.search",
-  "avalon.engine.sight",
-  "avalon.engine.sightChange",
   "avalon.engine.spaces",
   "avalon.engine.statementTable",
   "avalon.engine.transfer.apply",
@@ -180,7 +176,6 @@ const MEMBER = [
   "avalon.engine.views.save",
   "avalon.files.activity",
   "avalon.files.bringBack",
-  "avalon.files.chips",
   "avalon.files.copy",
   "avalon.files.get",
   "avalon.files.list",
@@ -225,11 +220,7 @@ const MEMBER = [
   "avalon.people.revokeDevice",
   "avalon.people.setGithubLogin",
   "avalon.people.updateProfile",
-  // Set aside: the service makes a member's hold their own, seen and lifted by them alone.
-  "avalon.pulse.aside",
   "avalon.pulse.handle",
-  "avalon.pulse.read",
-  "avalon.pulse.subscribe",
   // Only their own topics: `AvalonPushTopics.settledOf` reads the caller's rows and no one else's.
   "avalon.push.desktopNotices",
   "avalon.push.reconcile",
@@ -244,8 +235,6 @@ const MEMBER = [
   "avalon.scheduled.pause",
   "avalon.scheduled.resume",
   "avalon.scheduled.runNow",
-  // Whoever runs a chat's scope moves it; the service refuses anyone else.
-  "avalon.scopes.transfer",
   "avalon.search",
   "avalon.tasksKeys.issue",
   "avalon.tasksKeys.list",
@@ -393,10 +382,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
-        assert.isFalse(
-          AVALON_READ_RPCS.has("avalon.connections.mineCalendar"),
-          "Calendar token rotation needs the existing writer transaction.",
-        );
         for (const method of [] as const) {
           assert.strictEqual(avalonRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthAvalonChatScope);
@@ -473,7 +458,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.files.emptyTrash",
           "avalon.files.setAudience",
           "avalon.files.label",
-          "avalon.files.check",
         ] as const;
         const docsHandover = ["avalon.docs.label"] as const;
         const docsOwnerOnly = [
@@ -513,7 +497,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         }
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("avalon.files."));
-        assert.lengthOf(filesMethods, 20);
+        assert.lengthOf(filesMethods, 18);
         for (const method of filesMethods) {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthAvalonChatScope);
           assert.strictEqual(

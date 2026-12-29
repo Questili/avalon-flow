@@ -10,7 +10,6 @@ import {
   avalonWaitingAway,
   avalonWaitingChatView,
   avalonWaitingCount,
-  avalonWaitingEdit,
   avalonWaitingListView,
   avalonWaitingMove,
   avalonWaitingQueue,
@@ -487,15 +486,7 @@ describe("the inline queue", () => {
     expect(avalonWaitingMove(state, "a", 0)).toBe(state);
   });
 
-  it("edits in place keeping its turn, and lists each row's place and moves", () => {
-    const edited = avalonWaitingEdit(state, "b", "  Friday works  ");
-    expect(edited.items.map((one) => one.body)).toEqual([
-      "Message a",
-      "Friday works",
-      "Message c",
-      "Message d",
-    ]);
-    expect(avalonWaitingEdit(state, "b", "   ")).toBe(state);
+  it("lists each row's place and moves", () => {
     expect(
       avalonWaitingQueue(avalonWaitingRows(state.items, "s1")).map((row) => [
         row.position,

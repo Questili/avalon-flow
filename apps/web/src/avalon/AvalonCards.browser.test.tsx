@@ -1807,7 +1807,6 @@ describe("withheld group card system notice", () => {
     setup();
     await using screen = await render(
       <AvalonSystemRow
-        title={null}
         body="Finance asked the owners a question. · Answered"
         onRetry={null}
         retryDisabled={false}
@@ -1891,82 +1890,6 @@ describe("a closed follow-up card", () => {
     await expect
       .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();
-  });
-});
-
-describe("owner_check memory review card", () => {
-  const ownerCheck = (
-    items: ReadonlyArray<{
-      readonly itemId: string;
-      readonly title: string;
-      readonly reason: "past_review" | "misleading" | "old_low_trust" | "no_evidence";
-      readonly handled?: "keep" | "update" | "drop";
-    }>,
-  ): AvalonWidget =>
-    ({
-      orgId: AvalonOrgId.make("org-1"),
-      chatId: "cos-rhea",
-      widgetId: "owner-check:1",
-      messageId: "m-oc-1",
-      widgetClass: "native",
-      type: "owner_check",
-      revision: 2,
-      state: {
-        items: items.map((item) => ({ ...item, path: `memory/${item.itemId}.md` })),
-      },
-      source: null,
-      feed: null,
-      awaiting: [],
-      pinnedAt: null,
-      closedAt: null,
-      updatedAt: "2026-11-19T10:00:00.000Z",
-    }) as never;
-
-  it("renders Memory to review items, handled statuses, and posts Keep/Update/Drop actions", async () => {
-    setup();
-    const widget = ownerCheck([
-      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
-      { itemId: "mem-3", title: "Warehouse contact", reason: "old_low_trust", handled: "keep" },
-      { itemId: "mem-4", title: "Invoice footer note", reason: "no_evidence", handled: "update" },
-      { itemId: "mem-5", title: "Retired vendor code", reason: "misleading", handled: "drop" },
-    ]);
-    await using screen = await render(view(widget));
-    await expect.element(screen.getByText("Memory to review")).toBeVisible();
-    await expect.element(screen.getByText("Preferred freight carrier")).toBeVisible();
-    await expect.element(screen.getByText("Past review date")).toBeVisible();
-    await expect.element(screen.getByText("Kept")).toBeVisible();
-    await expect.element(screen.getByText("Updated")).toBeVisible();
-    await expect.element(screen.getByText("Dropped")).toBeVisible();
-
-    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(1));
-    expect(state.acted[0]).toMatchObject({
-      widgetId: "owner-check:1",
-      revision: 2,
-      actionId: "keep",
-      value: "mem-1",
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(2));
-    expect(state.acted[1]).toMatchObject({ actionId: "update", value: "mem-1" });
-
-    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(3));
-    expect(state.acted[2]).toMatchObject({ actionId: "drop", value: "mem-1" });
-  });
-
-  it("hides action buttons for non-owners", async () => {
-    setup();
-    state.ownerLevel = false;
-    const widget = ownerCheck([
-      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
-    ]);
-    await using screen = await render(view(widget));
-    await expect.element(screen.getByText("Memory to review")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Keep" }).query()).toBeNull();
-    expect(screen.getByRole("button", { name: "Update" }).query()).toBeNull();
-    expect(screen.getByRole("button", { name: "Drop" }).query()).toBeNull();
   });
 });
 

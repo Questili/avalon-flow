@@ -359,9 +359,6 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
       call((c, people) => c.mineSignInStart(people, input)),
     "avalon.connections.mineSignInFinish": (input) =>
       call((c, people) => c.mineSignInFinish(people, input)),
-    // OAuth rotation keeps its writer lock. The calendar visibility queries use reader transactions.
-    "avalon.connections.mineCalendar": (input) =>
-      call((c, people) => c.mineCalendar(people, input)),
     "avalon.connections.mineRemove": (input) =>
       call((c, people, chat) => c.mineRemove(people, input, closing(input.orgId, chat))),
     "avalon.connections.mineAdd": (input) => call((c, people) => c.mineAdd(people, input)),

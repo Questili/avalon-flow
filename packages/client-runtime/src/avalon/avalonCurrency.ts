@@ -1,8 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a rate's day for React render, outside an Effect runtime.
 import { AVALON_CURRENCY_CODES, avalonWhenFormat } from "@t3tools/contracts";
-import type { AvalonCurrencyRate, AvalonMoney } from "@t3tools/contracts";
-
-import { avalonMinorDigits } from "./avalonLists.ts";
+import type { AvalonCurrencyRate } from "@t3tools/contracts";
 
 /** The rates the owner set and the currency estimates are in. Absent until the profile loads. */
 export interface AvalonRates {
@@ -10,49 +8,6 @@ export interface AvalonRates {
   readonly rates: ReadonlyArray<AvalonCurrencyRate>;
   /** The host's newest reference rates: only `avalonRowEstimate` reads them, never a total. */
   readonly reference?: ReadonlyArray<AvalonCurrencyRate>;
-}
-
-const RATE = /^(\d{1,7})(?:\.(\d{1,6}))?$/;
-const MICROS = 1_000_000n;
-
-/** A rate as millionths of a home unit per foreign unit; null unless it is a rate above zero. */
-export function avalonRateMicros(text: string): bigint | null {
-  const found = RATE.exec(text.trim().replace(/,/g, ""));
-  if (found === null) return null;
-  const micros = BigInt(found[1]!) * MICROS + BigInt((found[2] ?? "").padEnd(6, "0"));
-  return micros > 0n ? micros : null;
-}
-
-/** Exact parts of a home minor unit: a six-place rate on a 3-decimal currency stays whole. */
-const EXACT = 1_000_000_000n;
-
-/** `money` at `rate` in `EXACT` parts of a home minor unit, unrounded. */
-function exactAt(money: AvalonMoney, rate: string, home: string): bigint | null {
-  const micros = avalonRateMicros(rate);
-  if (micros === null) return null;
-  const shift = avalonMinorDigits(home) - avalonMinorDigits(money.currency) + 3;
-  return BigInt(money.minor) * micros * 10n ** BigInt(shift);
-}
-
-/** Rounded once, half away from zero as the host does, to a minor unit or a `whole` major one. */
-function rounded(exact: bigint, home: string, whole: boolean): AvalonMoney | null {
-  const step = whole ? 10n ** BigInt(avalonMinorDigits(home)) : 1n;
-  const unit = EXACT * step;
-  const size = ((exact < 0n ? -exact : exact) * 2n + unit) / (unit * 2n);
-  const minor = Number(size * step);
-  if (!Number.isSafeInteger(minor)) return null;
-  return { minor: exact < 0n && minor !== 0 ? -minor : minor, currency: home };
-}
-
-/** `money` in the home currency at `rate`, rounded to the nearest minor unit, or `whole` one. */
-export function avalonConvert(
-  money: AvalonMoney,
-  rate: string,
-  home: string,
-  whole = false,
-): AvalonMoney | null {
-  const exact = exactAt(money, rate, home);
-  return exact === null ? null : rounded(exact, home, whole);
 }
 
 const dayFormat = avalonWhenFormat("dateYear", { zone: "UTC" });

@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import { billingHint, isCandidateBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
-  AGENDA_PAGE,
   SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   isPrimaryAccount,
@@ -18,7 +17,6 @@ import {
   MAYBE_DRAFT,
   UNSEEN_DRAFT,
   savesGuests,
-  type MailAgendaEvent,
   type MailArrival,
   type MailAuthResults,
   type MailCalendarEvent,
@@ -33,9 +31,6 @@ import { htmlToText } from "./MailText.ts";
 import { calendarTimes } from "./calendarTimes.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import {
-  agendaPages,
-  agendaTime,
-  agendaZone,
   answeredWith,
   attachmentBinaryLimit,
   attachmentBytes,
@@ -506,31 +501,6 @@ const eventOf = (event: unknown): MailCalendarEvent => {
     revision: text(field(event, "@odata.etag")) ?? null,
     notifiesGuests: field(event, "isOrganizer") === true,
   };
-};
-const agendaBoundary = (value: unknown, allDay: boolean) =>
-  agendaTime(
-    allDay ? text(field(value, "dateTime"))?.split("T")[0] : (instant(value) ?? undefined),
-    allDay,
-  );
-
-const agendaEvent = (event: unknown): ReadonlyArray<MailAgendaEvent> => {
-  const id = text(field(event, "id"));
-  const allDay = field(event, "isAllDay") === true;
-  const start = agendaBoundary(field(event, "start"), allDay);
-  if (!id || start === null || field(event, "isCancelled") === true) return [];
-  const recurrence = recurrenceOf(event);
-  return [
-    {
-      id,
-      title: text(field(event, "subject")) ?? null,
-      start,
-      end: agendaBoundary(field(event, "end"), allDay),
-      allDay,
-      zone: agendaZone(text(field(event, "originalStartTimeZone"))),
-      link: httpsLink(text(field(event, "webLink"))),
-      repeats: recurrence === "occurrence" || recurrence === "series",
-    },
-  ];
 };
 
 const EVENT_FIELDS =
@@ -1520,28 +1490,6 @@ const microsoft: MailVendor = {
   attachment: attachmentOf,
   message: singleMessage,
   thread: conversation,
-  agenda: (context, { from, to }) =>
-    agendaPages((next) =>
-      api(context, next ?? `${GRAPH}/calendarView`, {
-        prefer: UTC,
-        ...(next === null
-          ? {
-              params: {
-                startDateTime: from,
-                endDateTime: to,
-                $top: String(AGENDA_PAGE),
-                $select:
-                  "id,subject,start,end,isAllDay,type,webLink,isCancelled,originalStartTimeZone",
-              },
-            }
-          : {}),
-      }).pipe(
-        Effect.map((page) => ({
-          events: list(field(page, "value")).flatMap(agendaEvent),
-          next: nextPage(page),
-        })),
-      ),
-    ),
   events: (context, query) => {
     const pageUrl = query.pageToken === undefined ? undefined : calendarPageUrl(query.pageToken);
     if (query.pageToken !== undefined && pageUrl === undefined)

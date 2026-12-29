@@ -222,18 +222,6 @@ export class AvalonLevelGate extends Context.Service<
       input: VisualInput,
     ) => Effect.Effect<AvalonWidget | { readonly figure: string }, AvalonChatError>;
     /** `avalon_picture`'s image, gated like a post; `seen` is what it shows, checked like a visual's. */
-    readonly picture: (
-      agent: AgentIdentity,
-      input: Parameters<AvalonChatService["Service"]["picture"]>[1] & { readonly seen: string },
-    ) => Effect.Effect<
-      Effect.Success<ReturnType<AvalonChatService["Service"]["picture"]>>,
-      AvalonChatError
-    >;
-    /** Before `avalon_picture` makes anything: where it goes takes it, gated like a post. */
-    readonly pictureRoom: (
-      agent: AgentIdentity,
-      input: Parameters<AvalonChatService["Service"]["pictureRoom"]>[1] & { readonly seen: string },
-    ) => Effect.Effect<number, AvalonChatError>;
     readonly settleFigures: (
       ...args: Parameters<AvalonChatService["Service"]["settleFigures"]>
     ) => Effect.Effect<void, AvalonChatError>;
@@ -933,19 +921,6 @@ const make = Effect.gen(function* () {
     visual: Effect.fn("AvalonLevelGate.visual")(function* (agent, input) {
       yield* everyoneSees(agent, `${input.title}\n${input.html.replace(/<[^>]*>/g, " ")}`);
       return yield* gated("gated visual", agent, input.chatId, chat.visual(agent, input));
-    }),
-    picture: Effect.fn("AvalonLevelGate.picture")(function* (agent, { seen, ...input }) {
-      yield* everyoneSees(agent, seen);
-      return yield* gated("gated picture", agent, input.chatId, chat.picture(agent, input));
-    }),
-    pictureRoom: Effect.fn("AvalonLevelGate.pictureRoom")(function* (agent, { seen, ...input }) {
-      yield* everyoneSees(agent, seen);
-      return yield* gated(
-        "gated picture room",
-        agent,
-        input.chatId,
-        chat.pictureRoom(agent, input),
-      );
     }),
     react: Effect.fn("AvalonLevelGate.react")((agent, input) =>
       gated("gated reaction", agent, input.chatId, chat.react(agent, { ...input, on: true })),

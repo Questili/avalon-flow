@@ -756,7 +756,7 @@ it.effect(
   () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const { sql, chats, groups, hub, owner, orgId, tech, priya, startWakeup, activeMemberId } =
+      const { sql, chats, groups, owner, orgId, tech, priya, startWakeup, activeMemberId } =
         yield* seed;
 
       // Group had Priya once, then she left -> owner-only again.
@@ -799,38 +799,6 @@ it.effect(
       assert.isTrue(yield* aborted(turn));
       assert.strictEqual(yield* effectiveAudience(turn), "shared");
       assert.strictEqual(yield* destination(turn, group.chatId), "aborted");
-
-      // Even an in-flight draft from the aborted wakeup is dropped before reaching Priya's stream.
-      const received = yield* Queue.unbounded<AvalonChatStreamEvent>();
-      const fiber = yield* chats
-        .subscribe(priya, { chatId: group.chatId, afterSeq: 0, afterChangeSeq: 0 })
-        .pipe(
-          Stream.tap((ev) => Queue.offer(received, ev)),
-          Stream.takeUntil((ev) => ev._tag === "message" && ev.message.body === "Safe post"),
-          Stream.runDrain,
-          Effect.forkChild,
-        );
-      yield* Queue.take(received); // backlog
-      yield* hub.publish({
-        type: "draft.updated",
-        orgId,
-        chatId: group.chatId,
-        wakeupId: turn.wakeupId,
-        draft: {
-          draftId: "draft-aborted-1",
-          agentId: tech.agentId,
-          text: "Secret runway is 18 months",
-          offset: 0,
-        },
-      });
-      yield* chats.send(owner, {
-        chatId: group.chatId,
-        body: "Safe post",
-        clientMessageId: "safe-post",
-      });
-      yield* Fiber.join(fiber);
-      const events = yield* Queue.takeAll(received);
-      assert.isEmpty(events.filter((ev) => ev._tag === "draft"));
     }).pipe(Effect.provide(layer));
   },
 );

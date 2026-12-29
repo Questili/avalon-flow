@@ -234,7 +234,6 @@ import type { AvalonMessage } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 
 import {
-  AvalonDraftBubble,
   AvalonMessageBubble,
   AvalonPendingBubble,
   AvalonRelayBubble,
@@ -836,10 +835,7 @@ describe("an agent's reply is a bubble on the phone, short or with headings", ()
     ownerPersonId: "zoya",
     threadId: "thread-lead",
   };
-  const draw = async (
-    body: string,
-    { direct = true, held = false, streaming = false, author = agent as object },
-  ) => {
+  const draw = async (body: string, { direct = true, held = false, author = agent as object }) => {
     const message = {
       ...makeAvalonFixtureMessages(1)[0]!,
       author,
@@ -857,38 +853,22 @@ describe("an agent's reply is a bubble on the phone, short or with headings", ()
     const root = createRoot(container);
     await act(async () =>
       root.render(
-        streaming ? (
-          <AvalonDraftBubble
-            row={{
-              type: "draft",
-              key: "draft-look",
-              draft: { draftId: "draft-look", agentId: "lead", text: body } as never,
-              continues: false,
-              showAuthor: true,
-              authorLabel: "Tech lead",
-            }}
-            markdownStyle={{} as never}
-            onLinkPress={() => {}}
-            direct={direct}
-          />
-        ) : (
-          <AvalonMessageBubble
-            row={row}
-            markdownStyle={{} as never}
-            ownMarkdownStyle={{} as never}
-            updateMarkdownStyle={{} as never}
-            onLinkPress={() => {}}
-            widget={undefined}
-            environmentId={"env-1" as never}
-            viewerPersonId={"zoya" as never}
-            reactions={[]}
-            onReact={null}
-            onOpenActions={held ? () => {} : null}
-            direct={direct}
-            onPressPreview={() => {}}
-            onOpenReceipt={() => {}}
-          />
-        ),
+        <AvalonMessageBubble
+          row={row}
+          markdownStyle={{} as never}
+          ownMarkdownStyle={{} as never}
+          updateMarkdownStyle={{} as never}
+          onLinkPress={() => {}}
+          widget={undefined}
+          environmentId={"env-1" as never}
+          viewerPersonId={"zoya" as never}
+          reactions={[]}
+          onReact={null}
+          onOpenActions={held ? () => {} : null}
+          direct={direct}
+          onPressPreview={() => {}}
+          onOpenReceipt={() => {}}
+        />,
       ),
     );
     const fill = container.querySelector(".bg-grouped-card");
@@ -906,8 +886,6 @@ describe("an agent's reply is a bubble on the phone, short or with headings", ()
     ["a group", { direct: false }],
     ["a direct chat, with a touch and hold", { direct: true, held: true }],
     ["a group, with a touch and hold", { direct: false, held: true }],
-    ["a direct chat, still streaming", { direct: true, streaming: true }],
-    ["a group, still streaming", { direct: false, streaming: true }],
   ])("in %s", async (_where, how) => {
     const short = await draw("The proofs are ready.", how);
     expect(short.bubble).toContain("rounded-[20px]");

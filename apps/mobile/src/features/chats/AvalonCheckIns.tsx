@@ -12,7 +12,6 @@ import {
   avalonCheckInLine,
   avalonCheckInName,
   avalonCheckInsNameAgents,
-  avalonCheckInPipeline,
   avalonCoveredLine,
   avalonCheckInTime,
 } from "@t3tools/client-runtime/avalon/avalonCheckIns";
@@ -341,16 +340,6 @@ function CheckInForm(
           onChange={(days) => setDraft({ ...draft, days })}
         />
       </ListSection>
-      {fields.includes("pipeline") ? (
-        <ListSection footer={AVALON_CHECK_INS.pipelineDetail}>
-          <AvalonWorkToggleRow
-            label={AVALON_CHECK_INS.pipeline}
-            value={avalonCheckInPipeline(checkIn) === true}
-            disabled={saving}
-            onValueChange={(on) => tap(on ? "numbers_on" : "numbers_off")}
-          />
-        </ListSection>
-      ) : null}
     </FormShell>
   );
 }

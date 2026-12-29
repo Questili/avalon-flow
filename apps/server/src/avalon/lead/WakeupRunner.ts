@@ -67,7 +67,6 @@ import * as Floor from "../floor/AvalonFloor.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Routines from "../triggers/routines.ts";
-import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { ghApiLayer, AvalonGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
@@ -350,7 +349,6 @@ const make = Effect.gen(function* () {
   const refreshHub = Option.getOrUndefined(yield* Effect.serviceOption(AvalonRefreshHub));
   // A held mail rule run shows in Settings; a turn's own fiber may not carry the observer.
   const refresh = yield* AvalonRefreshObserver;
-  const ownerCheck = yield* Effect.serviceOption(OwnerCheck.OwnerCheck);
   const care = yield* Effect.serviceOption(AvalonHostCare);
   const refusals = yield* Effect.serviceOption(AvalonRefusedModels);
   const claimedEvents = Effect.fn("WakeupRunner.claimedEvents")(function* (
@@ -2812,32 +2810,6 @@ const make = Effect.gen(function* () {
             for (const group of admitted.held) {
               {
                 const deferred = new Set(group.events.map((item) => item.eventId));
-                // A brief can't wait for tomorrow's budget: Avalon sends its own line, saying so.
-                if (Option.isSome(routineContent))
-                  for (const event of events) {
-                    if (!deferred.has(event.eventId) || !RoutineContent.isRoutineContent(event))
-                      continue;
-                    const sent = yield* routineContent.value
-                      .post(
-                        agentId,
-                        event,
-                        `(Today's budget is used up, so Avalon Flow sent this instead of ${current.name}.)`,
-                      )
-                      .pipe(
-                        Effect.as(true),
-                        Effect.catch((error) =>
-                          Effect.logWarning("Avalon routine fallback failed", {
-                            orgId,
-                            eventId: event.eventId,
-                            cause: error.cause,
-                          }).pipe(Effect.as(false)),
-                        ),
-                      );
-                    if (sent) {
-                      deferred.delete(event.eventId);
-                      events = events.filter((item) => item.eventId !== event.eventId);
-                    }
-                  }
                 const waits = events.filter((event) => deferred.has(event.eventId));
                 yield* deferEvents({
                   orgId,
@@ -2954,64 +2926,7 @@ const make = Effect.gen(function* () {
                 ),
               );
             const preparedAt = yield* Clock.currentTimeMillis;
-            // The owner check is retired (K145) and posts no card: a fire that lands is dropped.
-            if (Option.isSome(ownerCheck)) {
-              events = events.filter(
-                (event) => event._tag !== "routine" || event.routine !== "owner_check",
-              );
-              if (events.length === 0) {
-                yield* queue.finish({ orgId, wakeupId, status: "completed" });
-                return;
-              }
-            }
-            // The lead writes briefs and summaries from the server's facts; the server attaches
-            // their card to its message, or posts its own line when the lead can't.
             const routineFacts = new Map<string, string>();
-            if (Option.isSome(routineContent)) {
-              const deliveries = yield* Effect.serviceOption(LeadDelivery.AvalonLeadDelivery);
-              for (const event of events) {
-                if (!RoutineContent.isRoutineContent(event)) continue;
-                const content = routineContent.value;
-                const prepared = yield* Effect.gen(function* () {
-                  const ready = yield* content.prepare(agentId, event);
-                  if (ready === null || Option.isNone(deliveries)) {
-                    yield* content.post(agentId, event);
-                    return null;
-                  }
-                  yield* deliveries.value.track({
-                    orgId,
-                    eventId: event.eventId,
-                    kind: "routine",
-                    agentId,
-                    chatId: ready.chatId,
-                    widget: { widgetId: ready.widgetId, type: "routine", state: ready.state },
-                    fallbackBody: `${ready.body}\n\n(${current.name} couldn't write this one, so Avalon Flow sent it.)`,
-                    deadlineAt: row.startedAt + LeadDelivery.DELIVERY_DEADLINE_MS.routine,
-                  });
-                  return ready;
-                }).pipe(
-                  // A failed brief retries on its own; the rest of the batch still runs.
-                  Effect.catch((error) =>
-                    Effect.logWarning("Avalon routine content failed", {
-                      orgId,
-                      eventId: event.eventId,
-                      cause: error.cause,
-                    }).pipe(
-                      Effect.andThen(
-                        queue.release({
-                          orgId,
-                          wakeupId,
-                          eventIds: [event.eventId],
-                          countAttempt: true,
-                        }),
-                      ),
-                      Effect.as(null),
-                    ),
-                  ),
-                );
-                if (prepared !== null) routineFacts.set(event.eventId, prepared.body);
-              }
-            }
             // The morning check-in carries the retired morning brief's sections as facts. Alone in
             // its turn and with nothing to tell, it is one line without a page.
             let quietMorning = false;
@@ -3084,11 +2999,7 @@ const make = Effect.gen(function* () {
                 } else if (facts !== "") routineFacts.set(event.eventId, facts);
               }
             if (Option.isSome(routineContent)) {
-              events = events.filter(
-                (event) =>
-                  !dropped.has(event.eventId) &&
-                  (!RoutineContent.isRoutineContent(event) || routineFacts.has(event.eventId)),
-              );
+              events = events.filter((event) => !dropped.has(event.eventId));
               if (events.length === 0) {
                 yield* queue.finish({ orgId, wakeupId, status: "completed" });
                 return;

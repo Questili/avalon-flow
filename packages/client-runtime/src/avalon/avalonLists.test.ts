@@ -2,7 +2,7 @@ import { formatAvalonMoney, AVALON_CURRENCY_CODES } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatAvalonChartValue } from "./avalonChart.ts";
-import { avalonMoneyText, avalonTotalsText } from "./avalonLists.ts";
+import { avalonMoneyText } from "./avalonLists.ts";
 
 describe("money", () => {
   it("shows every currency's amount as the server and documents do", () => {
@@ -27,12 +27,5 @@ describe("money", () => {
       "₹1,25,00,000.00",
     );
     expect(avalonMoneyText({ minor: 123_456_789, currency: "USD" })).toBe("$1,234,567.89");
-    expect(
-      avalonTotalsText([
-        { minor: 42_000_000, currency: "INR" },
-        { minor: 1_300, currency: "USD" },
-      ]),
-    ).toBe("₹4,20,000 and $13");
-    expect(avalonTotalsText([])).toBe("Nothing");
   });
 });

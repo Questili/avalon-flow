@@ -7,7 +7,6 @@ type ExpectedAvalonSubscriptionRpcTag =
   | "avalon.chats.subscribe"
   | "avalon.chat.subscribe"
   | "avalon.refreshes.subscribe"
-  | "avalon.pulse.subscribe"
   | "avalon.open.subscribe"
   | "avalon.files.subscribe"
   | "avalon.engine.live"

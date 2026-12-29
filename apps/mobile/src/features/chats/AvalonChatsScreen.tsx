@@ -32,7 +32,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { AvalonJoinedBanner } from "./components/AvalonJoinedBanner";
 import { AvalonJoinSetupSheet } from "./components/AvalonJoinSetupSheet";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
 import { useAppActive } from "../../lib/appState";
@@ -358,7 +357,6 @@ function AvalonJoinedName(props: {
   readonly orgId: AvalonOrgId;
   readonly personId: string;
 }) {
-  const navigation = useNavigation();
   // Only on the computer just joined: elsewhere this person may go by another name.
   const joined = useAtomValue(avalonJoinedNameAtom) === props.environmentId;
   const setJoined = useAtomSet(avalonJoinedNameAtom);
@@ -366,29 +364,20 @@ function AvalonJoinedName(props: {
   const { held } = useAvalonProfiles(joined ? props.environmentId : null, props.orgId);
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
   // An owner's own phone has no name to confirm: `AvalonOwnerName` asks when a teammate reads it.
-  if (!joined || mine === null || held?.ownerPersonId === props.personId) return null;
-  if (canEdit && mine.canEdit !== false) {
-    return (
-      <AvalonJoinSetupSheet
-        environmentId={props.environmentId}
-        orgId={props.orgId}
-        profile={mine}
-        onDone={() => setJoined(null)}
-      />
-    );
-  }
+  if (
+    !joined ||
+    mine === null ||
+    held?.ownerPersonId === props.personId ||
+    !canEdit ||
+    mine.canEdit === false
+  )
+    return null;
   return (
-    <AvalonJoinedBanner
-      name={mine.displayName}
-      onKeep={() => setJoined(null)}
-      onChange={() => {
-        setJoined(null);
-        navigation.navigate("AvalonProfileEdit", {
-          environmentId: props.environmentId,
-          orgId: props.orgId,
-          personId: mine.personId,
-        });
-      }}
+    <AvalonJoinSetupSheet
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      profile={mine}
+      onDone={() => setJoined(null)}
     />
   );
 }

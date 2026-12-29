@@ -3,36 +3,27 @@
 import "../chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPulseEvent,
-  avalonPulseApply,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
-import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
-import { readOnlyStream } from "../readRpcs.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import * as Pulse from "./people.ts";
 
-// Invented org, people and tasks only.
+// Invented org and people only.
 const orgId = AvalonOrgId.make("org");
 const ownerId = AvalonPersonId.make("owner");
 const coraId = AvalonPersonId.make("cora");
@@ -50,21 +41,16 @@ const identity = Layer.mock(AvalonIdentity)({
 const gate = Layer.mock(AvalonLevelGate)({
   ask: () => Effect.fail(new AvalonChatError({ reason: "unavailable", message: "No chat here." })),
 });
-const layerOn = <E, R>(database: Layer.Layer<SqlClient.SqlClient, E, R>) =>
-  Layer.mergeAll(identity, gate).pipe(
-    Layer.provideMerge(RefreshHub.layer),
-    Layer.provideMerge(AvalonEventQueue.layer),
-    Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(database),
-    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-pulse-people-" })),
-    Layer.provideMerge(NodeServices.layer),
-    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-  );
-const testLayer = layerOn(makeMigratedSqliteLayer());
-// A file database, so the reader pool runs as it does on a host: in memory there is one connection.
-const fileLayer = layerOn(makeMigratedSqliteLayer({ storage: "file" }));
+const testLayer = Layer.mergeAll(identity, gate).pipe(
+  Layer.provideMerge(RefreshHub.layer),
+  Layer.provideMerge(AvalonEventQueue.layer),
+  Layer.provideMerge(AvalonPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-pulse-people-" })),
+  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+);
 
-const lateTask = (title: string) => addTask(orgId, ownerId, { title, dueAt: NOW - 2 * 86_400_000 });
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* TestClock.setTime(NOW);
@@ -82,36 +68,7 @@ const seed = Effect.gen(function* () {
       VALUES (${person}, ${orgId}, ${person}, ${person}, '2026-01-01', ${access}, 1, 1)`;
   yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('session-cora', ${orgId}, ${coraId}, 0)`;
-  // The owner's own task is late: on a co-owner's Needs attention, not a member's.
-  yield* lateTask("Invented: send the venue the floor plan");
 });
-const page = {
-  orgId,
-  includeHandled: true,
-  limit: 8,
-  acceptSenses: ["entry_late", "entry_check"],
-} as const;
-const watch = (personId: AvalonPersonId, onReader = false) =>
-  Effect.gen(function* () {
-    const events = yield* Queue.unbounded<AvalonPulseEvent>();
-    const stream = Pulse.subscribe(as(personId), page);
-    yield* (onReader ? readOnlyStream(stream) : stream).pipe(
-      Stream.runForEach((event) => Queue.offer(events, event)),
-      Effect.forkScoped,
-    );
-    const first = yield* Queue.take(events);
-    if (first._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
-    let held = first.read;
-    /** The next change, folded onto the page held, beside a fresh read. */
-    const next = Effect.gen(function* () {
-      const change = yield* Queue.take(events);
-      if (change._tag !== "changed") return yield* Effect.die(new Error("No change."));
-      held = avalonPulseApply(held, change);
-      const fresh = yield* Pulse.read(as(personId), page);
-      return { folded: { ...held, asOf: fresh.asOf }, fresh };
-    });
-    return { first: first.read, next };
-  });
 
 it.effect(
   "a dated Later without a record survives a new read and does not overwrite anyone else's",
@@ -125,9 +82,17 @@ it.effect(
         'oauth', 'closed', 'active', 1, 1)`;
       yield* ArrivalStore.gap(orgId, "company", { from: NOW - 3_600_000, to: NOW }, "Mail gap");
       const read = (id: AvalonPersonId) =>
-        Pulse.read(as(id), { orgId, acceptSenses: ["mail_gap"] }).pipe(
-          Effect.map(({ facts }) => facts.find((fact) => fact.sense === "mail_gap")),
-        );
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis;
+          const result = yield* AvalonPulse.read({
+            orgId,
+            at,
+            viewer: { _tag: "owner" },
+            personId: id,
+            includeHandled: false,
+          });
+          return result.facts.find((fact) => fact.sense === "mail_gap");
+        });
       const factKey = (yield* read(ownerId))!.key;
       const later = (id: AvalonPersonId, offset: number) =>
         Pulse.handle(as(id), { orgId, factKey, action: "got_it", until: day(offset) });
@@ -164,137 +129,4 @@ it.effect(
         assert.isDefined(yield* read(by));
       }
     }).pipe(Effect.provide(testLayer)),
-);
-
-it.effect(
-  "an owner's second screen follows snooze and Undo without lifting a legacy company hold",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* seed;
-        const record = "tasks:1";
-        const screen = yield* watch(ownerId);
-        yield* Pulse.aside(as(ownerId), { orgId, record, action: "set", until: day(1) });
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        const held = yield* screen.next;
-        assert.deepStrictEqual<unknown>(held.folded, held.fresh);
-        assert.strictEqual(held.folded.outline?.open, 0);
-        assert.strictEqual(held.folded.setAside?.[0]?.liftable, true);
-        yield* AvalonPulse.aside({
-          orgId,
-          at: NOW,
-          viewer: { _tag: "owner" },
-          by: { _tag: "person", personId: ownerId },
-          recordKey: record,
-          action: "set",
-          until: null,
-          note: null,
-          holding: { _tag: "may", forPersonId: null, onWordOf: null },
-        });
-        const undo = Pulse.aside(as(ownerId), { orgId, record, action: "lift" });
-        yield* undo;
-        yield* undo;
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        const legacy = yield* screen.next;
-        assert.deepStrictEqual<unknown>(legacy.folded, legacy.fresh);
-        assert.strictEqual(legacy.folded.outline?.open, 0);
-        assert.lengthOf(legacy.folded.setAside!, 1);
-        assert.include(legacy.folded.setAside?.[0], { mine: false, until: null, liftable: false });
-        assert.strictEqual((yield* Pulse.read(as(coraId), page)).outline?.open, 0);
-        assert.isTrue(legacy.folded.setAside?.[0]?.canResumeTeam);
-        yield* Pulse.aside(as(coraId), { orgId, record, action: "resume_team" });
-        assert.strictEqual((yield* Pulse.read(as(ownerId), page)).setAside?.length ?? 0, 0);
-        assert.isAbove((yield* Pulse.read(as(coraId), page)).outline!.open, 0);
-      }),
-    ).pipe(Effect.provide(testLayer)),
-);
-
-it.effect("a co-owner made a member mid-stream has her Needs attention moved to a member's", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seed;
-      yield* AvalonPulse.tick(orgId, NOW);
-      yield* Pulse.aside(as(coraId), { orgId, record: "tasks:1", action: "set" });
-      const screen = yield* watch(coraId);
-      assert.lengthOf(screen.first.setAside!, 1);
-      assert.isAbove(screen.first.facts.length, 0, "the owner's task as a co-owner sees it");
-
-      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${coraId}`;
-      yield* (yield* RefreshHub.AvalonRefreshObserver).touch(orgId, "people");
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      const { folded, fresh } = yield* screen.next;
-      assert.deepStrictEqual<unknown>(folded, { ...fresh, setAside: [] });
-      assert.strictEqual(fresh.setAside, undefined);
-      assert.strictEqual(folded.facts.length, 0, "a member is shown none of the owner's tasks");
-    }),
-  ).pipe(Effect.provide(testLayer)),
-);
-
-it.effect("a screen the pulse moves shows its tick's facts, never an older tick's", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seed;
-      yield* AvalonPulse.tick(orgId, NOW - 60_000);
-      // Late since that tick: the screen opened after it shows it.
-      yield* lateTask("Invented: book the caterer");
-      const screen = yield* watch(ownerId);
-      assert.strictEqual(screen.first.facts.length, 2);
-
-      // Its page moves with no tick since: the older tick's facts would drop the second task.
-      yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${ownerId},
-        handled_at = ${NOW} WHERE org_id = ${orgId}`;
-      yield* (yield* RefreshHub.AvalonRefreshObserver).touch(orgId, "pulse");
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      const handled = yield* screen.next;
-      assert.deepStrictEqual<unknown>(handled.folded, handled.fresh);
-      assert.strictEqual(handled.folded.facts.length, 2);
-
-      yield* lateTask("Invented: print the menus");
-      yield* AvalonPulse.tick(orgId, NOW);
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      const ticked = yield* screen.next;
-      assert.deepStrictEqual<unknown>(ticked.folded, ticked.fresh);
-      assert.strictEqual(ticked.folded.facts.length, 3);
-    }),
-  ).pipe(Effect.provide(testLayer)),
-);
-
-it.effect(
-  "a tick over hundreds of late records finishes with four Needs attention streams open",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* seed;
-        yield* writeAs(
-          orgId,
-          ownerId,
-          Array.from({ length: 420 }, (_, index) => ({
-            do: "add" as const,
-            kind: "tasks",
-            with: { what: `Invented: bulk task ${index}`, owner: ownerId, due: day(-2) },
-          })),
-        );
-        const before = yield* AvalonPulse.tick(orgId, NOW - 60_000);
-        assert.isAtLeast(before.facts, 400);
-        // As the RPC boundary serves them: on the reader pool.
-        const screens = yield* Effect.forEach([ownerId, ownerId, coraId, coraId], (personId) =>
-          watch(personId, true),
-        );
-        const shown = screens[0]!.first.total;
-        assert.isAtLeast(shown, 400);
-        for (const screen of screens) assert.strictEqual(screen.first.total, shown);
-
-        yield* lateTask("Invented: book the caterer");
-        const ticked = yield* AvalonPulse.tick(orgId, NOW);
-        assert.strictEqual(ticked.facts, before.facts + 1);
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        for (const screen of screens) {
-          const { folded, fresh } = yield* screen.next;
-          assert.deepStrictEqual<unknown>(folded, fresh);
-          assert.strictEqual(folded.total, shown + 1);
-        }
-      }),
-    ).pipe(Effect.provide(fileLayer)),
 );

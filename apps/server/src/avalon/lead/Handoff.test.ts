@@ -23,7 +23,6 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -103,11 +102,9 @@ import { relayBurst } from "./relayBurst.ts";
 import * as Memory from "../memory/Memory.ts";
 import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts";
 import { askPerson } from "../questions/askPerson.ts";
-import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
-import { forwardEventId } from "./routeCard.ts";
-import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
+import { type RelayPlan } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
@@ -2873,116 +2870,9 @@ const techTurn = Effect.fn("HandoffTest.techTurn")(function* (
   yield* recordAudience(turn, yield* turnAudience(turn));
   return turn;
 });
-/** A text question the Chief of staff asked the owner in words, and what became of it. */
-const ownerQuestion = Effect.fn("HandoffTest.ownerQuestion")(function* (
-  ctx: Effect.Success<typeof setup>,
-) {
-  const questionId = yield* recordTextQuestion({
-    orgId: ctx.orgId,
-    agentId: chief,
-    chatId: ctx.chiefChat,
-    wakeupId: "chief-earlier",
-    question: "Which week suits the offsite?",
-    now: -1,
-  });
-  return ctx.sql<{ state: string }>`SELECT state FROM avalon_questions
-    WHERE org_id = ${ctx.orgId} AND question_id = ${questionId!}`.pipe(
-    Effect.map(([row]) => row?.state),
-  );
-});
-/** The owner's clock, so a day the result names is the same on any host. */
-const utcClock = (ctx: Effect.Success<typeof setup>) =>
-  ctx.sql`INSERT INTO avalon_trigger_settings VALUES (${ctx.orgId}, 'UTC',
-    '08:30', '18:30', '03:00', 0, 1, '09:00', '{}')`;
 const ownerName = (ctx: Effect.Success<typeof setup>) =>
   ctx.sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
     WHERE person_id = ${ctx.owner.personId}`.pipe(Effect.map(([row]) => row!.name));
-/** What the Chief of staff's next turn in Meera's chat is told the owner declined. */
-const declinedFor = (ctx: Effect.Success<typeof setup>, chatId: AvalonChatId) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    declinedRequests({ orgId: ctx.orgId, agentId: chief, chatId, now }),
-  );
-
-/**
- * A let-them-talk card in the owner's chat as builds before free messaging drew it for Meera's
- * message, and its hand-off row: nothing draws one now, and an open one still answers.
- */
-const oldCard = Effect.fn("HandoffTest.oldCard")(function* (
-  ctx: Effect.Success<typeof setup>,
-  mate: Effect.Success<ReturnType<typeof teammateAsk>>,
-  eventId: string,
-  agentId: AvalonAgentId = tech,
-  agentName = "Tech lead",
-) {
-  const { sql, orgId, owner } = ctx;
-  const [asked] = yield* sql<{
-    messageId: string;
-    body: string;
-  }>`SELECT m.message_id AS "messageId",
-      m.body FROM avalon_events e JOIN avalon_messages m ON m.org_id = e.org_id
-        AND m.message_id = json_extract(e.json, '$.messageId')
-    WHERE e.org_id = ${orgId} AND e.event_id = ${eventId}`;
-  const now = yield* Clock.currentTimeMillis;
-  const draw = {
-    agentId: chief,
-    wakeupId: "chief-wake",
-    ceiling: "team",
-    people: ["meera"],
-    askers: ["meera"],
-  } satisfies CardDraw;
-  const plans = (["let", "decline"] as const).map(
-    (answer) =>
-      ({
-        kind: "let_talk",
-        answer,
-        personId: "meera",
-        personName: "Meera",
-        agentId,
-        agentName,
-        fromName: "Chief of staff",
-        messageId: asked!.messageId,
-        chatId: mate.direct,
-        draw,
-      }) satisfies RoutePlan,
-  );
-  const shown = [
-    {
-      label: `Let Meera talk to ${agentName}`,
-      line: `Let Meera message ${agentName}, and pass this request on`,
-    },
-    { label: "Not this time", line: "Tell Meera it wasn't passed on" },
-  ];
-  const card = yield* ctx.chats.ask(
-    {
-      _tag: "agent",
-      hostPosted: true,
-      orgId,
-      agentId: chief,
-      ownerPersonId: owner.personId,
-      threadId: ThreadId.make("chief-thread"),
-    },
-    {
-      chatId: ctx.chiefChat,
-      clientMessageId: `${STORED_ID.forwardDash}ask:${asked!.messageId}`,
-      question: `Meera asked for something ${agentName} handles:`,
-      detail: `“${asked!.body}”`,
-      options: shown.map((one) => ({ label: one.label })),
-      actions: shown,
-    },
-  );
-  yield* sealPlans({
-    orgId,
-    chatId: ctx.chiefChat,
-    widgetId: card.widgetId,
-    plans: plans.map((plan, index) => ({ optionId: `option-${index + 1}`, plan })),
-    now,
-  });
-  yield* sql`INSERT INTO avalon_handoffs (org_id, message_id, from_agent_id, to_agent_id, event_id,
-      created_at, route_state, route_widget_id)
-    VALUES (${orgId}, ${asked!.messageId}, ${chief}, ${agentId},
-      ${forwardEventId(asked!.messageId)}, ${now}, 'pending', ${card.widgetId})`;
-  return card.widgetId;
-});
 
 it.effect(
   "a teammate reaches any agent with no grant, and a restricted pair is refused both ways, whatever grant is stored, until it is lifted",
@@ -3067,171 +2957,6 @@ it.effect(
         assert.deepInclude(yield* mate.pass("Ops", "meera-second"), { to: "Ops", passed: true });
       }),
     ),
-);
-
-it.effect(
-  "a let-them-talk card an earlier build drew still works: a retry answers from it, Let passes it on, Not this time tells her, and a removed teammate's dies on it",
-  () =>
-    runTeammate(({ ctx, mate }) =>
-      Effect.gen(function* () {
-        const { sql, orgId } = ctx;
-        yield* utcClock(ctx);
-        const me = yield* ownerName(ctx);
-        yield* mate.ask("meera-event", "Can someone rotate the staging database password?");
-        yield* oldCard(ctx, mate, "meera-event");
-        // A retry answers from the open card, and says she may ask it directly now.
-        assert.deepStrictEqual(yield* mate.pass("Tech lead"), {
-          passed: false,
-          note: `${me} was asked on a card whether to let Meera message Tech lead and hasn't answered yet, so this request has not gone to Tech lead. Meera may message Tech lead now, so they can ask it directly.`,
-        });
-        // Let: her words go on as if she had asked it. It answers nothing else the owner was
-        // asked there, and no turn of the owner's carries her words.
-        const question = yield* ownerQuestion(ctx);
-        const [card] = yield* ownerCard(ctx);
-        const tapped = yield* tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
-        assert.strictEqual(yield* question, "open");
-        assert.isTrue(JSON.parse(tapped.body).handled);
-        assert.notInclude(tapped.body, "rotate the staging");
-        const { copies, events } = yield* mate.reached;
-        assert.deepStrictEqual(
-          copies.map((copy) => copy.body),
-          ["Can someone rotate the staging database password?"],
-        );
-        assert.lengthOf(events, 1);
-        assert.deepStrictEqual(yield* systemRows(sql, orgId, mate.direct), [
-          { body: "Passed on to Tech lead, who answers you in your chat with it." },
-        ]);
-        assert.deepStrictEqual((yield* ownerCard(ctx))[0]!.state.outcome, {
-          title: "Passed on",
-          text: "Meera may message Tech lead from now on, and their request went there.",
-        });
-        assert.deepStrictEqual(yield* mate.pass("Tech lead"), {
-          to: "Tech lead",
-          passed: true,
-          note: `${me} let Meera message Tech lead on Thu 1 Jan 12:00 am, and this request was put in Meera's chat with Tech lead for Tech lead to answer. Avalon Flow has posted a line in this chat telling Meera it went to Tech lead, who answers them in their chat with it, so don't say that again. If you have nothing to add, end with avalon_skip.`,
-        });
-
-        // Not this time, on another such card: she is told, and a retry says so.
-        const ops = AvalonAgentId.make("ops");
-        yield* ctx.addLead(ops, "Ops", "operations", "1970-01-01T00:00:02.000Z");
-        yield* mate.ask("meera-second", "Can I see the deploy keys?");
-        yield* oldCard(ctx, mate, "meera-second", ops, "Ops");
-        const second = (yield* ownerCard(ctx))[1]!;
-        yield* tap(ctx, second.widgetId, second.state.options[1]!.optionId);
-        assert.deepInclude(yield* systemRows(sql, orgId, mate.direct), {
-          body: "The owner didn't pass this request on this time.",
-        });
-        assert.deepStrictEqual(yield* mate.pass("Ops", "meera-second"), {
-          passed: false,
-          note: `${me} said not this time on Thu 1 Jan 12:00 am to this request of Meera's for Ops, so nothing was passed on. Avalon Flow posted that answer in this chat. Tell Meera it was declined; Meera may message Ops now, so they can ask it directly.`,
-        });
-
-        // A teammate removed before the tap: nothing changes.
-        yield* mate.ask("meera-third", "Can I get the staging logs?");
-        yield* oldCard(ctx, mate, "meera-third");
-        yield* sql`UPDATE avalon_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = 'meera'`;
-        const third = (yield* ownerCard(ctx))[2]!;
-        yield* tap(ctx, third.widgetId, third.state.options[0]!.optionId);
-        assert.deepStrictEqual((yield* ownerCard(ctx))[2]!.state.outcome, {
-          title: "Not passed on",
-          text: "The person, the agents or the message are no longer here, so nothing changed.",
-        });
-        assert.lengthOf((yield* mate.reached).events, 1);
-      }),
-    ),
-);
-
-it.effect(
-  "the asker's next turn is told the owner declined her request, by whom and when, for three days",
-  () =>
-    runTeammate(({ ctx, mate }) =>
-      Effect.gen(function* () {
-        const asked = yield* mate.ask("meera-event", "Can I see the deploy keys?");
-        yield* oldCard(ctx, mate, "meera-event");
-        assert.deepStrictEqual(yield* declinedFor(ctx, mate.direct), []);
-        yield* TestClock.adjust("2 minutes");
-        const [card] = yield* ownerCard(ctx);
-        yield* tap(ctx, card!.widgetId, card!.state.options[1]!.optionId);
-        const told = [
-          {
-            messageId: asked.messageId,
-            body: "Can I see the deploy keys?",
-            toAgentId: tech,
-            agentName: "Tech lead",
-            personName: "Meera",
-            widgetId: card!.widgetId,
-            by: yield* ownerName(ctx),
-            askedAt: 0,
-            answeredAt: 120_000,
-          },
-        ];
-        assert.deepStrictEqual(yield* declinedFor(ctx, mate.direct), told);
-        // Only in her chat, and only for the agent that put it to the owner.
-        assert.deepStrictEqual(yield* declinedFor(ctx, ctx.chiefChat), []);
-        assert.deepStrictEqual(
-          yield* declinedRequests({
-            orgId: ctx.orgId,
-            agentId: tech,
-            chatId: mate.direct,
-            now: 120_000,
-          }),
-          [],
-        );
-        yield* TestClock.adjust(DECLINED_WINDOW_MS - 1);
-        assert.deepStrictEqual(yield* declinedFor(ctx, mate.direct), told);
-        yield* TestClock.adjust(1);
-        assert.deepStrictEqual(yield* declinedFor(ctx, mate.direct), []);
-      }),
-    ),
-);
-
-it.effect.each([
-  ["expired unanswered", "expired"],
-  ["was cleared from the chat before anyone answered it", "cleared"],
-  // Who tapped went with the cleared chat: the answer stands, unattributed.
-  ["was answered not this time", "declined, then cleared"],
-] as const)("a retry of a request whose card %s says so, and asks nothing again", ([said, how]) =>
-  runTeammate(({ ctx, mate }) =>
-    Effect.gen(function* () {
-      yield* mate.ask("meera-event", "Can I see the deploy keys?");
-      yield* oldCard(ctx, mate, "meera-event");
-      const [card] = yield* ownerCard(ctx);
-      if (how === "expired") yield* TestClock.adjust("25 hours");
-      else {
-        if (how !== "cleared") yield* tap(ctx, card!.widgetId, card!.state.options[1]!.optionId);
-        yield* ctx.chats.clear(ctx.owner, { chatId: ctx.chiefChat });
-      }
-      const me = yield* ownerName(ctx);
-      const directly = "Meera may message Tech lead now, so they can ask it directly.";
-      assert.deepStrictEqual(yield* mate.pass("Tech lead"), {
-        passed: false,
-        note:
-          how === "declined, then cleared"
-            ? `The card about this request of Meera's for Tech lead ${said}, so nothing was passed on. Avalon Flow posted that answer in this chat. Tell Meera it was declined; ${directly}`
-            : `The card asking ${me} about this request of Meera's for Tech lead ${said}, so nothing was passed on. Tell Meera so; ${directly}`,
-      });
-      assert.lengthOf(yield* ownerCard(ctx), how === "expired" ? 1 : 0);
-    }),
-  ),
-);
-
-it.effect("a card whose request was cleared closes as Not passed on and wakes no one", () =>
-  runTeammate(({ ctx, mate }) =>
-    Effect.gen(function* () {
-      const { sql, orgId } = ctx;
-      yield* mate.ask("meera-event", "Can I see the deploy keys?");
-      yield* oldCard(ctx, mate, "meera-event");
-      const [card] = yield* ownerCard(ctx);
-      // She clears her chat with the Chief of staff: its hand-off row goes with it.
-      yield* sql`DELETE FROM avalon_handoffs WHERE org_id = ${orgId}`;
-      yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE org_id = ${orgId}
-          AND chat_id = ${mate.direct}`;
-      const tapped = yield* tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
-      assert.isTrue(JSON.parse(tapped.body).handled);
-      assert.strictEqual((yield* ownerCard(ctx))[0]!.state.outcome?.title, "Not passed on");
-      assert.deepStrictEqual(yield* mate.reached, { copies: [], events: [] });
-    }),
-  ),
 );
 
 /** The owner writes to the Tech lead, and its next wake-up starts and finishes. */

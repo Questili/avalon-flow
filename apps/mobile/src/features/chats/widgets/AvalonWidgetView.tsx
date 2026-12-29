@@ -35,8 +35,6 @@ import { AvalonDigestCard } from "./AvalonDigestCard";
 import { AvalonDocCard } from "./AvalonDocCard";
 import { AvalonHostTroubleCard } from "./AvalonHostTroubleCard";
 import { AvalonMailRuleCard } from "./AvalonMailRuleCard";
-import { AvalonMemoryChangesCard } from "./AvalonMemoryChangesCard";
-import { AvalonOwnerCheckCard } from "./AvalonOwnerCheckCard";
 import { AvalonTaskCard } from "./AvalonTaskCard";
 import { AvalonVisual } from "./AvalonVisual";
 import { SecretRequestCard } from "../../threads/SecretRequestCard";
@@ -131,8 +129,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
       );
     case "digest":
       return <AvalonDigestCard digest={view.digest} onOpenLink={props.onOpenLink} />;
-    case "memory_changes":
-      return <AvalonMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
     case "doc":
       return props.widget === undefined ? null : (
         <AvalonDocCard
@@ -165,10 +161,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           viewerPersonId={props.viewerPersonId}
           readOnly={props.readOnly === true}
         />
-      );
-    case "owner_check":
-      return (
-        <AvalonOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />
       );
     case "missing":
       return (

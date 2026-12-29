@@ -1,7 +1,5 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Pure presence helpers and a per-line hold timer for React, outside an Effect runtime.
 import {
-  AvalonAgentId,
-  AvalonDraft,
   avalonHasActiveWakeup,
   type AvalonChatSummary,
   type AvalonWaitingItem,
@@ -10,37 +8,17 @@ import {
   type AvalonMessage,
   type AvalonPresenceState,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 
 import { avalonGerund } from "./avalonGerund.ts";
 
-// Hub-only stream state: a lead's streaming reply and what it is doing. Never cached.
+// Hub-only stream state: what each working agent is doing. Never cached.
 
-type DraftEvent = Extract<AvalonChatStreamEvent, { readonly _tag: "draft" }>;
 type PresenceEvent = Extract<AvalonChatStreamEvent, { readonly _tag: "presence" }>;
 type BacklogEvent = Extract<AvalonChatStreamEvent, { readonly _tag: "backlog" }>;
 
-/** A draft as this client holds it. */
-export const AvalonHeldDraft = Schema.Struct({
-  /** The turn item; its message carries `clientMessageId: "reply:<draftId>"`. */
-  draftId: Schema.String,
-  sourceWakeupId: AvalonDraft.fields.sourceWakeupId,
-  agentId: AvalonAgentId,
-  text: Schema.String,
-  /** When this client first saw it, for the author line and day. */
-  startedAt: Schema.String,
-});
-export type AvalonHeldDraft = typeof AvalonHeldDraft.Type;
-
 interface AvalonLiveState {
-  readonly drafts: ReadonlyArray<AvalonHeldDraft>;
   readonly presence: ReadonlyArray<AvalonPresence>;
 }
-
-export const avalonReplyKey = (draftId: string) => `reply:${draftId}`;
-
-const agentOf = (message: AvalonMessage) =>
-  message.author._tag === "agent" ? message.author.agentId : null;
 
 export function avalonPostedReplyWakeup(message: AvalonMessage) {
   return message.progress !== true &&
@@ -126,58 +104,6 @@ export function avalonLatestReadableSeq(
   return avalonHeldAskCards(messages, presence)?.readThroughSeq ?? messages.at(-1)?.seq ?? 0;
 }
 
-/** The durable message that ends this draft: its reply id, or the same agent's text grown from it. */
-function settles(message: AvalonMessage, draft: AvalonHeldDraft): boolean {
-  if (message.clientMessageId !== undefined) {
-    return message.clientMessageId === avalonReplyKey(draft.draftId);
-  }
-  return agentOf(message) === draft.agentId && message.body.startsWith(draft.text.trimEnd());
-}
-
-/** Drops drafts that a held message has made durable. */
-export function settleAvalonDrafts(
-  drafts: ReadonlyArray<AvalonHeldDraft>,
-  messages: ReadonlyArray<AvalonMessage>,
-): ReadonlyArray<AvalonHeldDraft> {
-  if (drafts.length === 0) return drafts;
-  const next = drafts.filter((draft) => !messages.some((message) => settles(message, draft)));
-  return next.length === drafts.length ? drafts : next;
-}
-
-/**
- * One append-only delta. A delta whose offset doesn't match what's held is ignored until `end`,
- * the durable message, or the next backlog. `end` drops the draft: its message, if any, is held.
- */
-export function applyAvalonDraft(
-  drafts: ReadonlyArray<AvalonHeldDraft>,
-  messages: ReadonlyArray<AvalonMessage>,
-  event: DraftEvent,
-  now: string,
-): ReadonlyArray<AvalonHeldDraft> {
-  const index = drafts.findIndex((draft) => draft.draftId === event.draftId);
-  if (event.end !== undefined) {
-    return index === -1 ? drafts : drafts.filter((_, i) => i !== index);
-  }
-  if (index === -1) {
-    if (event.offset !== 0 || event.text.length === 0) return drafts;
-    const draft: AvalonHeldDraft = {
-      draftId: event.draftId,
-      agentId: event.agentId,
-      ...(event.sourceWakeupId === undefined ? {} : { sourceWakeupId: event.sourceWakeupId }),
-      text: event.text,
-      startedAt: now,
-    };
-    // A late delta after the durable message must not bring the bubble back.
-    if (messages.some((message) => settles(message, draft))) return drafts;
-    return [...drafts, draft];
-  }
-  const held = drafts[index]!;
-  if (event.offset !== held.text.length || event.text.length === 0) return drafts;
-  const next = drafts.slice();
-  next[index] = { ...held, text: held.text + event.text };
-  return next;
-}
-
 export function applyAvalonPresence(
   presence: ReadonlyArray<AvalonPresence>,
   event: PresenceEvent,
@@ -192,20 +118,9 @@ export function applyAvalonPresence(
 /** An opening snapshot replaces live state; a checkpoint has no live snapshot. */
 export function applyAvalonLiveBacklog(
   state: AvalonLiveState,
-  backlog: Pick<BacklogEvent, "drafts" | "presence">,
-  messages: ReadonlyArray<AvalonMessage>,
-  now: string,
+  backlog: Pick<BacklogEvent, "presence">,
 ): AvalonLiveState {
-  const startedAt = new Map(state.drafts.map((draft) => [draft.draftId, draft.startedAt]));
-  const drafts =
-    backlog.drafts === undefined
-      ? state.drafts
-      : backlog.drafts.map((draft) => ({
-          ...draft,
-          startedAt: startedAt.get(draft.draftId) ?? now,
-        }));
   return {
-    drafts: settleAvalonDrafts(drafts, messages),
     presence: backlog.presence ?? state.presence,
   };
 }

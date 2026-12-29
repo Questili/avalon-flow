@@ -193,7 +193,6 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
   // Avalon's own route, suggestion, sender, leaver, quiet-run and character cards: no
   // decision to remember.
   if (
-    input.plan?.kind === "let_talk" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "asked" ||

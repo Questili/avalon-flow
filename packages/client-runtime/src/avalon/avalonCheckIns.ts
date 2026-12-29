@@ -42,22 +42,12 @@ export const AVALON_CHECK_INS = {
   agent: "Agent",
   time: "Time",
   days: "Days",
-  pipeline: "Add the pipeline to Monday's numbers",
-  pipelineDetail:
-    "Three lines Avalon Flow counts: what's open, last week's wins and losses, and late follow-ups.",
   failed: "Couldn't change the check-in.",
   unreadable: "Couldn't load check-ins.",
   newTitle: "Check-in",
   newWhat:
     "Look over what needs attention and what came in since the last check-in, and move what you can.",
 } as const;
-
-/**
- * The weekly brief's pipeline switch: on or off, or null for a check-in that has none (every
- * other one, and any from an older host).
- */
-export const avalonCheckInPipeline = (checkIn: Pick<AvalonCheckIn, "numbers"> | null) =>
-  checkIn?.numbers === undefined ? null : checkIn.numbers.includes("pipeline");
 
 /** Monday first, as a week reads; values are JavaScript's (0 is Sunday). */
 export const AVALON_WEEKDAYS = [
@@ -246,12 +236,12 @@ export function avalonClockChoices(at: string): ReadonlyArray<string> {
   return CLOCK.test(at) && !grid.includes(at) ? [...grid, at].sort() : grid;
 }
 
-export type AvalonBriefSheetField = "on" | "time" | "days" | "pipeline";
+export type AvalonBriefSheetField = "on" | "time" | "days";
 
 /**
- * What one brief's sheet holds on the phone: on or off, the time and the days, plus the weekly
- * brief's pipeline switch for a check-in. Run now is on the row's long press, so it always runs the
- * saved check-in. Its name, what it's for and Remove are on the computer.
+ * What one brief's sheet holds on the phone: on or off, the time and the days. Run now is on the
+ * row's long press, so it always runs the saved check-in. Its name, what it's for and Remove are
+ * on the computer.
  */
 export function avalonBriefSheetFields(
   sheet:
@@ -264,12 +254,7 @@ export function avalonBriefSheetFields(
       "time",
       ...(avalonBriefHasDays(sheet.brief.kind) ? (["days"] as const) : []),
     ];
-  return [
-    "on",
-    "time",
-    "days",
-    ...(avalonCheckInPipeline(sheet.checkIn) === null ? [] : (["pipeline"] as const)),
-  ];
+  return ["on", "time", "days"];
 }
 
 /** The morning brief comes on the days its person picks; the other two are on or off. */

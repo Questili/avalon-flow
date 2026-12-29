@@ -1,19 +1,11 @@
-import type {
-  AvalonListDefinition,
-  AvalonListGroupBy,
-  AvalonMoney,
-  AvalonMoneyTotals,
-  AvalonRecord,
-  AvalonRecordState,
-} from "@t3tools/contracts";
-import { formatAvalonMoney, avalonCurrency } from "@t3tools/contracts";
+import type { AvalonListDefinition, AvalonListGroupBy, AvalonMoney } from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { msg } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { AVALON_OFFLINE_NOT_SENT, avalonFailure } from "./avalonAnswers.ts";
-import { isAvalonChatError, type AvalonWorkRef } from "./avalonWork.ts";
+import { isAvalonChatError } from "./avalonWork.ts";
 
 export const AVALON_LISTS = {
   listGone: msg("You can't open this list"),
@@ -157,18 +149,9 @@ export function avalonListName(
 
 // Money
 
-/** How many digits follow the point in `currency`: 2 for rupees, 0 for yen. */
-export const avalonMinorDigits = (currency: string) => avalonCurrency(currency).decimals;
-
 /** An exact amount: "₹4,20,000", with paise only when there are some unless `paise` keeps them. */
 export const avalonMoneyText = (money: AvalonMoney, paise = false) =>
   formatAvalonMoney(money.minor, money.currency, { cents: paise ? "always" : "some", minus: "−" });
-
-/** One line per currency. Currencies are never added together. */
-const avalonTotalsLines = (totals: AvalonMoneyTotals, paise = false): ReadonlyArray<string> =>
-  totals.map((money) => avalonMoneyText(money, paise));
-
-const AVALON_MONEY_NOTHING = "Nothing";
 
 const readableCategory = (category: string) => {
   const [first] = category;
@@ -180,70 +163,6 @@ export const avalonCategoryLabel = (
   category: string,
   def?: Pick<AvalonListDefinition, "categoryLabels"> | null,
 ) => def?.categoryLabels?.[category] ?? readableCategory(category);
-
-/** Totals in a sentence: "₹4,20,000 and $13", or "Nothing". */
-export const avalonTotalsText = (totals: AvalonMoneyTotals, nothing = AVALON_MONEY_NOTHING) =>
-  totals.length === 0 ? nothing : avalonTotalsLines(totals).join(" and ");
-
-// Periods
-
-export interface AvalonPeriod {
-  readonly from: string;
-  readonly to: string;
-}
-
-const AVALON_SUGGESTED = msg("Suggested");
-/**
- * An entry nobody with the right has kept or dropped, whatever its state or amount: it waits on
- * Keep. The host counts it in no figure.
- */
-const avalonSuggestion = (record: Pick<AvalonRecord, "confirmed" | "state">) =>
-  !record.confirmed && record.state !== "dropped";
-export const AVALON_SUGGESTION_NOTE = "Not in any Money figure until you keep it.";
-/** Lists whose Waiting is issued or sent, which nobody made a suggestion. */
-const AVALON_ISSUED_LISTS: ReadonlySet<string> = new Set(["quotes", "invoices"]);
-/**
- * A state's words for a person, a suggestion's first saying so: "Suggested · Paid", and only
- * "Suggested" where its state would read issued or sent.
- */
-export const avalonSuggestionText = (
-  record: Pick<AvalonRecord, "confirmed" | "state" | "list">,
-  label: string,
-  resolve: M = mSource,
-) =>
-  !avalonSuggestion(record)
-    ? label
-    : record.state === "waiting" && AVALON_ISSUED_LISTS.has(record.list ?? "work")
-      ? resolve(AVALON_SUGGESTED)
-      : `${resolve(AVALON_SUGGESTED)} · ${label}`;
-
-// Filters
-
-/** `notClosed`: every entry not yet closed; a state alone, `open` included, is just that state. */
-export type AvalonListShow = "all" | "notClosed" | AvalonRecordState;
-
-export interface AvalonListFilter {
-  readonly text: string;
-  readonly show: AvalonListShow;
-  /** Past due and not closed. */
-  readonly late: boolean;
-  readonly category: string | null;
-  /** Only entries with no category; `category` is null with it. */
-  readonly noCategory: boolean;
-  /** Only entries with no client; `party` is null with it. */
-  readonly noParty: boolean;
-  /** The entry's own date, first and last day. */
-  readonly period: AvalonPeriod | null;
-  /** A payment came in between these days. */
-  readonly paid: AvalonPeriod | null;
-  /** Money left the company's accounts between these days, as Money's spent counts it. */
-  readonly spent: AvalonPeriod | null;
-  readonly party: AvalonWorkRef | null;
-  readonly project: AvalonWorkRef | null;
-  /** `true`: only what Money's figures count, as a figure opens it; `false`: only suggestions. */
-  readonly kept: boolean | null;
-  readonly groupBy: AvalonListGroupBy;
-}
 
 /** An amount as someone would type it back: "50000.50", with its code when it isn't the list's. */
 export function avalonMoneyDraft(money: AvalonMoney, listCurrency: string): string {

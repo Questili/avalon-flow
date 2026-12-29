@@ -202,7 +202,6 @@ import {
 import {
   formatAvalonMessageTime,
   AvalonDayRow,
-  AvalonDraftRow,
   AvalonRelayRow,
   AvalonMessageRow,
   AvalonReplyFooter,
@@ -223,7 +222,6 @@ import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalo
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonConnectAi } from "./AvalonFirstAgent";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
-import { openAvalonSettings } from "./avalonSettingsAddress";
 import { clearAvalonDraft, avalonDraftAtom, avalonDraftKey, restoreDraft } from "./avalonDraft";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
@@ -1230,11 +1228,7 @@ function AvalonChatFeed(props: {
         return (
           <>
             <AvalonSystemRow
-              title={item.title}
               body={avalonSystemLineText(item, lineWords)}
-              onOpenAgents={
-                item.openAgents ? () => openAvalonSettings(router.history, "agents") : null
-              }
               retryDisabled={!connected || replyRetry.busy}
               onRetry={
                 retry === null || !replyRetry.allowed || readOnly !== null || retired !== null
@@ -1315,16 +1309,6 @@ function AvalonChatFeed(props: {
         );
       case "day":
         return <AvalonDayRow label={item.label} />;
-      case "draft":
-        return (
-          <AvalonDraftRow
-            row={item}
-            environmentId={environmentId}
-            orgId={props.orgId}
-            direct={session.direct}
-            draftTextAtom={session.quiet.draftText(item.draft.draftId)}
-          />
-        );
     }
   };
 
@@ -1425,16 +1409,7 @@ function AvalonChatFeed(props: {
           ref={listRef}
           data={rows}
           keyExtractor={(row) => row.key}
-          // A draft recycles into the agent bubble its message will take.
-          getItemType={(row) =>
-            row.type === "message"
-              ? row.own
-                ? "own"
-                : "other"
-              : row.type === "draft"
-                ? "other"
-                : row.type
-          }
+          getItemType={(row) => (row.type === "message" ? (row.own ? "own" : "other") : row.type)}
           renderItem={({ item, index }: { readonly item: AvalonChatRow; readonly index: number }) =>
             marked && index === landIndex ? (
               <div className="rounded-lg bg-primary/10">{renderItem({ item })}</div>

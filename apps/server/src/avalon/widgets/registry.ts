@@ -8,7 +8,6 @@ import {
   AvalonDocCardState,
   AvalonDeferralCard,
   AvalonTaskCardState,
-  AvalonOwnerCheckCard,
   AvalonVisualCardState,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -16,7 +15,6 @@ import * as Schema from "effect/Schema";
 
 const schemas = new Map<string, Schema.Codec<unknown>>([
   ["task", AvalonTaskCardState],
-  ["owner_check", AvalonOwnerCheckCard],
   ["deferral", AvalonDeferralCard],
   ["country", AvalonCountryCardState],
   ["choice", AvalonChoiceCardState],

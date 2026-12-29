@@ -4,8 +4,6 @@ import {
   formatAvalonMoney,
   AVALON_CURRENCY_CODES,
   avalonCurrency,
-  avalonImpliedRate,
-  mentionsAvalonMoney,
   parseAvalonMoney,
 } from "./avalonCurrency.ts";
 
@@ -14,17 +12,6 @@ const intlDecimals = (code: string) =>
     .maximumFractionDigits;
 
 describe("one currency table", () => {
-  it.each([
-    [{ minor: 100_000, currency: "USD" }, { minor: 8_350_000, currency: "INR" }, "83.500000"],
-    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900"],
-    [{ minor: 14_280, currency: "USD" }, { minor: 12_000, currency: "JPY" }, "84.033613"],
-  ] as const)(
-    "uses major units and rounds the exact ratio to six places: %j / %j",
-    (owed, received, stored) => {
-      expect(avalonImpliedRate(owed, received)).toBe(stored);
-    },
-  );
-
   it("keeps the decimals stored amounts were written with: CLDR's, as the server's Intl gave", () => {
     for (const code of AVALON_CURRENCY_CODES)
       expect([code, avalonCurrency(code).decimals]).toEqual([code, intlDecimals(code)]);
@@ -146,18 +133,6 @@ describe("one currency table", () => {
     ["a lot", "INR", "a lot is not an amount. Give a number such as 4200, 4,200.50 or 12k."],
   ] as const)("refuses %s, showing how to write it", (text, fallback, error) => {
     expect(parseAvalonMoney(text, fallback)).toMatchObject({ error });
-  });
-
-  // K146: a title names money only when the figure carries a currency's mark.
-  it.each([
-    ["Chase Orbit Dental: 4,200 owed", false],
-    ["Send 0 INR refund notice", true],
-    ["Taxi ₹450", true],
-    ["Pay 45k to the vendor", true],
-    ["Try 3 options for the top 3", false],
-    ["Q3 plan for 2026", false],
-  ] as const)("%s names money: %s", (title, named) => {
-    expect(mentionsAvalonMoney(title)).toBe(named);
   });
 
   it("writes an axis compactly in the currency's own grouping", () => {

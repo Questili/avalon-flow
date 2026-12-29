@@ -15,7 +15,7 @@ import { sectionsOf } from "./docBody.ts";
 
 const isRecordKey = Schema.is(AvalonRecordKey);
 
-export const keysOfSearch = (text: string): ReadonlyArray<AvalonRecordKey> => {
+const keysOfSearch = (text: string): ReadonlyArray<AvalonRecordKey> => {
   const parts = /^#?([a-z][a-z0-9]*)(?:(?:-| +)(\d+))?$/i.exec(text.trim());
   if (parts === null) return [];
   const prefix = parts[1]!.toUpperCase();
@@ -48,7 +48,7 @@ const DOC_KIND_WORDS: Record<Exclude<AvalonDocKind, "other">, string> = {
   policy: "policy policies",
 };
 
-export const docKindWords = (sql: SqlClient.SqlClient) => {
+const docKindWords = (sql: SqlClient.SqlClient) => {
   const cases = Object.entries(DOC_KIND_WORDS).map(
     ([kind, words]) => sql`WHEN ${kind} THEN ${words}`,
   );

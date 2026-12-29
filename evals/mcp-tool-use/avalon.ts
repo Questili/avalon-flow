@@ -229,7 +229,6 @@ import {
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/avalon/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/avalon/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/avalon/lead/startedSection.ts";
-import { DECLINED_RULE } from "../../apps/server/src/avalon/lead/declinedSection.ts";
 import { UNDO_RULE } from "../../apps/server/src/avalon/lead/undoSection.ts";
 import {
   CHIEF_OF_STAFF_SET_UP,
@@ -1292,7 +1291,6 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     )
     .replaceAll("{{SET_UP}}", CHIEF_OF_STAFF_SET_UP)
     .replaceAll("{{STARTED_RULE}}", STARTED_RULE)
-    .replaceAll("{{DECLINED_RULE}}", DECLINED_RULE)
     .replaceAll("{{SHARED_TURN}}", SHARED_TURN_LINE)
     .replaceAll("{{PEOPLE_LABEL}}", PEOPLE_LABEL)
     .replaceAll("{{APPROVED_TURN_TEXT}}", APPROVED_TURN_TEXT)

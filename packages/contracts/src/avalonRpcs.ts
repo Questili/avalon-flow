@@ -259,7 +259,6 @@ export const AvalonChatAndBudgetRpcs = [
 export type AvalonSubscriptionRpcTag =
   | (typeof AVALON_CHAT_WS_METHODS)["chatsSubscribe" | "chatSubscribe"]
   | "avalon.refreshes.subscribe"
-  | "avalon.pulse.subscribe"
   | "avalon.engine.live"
   | "avalon.engine.check"
   | "avalon.engine.build.watch"
@@ -477,7 +476,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.levels.get": avalonHandoverAccess("agents"),
   "avalon.levels.lower": avalonHandoverAccess("agents"),
   "avalon.levels.raise": avalonHandoverAccess("agents"),
-  "avalon.memory.undo": "owner_level",
   "avalon.memory.list": "owner_level",
   "avalon.memory.setVisibility": "owner_level",
   "avalon.memory.forget": "owner_level",
@@ -521,13 +519,11 @@ const AVALON_RPC_ACCESS = {
   "avalon.files.bringBack": "person",
   "avalon.files.activity": "person",
   "avalon.files.subscribe": "person",
-  "avalon.files.chips": "person",
   "avalon.files.reach": "person",
   // Deleting for good and who may open a folder or a file: owner level or Files handover.
   "avalon.files.emptyTrash": avalonHandoverAccess("files"),
   "avalon.files.setAudience": avalonHandoverAccess("files"),
   "avalon.files.label": avalonHandoverAccess("files"),
-  "avalon.files.check": avalonHandoverAccess("files"),
   "avalon.work.companyProfile": avalonHandoverAccess("company"),
   "avalon.work.exportLink": "owner_level",
   "avalon.work.setCompanyProfile": avalonHandoverAccess("company"),
@@ -638,19 +634,13 @@ const AVALON_RPC_ACCESS = {
   "avalon.people.setPlaces": "owner_level",
   "avalon.handovers.give": "owner_level",
   "avalon.handovers.takeBack": "owner_level",
-  // Whoever runs the chat's scope: the owner level, or a person in their own (AvalonScopes checks which).
-  "avalon.scopes.transfer": "person",
   "avalon.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.
   "avalon.tasksKeys.issue": "person",
   "avalon.tasksKeys.list": "person",
   "avalon.tasksKeys.revoke": "person",
   "avalon.refreshes.subscribe": "person",
-  // Needs attention and goals: the service shows a member only what they may see.
-  "avalon.pulse.read": "person",
-  "avalon.pulse.subscribe": "person",
   "avalon.pulse.handle": "person",
-  "avalon.pulse.aside": "person",
   "avalon.open.subscribe": "person",
   "avalon.billSenders.list": "owner_level",
   "avalon.billSenders.approve": "owner_level",
@@ -712,7 +702,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.connections.saveEdited": "owner_level",
   // A person's own mailbox: theirs alone to connect, see and disconnect (`AvalonConnections.mine`).
   "avalon.connections.mine": "person",
-  "avalon.connections.mineCalendar": "person",
   "avalon.connections.mineSignInStart": "person",
   "avalon.connections.mineSignInFinish": "person",
   "avalon.connections.mineRemove": "person",
@@ -770,7 +759,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.people.setGithubLogin": "avalon-people",
   "avalon.people.setAccess": "avalon-people",
   "avalon.people.setPlaces": "avalon-people",
-  "avalon.scopes.transfer": "avalon-people",
   "avalon.access.me": "avalon-people",
   "avalon.people.setOwnerName": "avalon-people",
   "avalon.handovers.give": "avalon-people",
@@ -784,10 +772,7 @@ export const AVALON_RPC_AGGREGATES = {
 
   "avalon.refreshes.subscribe": "avalon-refreshes",
   "avalon.refreshes.announce": "avalon-refreshes",
-  "avalon.pulse.read": "avalon-pulse",
-  "avalon.pulse.subscribe": "avalon-pulse",
   "avalon.pulse.handle": "avalon-pulse",
-  "avalon.pulse.aside": "avalon-pulse",
   "avalon.open.subscribe": "avalon-pulse",
   "avalon.billSenders.list": "avalon-work",
   "avalon.billSenders.approve": "avalon-work",
@@ -879,7 +864,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.levels.get": "avalon-levels",
   "avalon.levels.lower": "avalon-levels",
   "avalon.levels.raise": "avalon-levels",
-  "avalon.memory.undo": "avalon-memory",
   "avalon.memory.list": "avalon-memory",
   "avalon.memory.setVisibility": "avalon-memory",
   "avalon.memory.forget": "avalon-memory",
@@ -919,9 +903,7 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.files.bringBack": "avalon-files",
   "avalon.files.activity": "avalon-files",
   "avalon.files.subscribe": "avalon-files",
-  "avalon.files.chips": "avalon-files",
   "avalon.files.reach": "avalon-files",
-  "avalon.files.check": "avalon-files",
   "avalon.work.looked": "avalon-work",
   "avalon.work.discuss": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
@@ -1050,7 +1032,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.connections.sendEdited": "avalon-connections",
   "avalon.connections.saveEdited": "avalon-connections",
   "avalon.connections.mine": "avalon-connections",
-  "avalon.connections.mineCalendar": "avalon-connections",
   "avalon.connections.mineSignInStart": "avalon-connections",
   "avalon.connections.mineSignInFinish": "avalon-connections",
   "avalon.connections.mineRemove": "avalon-connections",

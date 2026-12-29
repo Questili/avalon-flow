@@ -80,7 +80,7 @@ const ReleaseInput = Schema.Union([
   Schema.Struct({
     ...ReleaseFields,
     countAttempt: Schema.Literal(true),
-    attemptLimit: Schema.optional(Schema.Literals(["run", "read"])),
+    attemptLimit: Schema.optional(Schema.Literal("run")),
     notBefore: Schema.optional(NonNegativeInt),
   }),
 ]);
@@ -1733,19 +1733,13 @@ const make = Effect.gen(function* () {
           const attempts = input.countAttempt ? 1 : 0;
           const attemptLimit =
             input.countAttempt && input.attemptLimit === "run" ? RUN_ATTEMPTS : 3;
-          const readRetry = input.countAttempt && input.attemptLimit === "read";
-          const exhausted = readRetry
-            ? sql`json_extract(json, '$._readRetried') IS 1`
-            : sql`attempts + ${attempts} >= ${attemptLimit}`;
           const ids =
             input.eventIds === undefined ? undefined : yield* encodeEventIds(input.eventIds);
           const rows = yield* sql<{ event_id: string; state: string }>`
           UPDATE avalon_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
-              WHEN ${exhausted} THEN 'failed' ELSE 'queued' END,
-            json = CASE WHEN ${readRetry}
-              THEN json_set(json_remove(json, '$._orgPaused', '$._reply'), '$._readRetried', 1)
-              ELSE json_remove(json, '$._orgPaused', '$._reply') END,
+              WHEN attempts + ${attempts} >= ${attemptLimit} THEN 'failed' ELSE 'queued' END,
+            json = json_remove(json, '$._orgPaused', '$._reply'),
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'

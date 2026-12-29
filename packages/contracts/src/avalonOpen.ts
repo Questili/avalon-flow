@@ -7,7 +7,7 @@ import { AvalonBillBatchId } from "./avalonBills.ts";
 import { AvalonChatError, AvalonOrgId, AvalonWaitingItem } from "./avalonChat.ts";
 import { AvalonEngineWaitItem } from "./avalonEngineWaits.ts";
 import { CanonicalUtcTimestamp } from "./avalonLead.ts";
-import { AvalonPulseFact, AvalonPulseListInput } from "./avalonPulse.ts";
+import { AvalonPulseFact } from "./avalonPulse.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
 
 /**
@@ -79,7 +79,10 @@ export type AvalonOpenRead = typeof AvalonOpenRead.Type;
 
 export const AvalonOpenReadInput = Schema.Struct({
   orgId: AvalonOrgId,
-  acceptSenses: AvalonPulseListInput.fields.acceptSenses,
+  /** The later senses (`AVALON_PULSE_LATER_SENSES`) this client reads; absent, none of them. */
+  acceptSenses: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(Schema.isMaxLength(20)),
+  ),
 });
 export type AvalonOpenReadInput = typeof AvalonOpenReadInput.Type;
 

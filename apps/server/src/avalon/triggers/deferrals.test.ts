@@ -68,7 +68,6 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as Deferrals from "./deferrals.ts";
 import * as TriggerScheduler from "./AvalonTriggerScheduler.ts";
 import * as TriggerService from "./AvalonTriggerService.ts";
-import * as OwnerCheck from "./ownerCheck.ts";
 import * as Watchdogs from "./watchdogs.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import { addLead, fixture, item, orgId, otherOrg, seed } from "./routines.testkit.ts";
@@ -915,22 +914,6 @@ it.effect("once only: the owner starts it, and a due fire or stale tap cannot st
     assert.lengthOf(yield* starts(), 1);
   }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
-
-it.effect("the owner check leaves out a deferral a tap cancelled", () => {
-  const reviewed = makeDeferral("def-1", { on_due: "ask", review_by: "2026-11-01" });
-  return Effect.gen(function* () {
-    yield* setup();
-    yield* (yield* TriggerService.AvalonTriggerService).syncItem(reviewed);
-    yield* tick(dueAt);
-    const check = yield* OwnerCheck.OwnerCheck;
-    assert.deepStrictEqual(
-      (yield* check.select(orgId)).map((selection) => selection.itemId),
-      ["def-1"],
-    );
-    assert.equal(outcome(yield* tap("cancel")), "ok");
-    assert.deepStrictEqual(yield* check.select(orgId), []);
-  }).pipe(Effect.provide(layerFor([reviewed])));
-});
 
 it.effect("Monday twice moves once; Cancel then Start now starts nothing", () => {
   const items = [askDeferral, makeDeferral("def-2", { on_due: "ask" })];
@@ -2233,7 +2216,6 @@ it.effect.each([
   "cancel during reconcile",
   "cancel while reconcile holds the lock",
   "sync lost after commit",
-  "undo cancel",
   "owner restore",
   "legacy schedule",
 ] as const)("committed memory arms or disarms immediately: %s", (scenario) =>
@@ -2326,7 +2308,7 @@ it.effect.each([
       const writer = yield* Writer.MemoryWriter;
       const memory = yield* Memory.Memory;
       const watchdog = yield* Watchdogs.AvalonWatchdogs;
-      const { head: base } = yield* memory.prepareWakeup(orgId);
+      yield* memory.prepareWakeup(orgId);
       const stage = (path: string, content: string) =>
         writer.stage(orgId, "wake-write", { path, content, sourceEventId: "owner" });
       const commit = writer.commitWakeup(orgId, "wake-write", "completed");
@@ -2510,26 +2492,7 @@ it.effect.each([
         assert.equal((yield* runOf("def-written"))?.state, "disarmed");
         return;
       }
-      const { commit: written } = yield* commit;
-      if (scenario === "undo cancel") {
-        yield* watchdog.run("trigger_reconcile", orgId);
-        assert.equal((yield* runOf("def-written"))?.state, "disarmed");
-        const result = yield* writer.undoChange(orgId, {
-          agentId: AvalonAgentId.make("lead-a"),
-          branch: "main",
-          path,
-          itemId: AvalonMemoryItemId.make("def-written"),
-          base,
-          commit: written,
-        });
-        assert.equal(result._tag, "undone");
-        assert.deepStrictEqual(yield* trigger(dueTrigger("def-written")), {
-          enabled: 1,
-          nextRunAt: dueAt,
-        });
-        assert.deepStrictEqual(yield* runOf("def-written"), { state: "armed", dueAt });
-        return;
-      }
+      yield* commit;
 
       if (scenario === "move") {
         assert.deepStrictEqual(

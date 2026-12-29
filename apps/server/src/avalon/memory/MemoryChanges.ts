@@ -1,9 +1,7 @@
 import {
   AuthAvalonChatScope,
-  AVALON_MEMORY_CHANGES_CARD,
   AvalonChatError,
   AvalonChatId,
-  AvalonMemoryChangeCard,
   AvalonMessageId,
   AvalonMemoryRulesChanged,
   AvalonMemoryRulesPairAgain,
@@ -11,7 +9,6 @@ import {
   type AvalonMemoryReadRulesInput,
   type AvalonMemoryRules,
   type AvalonMemorySaveRulesInput,
-  type AvalonAgentId,
   type AvalonMemoryForgetInput,
   type AvalonMemoryForgetResult,
   type AvalonMemoryItemId,
@@ -24,11 +21,8 @@ import {
   type AvalonMemorySetTeamMemoryResult,
   type AvalonMemorySetVisibilityInput,
   type AvalonMemorySetVisibilityResult,
-  type AvalonMemoryUndoInput,
-  type AvalonMemoryUndoResult,
   type AvalonOrgId,
   type AvalonPersonId,
-  type AvalonWidgetId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
@@ -36,26 +30,21 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlError from "effect/sql/SqlError";
 
 import { cutText, oneLine } from "../text.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { renderSource } from "../lead/OutsideContent.ts";
-import * as Hub from "../chat/AvalonChatHub.ts";
-import * as Repository from "../chat/AvalonChatRepository.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { endedBy } from "./frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "./quoteAccess.ts";
 import type { MemoryItem } from "./MemoryCache.ts";
-import type { AvalonDecision, MemoryUndo, MemoryWriter } from "./MemoryWriter.ts";
+import type { AvalonDecision, MemoryWriter } from "./MemoryWriter.ts";
 import {
   authorise,
   contentOf,
@@ -69,11 +58,8 @@ import {
   type StoredLabels,
 } from "./sensitivity.ts";
 
-/** The writer's Undo, attached by the lead runtime that owns the writer. */
-export type AvalonMemoryUndo = MemoryWriter["Service"]["undoChange"];
 /** What the owner's own memory actions need of the lead runtime, which owns memory and its writer. */
 export interface AvalonMemoryPort {
-  readonly undo: AvalonMemoryUndo;
   readonly readRulesBook?: MemoryWriter["Service"]["readRulesBook"];
   readonly saveRulesBook?: MemoryWriter["Service"]["saveRulesBook"];
   readonly relabel: MemoryWriter["Service"]["relabel"];
@@ -89,18 +75,11 @@ export interface AvalonMemoryPort {
 }
 
 /**
- * The owner's own actions on what the leads remember: per-item Undo on the `memory_changes` cards
- * earlier versions posted, and seeing and choosing who may know each item. A person's coding
- * agent key can undo a change to a team-readable line with the same card ownership check.
+ * The owner's own actions on what the leads remember: seeing and choosing who may know each item.
  */
 export class AvalonMemoryChanges extends Context.Service<
   AvalonMemoryChanges,
   {
-    readonly undo: (
-      people: ReadonlyArray<PersonIdentity>,
-      input: AvalonMemoryUndoInput,
-      checkKey?: Effect.Effect<void, AvalonChatError>,
-    ) => Effect.Effect<AvalonMemoryUndoResult, AvalonChatError>;
     /** What the leads remember and who may know each item; the owner only. */
     readonly list: (
       people: ReadonlyArray<PersonIdentity>,
@@ -215,16 +194,12 @@ const searchWords = (text: string) =>
     .filter((word) => word !== "")
     .slice(0, 12);
 
-const decodeCard = Schema.decodeUnknownEffect(AvalonMemoryChangeCard);
-const encodeCard = Schema.encodeEffect(AvalonMemoryChangeCard);
 const refused = (reason: AvalonChatError["reason"], message: string) =>
   new AvalonChatError({ reason, message });
 const notFound = refused("not_found", "Avalon Flow record not found.");
-const notAllowed = refused("not_allowed", "Only the agent's owner can undo its memory changes.");
 const rulesNotAllowed = refused("not_allowed", "Only an owner can see or change standing rules.");
 const ownerOnly = refused("not_allowed", "Only the owner can see or change this.");
 const unavailable = refused("unavailable", "Avalon Flow memory is unavailable. Try again.");
-const stale = refused("conflict", "This changed again since, so it wasn't undone.");
 const changed = refused("conflict", "This item changed since it was listed. Look at it again.");
 const isAvalonChatError = Schema.is(AvalonChatError);
 const PREVIEW_MAX = 200;
@@ -237,8 +212,6 @@ const make = Effect.gen(function* () {
   // Importing the handover service during provider setup would load the adapter again.
   const { holds } = yield* Effect.promise(() => import("../people/AvalonHandovers.ts"));
   const sql = yield* SqlClient.SqlClient;
-  const repo = yield* Repository.AvalonChatRepository;
-  const hub = yield* Hub.AvalonChatHub;
   const identity = yield* AvalonIdentity;
   const { owner } = identity;
   let port: AvalonMemoryPort | undefined;
@@ -416,179 +389,7 @@ const make = Effect.gen(function* () {
       Effect.mapError((error) => (isAvalonChatError(error) ? error : unavailable)),
     );
 
-  const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    sql
-      .withTransaction(effect)
-      .pipe(
-        Effect.mapError((error) =>
-          SqlError.isSqlError(error)
-            ? toPersistenceSqlError("AvalonMemoryChanges.transaction")(error)
-            : error,
-        ),
-      );
-  const now = Clock.currentTimeMillis.pipe(
-    Effect.map((ms) => DateTime.formatIso(DateTime.makeUnsafe(ms))),
-  );
-
-  /** The lead's owner and its direct chat, from stored rows. */
-  const ownerChat = Effect.fn("AvalonMemoryChanges.ownerChat")(function* (
-    orgId: AvalonOrgId,
-    agentId: AvalonAgentId,
-  ) {
-    const [row] = yield* sql<{ chatId: string; owner: string }>`SELECT l.owner_chat_id AS "chatId",
-        a.owner_person_id AS owner FROM avalon_leads l
-      JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-      JOIN avalon_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id AND c.kind = 'direct'
-      WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-        AND a.role = 'lead' AND a.retired_at IS NULL
-      ORDER BY l.agent_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonMemoryChanges.owner")),
-    );
-    return row;
-  });
-
-  const mark = Effect.fn("AvalonMemoryChanges.mark")(function* (
-    orgId: AvalonOrgId,
-    widgetId: AvalonWidgetId,
-    itemId: string,
-    undo: "undone" | "stale",
-  ) {
-    return yield* transaction(
-      Effect.gen(function* () {
-        const current = yield* repo.getWidget({ orgId, widgetId });
-        if (Option.isNone(current)) return yield* notFound;
-        const card = yield* decodeCard(current.value.state);
-        const next = {
-          ...card,
-          items: card.items.map((item) => (item.itemId === itemId ? { ...item, undo } : item)),
-        };
-        const widget = yield* repo.updateWidget({
-          ...current.value,
-          audience: "owner",
-          state: yield* encodeCard(next),
-          expectedRevision: current.value.revision,
-          updatedAt: yield* now,
-        });
-        yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
-        return next;
-      }),
-    );
-  });
-
-  const undo = Effect.fn("AvalonMemoryChanges.undo")(
-    function* (
-      people: ReadonlyArray<PersonIdentity>,
-      input: AvalonMemoryUndoInput,
-      checkKey?: Effect.Effect<void, AvalonChatError>,
-    ) {
-      const person = people.find((candidate) => candidate.orgId === input.orgId);
-      if (person === undefined) return yield* notFound;
-      if (checkKey !== undefined) {
-        yield* checkKey;
-        if (!(yield* ownerLevel(input.orgId, person.personId).pipe(provideSql)))
-          return yield* notAllowed;
-      }
-      const widget = yield* repo.getWidget({ orgId: input.orgId, widgetId: input.widgetId });
-      if (Option.isNone(widget) || widget.value.type !== AVALON_MEMORY_CHANGES_CARD)
-        return yield* notFound;
-      const card = yield* decodeCard(widget.value.state);
-      const owner = yield* ownerChat(input.orgId, card.agentId);
-      if (
-        owner === undefined ||
-        owner.owner !== person.personId ||
-        owner.chatId !== widget.value.chatId
-      )
-        return yield* notAllowed;
-      const item = card.items.find((candidate) => candidate.itemId === input.itemId);
-      if (item === undefined) return yield* notFound;
-      let codingAgent: MemoryUndo["codingAgent"];
-      if (checkKey !== undefined) {
-        const reachableItem = Effect.fn("AvalonMemoryChanges.undoReachable")(function* (
-          locked: MemoryItem | undefined,
-        ) {
-          const snapshot = (yield* port?.snapshot?.(input.orgId) ?? Effect.undefined) ?? [];
-          const now = yield* Clock.currentTimeMillis;
-          const matches = current(snapshot, now).filter((one) => one.head.id === input.itemId);
-          const [known] = matches;
-          const labels = yield* storedLabels(input.orgId).pipe(provideSql);
-          if (known === undefined || matches.length !== 1 || visibility(known, labels) !== "team")
-            return yield* notFound;
-          if (
-            locked !== undefined &&
-            (locked.head.id !== input.itemId ||
-              current([locked], now).length !== 1 ||
-              visibility(locked, labels) !== "team")
-          )
-            return yield* notFound;
-        }, failed);
-        yield* reachableItem(undefined);
-        codingAgent = {
-          personId: person.personId,
-          admit: Effect.fn("AvalonMemoryChanges.admitUndo")(
-            function* (locked) {
-              yield* checkKey;
-              const owns = yield* ownerChat(input.orgId, card.agentId);
-              if (
-                !(yield* ownerLevel(input.orgId, person.personId).pipe(provideSql)) ||
-                owns?.owner !== person.personId ||
-                owns.chatId !== owner.chatId
-              )
-                return yield* notAllowed;
-              yield* reachableItem(locked);
-            },
-            transaction,
-            failed,
-          ),
-        };
-      }
-      if (item.undo === "undone") return { card };
-      if (item.undo === "stale") return yield* stale;
-      if (port === undefined) return yield* unavailable;
-      const result = yield* port
-        .undo(input.orgId, {
-          agentId: card.agentId,
-          itemId: item.itemId,
-          path: item.path,
-          branch: card.branch,
-          base: card.base,
-          commit: card.commit,
-          ...(codingAgent === undefined ? {} : { codingAgent }),
-        })
-        .pipe(
-          Effect.catchIf(
-            (error) => !isAvalonChatError(error),
-            (error) =>
-              Effect.logWarning("Avalon memory undo failed", { errorTag: error._tag }).pipe(
-                Effect.andThen(
-                  Effect.fail(
-                    error._tag === "MemorySecretBlocked"
-                      ? refused("invalid_state", "The earlier version looks like it has a secret.")
-                      : unavailable,
-                  ),
-                ),
-              ),
-          ),
-        );
-      const next = yield* mark(
-        input.orgId,
-        input.widgetId,
-        item.itemId,
-        result._tag === "undone" ? "undone" : "stale",
-      );
-      if (result._tag === "stale") return yield* stale;
-      return { card: next };
-    },
-    Effect.catchIf(
-      (error) => !isAvalonChatError(error),
-      (error) =>
-        Effect.logWarning("Avalon memory changes failed", error).pipe(
-          Effect.andThen(Effect.fail(unavailable)),
-        ),
-    ),
-  );
-
   return AvalonMemoryChanges.of({
-    undo,
     list: Effect.fn("AvalonMemoryChanges.list")(function* (people, input) {
       // Its pure reads skip the one writer every socket's non-read RPC queues on.
       const check = input.inspect === undefined ? ownerOf : exportOwnerOf;
@@ -621,25 +422,14 @@ const make = Effect.gen(function* () {
       const outside = yield* outsideOf(input.orgId, person.personId, items).pipe(
         NodeSqliteClient.readOnly,
       );
-      const [run] = yield* sql<{ ownerDate: string; failure: string | null }>`
-        SELECT owner_date AS "ownerDate", failure FROM avalon_dream_runs
-        WHERE org_id = ${input.orgId} AND status = 'succeeded'
-        ORDER BY owner_date DESC
-        LIMIT 1`.pipe(NodeSqliteClient.readOnly);
       if (inspect !== undefined)
         yield* exportOwnerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
-      const count =
-        run?.failure?.split("\n").filter((line) => line.startsWith(DREAM_LEFT_OUT_PREFIX)).length ??
-        0;
       return {
         items: items.map((item) => ({
           ...listed(item, labels, provenance, outside),
           ...(fullText === undefined ? {} : { fullText }),
         })),
         teamMemory: labels.teamMemory,
-        ...(run !== undefined && count > 0
-          ? { nightlyLeftOut: { ownerDate: run.ownerDate, count } }
-          : {}),
       };
     }, failed),
     setVisibility: Effect.fn("AvalonMemoryChanges.setVisibility")(function* (people, input) {

@@ -14,7 +14,6 @@ import {
   recentDismissals,
   redraftsSection,
 } from "../../questions/openQuestions.ts";
-import { DECLINED_RULE, declinedRequests } from "../declinedSection.ts";
 import { buildAddedAgentGroupDigest } from "../groupDigest.ts";
 import { quote } from "../quote.ts";
 import { UNDO_RULE, asksUndo, changedLately } from "../undoSection.ts";
@@ -271,58 +270,6 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
       return [
         partEntry(ownerPart(questionSectionPlaces.draftsBack, redrafts.heading)),
         partEntry(ownerPart(questionSectionPlaces.draftsBack, redrafts.body)),
-      ];
-    }),
-  },
-  {
-    id: "chat.declined",
-    priority: 270,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.sharedOnly],
-    entries: Effect.fnUntraced(function* (ctx) {
-      if (ctx.input.lane === undefined || ctx.laneChat?.kind !== "direct") return [];
-      const declined = yield* declinedRequests({
-        orgId: ctx.orgId,
-        agentId: ctx.agentId,
-        chatId: ctx.input.lane.chatId,
-        now: ctx.now,
-      }).pipe(
-        Effect.provideService(SqlClient.SqlClient, ctx.sql),
-        Effect.catch(readFailed("Avalon declined requests unavailable")),
-      );
-      if (declined === null) {
-        return [
-          partEntry(sharedPart(promptSectionPlaces.declined, PROMPT_HEADINGS.declined)),
-          partEntry(
-            sharedPart(
-              promptSectionPlaces.declined,
-              "Avalon Flow couldn't read declined requests this turn, so don't assume an earlier request is still waiting.",
-            ),
-          ),
-        ];
-      }
-      if (declined.length === 0) return [];
-      return [
-        partEntry(sharedPart(promptSectionPlaces.declined, PROMPT_HEADINGS.declined)),
-        partEntry(sharedPart("declined", DECLINED_RULE)),
-        partEntry(
-          sharedPart(
-            "declined",
-            quote(
-              QUOTE_LABELS.declined,
-              declined.map((row) => ({
-                from: row.personName,
-                for: row.agentName,
-                asked: ctx.chatClock(row.askedAt, ctx.now, ctx.timeZone),
-                request: ctx.clip(row.body, ctx.limits.recentBodyOther),
-                answer: "not this time",
-                by: row.by ?? "the owner",
-                ...(row.answeredAt === undefined
-                  ? {}
-                  : { answered: ctx.chatClock(row.answeredAt, ctx.now, ctx.timeZone) }),
-              })),
-            ),
-          ),
-        ),
       ];
     }),
   },

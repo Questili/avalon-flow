@@ -98,29 +98,15 @@ import * as McpGateway from "./connections/McpGateway.ts";
 import { followSpaces } from "./access/followSpaces.ts";
 import { nameOrgScopes } from "./access/AvalonScopes.ts";
 import * as AvalonFiles from "./files/AvalonFiles.ts";
-import * as AvalonScopes from "./access/AvalonScopes.ts";
 import * as BlobStore from "./storage/BlobStore.ts";
-import * as FilesSandbox from "./storage/FilesSandbox.ts";
-import * as SandboxMaterializer from "./storage/SandboxMaterializer.ts";
 import * as AvalonWhy from "./agentReasons/AvalonWhy.ts";
 import * as Operations from "./operations/Operations.ts";
-import * as ActionGateway from "./operations/ActionGateway.ts";
-import * as OAuthVault from "./connections/OAuthVault.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 import * as RoutineModel from "./reader/routineAsk.ts";
 
-/** The host's blob store, under its state folder, and a turn's read-only copy of Files from it. */
-const storage = Layer.unwrap(
-  Effect.gen(function* () {
-    const { attachmentsDir } = yield* ServerConfig;
-    return FilesSandbox.layer(attachmentsDir).pipe(
-      Layer.provideMerge(SandboxMaterializer.layer),
-      Layer.provide(AvalonScopes.layer),
-      Layer.provideMerge(BlobStore.hostLayer),
-    );
-  }),
-);
+/** The host's blob store, under its state folder. */
+const storage = BlobStore.hostLayer;
 
 const enabled = Layer.effect(
   AvalonServer,
@@ -332,18 +318,6 @@ const enabled = Layer.effect(
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
-      // A person's sealed proposals, run only on their own Confirm.
-      Layer.merge(
-        ActionGateway.layer.pipe(
-          Layer.provide(Operations.layer),
-          Layer.provide(
-            OAuthVault.layer.pipe(
-              Layer.provide(ConnectionSecrets.layer),
-              Layer.provide(ServerSecretStore.layer),
-            ),
-          ),
-        ),
-      ),
       Layer.merge(AvalonFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(AvalonScheduled.layer),
       Layer.merge(OwnerNotices.layer),

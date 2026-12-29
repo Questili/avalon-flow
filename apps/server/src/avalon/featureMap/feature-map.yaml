@@ -1072,7 +1072,7 @@ features:
       - packages/client-runtime/src/avalon/avalonCheckIns.test.ts
       - .agents/skills/verify-avalon/scripts/checkin-new-agent.sh
       - .agents/skills/verify-avalon/scripts/told-once-quiet-hours.sh
-      - apps/web/src/avalon/AvalonCheckIns.browser.test.tsx
+      - apps/web/src/avalon/AvalonScheduledPage.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonScheduledScreen.test.tsx
 
   - id: briefs
@@ -1880,7 +1880,6 @@ features:
     walk: [phone]
 
 unlisted:
-  "rpc:avalon.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "tool:avalon_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:avalon_place": Reads paths across this whole map, not one feature in it.
   "phone:AvalonCompanyChats": Landing for a retired approval notification; opens Chats for that company.
@@ -1907,14 +1906,9 @@ unlisted:
   "web:docs": An old Docs address; it redirects to Files with the doc open, not a screen.
   "phone:AvalonFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:AvalonFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
-  "rpc:avalon.files.chips": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:avalon.files.check": Served on every host; the web and phone Files screens don't use it yet.
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
   "rpc:avalon.companySettings.get": Served; the budget warnings and the milestone choice. No screen shows them any more. Phone apps from before Spaces still call it.
   "rpc:avalon.companySettings.set": Served; as avalon.companySettings.get. No screen changes them any more. Phone apps from before Spaces still call it.
-  "rpc:avalon.connections.mineCalendar": Served; a person's own calendar. No screen draws it since the Dates page went. Phone apps from before Spaces still call it.
-  "rpc:avalon.pulse.subscribe": Served; the live form of avalon.pulse.read. No screen lists those facts any more. Phone apps from before Spaces still call it.
-  "rpc:avalon.pulse.handle": Served; as avalon.pulse.subscribe. Phone apps from before Spaces still call it.
-  "rpc:avalon.pulse.aside": Served; as avalon.pulse.subscribe. Phone apps from before Spaces still call it.
+  "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.

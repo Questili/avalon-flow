@@ -114,7 +114,6 @@ const feedKind = (entry: AvalonWhyEntry): Kind | null => {
     case "event":
     case "message":
     case "held_post":
-    case "handoff":
     case "ask":
     case "connection_ask":
     case "profile_change":
