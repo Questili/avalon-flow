@@ -875,6 +875,10 @@ const make = Effect.gen(function* () {
     for (const some of together(candidates)) {
       const result = yield* deliverFire(deps, orgId, company, trigger, spaceName, some, now);
       if (result === "done") continue;
+      if (typeof result === "object") {
+        yield* stop(orgId, trigger, result.gone);
+        return true;
+      }
       const at = yield* Clock.currentTimeMillis;
       yield* recordFire({
         orgId,
