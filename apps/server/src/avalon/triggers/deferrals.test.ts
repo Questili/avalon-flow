@@ -18,6 +18,7 @@ import {
   AvalonWidgetId,
   avalonReminderWidgetId,
   AVALON_ASKER_ONLY_REFUSAL,
+  ThreadId,
   type MemoryItemHead,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -998,16 +999,54 @@ it.effect("a cancelled run stays cancelled while its item is away and when it co
   }).pipe(Effect.provide(layerFor(items)));
 });
 
+const askOpenQuestion = Effect.fn("test.askOpenQuestion")(function* (
+  body: string,
+  clientMessageId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const chat = yield* Chat.AvalonChatService;
+  const agentId = AvalonAgentId.make(`lead-${orgId}`);
+  const threadId = ThreadId.make(`thread-${orgId}`);
+  yield* sql`INSERT OR IGNORE INTO avalon_agent_threads (org_id, thread_id, agent_id, started_at, ended_at, chat_id)
+    VALUES (${orgId}, ${threadId}, ${agentId}, '2026-11-07T00:00:00.000Z', NULL, NULL)`;
+  return yield* chat.send(
+    {
+      _tag: "agent",
+      orgId,
+      agentId,
+      ownerPersonId: owner.personId,
+      threadId,
+      hostPosted: true,
+    },
+    {
+      chatId: AvalonChatId.make("chat-a"),
+      body,
+      intent: "question",
+      forChat: true,
+      clientMessageId,
+    },
+  );
+});
+
 it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change is refused", () =>
   Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.AvalonTriggerService;
+    const chat = yield* Chat.AvalonChatService;
+    const repo = yield* Repository.AvalonChatRepository;
     yield* service.syncItem(askDeferral);
     yield* tick(dueAt);
+    const question = yield* askOpenQuestion(
+      "Which bank account should I use?",
+      "undo-open-question",
+    );
     const asked = yield* cardOf("def-1");
     assert.equal(outcome(yield* tap("monday")), "ok");
+    assert.deepStrictEqual(
+      (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+      [question.messageId],
+    );
     // The screen still shows the asked card: its taps say the card changed.
-    const chat = yield* Chat.AvalonChatService;
     const stale = yield* chat
       .act(
         { _tag: "person", orgId, personId: AvalonPersonId.make(`owner-${orgId}`) },
@@ -1021,7 +1060,14 @@ it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change i
       )
       .pipe(Effect.result);
     assert.equal(outcome(stale), "widget_changed");
-    assert.equal(outcome(yield* tap("undo")), "ok");
+    const undone = yield* tap("undo");
+    assert.equal(outcome(undone), "ok");
+    // Undo wakes the lead (not handled) without resolving unrelated open text questions.
+    if (undone._tag === "Success") assert.isUndefined(JSON.parse(undone.success.body).handled);
+    assert.deepStrictEqual(
+      (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+      [question.messageId],
+    );
     assert.deepInclude(yield* cardOf("def-1"), { closed: "undone" });
     assert.equal((yield* runOf("def-1"))?.state, "undone");
     assert.equal(yield* service.syncItem(askDeferral), "unchanged");
@@ -1732,14 +1778,33 @@ it.effect(
         [messageId],
       );
 
+      const chat = yield* Chat.AvalonChatService;
+      const repo = yield* Repository.AvalonChatRepository;
+      // Change still wakes the lead (not handled).
+      const changed = yield* chat.act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "change",
+        value: "def-r",
+        clientActionId: "change-def-r",
+      });
+      assert.isUndefined(JSON.parse(changed.body).handled);
+      const question = yield* askOpenQuestion(
+        "Should I send the March report to Priya?",
+        "reminder-open-question",
+      );
       const tappedAt = yield* Clock.currentTimeMillis;
-      yield* (yield* Chat.AvalonChatService).act(owner, {
+      yield* chat.act(owner, {
         widgetId: card.widgetId,
         revision: card.revision,
         actionId: "snooze_10m",
         value: "def-r",
         clientActionId: "snooze-def-r",
       });
+      assert.deepStrictEqual(
+        (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+        [question.messageId],
+      );
       assert.equal((yield* runOf("def-r"))?.state, "snoozed");
       assert.deepInclude((yield* reminderCard("def-r", dueAt)).state, { status: "snoozed" });
       yield* tick(tappedAt + 5 * 60_000);
@@ -1748,7 +1813,6 @@ it.effect(
       assert.lengthOf(yield* handedReminders(), 2);
       assert.equal((yield* runOf("def-r"))?.state, "reminded");
 
-      const chat = yield* Chat.AvalonChatService;
       const snoozed = yield* reminderCard("def-r", dueAt);
       const done = {
         widgetId: snoozed.widgetId,
@@ -1758,8 +1822,12 @@ it.effect(
         clientActionId: "done-def-r",
       };
       const tapped = yield* chat.act(owner, done);
-      // The server finished Done, so ChatWake raises no widget.action for the lead.
+      // The server finished Done, so ChatWake raises no widget.action for the lead and open questions stay open.
       assert.deepInclude(JSON.parse(tapped.body), { actionId: "done", handled: true });
+      assert.deepStrictEqual(
+        (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+        [question.messageId],
+      );
       assert.equal((yield* runOf("def-r"))?.state, "done");
       const finished = yield* reminderCard("def-r", dueAt);
       assert.deepInclude(finished.state, { status: "done" });
