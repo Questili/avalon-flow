@@ -169,7 +169,14 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     if (existing.agentId !== input.agentId)
       return yield* invalid("A check-in keeps its agent. Add a new one for a different agent.");
     if (
-      yield* personalSetter(sql, input.orgId, existing.scheduleId, "schedule", existing.sourceEvent)
+      (existing.privateTo !== null && existing.privateTo !== person.personId) ||
+      (yield* personalSetter(
+        sql,
+        input.orgId,
+        existing.scheduleId,
+        "schedule",
+        existing.sourceEvent,
+      ))
     )
       return yield* invalid("This one is someone's own. They can change it in Scheduled.");
   }
