@@ -1734,7 +1734,8 @@ const make = Effect.gen(function* () {
   ) {
     const now = yield* Clock.currentTimeMillis;
     yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in', updated_at = ${now}
-      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL`;
+      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL
+        AND state != 'needs_sign_in'`;
   });
   const needsSignIn = Effect.fn("AvalonConnections.needsSignIn")(
     function* (orgId: AvalonOrgId, row: ConnectionRow) {

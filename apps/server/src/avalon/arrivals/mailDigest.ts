@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell } from "../bell/bell.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import {
   type AvalonConnections,
@@ -722,6 +723,30 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // Their digest is quiet when nothing came, so its end has to be said.
+  const signedOut = yield* sql<{ orgId: AvalonOrgId; personId: string; id: string; name: string }>`
+    SELECT c.org_id AS "orgId", c.person_id AS "personId",
+      'own-mailbox:' || c.connection_id || ':' || c.updated_at AS id,
+      COALESCE(c.account_label, c.label) AS name
+    FROM avalon_connections c
+    JOIN avalon_people p ON p.org_id = c.org_id AND p.person_id = c.person_id
+      AND p.removed_at IS NULL
+    WHERE c.state = 'needs_sign_in' AND c.removed_at IS NULL AND c.paused_at IS NULL
+      AND c.preset IN ${sql.in(MAIL_PRESETS)}
+    ORDER BY c.org_id, c.connection_id`;
+  for (const { orgId, personId, id, name } of signedOut)
+    yield* tell({
+      orgId,
+      personId,
+      news: [
+        {
+          id,
+          title: `Sign in to ${name} again`,
+          line: "Avalon Flow can't read your mailbox until you do. It's in Settings › Connections › Your mailboxes.",
+          to: { _tag: "settings" },
+        },
+      ],
+    });
   const due = yield* sql<{ orgId: string; connectionId: string; personId: string }>`SELECT
       c.org_id AS "orgId", c.connection_id AS "connectionId", c.person_id AS "personId"
     FROM avalon_connections c

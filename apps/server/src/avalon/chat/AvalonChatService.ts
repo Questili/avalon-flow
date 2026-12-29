@@ -4901,14 +4901,8 @@ const make = Effect.gen(function* () {
           Effect.mapError(toPersistenceSqlError("AvalonChatService.attachmentReadable")),
         );
         if (Option.isNone(owner)) {
-          const kept = yield* sql`SELECT 1 FROM avalon_kept_files
-            WHERE org_id IN ${sql.in(orgs)} AND attachment_id = ${keptFileId(attachmentId)}
-            LIMIT 1`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonChatService.attachmentReadable")),
-          );
-          if (kept.length > 0)
-            for (const person of "_tag" in caller ? [caller] : caller)
-              if (yield* keptReadable(person)) return true;
+          for (const person of "_tag" in caller ? [caller] : caller)
+            if (yield* keptReadable(person)) return true;
           return yield* docFileReadable(caller, attachmentId);
         }
         const identity =

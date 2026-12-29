@@ -4020,6 +4020,27 @@ describe("AvalonChatService", () => {
       assert.deepStrictEqual(yield* next, [false, undefined, undefined]);
     }).pipe(Effect.provide(presenceLayer)),
   );
+  it.effect("a bill's photo still opens for the owner after its message is deleted", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const { messageId, attachments } = yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Lunch",
+        clientMessageId: "lunch-bill",
+        attachments: [yield* uploadPhoto("lunch.png")],
+        uploader: TEST_UPLOAD_OWNER,
+      });
+      const photo = attachments![0]!.id;
+      yield* sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
+          name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
+          widget_id, added_by_person_id, added_at, state)
+        VALUES (${person.orgId}, 'lunch', ${photo}, ${chat.chatId}, ${messageId}, 'lunch.png', 'image',
+          'image/png', 1, 'batch', 1, 'lead', ${chat.chatId}, 'card', ${person.personId}, 0, 'read')`;
+      yield* service.deleteMessage(person, { chatId: chat.chatId, messageId });
+      assert.isTrue(yield* service.attachmentReadable(person, photo));
+    }).pipe(Effect.provide(clearLayer)),
+  );
   it.effect(
     "an embedded doc image stops opening when its doc is trashed or purged, returns on restore, and frees on chat clear only after purge",
     () =>

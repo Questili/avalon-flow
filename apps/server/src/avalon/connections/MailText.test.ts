@@ -51,6 +51,22 @@ describe("MailText", () => {
     expect(messageBody({ parts }).text).toBe("Plain");
   });
 
+  it("reads what is written after a file in the middle of a mail", () => {
+    const file = { mimeType: "image/jpeg", filename: "bill.jpg", body: { size: 10 } };
+    for (const mimeType of ["text/plain", "text/html"]) {
+      const part = (text: string) => ({ mimeType, body: { data: b64(text) } });
+      const forwarded = {
+        mimeType: "message/rfc822",
+        filename: "older.eml",
+        parts: [part("From another mail")],
+      };
+      const parts = [part("Bill one:"), file, part("Pay the new account."), forwarded];
+      expect(messageBody({ mimeType: "multipart/mixed", parts }).text).toBe(
+        "Bill one:\n\nPay the new account.",
+      );
+    }
+  });
+
   it("prefers the plain part and names attachments without reading them", () => {
     const body = messageBody({
       mimeType: "multipart/mixed",
