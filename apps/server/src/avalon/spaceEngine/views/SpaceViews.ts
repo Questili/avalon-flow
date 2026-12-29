@@ -316,10 +316,13 @@ const make = Effect.gen(function* () {
         if (existing.shared === 0 && existing.owner_id !== asker.who.id) return yield* notTheirs;
         // Kept from everyone else, it is whoever did that who still has it.
         if (input.shared) ownerId = existing.owner_id;
-        yield* sql`UPDATE avalon_engine_saved_views
+        // Only as it was checked: another owner may have just kept it to themselves.
+        const [changed] = yield* sql`UPDATE avalon_engine_saved_views
           SET name = ${name}, shared = ${input.shared ? 1 : 0}, owner_id = ${ownerId},
             spec = ${serialized}, updated_at = ${now}
-          WHERE org_id = ${asker.org} AND view_id = ${id}`;
+          WHERE org_id = ${asker.org} AND view_id = ${id} AND shared = ${existing.shared}
+            AND owner_id = ${existing.owner_id} RETURNING view_id`;
+        if (changed === undefined) return yield* notTheirs;
       } else {
         id = `view_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
         yield* sql`INSERT INTO avalon_engine_saved_views
