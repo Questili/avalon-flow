@@ -125,7 +125,9 @@ export function avalonFailure(
   const own =
     avalonPersonWords(said) ||
     (error.reason === "invalid_state" &&
-      (avalonWonConflictName(said) || said.endsWith(" is archived. Bring it back first.")))
+      (avalonWonConflictName(said) ||
+        said.endsWith(" is archived. Bring it back first.") ||
+        said.endsWith(" still owns these records. Use another name here.")))
       ? said
       : null;
   switch (error.reason) {

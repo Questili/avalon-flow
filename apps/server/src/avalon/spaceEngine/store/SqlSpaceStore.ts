@@ -10,6 +10,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { defsOf } from "../build/whole.ts";
 import { sealWords } from "../build/outside.ts";
 import { asleepBy, asMet, isListed } from "../asleep.ts";
 import { compileSources } from "../company.ts";
@@ -1608,6 +1609,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             const had = isKept(source);
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
+          }
+          // Tables follow the kind name. Even a removed record still belongs to its original Space.
+          for (const { name, space } of Object.values(c.kinds)) {
+            const table = live.catalog.get(name);
+            if (!table || isListed(live.c, name) || live.c.kinds[name]?.space === space) continue;
+            if (isKept(ask.sources.find((source) => source.space === space)!)) continue;
+            const [held] = yield* sql.unsafe(`SELECT 1 FROM ${tableOf(table.kind)} LIMIT 1`);
+            if (!held) continue;
+            const kept = defsOf(yield* newest(org));
+            if (kept.get(space)?.kinds[name]) continue;
+            const home = [...kept.values()].find((def) => def.kinds[name]);
+            if (home) return no(`${home.name} still owns these records. Use another name here.`);
           }
           for (const { did, space } of ask.notes ?? [])
             for (const one of did === "asleep" ? Object.values(live.c.kinds) : []) {

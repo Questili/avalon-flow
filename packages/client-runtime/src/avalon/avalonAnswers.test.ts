@@ -87,6 +87,8 @@ describe("avalonFailure", () => {
     expect(avalonFailure(refusal("invalid_state", conflict), "Couldn't save.").text).toBe(conflict);
     const archived = "Ops_Tasks is archived. Bring it back first.";
     expect(avalonFailure(refusal("invalid_state", archived), "Couldn't add.").text).toBe(archived);
+    const owned = "Ops_Tasks still owns these records. Use another name here.";
+    expect(avalonFailure(refusal("invalid_state", owned), "Couldn't publish.").text).toBe(owned);
     const hidden = [
       "There is no list x. A new list is proposed with list_define first.",
       "Give dueAt as a date.",

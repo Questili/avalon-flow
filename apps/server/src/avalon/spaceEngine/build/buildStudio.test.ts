@@ -512,3 +512,40 @@ it.effect("Add uses today's Projects after Invoices brought an older copy along"
     );
   }).pipe(Effect.provide(fileLayer)),
 );
+
+it.effect("a new Space cannot inherit a removed task by replacing archived Tasks", () =>
+  Effect.gen(function* () {
+    const { add, build, store } = yield* fileStudio;
+    yield* add("clients");
+    yield* add("tasks");
+    const who = { id: "rhea", owner: true, roles: [] };
+    const task = yield* store.act(orgId, who, {
+      requestId: "task",
+      via: "app",
+      commands: [{ do: "add", kind: "tasks", with: { what: "Check the roof" } }],
+    });
+    if (!("wrote" in task)) throw new Error(JSON.stringify(task));
+    const id = task.wrote[0]!.id;
+    yield* store.act(orgId, who, {
+      requestId: "remove",
+      via: "app",
+      commands: [{ do: "reverse", id }],
+    });
+    yield* build.archive(owner, "tasks");
+    const body = bodyOf("tasks")
+      .replace("space: tasks", "space: chores")
+      .replace("name: Tasks", "name: Chores");
+    const company = yield* store.company(orgId);
+    const result = yield* store.publish(orgId, {
+      sources: company.sources.map((one) =>
+        one.space === "tasks" ? { space: "chores", version: 1, body } : one,
+      ),
+      over: company.definition,
+      checkId: "chores",
+      by: "rhea",
+    });
+    assert.isFalse(result.ok);
+    if (!result.ok) assert.include(result.say, "Tasks");
+    assert.strictEqual((yield* build.bringBack(owner, { space: "tasks" }))._tag, "live");
+  }).pipe(Effect.provide(fileLayer)),
+);
