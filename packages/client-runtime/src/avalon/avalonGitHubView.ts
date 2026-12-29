@@ -11,6 +11,9 @@ import {
 /** Settings → Connections → GitHub, drawn: the set-up checklist, what starts an agent, and repo rows. */
 export const AVALON_GITHUB_VIEW_COPY = {
   checklist: msg("Set-up"),
+  connectNotice: msg(
+    "By default, Avalon Flow watches repos you can push to in your account and organizations. Agents can automatically post pull request reviews and issue replies under your GitHub name. Change this in Repos Avalon Flow watches.",
+  ),
   /** Spelled out, so a screen reader reads each character. */
   codeLabel: (code: string, resolve: M = mSource) =>
     resolve(msg`Code ${{ code: code.split("").join(" ") }}`),

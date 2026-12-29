@@ -98,6 +98,9 @@ export function AvalonGitHubConnectDialog(props: {
             </p>
           ) : (
             <div className="flex flex-col gap-4">
+              <Alert variant="info" size="compact" role="note">
+                <AlertDescription>{m(VIEW.connectNotice)}</AlertDescription>
+              </Alert>
               <div className="flex flex-col items-center gap-3 py-2 text-center">
                 {step.step === "code" ? (
                   <>

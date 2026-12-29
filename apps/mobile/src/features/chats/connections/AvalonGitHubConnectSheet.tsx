@@ -133,6 +133,7 @@ export function AvalonGitHubConnectSheet(props: { readonly target: AvalonConnect
             <Notice icon="checkmark.circle" message={step.detail} />
           ) : (
             <>
+              <Notice message={m(VIEW.connectNotice)} />
               <View className="items-center gap-4 px-2 py-4">
                 {step.step === "code" ? (
                   <>

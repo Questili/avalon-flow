@@ -40,7 +40,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { AVALON_ONLY, avalonOnlyProviders } from "../../lib/avalonOnlyProviders";
-import { AvalonKeyAccount } from "../chats/components/AvalonKeyAccount";
+import { AvalonKeyAccount, AvalonSignInNotice } from "../chats/components/AvalonKeyAccount";
 import { AvalonProvidersOtherAgents } from "../chats/components/AvalonOtherProvidersSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
@@ -116,6 +116,7 @@ function EnvironmentProviders({
     isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
   return (
     <>
+      <AvalonSignInNotice show={accounts.length > 0 || claudeAccounts.length > 0} />
       {accounts.map((provider, index) => {
         const keyOnly = only && avalonAgentDriverAllowed(provider.driver, true);
         const keyed = Boolean(provider.setup?.apiKey) || keyOnly;

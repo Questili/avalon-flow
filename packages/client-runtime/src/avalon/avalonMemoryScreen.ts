@@ -51,12 +51,12 @@ export const AVALON_MEMORY_FORGOTTEN = {
 export const AVALON_MEMORY_TEAM_SWITCH = {
   label: "Use team memory in teammates' chats",
   // Names the action, not the section, which shows only once something is in it.
-  on: "Agents use only what you let the team know. The rest stays with you.",
+  on: "Agents use team memory in chats with teammates. The rest stays with owners.",
   off: "On, agents can use what you let the team know when they work with teammates.",
   failed: "Couldn't change team memory.",
 };
 const SHARE = "Let the team know";
-const KEEP = "Keep to myself";
+const KEEP = "Limit to owners";
 /** A list this short is skimmed faster than it is searched. */
 const SEARCH_FROM = 9;
 /** Sections start compact at this many items until the person expands them. */
@@ -72,7 +72,7 @@ const SECTIONS: ReadonlyArray<{
   },
   {
     state: "only_owner",
-    title: "Only you",
+    title: "Owners only",
   },
 ];
 
@@ -606,7 +606,7 @@ export const AVALON_MEMORY_SETTINGS = {
   /** Who may know one memory, said on its own page. */
   whoKnows: (state: AvalonMemoryVisibility, teamOff: boolean) =>
     state === "only_owner"
-      ? `Your agents use this only when they work with you. ${SHARE} moves it from Only you to team memory.`
+      ? "All owners and co-owners can read this. Agents can use it when working with them."
       : teamOff
         ? "The team can know this, once team memory is on for their chats."
         : "Your agents can use this when they work with teammates.",
@@ -616,7 +616,7 @@ export const AVALON_MEMORY_SETTINGS = {
 export const AVALON_MEMORY_COPY = {
   loading: "Loading what your agents remember",
   ownerOnly: "Only owners can open this",
-  ownerOnlyDetail: "What the agents remember is shown to the company's owner.",
+  ownerOnlyDetail: "Only owners and co-owners can open Memory.",
 } as const;
 
 type ReviewDetail = {

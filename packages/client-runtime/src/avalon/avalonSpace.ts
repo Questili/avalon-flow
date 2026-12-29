@@ -151,7 +151,7 @@ export function avalonSpaceAmount(
 ) {
   if (currency === null)
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(amount);
-  return formatAvalonMoney(amount, currency, { cents });
+  return formatAvalonMoney(amount, currency, { cents, locale });
 }
 
 /** Older saved layouts can omit a title. Never display the internal part key in its place. */
