@@ -207,11 +207,9 @@ const toldBy = Effect.fn("SpaceTriggers.toldBy")(function* (
 });
 
 /**
- * Executes one firing of a trigger, for one thing or for many at once as one notice with the count:
- * loop protection, what everyone it reaches may read, the hourly limit, and once only. The news
- * or wake and the note that it ran are saved together or not at all, so trouble that passes fails
- * here and the next tick tries again. "limit" when it may do no more this hour, `gone` when who or
- * what it reaches is gone for good.
+ * Executes one firing of a trigger, for one thing or for many at once as one notice with the count.
+ * The news or wake and the note that it ran are saved together or not at all, so trouble that passes
+ * fails here and the next tick tries again. "limit" waits for the next hour; `gone` never passes.
  */
 export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   deps: DeliveryDeps,
