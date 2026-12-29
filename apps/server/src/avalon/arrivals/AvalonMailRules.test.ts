@@ -1392,12 +1392,18 @@ it.effect(
       assert.isArray((yield* rules.history(teammates, zoyaRef)).entries);
       // An owner's pause and resume leave it Zoya's: hers to list, in her chat, run as her.
       yield* rules.pause(owners, zoyaRef);
+      // Its last editor has left, which no longer holds it back once an owner resumes it.
+      yield* sql`UPDATE avalon_mail_rules SET edited_by = 'gone' WHERE rule_id = ${zoyaRef.ruleId}`;
       const ownerResumed = yield* rules.resume(owners, {
         ...zoyaRef,
         agentId,
         chatId,
         tapId: "owner-resume",
       });
+      assert.deepStrictEqual(
+        yield* sql`SELECT edited_by AS "editedBy" FROM avalon_mail_rules WHERE rule_id = ${zoyaRef.ruleId}`,
+        [{ editedBy: null }],
+      );
       assert.deepStrictEqual(
         [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
         ["on", zoya, zoyaChat],
