@@ -871,50 +871,61 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a client list brings each client's contact with it, and takes both back", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const transfer = yield* SpaceTransfer.SpaceTransfer;
-      const store = yield* SpaceRecords.SpaceRecords;
-      const plain = [
-        "Client\tEmail\tPhone\tCity",
-        "Aster Foods\tana@aster.test / pay@aster.test\t98765 43210\tPune",
-        "Bluebell School\t\t9.876501234E+09\tDelhi",
-        "Cobalt Works\t-\t\tPune",
-      ].join("\n");
-      const checked = yield* checkPaste("rhea", "clients", "clients", plain);
-      assert.deepStrictEqual(checked.mapping.columns, [
-        "name",
-        "contacts.emails",
-        "contacts.phones",
-        "skip",
-      ]);
-      assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
-      assert.strictEqual(
-        checked.fields.find((one) => one.name === "contacts.emails")?.label,
-        "Contact person's emails",
-      );
-      // Nothing is made for the client whose cells are empty.
-      assert.strictEqual(checked.willAdd, 3);
-      assert.deepStrictEqual(checked.beside, [
-        { kind: "contacts", label: "Contact people", count: 2 },
-      ]);
-      const made = yield* importPaste("rhea", "clients", "clients", plain);
-      assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
-      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
-      const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
-      assert.sameDeepMembers(
-        contacts.map(({ cells }) => [cells.name, cells.emails, cells.phones]),
-        [
-          ["Aster Foods", ["ana@aster.test", "pay@aster.test"], ["98765 43210"]],
-          ["Bluebell School", null, ["9876501234"]],
-        ],
-      );
-      const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
-      assert.deepStrictEqual([runs[0]!.added, runs[0]!.beside?.[0]?.count], [3, 2]);
-      const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
-      assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
-    }).pipe(Effect.provide(testLayer)),
+  it.effect(
+    "a client list brings each client's contact with it, and takes back both or neither",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const plain = [
+          "Client\tEmail\tPhone\tCity",
+          "Aster Foods\tana@aster.test / pay@aster.test\t98765 43210\tPune",
+          "Bluebell School\t\t9.876501234E+09\tDelhi",
+          "Cobalt Works\t-\t\tPune",
+        ].join("\n");
+        const checked = yield* checkPaste("rhea", "clients", "clients", plain);
+        assert.deepStrictEqual(checked.mapping.columns, [
+          "name",
+          "contacts.emails",
+          "contacts.phones",
+          "skip",
+        ]);
+        assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
+        assert.strictEqual(
+          checked.fields.find((one) => one.name === "contacts.emails")?.label,
+          "Contact person's emails",
+        );
+        // Nothing is made for the client whose cells are empty.
+        assert.strictEqual(checked.willAdd, 3);
+        assert.deepStrictEqual(checked.beside, [
+          { kind: "contacts", label: "Contact people", count: 2 },
+        ]);
+        const made = yield* importPaste("rhea", "clients", "clients", plain);
+        assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
+        assert.sameDeepMembers(
+          contacts.map(({ cells }) => [cells.name, cells.emails, cells.phones]),
+          [
+            ["Aster Foods", ["ana@aster.test", "pay@aster.test"], ["98765 43210"]],
+            ["Bluebell School", null, ["9876501234"]],
+          ],
+        );
+        const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
+        assert.deepStrictEqual([runs[0]!.added, runs[0]!.beside?.[0]?.count], [3, 2]);
+        // A client someone has worked on since stays, and so does the contact that came with it.
+        const aster = contacts.find(({ cells }) => cells.name === "Aster Foods")!;
+        yield* act("rhea", [
+          { do: "edit", id: String(aster.cells.client), with: { notes: "Called" } },
+        ]);
+        const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+        assert.deepStrictEqual([undone.removed, undone.left], [3, 2]);
+        assert.deepStrictEqual(
+          (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows.map(({ id }) => id),
+          [aster.id],
+        );
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect(
