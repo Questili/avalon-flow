@@ -1,5 +1,5 @@
 import { canResume, heldAfterOutside, paused, resumeSchedule } from "../scheduled/controls.ts";
-import { ownerRoutineSetter } from "../scheduled/personal.ts";
+import { checkInSource, ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import {
   personAccess,
   PRIVATE_SCHEDULE_TITLE,
@@ -88,7 +88,7 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
     ),
   );
   const checkIns = [];
-  for (const { row, task, on, live, nextRunAt } of rows) {
+  for (const { row, task, on, live, setupMissing, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
@@ -115,7 +115,8 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
       at: own.at,
       days: own.days,
       around: AvalonSchedules.isAround(task, row.looseAt),
-      on: on && !held,
+      // Its setter gone, it runs for nobody until someone turns it on again.
+      on: on && !held && !setupMissing,
       ...(held && control.note !== null ? { pauseNote: control.note } : {}),
       runNowPending: yield* nativeTapPending(sql, row),
       ...(covered === undefined ? {} : { coveredToday: covered }),
@@ -191,7 +192,7 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     scheduleId,
     existing: existing !== undefined,
     chatId: existing?.chatId ?? AvalonChatId.make(lead.chatId),
-    sourceEvent: `${STORED_ID.settings}check-ins:${input.orgId}`,
+    sourceEvent: checkInSource(input.orgId),
     saidBy: keeps ? existing.saidBy : person.personId,
     title: input.title,
     prompt: input.what,
@@ -268,6 +269,14 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
                 message: "You can't lift this scheduled pause.",
               });
             yield* resumeSchedule(sql, input.orgId, current, now);
+          }
+          if (current.setupMissing === 1) {
+            if (
+              yield* personalSetter(sql, input.orgId, row.scheduleId, "schedule", row.sourceEvent)
+            )
+              return yield* invalid("This one is someone's own. They can change it in Scheduled.");
+            yield* sql`UPDATE avalon_schedules SET said_by = ${viewer.personId},
+              source_event = ${checkInSource(input.orgId)} WHERE ${where}`;
           }
           yield* sql`UPDATE avalon_schedules SET pending_enabled = 1, updated_at = ${now} WHERE ${where}`;
         }),

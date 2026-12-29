@@ -713,14 +713,16 @@ describe("SpaceTriggers", () => {
         yield* triggers.tickOrg(orgId);
         yield* store.pause(orgId, "loans", false, rhea);
 
-        // Maker demoted: a trigger has its maker's access, so theirs stop and say why.
+        // Maker demoted: a trigger has its maker's access, so theirs stop and an owner hears why.
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('coowner', ${orgId}, 'coowner', 'CoOwner', ${`${DAY_1}T00:00:00.000Z`}, 'co_owner')`;
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${rhea}`;
         // The app itself adds one, to test the maker's reduced sight.
         yield* writeLoan(AvalonPersonId.make("app"), true, [
           { do: "add", kind: "loans", with: { item: "After demotion", private: "yes" } },
         ]);
         yield* triggers.tickOrg(orgId);
-        const told = (yield* toldTo(rhea)).slice(2);
+        const told = yield* toldTo(AvalonPersonId.make("coowner"));
         assert.lengthOf(told, 3);
         for (const one of told) {
           assert.include(one.line, "Rhea switched this on and is no longer an owner.");
@@ -731,16 +733,17 @@ describe("SpaceTriggers", () => {
         // Maker leaves company -> trigger auto-pauses and never runs again.
         yield* sql`UPDATE avalon_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${rhea}`;
         assert.strictEqual((yield* triggers.pause(as(rhea), own)).state, "active");
-        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES ('coowner', ${orgId}, 'coowner', 'CoOwner', ${`${DAY_1}T00:00:00.000Z`}, 'co_owner')`;
         yield* sql`UPDATE avalon_people SET removed_at = ${`${DAY_1}T12:00:00.000Z`}
           WHERE org_id = ${orgId} AND person_id = ${rhea}`;
+        yield* TestClock.adjust("1 minute");
         yield* triggers.tickOrg(orgId);
 
         const listed = yield* triggers.list(as(AvalonPersonId.make("coowner")), { orgId });
         const ownerTrig = listed.triggers.find((one) => one.triggerId === tellOwner.triggerId)!;
         assert.strictEqual(ownerTrig.state, "paused");
         assert.include(ownerTrig.pausedWhy ?? "", "left");
+        const heard = yield* toldTo(AvalonPersonId.make("coowner"));
+        assert.isTrue(heard.some((one) => one.line.includes("has left. Another owner can")));
         // Another owner switches one on: from then on it acts as them, if it can work for them.
         const coowner = as(AvalonPersonId.make("coowner"));
         const gone = yield* triggers.pause(coowner, own).pipe(Effect.flip);

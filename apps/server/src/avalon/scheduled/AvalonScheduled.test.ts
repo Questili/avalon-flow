@@ -262,6 +262,19 @@ it.effect("a check-in a co-owner changed keeps running after they leave", () =>
     assert.deepStrictEqual(yield* live, [{ live: 0 }]);
     yield* save(owner, made!.scheduleId);
     assert.deepStrictEqual(yield* live, [{ live: 1 }]);
+    // Settings shows it off, and turning it on takes it over too.
+    yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}`;
+    const shown = (all: { readonly checkIns: ReadonlyArray<{ title: string; on: boolean }> }) =>
+      all.checkIns.find((one) => one.title === "Studio check-in")?.on;
+    const settings = Effect.provide(scheduleIdentity(agentId, ThreadId.make("settings")));
+    assert.isFalse(shown(yield* CheckIns.list([owner], orgId).pipe(settings)));
+    const act = CheckIns.act([owner], {
+      orgId,
+      scheduleId: made!.scheduleId,
+      action: "turn_on",
+    });
+    assert.isTrue(shown(yield* act.pipe(settings)));
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
   }).pipe(Effect.provide(layer)),
 );
 
