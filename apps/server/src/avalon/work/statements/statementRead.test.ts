@@ -2164,6 +2164,8 @@ describe("statement files", () => {
       [15, '#,##0" KGS"', "15"],
       [15, "[$-409]#,##0", "15"],
       [1234.5, "#,##0.00", "1234.5"],
+      // A gap as wide as a euro sign, as a German Excel leaves beside a plain number.
+      [8, "_-* #,##0.00\\ _€_-", "8"],
       [42, "00000", "00042"],
       [4.5, "00", "4.5"],
     ] as const)

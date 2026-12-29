@@ -34,7 +34,7 @@ export const sheetNumber = (number: number) => String(Number(number.toPrecision(
 const currencyIn = (format: string) => {
   const mark =
     /\[\$([^\]-]+)/.exec(format)?.[1]!.trim() ??
-    /\p{L}*\p{Sc}/u.exec(format.replace(/\[[^\]]*\]|["\\]/g, ""))?.[0];
+    /\p{L}*\p{Sc}/u.exec(format.replace(/\[[^\]]*\]|_.|\*.|["\\]/g, ""))?.[0];
   if (!mark) return "";
   const read = parseAvalonMoney(`1 ${mark}`, AVALON_NO_CURRENCY);
   return "money" in read ? ` ${mark}` : "";
