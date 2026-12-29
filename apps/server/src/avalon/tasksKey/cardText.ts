@@ -10,6 +10,8 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { guardMailText } from "../connections/mailSecretGuard.ts";
+
 const choice = Schema.decodeUnknownOption(AvalonChoiceCardState);
 const deferral = Schema.decodeUnknownOption(AvalonDeferralCard);
 const task = Schema.decodeUnknownOption(AvalonTaskCardState);
@@ -46,20 +48,23 @@ export function cardText(widget: AvalonWidget) {
       "text" in block && typeof block.text === "string" ? block.text : block.fallback,
     );
     const send = card.send;
+    // The person's card shows the mail it answers as it came; a key reads it as an agent does.
+    const answered = guardMailText(send?.subject ?? "", send?.quoted ?? "");
+    const detail = card.detail?.replaceAll(send?.subject ?? "", () => answered.subject);
     return {
       ...base,
       text: lines(
         card.question,
-        card.detail,
+        detail,
         card.draft !== card.detail ? card.draft : null,
         ...extra,
         blocks?.status?.text,
         card.outcome?.title,
         card.outcome?.text,
         card.answerWords,
-        send?.subject,
+        answered.subject,
         send?.body,
-        send?.quoted,
+        send?.quoted ? answered.text : null,
         send === undefined
           ? null
           : lines(

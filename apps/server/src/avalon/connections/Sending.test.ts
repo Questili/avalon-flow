@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonOrgId, STORED_ID, type AvalonWidget } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { cardText } from "../tasksKey/cardText.ts";
 import { googleMail } from "./Google.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import { microsoftMail } from "./Microsoft.ts";
@@ -69,6 +70,42 @@ describe("a connected tool's call card", () => {
     assert.notProperty(callCard("“Read a file.”"), "does");
     assert.strictEqual(Array.from(callCard("a".repeat(400)).does ?? "").length, 200);
   });
+});
+
+it("a coding agent's key reads a reply card without the sign-in codes it answers", () => {
+  const read = (subject: string, quoted: string | null) => {
+    const { question, detail, send } = sendCard({
+      clock: { zone: "UTC", locale: "en" },
+      service: "Mail",
+      account: "rhea@invented-co.example",
+      tool: "mail_reply",
+      prepared: {
+        _tag: "email",
+        to: ["help@harbor.example"],
+        cc: [],
+        subject,
+        body: "Thanks, we're in.",
+        threadId: "t",
+        inReplyTo: null,
+        references: null,
+        attachments: [],
+        quoted,
+      },
+    });
+    const options = ["Send", "Not now"].map((label) => ({ optionId: label, label }));
+    const state = { question, detail, send, options, answer: null };
+    return cardText({ type: "choice", state, closedAt: null } as unknown as AvalonWidget).text;
+  };
+  const codeOnly = read("Re: Your sign-in code is 641341", null);
+  assert.include(codeOnly, "Thanks, we're in.");
+  assert.notInclude(codeOnly, "641341");
+  const mixed = read(
+    "Re: Welcome to Harbor",
+    "On Monday, Harbor wrote:\n> Plan: Pro. Code: 828800 (valid for 10 minutes). Sign in at https://harbor.example/reset?token=inlineToken888",
+  );
+  assert.include(mixed, "Subject: Re: Welcome to Harbor");
+  assert.include(mixed, "Plan: Pro.");
+  assert.notMatch(mixed, /828800|inlineToken888/);
 });
 
 describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
