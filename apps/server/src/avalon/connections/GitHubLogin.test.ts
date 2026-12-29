@@ -19,11 +19,12 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { tellOwners } from "../bell/bell.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { AvalonGhTool } from "./ghTool.ts";
-import { deviceCodeOf, make, signInFailure } from "./GitHubLogin.ts";
+import { deviceCodeOf, make, SIGN_IN_NEWS, signInFailure } from "./GitHubLogin.ts";
 
 // Invented org, people, login and tokens only; the fake gh below never reaches GitHub.
 const orgId = AvalonOrgId.make("org");
@@ -166,8 +167,16 @@ describe("AvalonGitHubLogin", () => {
           "GitHub is already connected as invented-owner. Disconnect it first to use another account.",
       });
 
+      const sql = yield* SqlClient.SqlClient;
+      yield* tellOwners({
+        orgId,
+        news: { id: "signed-out", about: SIGN_IN_NEWS, title: "Sign in again", line: "" },
+      });
+      const told = sql`SELECT title FROM avalon_bell WHERE replaced = 0`;
+      assert.lengthOf(yield* told, 1);
       const gone = yield* h.login.disconnect(owner, { orgId });
       assert.isNull(gone.account);
+      assert.lengthOf(yield* told, 0);
       assert.notMatch(yield* h.gitconfig, /git-credential|helper =/);
       assert.isUndefined(yield* h.savedToken);
       assert.include(yield* h.calls, "auth logout --hostname github.com");
