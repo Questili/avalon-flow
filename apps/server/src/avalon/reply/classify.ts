@@ -40,7 +40,7 @@ export const isExplicitModelError = (failure: {
   );
 
 /** A harness can write its HTTP diagnostic as assistant text without projecting a failure item. */
-const isProviderHttpDiagnostic = (text: string) => {
+export const isProviderHttpDiagnostic = (text: string) => {
   if (text.length > 600 || /[\r\n\u2028\u2029]/u.test(text)) return false;
   const match = /^API Error:[ \t]+([45]\d{2})(?:[ \t]+(.+))?$/u.exec(text);
   if (match === null) return false;
@@ -90,20 +90,8 @@ export function setupFailureIn(
   return null;
 }
 
-/** Short text before a tool needs evidence of an answer beyond its formatting. */
-const NOTE_MAX_CHARS = 160;
 /** Presence labels are cut to this length. */
 const LABEL_MAX_CHARS = 60;
-
-/** Avalon asks this once when a turn owed words and ended with none (`AvalonReplyBridge.complete`). */
-export const UPDATES_RESCUE_PROMPT =
-  "You ended with only updates, and an update is not your reply. Write your reply now as plain text.";
-
-export const RESCUE_PROMPT =
-  "You ended without a reply anyone can see: your thinking is never shown. Write your reply now as plain text.";
-/** The same, when the turn's only answer was a chart, visual or file with no words beside it. */
-export const CAPTION_PROMPT =
-  "What you posted is in the chat with no words beside it. Say in one line what it shows.";
 
 export const normalized = (text: string) => text.trim().replace(/\s+/g, " ");
 // Only case, spacing and the closing ? or . differ: "$1.00?" and "$100." stay different.
@@ -220,88 +208,6 @@ const restates = (sentence: string, earlier: QuestionFingerprint) => {
 };
 // Odd entries are the separators, kept so a shortened text reads as it was written.
 const SENTENCE_BREAK = /((?<=[.?!])[ \t]+|\n+)/;
-const sentencesOf = (text: string) =>
-  text.split(SENTENCE_BREAK).filter((part, index) => index % 2 === 0 && part.trim() !== "");
-// The eval grader still uses segment-level comparison for its historical status-inclusive view.
-export const repeats = (text: string, said: string) => {
-  const earlier = new Set(sentencesOf(said).map(comparable));
-  const parts = sentencesOf(text);
-  const length = (list: ReadonlyArray<string>) => list.reduce((sum, one) => sum + one.length, 0);
-  const repeated = length(parts.filter((part) => earlier.has(comparable(part))));
-  return parts.length > 0 && repeated >= 0.8 * length(parts);
-};
-const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
-const BOLD_HEADING = /^ {0,3}(\*\*|__)([^\n*_]+?)\1:?[ \t]*$/;
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const headingKeyOf = (line: string): string | null => {
-  const atx = ATX_HEADING.exec(line);
-  if (atx !== null) return `${atx[1]!.length}:${normalized(atx[2]!).toLowerCase()}`;
-  const bold = BOLD_HEADING.exec(line);
-  if (bold !== null && bold[2]!.trim().length <= 60)
-    return `bold:${normalized(bold[2]!).toLowerCase()}`;
-  return null;
-};
-
-export function uniqueParagraphs(text: string): string {
-  let currentHeading: string | null = null;
-  let seen = new Set<string>();
-  const enterHeading = (heading: string) => {
-    if (heading === currentHeading) return;
-    currentHeading = heading;
-    seen = new Set<string>();
-  };
-  const parts = text.split(/(\r?\n(?:[ \t]*\r?\n)+)/);
-  const kept: Array<string> = [];
-  let fence: string | undefined;
-  for (let index = 0; index < parts.length; index += 2) {
-    const part = parts[index]!;
-    // Blank lines inside code fences do not separate prose paragraphs, while non-fenced headings
-    // directly preceding a fence still advance the active section.
-    let code = fence !== undefined;
-    const headings: Array<{ readonly first: boolean; readonly key: string }> = [];
-    let firstNonEmpty = true;
-    for (const line of part.split(/\r?\n/)) {
-      const markerMatch = FENCE_LINE.exec(line);
-      if (markerMatch !== null) {
-        const marker = markerMatch[1]!;
-        const tail = markerMatch[2]!;
-        if (fence === undefined) {
-          if (!(marker[0] === "`" && tail.includes("`"))) {
-            fence = marker;
-            code = true;
-          }
-        } else if (marker[0] === fence[0] && marker.length >= fence.length && tail.trim() === "") {
-          fence = undefined;
-          code = true;
-        }
-        firstNonEmpty = false;
-        continue;
-      }
-      if (fence !== undefined) {
-        code = true;
-        continue;
-      }
-      if (line.trim() === "") continue;
-      const heading = headingKeyOf(line);
-      if (heading !== null) headings.push({ first: firstNonEmpty, key: heading });
-      firstNonEmpty = false;
-    }
-    if (code) {
-      for (const heading of headings) enterHeading(heading.key);
-    } else {
-      const key = normalized(part);
-      if (key === "") continue;
-      if (headings[0]?.first) enterHeading(headings[0].key);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      for (const heading of headings) if (!heading.first) enterHeading(heading.key);
-    }
-    if (kept.length > 0) kept.push(parts[index - 1]!);
-    kept.push(part);
-  }
-  return kept.join("");
-}
-
 /** A reply less the sentences that repeat or restate a card's question, which the card asks. */
 export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => {
   const wanted = new Set(questions.map(comparable).filter((one) => one !== ""));
@@ -326,87 +232,6 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
   return dropped ? kept.join("").trim() : text;
 };
 
-/** What follows a segment in its run. */
-export type SegmentNext = "ask" | "tool" | "text" | "end";
-export type SegmentClass = "post" | "note" | "empty" | "dropped";
-
-const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
-const INSPECTION_TARGET =
-  /^\s+(?:at|for|up|through|into|the|its|this|that|your|our|my|these|those|\S+['’]s|files?|docs?|fields?|invoices?|payments?|records?|rows?)\b/i;
-/** Work about to start, unlike "for now", "by now" or "from now on". */
-const AT_ONCE =
-  /(?<!\b(?:for|from|by|until|till)\s)\bnow\b(?!\s+on\b)|\bimmediately\b|\bfirst[.!?…]*$/i;
-/** After a listed verb, words only a step has: "Check the invoices", "Check if CI is green". */
-const STEP_TARGET =
-  /^\s+(?:the|its|this|that|your|our|my|these|those|if|whether|what|which|who|why|how|when|where)\b/i;
-/**
- * A listed fact whose first word only looks like a step: "Pull request #7 approved", "Search console
- * up 40%", "Open invoices 2", "Check suite green".
- */
-const LISTED_FACT = new RegExp(
-  [
-    String.raw`^pull requests?\b(?!\s+(?:from|for|list|details)\b)`,
-    String.raw`\d\s?%`,
-    String.raw`\b(?:up|down)\s+\p{Sc}?\d`,
-    String.raw`s\s+(?:\p{Pd}\s+)?\p{Sc}?\d[\d,.]*$`,
-    String.raw`[✅✔✓❌✗🟢🔴]`,
-    String.raw`(?<!\b(?:is|are)\s)\b(?:approved|blocked|cancelled|cleared|closed|completed?|declined|delivered|deployed|disabled|done|enabled|expired|failed|failing|fixed|flat|green|live|merged|passed|passing|pending|ready|rebuilt|red|rejected|resolved|settled|steady|unchanged|verified)[.!]?$`,
-  ].join("|"),
-  "iu",
-);
-const preToolSentence = (sentence: string, listed = false) => {
-  const line = sentence.trim().replace(/^(?:ok(?:ay)?|alright)[,:]?\s+/i, "");
-  const step = line.replace(/^(?:now|first|next)[,:]?\s+/i, "");
-  const promised = /^i(?:['’]ll| will)\s+/i.exec(step);
-  if (promised !== null) {
-    if (step !== line) return "note";
-    // "I'll leave it there for now" or "I'll pay Orbit first" closes an answer; a check starts work.
-    return INSPECTION_VERB.test(step.slice(promised[0].length)) && AT_ONCE.test(step)
-      ? "note"
-      : "post";
-  }
-  const action = step.replace(/^(?:let me|i(?: need to|['’]m going to|['’]m| am))\s+/i, "");
-  const verb = INSPECTION_VERB.exec(action);
-  if (verb === null) return null;
-  if (action !== step) return "note";
-  const target = action.slice(verb[0].length);
-  if (verb[1] !== undefined) return INSPECTION_TARGET.test(target) ? "note" : null;
-  if (!listed || !/^\s/.test(target) || target.includes(":")) return null;
-  return STEP_TARGET.test(target) || !LISTED_FACT.test(action.trim()) ? "note" : null;
-};
-
-const isSubstantive = (text: string) => {
-  if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
-  const closing = preToolSentence(sentencesOf(text).at(-1) ?? "");
-  if (closing === "note") return false;
-  const list = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/m.exec(text);
-  if (list === null) return /\n[ \t]*\r?\n/.test(text);
-  // A checklist can name the action in its introduction or in the first step itself.
-  const intro = text.slice(0, list.index);
-  const first = text.slice(list.index + list[0].length).split("\n", 1)[0]!;
-  return (
-    preToolSentence(sentencesOf(intro).at(-1) ?? "") !== "note" &&
-    preToolSentence(first, true) !== "note"
-  );
-};
-
-/** Short text before a tool is usually status, except before a person's question card. */
-export function classifySegment(
-  text: string,
-  next: SegmentNext | null,
-  startedByPerson = false,
-  finalAnswer = false,
-): SegmentClass | null {
-  const trimmed = text.trim();
-  if (trimmed === "") return "empty";
-  if (isProviderHttpDiagnostic(trimmed)) return "dropped";
-  if (finalAnswer) return "post";
-  if (next === "end" || next === "text" || (next === "ask" && startedByPerson)) return "post";
-  if (isSubstantive(trimmed)) return "post";
-  // Unknown yet: a short segment waits for the next item or the run's end.
-  return next === null ? null : "note";
-}
-
 export function cutLabel(text: string): string {
   const line = text.trim().split("\n")[0]?.trim() ?? "";
   const chars = Array.from(line);
@@ -426,7 +251,7 @@ const TOOL_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
 export const isToolItem = (item: OrchestrationV2TurnItem) => TOOL_TYPES.has(item.type);
 
 const ASK_TOOL = /(?:^|__|\.)avalon_ask$/;
-const SKIP_TOOL = /(?:^|__|\.)avalon_skip$/;
+const SEND_TOOL = /(?:^|__|\.)avalon_send$/;
 const TOOL_CALL = /(?:^|__|\.)tool_call$/;
 
 /** Unwraps a `tool_call` proxy item to the real tool name and arguments for all Avalon readers. */
@@ -443,12 +268,10 @@ export function resolveToolItem(item: OrchestrationV2TurnItem): OrchestrationV2T
   };
 }
 
-export const replyNextForTool = (name: string): "ask" | "tool" | "end" =>
-  SKIP_TOOL.test(name) ? "end" : ASK_TOOL.test(name) ? "ask" : "tool";
-export const toolNext = (item: OrchestrationV2TurnItem) => {
-  const resolved = resolveToolItem(item);
-  return replyNextForTool(resolved.type === "dynamic_tool" ? (resolved.toolName ?? "") : "");
-};
+/** Whether a tool item posted a question card, so words around it belong to one answer. */
+export const isAskItem = (item: OrchestrationV2TurnItem) =>
+  item.type === "dynamic_tool" && ASK_TOOL.test(item.toolName ?? "");
+export const isSendTool = (name: string) => SEND_TOOL.test(name);
 
 // The presence line's only words, as a colleague would say them: fixed text, never tool
 // arguments or model text, and never a tool's name or how Avalon works inside.

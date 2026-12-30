@@ -16,44 +16,24 @@ export const PERSON_TAGS = [
 ] as const satisfies ReadonlyArray<EventTag>;
 type PersonTag = (typeof PERSON_TAGS)[number];
 
-export const TRIGGER_TAGS = {
-  github: true,
-  "deferral.due": true,
-  routine: true,
-  watchdog: true,
-  pulse: true,
-  "record.changed": true,
-  "task.finished": true,
-  "action.resolved": true,
-  "bills.read": true,
-} satisfies Record<Exclude<EventTag, PersonTag>, true>;
-
 export const isPersonTag = (tag: string): tag is PersonTag =>
   PERSON_TAGS.some((personTag) => personTag === tag);
 
-export const startedBy = (tags: ReadonlyArray<EventTag>): "person" | "trigger" =>
-  tags.some(isPersonTag) ? "person" : "trigger";
-
-export const voiceFor = (input: {
-  readonly tags: ReadonlyArray<EventTag>;
-  readonly sendOnly: boolean;
-}): "text" | "send" => (input.sendOnly && startedBy(input.tags) === "trigger" ? "send" : "text");
-
-export const followUpFor = (input: {
-  readonly voice: "text" | "send";
+/** Whether a finished turn is asked once to send what it owes, or what it wrote and never sent. */
+export const needsNudge = (turn: {
   readonly owed: boolean;
   readonly answered: boolean;
+  /** Words outside a tool after its last work (`unsentWords`). */
+  readonly unsent: string;
+  /** Its one send was held back for a person's words, and never came again. */
+  readonly heldBack: boolean;
+  readonly nudged: boolean;
   readonly withheld: boolean;
   readonly sent: boolean;
   readonly skipped: boolean;
-  readonly finalText: boolean;
-  /** Its one send was held back for a person's words, and never came again. */
-  readonly heldBack?: boolean;
-}): "rescue" | "nudge" | null => {
-  if (input.withheld || input.sent || input.skipped) return null;
-  if (input.owed) return input.answered ? null : "rescue";
-  return input.voice === "send" && (input.finalText || input.heldBack === true) ? "nudge" : null;
-};
+}) =>
+  !(turn.nudged || turn.withheld || turn.sent || turn.skipped) &&
+  ((turn.owed && !turn.answered) || turn.unsent !== "" || turn.heldBack);
 
 /** What a triggered turn's header and nudge say started it, from stored fields only. */
 type StartedBy = {
@@ -133,8 +113,26 @@ export const triggerWords = (events: ReadonlyArray<StartedBy>) => {
 export const replyNudgePrompt = (events: ReadonlyArray<StartedBy>) =>
   `This turn was started by ${triggerWords(events)}, not by a person, so what you just wrote reached no one. If someone needs it, send it with avalon_send. If not, end with avalon_skip and it stays as your note.`;
 
-export const sendRescuePrompt = (asker: string) =>
-  `${asker} is waiting on this, and nothing you wrote reached anyone. Send what came of it now with avalon_send.`;
+/** The one nudge of a turn someone waits on, by what already reached them. */
+export const answerNudgePrompt = (input: {
+  readonly asker: string;
+  readonly reached: "nothing" | "updates" | "picture" | "card";
+}) => {
+  switch (input.reached) {
+    case "card":
+      return "What you wrote outside a tool reached no one. If they need it beside what you posted, send it now with avalon_send. If not, end with avalon_skip.";
+    case "picture":
+      return "What you made for them has no words with it. Say in one line what it shows, with avalon_send.";
+    case "updates":
+      return `${input.asker} has only your updates, and an update is not your answer. Send your whole answer now with avalon_send.`;
+    case "nothing":
+      return `${input.asker} is waiting on this, and nothing you wrote reached anyone. Send your whole answer now with avalon_send.`;
+  }
+};
+
+/** Leads words the agent wrote for someone waiting, was asked to send, and still didn't. */
+export const unsentLine = (lead: string) =>
+  `_${lead} wrote this but didn't send it, so it may not be finished._`;
 
 export const sendClientMessageId = (wakeupId: AvalonWakeupId) => `${STORED_ID.send}${wakeupId}`;
 const UPDATE_PREFIX = STORED_ID.update;
@@ -159,7 +157,7 @@ export const heldForWords = (
   }: it goes out as you write it.`;
 
 export const UPDATE_SHOWN =
-  "Shown in the chat without a notification. Carry on; write your reply when the work is done.";
+  "Shown in the chat without a notification. Carry on; send your answer with avalon_send when the work is done.";
 
 export const UPDATE_REFUSALS = {
   "not running": "Not shown: this turn is no longer running.",
@@ -170,7 +168,7 @@ export const UPDATE_REFUSALS = {
     "Not shown: updates go only to a direct chat. Carry on; here your reply is the one message.",
   "already sent": "Not shown: this turn's reply is already sent. End the turn.",
   "too long":
-    "Not shown: an update is a line or two. The whole answer goes in your reply at the end.",
+    "Not shown: an update is a line or two. The whole answer goes in your one avalon_send at the end.",
   same: "Not shown: that update is already in the chat. Carry on with the work.",
 } as const;
 

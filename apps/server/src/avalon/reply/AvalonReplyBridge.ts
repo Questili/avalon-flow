@@ -1,4 +1,3 @@
-import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { codingAgentSource, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
 import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -35,11 +34,9 @@ import {
   MessageId,
   type ProjectId,
   type ThreadId,
-  type TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderFailure,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
@@ -71,7 +68,6 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import { askedFor } from "../connections/keyCardUses.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
@@ -81,7 +77,6 @@ import { privateDirectChat, teammateScheduleSql } from "../scheduled/personal.ts
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   AvalonChatRepository,
-  isContinuation,
   isPrivateWriteRefused,
   storedClientId,
   type WriteAudience,
@@ -91,7 +86,6 @@ import {
   AvalonIdentity,
   isAdoptedRunMessage,
   isSteerMessage,
-  steerMessageId,
   wakeupMessageId,
   nudgeMessageId,
   rescueMessageId,
@@ -101,7 +95,7 @@ import * as ToolBlockStarts from "./ToolBlockStarts.ts";
 import { isClaudeThinkingItem } from "./claudeThinkingItem.ts";
 import { forReply, laneFor, type Lane } from "./replyLane.ts";
 import {
-  followUpFor,
+  answerNudgePrompt,
   heldForWords,
   PERSON_TAGS,
   replyNudgePrompt,
@@ -110,7 +104,8 @@ import {
   UPDATE_REFUSALS,
   updateClientMessageId,
   sendClientMessageId,
-  sendRescuePrompt,
+  needsNudge,
+  unsentLine,
 } from "./turnVoice.ts";
 import { githubOwnerChat } from "../github/githubWatchStore.ts";
 import { AUDIENCE_MOVED, aborted, effectiveAudience, ownerOnlyChat } from "../lead/Audience.ts";
@@ -140,21 +135,17 @@ import { turnRecords } from "../lead/wakeupRuns.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import {
-  CAPTION_PROMPT,
-  classifySegment,
   cutLabel,
-  isToolItem,
-  PHASE_LABELS,
+  isAskItem,
   isProviderErrorText,
+  isProviderHttpDiagnostic,
+  isSendTool,
+  isToolItem,
   normalized,
-  RESCUE_PROMPT,
+  PHASE_LABELS,
   resolveToolItem,
-  UPDATES_RESCUE_PROMPT,
   toolLabel,
   toolNameLabel,
-  toolNext,
-  uniqueParagraphs,
-  type SegmentNext,
   type SetupFailure,
   withoutAsked,
 } from "./classify.ts";
@@ -425,7 +416,7 @@ export class AvalonReplySkipError extends Schema.TaggedError<AvalonReplySkipErro
 ) {
   override get message() {
     return this.reason === "person waiting"
-      ? "Not ended: someone here is waiting on your answer; write it as plain text."
+      ? "Not ended: someone here is waiting on your answer; send it with avalon_send."
       : this.reason === "page owed"
         ? "Not ended: your scheduled post is waiting on its page. Call avalon_visual, then avalon_send, or avalon_send again to post the text as written."
         : this.reason === "page repeated"
@@ -436,20 +427,15 @@ export class AvalonReplySkipError extends Schema.TaggedError<AvalonReplySkipErro
 
 type Ending =
   | "reacted"
-  | "text"
   | "sent"
   | "skipped"
   | "none"
-  | "rescued_text"
-  | "rescued_none"
-  | "rescued_sent"
-  | "notice"
   | "nudged_sent"
   | "nudged_skipped"
+  // Words it was asked to send and didn't, shown under a line that says so (`unsentLine`).
+  | "nudged_shown"
   | "nudged_neither"
   | "failed";
-
-type Outcome = "held" | "posted" | "note" | "empty" | "withheld" | "dropped";
 
 const WITHHELD_ANY =
   "Avalon Flow couldn't post it for a reason it didn't expect, and logged why. Ask again, and if this line comes back, tell whoever looks after Avalon Flow.";
@@ -487,16 +473,6 @@ const missingAuthor: Withheld = {
 type Slot = {
   readonly messageId: AvalonMessageId;
   body: string;
-  /** An earlier turn's message of the same ask (`askMessage`): joined only while still last. */
-  readonly earlier?: true;
-};
-type Segment = {
-  readonly id: TurnItemId;
-  ordinal: number;
-  text: string;
-  finalAnswer: boolean;
-  complete: boolean;
-  outcome: Outcome | null;
 };
 type PageAsked = {
   readonly reason: "page owed" | "page repeated";
@@ -515,10 +491,7 @@ type Wake = {
   readonly startedAt: number;
   // A message steered into a notice wake-up makes it owe a reply in the same chat.
   lane: Lane;
-  readonly startedByPerson: boolean;
   readonly quietMorning?: boolean;
-  readonly startingVoice: Lane["voice"];
-  droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
   readonly updates: Array<string>;
   sendReceipt?: {
@@ -528,6 +501,8 @@ type Wake = {
     readonly files: SentFiles;
   };
   sentThrough: number | undefined;
+  // The last steer heard before a nudge that brought no send: a later one was never asked about.
+  nudgedThrough: number;
   // A schedule's text sent back once, for its page or for repeating it (`send`): if none comes
   // back, it posts as if sent then, with that moment's steer boundary, answered messages and earlier words.
   pageAsked?: PageAsked;
@@ -538,15 +513,12 @@ type Wake = {
   heldBack?: "send" | "ask";
   // The sentences of the pages this turn made. A restart loses them, and only the check on them.
   pageSentences?: ReadonlySet<string>;
-  readonly segments: Map<TurnItemId, Segment>;
-  readonly tools: Map<number, ReturnType<typeof toolNext>>;
-  readonly notes: Array<Segment>;
   readonly relayAttempts: Map<AvalonPersonId, RelayAttempt>;
   // A reply of this wake-up reached the chat.
   replied: boolean;
-  // A segment reached the chat, so the lane is answered.
+  // Its one send went out, so the lane is answered.
   answered: boolean;
-  // Avalon refused a segment: nothing reached the chat for it, and a rescue would be refused too.
+  // Avalon refused its message: nothing reached the chat for it, and asking again would be refused too.
   withheld: Withheld | null;
   refusalMessage?: string;
   lastReply?: Slot;
@@ -554,6 +526,8 @@ type Wake = {
   readonly steers: Map<number, number>;
   // The events the model had read by an ordinal: the claim's own at -1, then each steer's.
   readonly heard: Array<{ readonly ordinal: number; readonly eventIds: ReadonlyArray<string> }>;
+  // When the model last read a steer: a card or reaction before it doesn't answer it.
+  heardAt: number;
   // Events a steer carries, by its number, until its message shows in the thread.
   readonly steerEvents: Map<number, ReadonlyArray<string>>;
   movedNoticed: boolean;
@@ -561,7 +535,7 @@ type Wake = {
   helpers?: { readonly threads: ReadonlyArray<ThreadId>; readonly label: string };
   // When the provider last worked on the thread, by the event's own time (`activityAt`).
   workedAt: number;
-  state: AvalonPresenceState;
+  state: AvalonPresenceState | "sent";
   label: string | null;
   // What a stall interrupted, so the line returns to it when output resumes.
   live: { readonly state: AvalonPresenceState; readonly label: string | null };
@@ -631,8 +605,9 @@ export class AvalonReplyBridge extends Context.Service<
       readonly quietMorning?: boolean;
     }) => Effect.Effect<void>;
     /**
-     * After the wake-up's run ends: posts what the live stream did not, then, when the lane
-     * still owes a reply and `rescue` is set, one rescue turn and finally an honest notice.
+     * After the wake-up's run ends: when `rescue` is set and the turn owes an answer or wrote words
+     * it never sent, one nudge asks for them; then those words under a line that says they weren't
+     * sent, or an honest notice.
      */
     readonly complete: (input: {
       readonly orgId: AvalonOrgId;
@@ -708,7 +683,7 @@ export class AvalonReplyBridge extends Context.Service<
 >()("t3/avalon/reply/AvalonReplyBridge") {}
 
 type AnswerItem = Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>;
-// Commentary, like reasoning, can drive presence but must never become the last-note fallback.
+// Commentary, like reasoning, can drive presence but is never words the agent meant to send.
 const isAnswer = (item: OrchestrationV2TurnItem) =>
   item.type === "assistant_message" && item.phase !== "commentary" && !isClaudeThinkingItem(item);
 const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonMessageId)));
@@ -774,7 +749,6 @@ const make = Effect.gen(function* () {
   const identity = yield* AvalonIdentity;
   const presence = yield* AvalonPresence;
   const secretRequests = yield* Effect.serviceOption(SecretRequests.SecretRequests);
-  const settings = yield* Effect.serviceOption(ServerSettingsService);
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const memory = yield* Effect.serviceOption(Memory.Memory);
   const scope = yield* Effect.scope;
@@ -811,7 +785,13 @@ const make = Effect.gen(function* () {
       ending: Ending,
     ) {
       const wake = byWakeup.get(input.wakeupId);
-      if (wake && ending !== "failed") yield* returnUnheard(sql, input, [...wake.steers.values()]);
+      // A message read only after the one send, or after a nudge nothing answered, waits for its own turn.
+      if (wake && ending !== "failed")
+        yield* returnUnheard(
+          sql,
+          input,
+          [...wake.steers.values()].filter((n) => n <= (wake.sentThrough ?? wake.nudgedThrough)),
+        );
       yield* sql`UPDATE avalon_wakeups SET ending = ${ending}
         WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
     },
@@ -878,6 +858,12 @@ const make = Effect.gen(function* () {
     since?: number,
   ) {
     if (wake.done) return;
+    // The one message is out: only new work shows again, never thinking after it.
+    if (wake.sentThrough !== undefined && (state === "thinking" || state === "writing")) {
+      if (wake.state === "sent") return;
+      wake.state = "sent";
+      return yield* presence.clear(wake.orgId, wake.lane.chatId, wake.agentId);
+    }
     // Parallel tools can finish while the batch is still open. Keep its counts until it ends.
     if (wake.helpers !== undefined && (state === "working" || state === "thinking")) {
       state = "working";
@@ -902,12 +888,7 @@ const make = Effect.gen(function* () {
     readonly orgId: AvalonOrgId;
     readonly agentId: AvalonAgentId;
     readonly wakeupId: AvalonWakeupId;
-  }) => {
-    const lookup = laneFor(input).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    return Option.isSome(settings)
-      ? lookup.pipe(Effect.provideService(ServerSettingsService, settings.value))
-      : lookup;
-  };
+  }) => laneFor(input).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
   // The bridge's identity comes from stored rows, never from anything the model wrote.
   const agent = (wake: Wake) =>
@@ -965,7 +946,6 @@ const make = Effect.gen(function* () {
     ordinal: number,
     options: {
       readonly silent?: true | undefined;
-      readonly namedOnly?: boolean;
       readonly answers?: false;
       readonly attachments?: ReadonlyArray<AvalonAttachment> | undefined;
     } = {},
@@ -985,7 +965,7 @@ const make = Effect.gen(function* () {
         parts.map((body, i) => ({
           clientMessageId: i === 0 ? clientMessageId : `${clientMessageId}~b${i + 1}`,
           body,
-          placeReplyFigures: i === parts.length - 1 && !options.namedOnly ? true : "named",
+          placeReplyFigures: i === parts.length - 1 ? true : "named",
           ...(options.silent === true || i > 0 ? { silent: true as const } : {}),
           intent: wake.lane.mode === "reply" ? "answer" : "evidence",
           ...(options.answers === false ? {} : { reply: true as const }),
@@ -1032,7 +1012,6 @@ const make = Effect.gen(function* () {
           chatId: wake.lane.chatId,
           messageId: slot.messageId,
           body,
-          ...(slot.earlier === true ? { onlyIfLast: true as const } : {}),
         },
         (message) => repliedBy(wake, ordinal)([message]),
       )
@@ -1041,20 +1020,18 @@ const make = Effect.gen(function* () {
           slot.body = message.body;
           return { _tag: "posted" as const, messageId: slot.messageId, body: message.body };
         }),
-        Effect.catch((error) =>
-          Effect.succeed(refusedWrite(error, slot.earlier === true ? undefined : slot.messageId)),
-        ),
+        Effect.catch((error) => Effect.succeed(refusedWrite(error, slot.messageId))),
       );
   });
   // Registration reserves a number before dispatch. Only transcript items count as heard.
   const lastSteerOf = (wake: Wake) => Math.max(-1, ...wake.steers.values());
-  const skipCutoff = Effect.fnUntraced(function* (wake: Wake, n = lastSteerOf(wake)) {
-    const [row] = yield* sql<{ cutoff: number }>`
-      SELECT json_extract(json, '$._reply.skip') AS cutoff FROM avalon_events
+  // Older builds stored the last answer's ordinal here; any value means it ended with avalon_skip.
+  const skipped = Effect.fnUntraced(function* (wake: Wake) {
+    const rows = yield* sql`SELECT 1 FROM avalon_events
       WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
-        AND COALESCE(json_extract(json, '$._reply.steer'), -1) = ${n}
+        AND COALESCE(json_extract(json, '$._reply.steer'), -1) = ${lastSteerOf(wake)}
         AND json_extract(json, '$._reply.skip') IS NOT NULL LIMIT 1`;
-    return row?.cutoff;
+    return rows.length > 0;
   });
 
   // A steered message is a new request: its answer gets a message of its own.
@@ -1087,10 +1064,9 @@ const make = Effect.gen(function* () {
       AND NOT EXISTS (SELECT 1 FROM avalon_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
-  // A schedule woke this turn and nobody spoke in it (`toldToPostPage`). Plain text reaches the
-  // chat only without the send-only voice, so the voice is not asked here.
+  // A schedule woke this turn and nobody spoke in it (`toldToPostPage`).
   const scheduledTurn = (wake: Wake) =>
-    scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
+    scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => false),
     );
@@ -1328,23 +1304,6 @@ const make = Effect.gen(function* () {
     },
     Effect.catchCause((cause) => Effect.logWarning("Avalon morning page not settled", { cause })),
   );
-  // The reviews one ask queued answer in one message, while nothing but Avalon's lines came after it.
-  const askMessage = Effect.fn("AvalonReplyBridge.askMessage")(function* (wake: Wake) {
-    const [row] = yield* sql<Slot>`SELECT m.message_id AS "messageId", m.body FROM avalon_events e
-      JOIN avalon_events o ON o.org_id = e.org_id AND o.agent_id = e.agent_id AND o.tag = 'github'
-        AND o.wakeup_id <> e.wakeup_id
-        AND json_extract(o.json, '$.askedIn[0]') = json_extract(e.json, '$.askedIn[0]')
-      JOIN avalon_messages m ON m.org_id = o.org_id AND m.source_wakeup_id = o.wakeup_id
-        AND m.chat_id = ${wake.lane.chatId} AND m.author_kind = 'agent'
-        AND m.author_agent_id = ${wake.agentId} AND m.author_thread_id = ${wake.threadId}
-        AND m.status = 'posted' AND m.kind = 'text' AND NOT ${isContinuation(sql, "m")}
-      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'github'
-        AND json_extract(e.json, '$.chatId') = ${wake.lane.chatId}
-        AND NOT EXISTS (SELECT 1 FROM avalon_messages n WHERE n.org_id = m.org_id
-          AND n.chat_id = m.chat_id AND n.seq > m.seq AND n.author_kind <> 'system')
-      ORDER BY m.seq DESC LIMIT 1`;
-    return row;
-  });
   const replyText = Effect.fn("AvalonReplyBridge.replyText")(function* (wake: Wake, text: string) {
     return withoutAsked(
       withoutNul(text)
@@ -1376,6 +1335,30 @@ const make = Effect.gen(function* () {
     return bubbles.flatMap((bubble) => fitParts(bubble, REPLY_PART_CHARS));
   });
 
+  // A person's answer goes on a card when it belongs there: a short one after their tap is that
+  // card's outcome, and one beside the turn's only card, posted without words, is its text.
+  const joinCard = Effect.fn("AvalonReplyBridge.joinCard")(function* (wake: Wake, body: string) {
+    const author = yield* agent(wake);
+    if (author === undefined || wake.lane.mode !== "reply" || wake.replied) return undefined;
+    const { chatId } = wake.lane;
+    const tapped =
+      body.length <= 600 &&
+      !body.includes(AVALON_FIGURE_SCHEME) &&
+      !avalonIsStructured(body) &&
+      !(yield* hasFigures(wake))
+        ? yield* gate
+            .setChoiceOutcome(author, { chatId, text: body }, repliedBy(wake, Infinity))
+            .pipe(Effect.orElseSucceed(() => undefined))
+        : undefined;
+    if (tapped !== undefined)
+      return { _tag: "posted" as const, messageId: tapped, last: undefined };
+    const card = yield* chat.replyCard(author, chatId).pipe(Effect.orElseSucceed(() => null));
+    if (card === null) return undefined;
+    const joined = yield* store(wake, { messageId: card, body: "" }, body, Infinity);
+    if (joined._tag === "posted") return { ...joined, last: joined };
+    return joined.reason === "not_found" ? undefined : joined;
+  });
+
   const sentWords = Effect.fn("AvalonReplyBridge.sentWords")(function* (
     wake: Wake,
     key: string,
@@ -1385,14 +1368,21 @@ const make = Effect.gen(function* () {
     kept?: PageAsked,
   ) {
     const text = yield* replyText(wake, body);
-    if (text === "") return yield* new AvalonReplySendError({ reason: "not posted" });
-    if (alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
+    // Emptied by `withoutAsked`: a card already says all of it.
+    if (text === "" || alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
       return yield* new AvalonReplySendError({ reason: "repeat" });
     const parts = kept?.parts ?? (yield* replyParts(wake, text));
-    const result = yield* deliver(wake, key, parts, kept?.ordinal ?? Infinity, {
-      silent,
-      attachments,
-    });
+    const onCard =
+      parts.length === 1 && silent !== true && (attachments?.length ?? 0) === 0
+        ? yield* joinCard(wake, parts[0]!)
+        : undefined;
+    if (onCard?._tag === "posted") return { ...onCard, attachments: [] };
+    const result =
+      onCard ??
+      (yield* deliver(wake, key, parts, kept?.ordinal ?? Infinity, {
+        silent,
+        attachments,
+      }));
     if (result._tag === "withheld")
       return yield* Effect.fail({ ...result, text, chatId: wake.lane.chatId });
     return result;
@@ -1498,7 +1488,7 @@ const make = Effect.gen(function* () {
     if (result.reason === "limit")
       yield* show(
         wake,
-        wake.state,
+        wake.live.state,
         wake.lane.mode === "notice" ? "Couldn't post: notice limit" : "Couldn't post: limit",
       );
   });
@@ -1506,170 +1496,35 @@ const make = Effect.gen(function* () {
   const wasStopped = (wake: Wake) =>
     wasPersonStopped(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-  const flushReplies = Effect.fn("AvalonReplyBridge.flushReplies")(function* (
+  /** The last resort for someone waiting: what it wrote and never sent, under a line that says so. */
+  const showUnsent = Effect.fn("AvalonReplyBridge.showUnsent")(function* (
     wake: Wake,
-    interrupted: boolean,
-    failed: boolean,
-    skip: number | undefined,
+    unsent: string,
+    ordinal: number,
   ) {
-    let stopped = interrupted || (yield* wasStopped(wake));
-    const held = [...wake.segments.values()]
-      .filter((segment) => segment.outcome === "held")
-      .toSorted((a, b) => a.ordinal - b.ordinal);
-    const note = wake.notes.at(-1);
-    if (
-      !stopped &&
-      held.length === 0 &&
-      note?.outcome === "note" &&
-      (wake.startingVoice === "text" || slotKey(wake, note.ordinal) !== -1 || failed) &&
-      wake.sentThrough === undefined &&
-      skip === undefined &&
-      (failed || wake.lane.voice === "text") &&
-      !(yield* answered(wake))
-    )
-      held.push(note);
-    const droppedReply = Effect.fnUntraced(
-      function* (rule: "reply.quiet" | "reply.skipped") {
-        const recorded = (wake.droppedReasons ??= new Set());
-        if (recorded.has(rule)) return;
-        recorded.add(rule);
-        yield* AvalonBlocks.record({
-          orgId: wake.orgId,
-          agentId: wake.agentId,
-          wakeupId: wake.wakeupId,
-          chatId: wake.lane.chatId,
-          personId: yield* AvalonBlocks.turnAsker(wake),
-          place: "chat",
-          attempted: "reply",
-          rule,
-        });
-      },
-      Effect.provideService(SqlClient.SqlClient, sql),
+    const body = `${unsentLine(wake.lane.leadName)}\n\n${unsent}`;
+    const result = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        // Serialized with Stop: nothing commits after its fence.
+        if (yield* wasStopped(wake)) return undefined;
+        return yield* deliver(
+          wake,
+          `reply:${wake.wakeupId}`,
+          fitParts(body, REPLY_PART_CHARS),
+          ordinal,
+        );
+      }),
     );
-    const slots = [...Map.groupBy(held, (segment) => slotKey(wake, segment.ordinal))];
-    for (const [index, [slot, segments]] of slots.entries()) {
-      const steer = wake.steers.get(slot) ?? -1;
-      const cutoff = steer === lastSteerOf(wake) ? skip : yield* skipCutoff(wake, steer);
-      if (cutoff !== undefined && segments.at(-1)!.ordinal > cutoff) {
-        const dropped = segments.splice(segments.findIndex((part) => part.ordinal > cutoff));
-        for (const part of dropped) part.outcome = "dropped";
-        yield* journal(wake, [
-          `Not sent: ${cutLabel(dropped.map((part) => part.text).join("\n\n"))}`,
-        ]);
-        if (!stopped) yield* droppedReply("reply.skipped");
-        if (segments.length === 0) continue;
-      }
-      const heldText = uniqueParagraphs(segments.map((segment) => segment.text).join("\n\n"));
-      const setOutcome = (outcome: Outcome) => {
-        for (const segment of segments) segment.outcome = outcome;
-      };
-      const drop = journal(wake, [`Not sent: ${cutLabel(heldText)}`]).pipe(
-        Effect.tap(() => Effect.sync(() => setOutcome("dropped"))),
-      );
-      if (
-        stopped ||
-        (!failed &&
-          (wake.lane.voice === "send" || (steer === -1 && wake.startingVoice === "send"))) ||
-        (cutoff === undefined && wake.sentThrough !== undefined && steer <= wake.sentThrough)
-      ) {
-        yield* drop;
-        continue;
-      }
-      const text = yield* replyText(wake, heldText);
-      const last = segments.at(-1)!;
-      if (wake.lane.quiet === true) {
-        setOutcome("dropped");
-        yield* droppedReply("reply.quiet");
-        continue;
-      }
-      if (text === "") {
-        setOutcome("empty");
-        continue;
-      }
-      const said = yield* saidBodies(wake);
-      const parts = alreadySaid(said, text)
-        ? []
-        : (yield* replyParts(wake, text)).filter((body) => !alreadySaid(said, body));
-      if (parts.length === 0) {
-        setOutcome("posted");
-        wake.answered = true;
-        wake.replied = true;
-        yield* markReplied(wake, last.ordinal);
-        continue;
-      }
-      const author = parts.length === 1 && !wake.replied ? yield* agent(wake) : undefined;
-      const body = parts[0]!;
-      const result = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          // Serialize with Stop: nothing from this slot can commit after its fence.
-          if (yield* wasStopped(wake)) return;
-          if (
-            author !== undefined &&
-            wake.lane.mode === "reply" &&
-            body.length <= 600 &&
-            !body.includes(AVALON_FIGURE_SCHEME) &&
-            !avalonIsStructured(body) &&
-            !(yield* hasFigures(wake)) &&
-            (yield* gate
-              .setChoiceOutcome(
-                author,
-                { chatId: wake.lane.chatId, text: body },
-                repliedBy(wake, last.ordinal),
-              )
-              .pipe(Effect.orElseSucceed(() => false)))
-          )
-            return { _tag: "choice" } as const;
-          const earlier = wake.replied
-            ? undefined
-            : yield* askMessage(wake).pipe(Effect.orElseSucceed(() => undefined));
-          const sameAsk =
-            earlier !== undefined && earlier.body.length + text.length + 2 <= REPLY_PART_CHARS;
-          const cardId =
-            author === undefined || sameAsk
-              ? null
-              : yield* chat
-                  .replyCard(author, wake.lane.chatId)
-                  .pipe(Effect.orElseSucceed(() => null));
-          const join: Slot | undefined = sameAsk
-            ? { ...earlier, earlier: true }
-            : cardId !== null
-              ? { messageId: cardId, body: "" }
-              : undefined;
-          const joined =
-            join === undefined
-              ? undefined
-              : yield* appendTo(wake, join, join.earlier === true ? text : body, last.ordinal);
-          if (
-            joined !== undefined &&
-            !(
-              joined._tag === "withheld" &&
-              joined.reason === "not_found" &&
-              joined.ownMessageId === undefined
-            )
-          )
-            return { ...joined, ...(join?.earlier === true ? { earlier: true } : {}) };
-          return yield* deliver(wake, `reply:${segments[0]!.id}`, parts, last.ordinal, {
-            namedOnly: index < slots.length - 1,
-          });
-        }),
-      );
-      if (result === undefined) {
-        stopped = true;
-        yield* drop;
-        continue;
-      }
-      if (result._tag === "withheld") {
-        setOutcome("withheld");
-        yield* refusedReply(wake, text, result, last.ordinal);
-        continue;
-      }
-      setOutcome("posted");
-      wake.answered = true;
-      wake.replied = true;
-      if (result._tag !== "choice") wake.lastReply = "last" in result ? result.last : result;
-      yield* stamp(wake, "posted_at");
+    if (result === undefined) return false;
+    if (result._tag === "withheld") {
+      yield* refusedReply(wake, unsent, result, ordinal);
+      return false;
     }
-    return stopped || (yield* wasStopped(wake));
+    wake.answered = true;
+    wake.replied = true;
+    wake.lastReply = result.last;
+    yield* stamp(wake, "posted_at");
+    return true;
   });
 
   const holdSend = Effect.fn("AvalonReplyBridge.holdSend")(
@@ -1724,7 +1579,7 @@ const make = Effect.gen(function* () {
    * in the same org (e.g. a `#github` channel), route its `avalon_send` there instead of owner DM.
    */
   const githubNotifyChat = Effect.fn("AvalonReplyBridge.githubNotifyChat")(function* (wake: Wake) {
-    if (wake.startedByPerson) return undefined;
+    if (wake.lane.mode === "reply") return undefined;
     const [row] = yield* sql<{ chatId: AvalonChatId }>`SELECT p.notify_chat_id AS "chatId"
       FROM avalon_events e
       JOIN avalon_github_repo_prefs p
@@ -1754,7 +1609,7 @@ const make = Effect.gen(function* () {
    * check-in reaches the owner: its quiet line waits for that check-in with the rest.
    */
   const routineGitHub = Effect.fn("AvalonReplyBridge.routineGitHub")(function* (wake: Wake) {
-    if (wake.startedByPerson) return false;
+    if (wake.lane.mode === "reply") return false;
     const [row] = yield* sql<{ owner: AvalonPersonId }>`SELECT a.owner_person_id AS owner
       FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       WHERE l.org_id = ${wake.orgId} AND l.agent_id = ${wake.agentId}
@@ -1776,7 +1631,7 @@ const make = Effect.gen(function* () {
    * (the default): only a `now` send reaches anyone; the turn's prompt is not the only guard.
    */
   const githubOnly = Effect.fn("AvalonReplyBridge.githubOnly")(function* (wake: Wake) {
-    if (wake.startedByPerson) return false;
+    if (wake.lane.mode === "reply") return false;
     const [row] = yield* sql<{ total: number; githubOnly: number }>`SELECT COUNT(*) AS total,
         COUNT(*) FILTER (WHERE e.tag = 'github' AND json_extract(e.json, '$.trigger') IS NOT NULL
           AND json_extract(e.json, '$.askedBy') IS NULL
@@ -1909,7 +1764,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (wake.done || wake.heldBack !== undefined || (yield* wasStopped(wake)))
             return undefined;
-          yield* replyBoundary(wake, true);
+          yield* hearSteers(wake);
           const said = yield* unreadWords(wake);
           if (said.length === 0) return undefined;
           wake.heldBack = "ask";
@@ -1933,7 +1788,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             if (
               wake.done ||
-              (yield* skipCutoff(wake)) !== undefined ||
+              (yield* skipped(wake)) ||
               byWakeup.get(input.wakeupId) !== wake ||
               (yield* wasStopped(wake))
             )
@@ -1986,8 +1841,8 @@ const make = Effect.gen(function* () {
     if (wake === undefined || wake.orgId !== input.orgId) return yield* notRunning;
     return yield* wake.lock.withPermits(1)(
       Effect.gen(function* () {
-        yield* replyBoundary(wake, true);
-        if ((yield* skipCutoff(wake)) !== undefined)
+        yield* hearSteers(wake);
+        if (yield* skipped(wake))
           return yield* new AvalonReplySendError({ reason: "already skipped" });
         if (wake.lane.quiet === true) return yield* new AvalonReplySendError({ reason: "quiet" });
         const baseHash = yield* digest
@@ -2013,7 +1868,7 @@ const make = Effect.gen(function* () {
           return wake.sendReceipt.result;
         }
         if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-        const body = yield* decodeSendText(input.text).pipe(
+        const body = yield* decodeSendText(withoutNul(input.text)).pipe(
           // oxlint-disable-next-line t3code/require-error-cause -- a schema error can contain the full unpublished draft.
           Effect.mapError(() => new AvalonReplySendError({ reason: "not posted" })),
         );
@@ -2041,8 +1896,7 @@ const make = Effect.gen(function* () {
         }
         if (input.prepareAttachments !== undefined && requestedLevel !== "check_in") {
           const text = yield* replyText(wake, body);
-          if (text === "") return yield* new AvalonReplySendError({ reason: "not posted" });
-          if (alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
+          if (text === "" || alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
             return yield* new AvalonReplySendError({ reason: "repeat" });
         }
         const prepared =
@@ -2053,7 +1907,7 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               if (yield* wasStopped(wake)) return yield* notRunning;
               if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-              if ((yield* skipCutoff(wake)) !== undefined)
+              if (yield* skipped(wake))
                 return yield* new AvalonReplySendError({ reason: "already skipped" });
               const routedChatId = yield* githubNotifyChat(wake);
               const sendWake =
@@ -2086,7 +1940,7 @@ const make = Effect.gen(function* () {
                 (yield* scheduledTurn(wake));
               // A held post is read by the next company check-in: a private turn's posts quietly.
               const level =
-                wake.startedByPerson || reminder !== undefined || paged
+                wake.lane.mode === "reply" || reminder !== undefined || paged
                   ? "now"
                   : routedChatId !== undefined
                     ? requestedLevel === "check_in"
@@ -2131,7 +1985,6 @@ const make = Effect.gen(function* () {
                 wake.pageAsked === undefined &&
                 wake.pageFailed === undefined &&
                 (attachments?.length ?? 0) === 0 &&
-                !wake.startedByPerson &&
                 (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.orElseSucceed(() => false),
@@ -2219,11 +2072,12 @@ const make = Effect.gen(function* () {
         wake.sentThrough = through;
         wake.sendReceipt = { text: input.text, level: requestedLevel, result, files };
         wake.answered = true;
-        if (last !== undefined) {
-          wake.lastReply = last;
+        if (last !== undefined) wake.lastReply = last;
+        if ("sent" in result) {
           wake.replied = true;
           yield* stamp(wake, "posted_at");
         }
+        yield* show(wake, "thinking", PHASE_LABELS.thinking);
         return result;
       }).pipe(
         Effect.mapError((error) =>
@@ -2236,30 +2090,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const decide = Effect.fn("AvalonReplyBridge.decide")(function* (
-    wake: Wake,
-    segment: Segment,
-    next: SegmentNext | null,
-  ) {
-    if (segment.outcome !== null || !segment.complete) return;
-    const decision = classifySegment(segment.text, next, wake.startedByPerson, segment.finalAnswer);
-    if (decision === null) return;
-    switch (decision) {
-      case "post":
-        segment.outcome = "held";
-        return;
-      case "note":
-        segment.outcome = "note";
-        wake.notes.push(segment);
-        yield* journal(wake, [`Note: ${cutLabel(segment.text)}`]);
-        return;
-      case "empty":
-      case "dropped":
-        segment.outcome = decision;
-    }
-  });
-
-  // A message steered in asks something new: the text answering it is a reply of its own.
+  // A message steered in makes the turn owe an answer in its chat, whatever started it.
   const reopen = (wake: Wake, item: OrchestrationV2TurnItem) => {
     if (item.status !== "completed") return;
     if (item.type !== "user_message" || !isSteerMessage(wake.wakeupId, item.messageId)) return;
@@ -2267,52 +2098,14 @@ const make = Effect.gen(function* () {
       const n = Number(item.messageId.slice(item.messageId.lastIndexOf(":") + 1));
       wake.steers.set(item.ordinal, n);
       wake.heard.push({ ordinal: item.ordinal, eventIds: wake.steerEvents.get(n) ?? [] });
+      wake.heardAt = Math.max(
+        wake.heardAt,
+        DateTime.toEpochMillis(item.completedAt ?? item.updatedAt),
+      );
       if (wake.steerEvents.get(n)?.length && wake.lane.mode === "notice")
-        wake.lane = { ...wake.lane, mode: "reply", owed: true, voice: "text" };
+        wake.lane = { ...wake.lane, mode: "reply", owed: true };
     }
   };
-  // Unknown until the next item or the run's end: a short segment then is the reply.
-  const nextAfter = (wake: Wake, ordinal: number): SegmentNext | null => {
-    let nearest = Infinity;
-    let next: SegmentNext | null = null;
-    for (const [position, kind] of wake.tools) {
-      if (position <= ordinal || position >= nearest) continue;
-      nearest = position;
-      next = kind;
-    }
-    for (const segment of wake.segments.values()) {
-      if (segment.ordinal <= ordinal || segment.ordinal >= nearest) continue;
-      nearest = segment.ordinal;
-      next = "text";
-    }
-    return next;
-  };
-
-  const segmentFor = (wake: Wake, { id, ordinal, phase }: AnswerItem) => {
-    let segment = wake.segments.get(id);
-    if (segment === undefined) {
-      segment = {
-        id,
-        ordinal,
-        text: "",
-        finalAnswer: phase === "final_answer",
-        complete: false,
-        outcome: null,
-      };
-      wake.segments.set(id, segment);
-    } else if (phase === "final_answer" && !segment.finalAnswer) {
-      segment.finalAnswer = true;
-      if (segment.outcome === "note") segment.outcome = null;
-    }
-    return segment;
-  };
-  const pendingBefore = (wake: Wake, ordinal: number) =>
-    [...wake.segments.values()]
-      .filter(
-        (segment) => segment.outcome === null && segment.complete && segment.ordinal < ordinal,
-      )
-      .toSorted((a, b) => a.ordinal - b.ordinal);
-
   /**
    * T3's own secret card, drawn in the direct chat the agent is answering: what it asks, never the
    * value, which goes from T3's card to T3's store. It waits on that chat's one person, the only
@@ -2399,6 +2192,11 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const showWriting = Effect.fnUntraced(function* (wake: Wake) {
+    yield* stamp(wake, "first_token_at");
+    yield* show(wake, "writing", PHASE_LABELS.writing);
+  });
+
   // Per stream event for registered lead threads only; a span each would swamp tracing.
   const onItem = Effect.fnUntraced(function* (wake: Wake, item: OrchestrationV2TurnItem) {
     wake.latest = Math.max(wake.latest, item.ordinal);
@@ -2414,37 +2212,18 @@ const make = Effect.gen(function* () {
       item.nativeItemRef?.nativeId === early.toolUseId
     )
       delete wake.earlyTool;
-    if (item.type === "assistant_message" && isAnswer(item)) {
-      const segment = segmentFor(wake, item);
-      for (const earlier of pendingBefore(wake, item.ordinal))
-        yield* decide(wake, earlier, nextAfter(wake, earlier.ordinal));
-      if (segment.outcome !== null) return;
-      segment.text = textOf(item);
-      segment.ordinal = item.ordinal;
-      if (segment.text.trim() !== "") yield* stamp(wake, "first_token_at");
-      if (item.streaming) {
-        if (wake.earlyTool !== undefined) return;
-        yield* wake.lane.voice === "send"
-          ? show(wake, "thinking", PHASE_LABELS.thinking)
-          : show(wake, "writing", PHASE_LABELS.writing);
-        return;
-      }
-      segment.complete = true;
-      // The final transcript item can be the terminal diagnostic, even when it is structured.
-      const next = nextAfter(wake, segment.ordinal);
-      if (next !== null) return yield* decide(wake, segment, next);
-      return;
-    }
     if (item.type === "reasoning" || item.type === "assistant_message") {
+      // Words outside a tool reach no one, so to the chat they are thinking like the rest.
+      if (isAnswer(item) && item.type === "assistant_message" && textOf(item).trim() !== "")
+        yield* stamp(wake, "first_token_at");
       if (wake.earlyTool === undefined) yield* show(wake, "thinking", PHASE_LABELS.thinking);
       return;
     }
     if (!isToolItem(item)) return;
-    wake.tools.set(item.ordinal, toolNext(item));
-    for (const earlier of pendingBefore(wake, item.ordinal))
-      yield* decide(wake, earlier, nextAfter(wake, earlier.ordinal));
     if (wake.earlyTool !== undefined || item.ordinal < wake.latest) return;
     if (item.status === "pending" || item.status === "running" || item.status === "waiting") {
+      if (item.type === "dynamic_tool" && isSendTool(item.toolName ?? ""))
+        return yield* showWriting(wake);
       const label = toolLabel(item);
       if (label !== null) yield* show(wake, "working", label);
       return;
@@ -2468,6 +2247,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (wake.done) return;
           wake.workedAt = wake.lastOutputAt = yield* Clock.currentTimeMillis;
+          if (isSendTool(start.toolName)) {
+            wake.earlyTool = start;
+            return yield* showWriting(wake);
+          }
           const label = toolNameLabel(start.toolName);
           if (label === null) return;
           // Claude projects Agent launches as subagents, not matching tool items.
@@ -2591,64 +2374,57 @@ const make = Effect.gen(function* () {
   const orderedItems = (projection: {
     readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
   }) => projection.turnItems.toSorted((a, b) => a.ordinal - b.ordinal);
-  const answerNext = (
+  // What the agent wrote outside a tool after its last work in a run, a question card aside. It
+  // reached no one, and nothing here guesses whether it was a note or the answer.
+  const wordsAfterWork = (
     items: ReadonlyArray<OrchestrationV2TurnItem>,
-    index: number,
-  ): SegmentNext => {
-    const item = items.slice(index + 1).find((next) => isAnswer(next) || isToolItem(next));
-    if (item === undefined) return "end";
-    return item.type === "assistant_message" ? "text" : toolNext(item);
+    projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+  ) => {
+    const words: Array<string> = [];
+    const failure = items.findLast((item) => item.type === "error" && item.status === "failed");
+    for (const item of items.toReversed()) {
+      if (item.type === "user_message" || (isToolItem(item) && !isAskItem(resolveToolItem(item))))
+        break;
+      if (item.type !== "assistant_message" || !isAnswer(item) || item.streaming) continue;
+      const text = textOf(item, projection).trim();
+      if (
+        text === "" ||
+        isProviderHttpDiagnostic(text) ||
+        (failure?.type === "error" && isProviderErrorText(text, failure.failure))
+      )
+        continue;
+      words.unshift(text);
+    }
+    return words.join("\n\n");
   };
   const settle = Effect.fn("AvalonReplyBridge.settle")(function* (wake: Wake, rootRunId: RunId) {
     const projection = yield* turnRecords(threads, wake.threadId, rootRunId);
-    const nudged = projection.runs.some(
-      (run) => run.userMessageId === nudgeMessageId(wake.wakeupId),
-    );
+    const items = orderedItems(projection);
     wake.steers.clear();
     wake.heard.length = 1;
-    if (projection.runs.length === 0) return { finalText: false, nudged };
-    const items = orderedItems(projection);
-    const failures = new Map<RunId, OrchestrationV2ProviderFailure>();
-    const lastAnswers = new Map<RunId, TurnItemId>();
-    for (const item of items) {
-      if (item.runId === null) continue;
-      if (item.type === "error" && item.status === "failed") failures.set(item.runId, item.failure);
-      if (isAnswer(item)) lastAnswers.set(item.runId, item.id);
-      else if (item.type === "assistant_message") {
-        // The completed item can supply a phase missing from the live stream.
-        const segment = wake.segments.get(item.id);
-        if (segment !== undefined) segment.outcome = "dropped";
-      }
-    }
-    for (const [index, item] of items.entries()) {
-      reopen(wake, item);
-      if (
-        item.type !== "assistant_message" ||
-        item.runId === null ||
-        !isAnswer(item) ||
-        item.streaming
+    for (const item of items) reopen(wake, item);
+    // After a nudge the longer of the two: "Already sent." must not stand in for the answer.
+    const unsent = projection.runs
+      .map((run) =>
+        wordsAfterWork(
+          items.filter((item) => item.runId === run.id),
+          projection,
+        ),
       )
-        continue;
-      const segment = segmentFor(wake, item);
-      if (segment.outcome !== null && segment.outcome !== "held") continue;
-      segment.text = textOf(item, projection);
-      segment.complete = true;
-      const failure = failures.get(item.runId);
-      if (
-        failure !== undefined &&
-        lastAnswers.get(item.runId) === item.id &&
-        isProviderErrorText(segment.text, failure)
-      ) {
-        segment.outcome = "dropped";
-        continue;
-      }
-      segment.outcome = null;
-      yield* decide(wake, segment, answerNext(items, index));
-    }
-    const last = items.findLast((item) => isAnswer(item) || isToolItem(item));
+      .reduce((longest, words) => (words.length > longest.length ? words : longest), "");
+    const nudge = projection.runs.find(
+      (run) =>
+        run.userMessageId === nudgeMessageId(wake.wakeupId) ||
+        run.userMessageId === rescueMessageId(wake.wakeupId),
+    );
+    const nudgedAt = Math.min(
+      Infinity,
+      ...items.filter((item) => item.runId === nudge?.id).map((item) => item.ordinal),
+    );
     return {
-      finalText: last !== undefined && wake.segments.get(last.id)?.outcome === "held",
-      nudged,
+      unsent: wake.lane.quiet === true ? "" : unsent,
+      nudged: nudge !== undefined,
+      nudgedAt,
     };
   });
 
@@ -2687,54 +2463,13 @@ const make = Effect.gen(function* () {
   });
 
   // A tool can run before the stream delivers the user item already on the thread.
-  const replyBoundary = Effect.fnUntraced(function* (wake: Wake, sending: boolean) {
-    if (sending && wake.steerEvents.size === 0) return -1;
+  const hearSteers = Effect.fnUntraced(function* (wake: Wake) {
+    if (wake.steerEvents.size === 0) return;
     const [row] = yield* sql<{ runId: string | null }>`SELECT run_id AS "runId" FROM avalon_wakeups
       WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} AND status = 'running'`;
-    if (row?.runId == null) return wake.lane.mode === "notice" ? -1 : undefined;
+    if (row?.runId == null) return;
     const projection = yield* turnRecords(threads, wake.threadId, RunId.make(row.runId));
-    const items = orderedItems(projection);
-    for (const item of items) reopen(wake, item);
-    if (sending || wake.lane.mode === "notice" || (yield* quietAllowed(wake, true))) return -1;
-    const number = lastSteerOf(wake);
-    const lastSteer =
-      number < 0
-        ? -1
-        : items.findIndex(
-            (item) =>
-              item.type === "user_message" &&
-              item.messageId === steerMessageId(wake.wakeupId, number),
-          );
-    if (number >= 0 && lastSteer === -1) return undefined;
-    const skipIndex = items.findLastIndex(
-      (item, index) =>
-        index > lastSteer &&
-        item.status !== "failed" &&
-        isToolItem(item) &&
-        toolNext(item) === "end",
-    );
-    const beforeSkip = skipIndex === -1 ? items : items.slice(0, skipIndex);
-    const held = beforeSkip.flatMap((item, index) => {
-      if (
-        index <= lastSteer ||
-        item.type !== "assistant_message" ||
-        !isAnswer(item) ||
-        item.streaming
-      )
-        return [];
-      const text = textOf(item, projection);
-      return classifySegment(
-        text,
-        answerNext(items, index),
-        true,
-        item.phase === "final_answer",
-      ) === "post"
-        ? [{ ordinal: item.ordinal, text }]
-        : [];
-    });
-    if (held.length === 0) return undefined;
-    if ((yield* replyText(wake, held.map((one) => one.text).join("\n\n"))) === "") return undefined;
-    return held.at(-1)!.ordinal;
+    for (const item of orderedItems(projection)) reopen(wake, item);
   });
 
   const skip = Effect.fn("AvalonReplyBridge.skip")(function* (input: SkipInput) {
@@ -2748,18 +2483,21 @@ const make = Effect.gen(function* () {
         if (wake.sentThrough !== undefined) return result;
         if (wake.pageAsked !== undefined)
           return yield* new AvalonReplySkipError({ reason: wake.pageAsked.reason });
-        const cutoff = yield* replyBoundary(wake, false);
-        if ((yield* skipCutoff(wake)) !== undefined) return result;
-        if (cutoff === undefined)
-          return yield* new AvalonReplySkipError({ reason: "person waiting" });
+        yield* hearSteers(wake);
+        if (yield* skipped(wake)) return result;
         yield* sql.withTransaction(
           Effect.gen(function* () {
             if ((yield* wasStopped(wake)) || wake.done || byWakeup.get(input.wakeupId) !== wake)
               return yield* notRunning;
-            if (cutoff === -1 && wake.lane.mode === "reply" && !(yield* quietAllowed(wake, true)))
+            if (
+              wake.lane.mode === "reply" &&
+              !(yield* quietAllowed(wake, true)) &&
+              !(yield* answered(wake)) &&
+              !(yield* reacted(wake))
+            )
               return yield* new AvalonReplySkipError({ reason: "person waiting" });
             const marked = yield* sql`UPDATE avalon_events
-            SET json = json_set(json, '$._reply.skip', ${cutoff})
+            SET json = json_set(json, '$._reply.skip', -1)
             WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} AND state = 'claimed'
               AND ${forReply(sql, wake.wakeupId, wake.steers.values())} AND json_extract(json, '$._reply.skip') IS NULL
               AND EXISTS (SELECT 1 FROM avalon_wakeups w WHERE w.org_id = ${wake.orgId}
@@ -2795,7 +2533,8 @@ const make = Effect.gen(function* () {
       JOIN avalon_messages target ON target.org_id = r.org_id AND target.chat_id = r.chat_id
         AND target.message_id = r.message_id AND target.status = 'posted'
       WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
-        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL`;
+        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL
+        AND r.created_at >= ${wake.heardAt}`;
     // Neither web nor mobile renders reactions on system notice or relay rows (including
     // agent-authored `sent_by` relays), so reacting there never satisfies a turn that owes a reply.
     return rows.some((target) => {
@@ -2821,18 +2560,19 @@ const make = Effect.gen(function* () {
 
   const answered = Effect.fn("AvalonReplyBridge.answered")(function* (wake: Wake) {
     if (wake.answered || !wake.lane.owed) return true;
-    if ((yield* skipCutoff(wake)) === -1 || (yield* quietAllowed(wake, false))) return true;
+    if ((yield* skipped(wake)) || (yield* quietAllowed(wake, false))) return true;
     // A relay or nudge this turn sent the asker is someone else's message, not their answer.
     const rows = yield* sql`SELECT 1 FROM avalon_messages a
         WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
-          AND posting_wakeup_id = ${wake.wakeupId}
+          AND posting_wakeup_id = ${wake.wakeupId} AND created_at >= ${iso(wake.heardAt)}
           AND ${answerMessage(sql, wake.wakeupId)}
       LIMIT 1`;
     return rows.length > 0;
   });
 
-  // Whether the turn's only answer so far is a chart, visual or file: the rescue asks for its line.
+  // Whether the turn's only answer so far is a chart, visual or file: the nudge asks for its line.
   const showed = Effect.fn("AvalonReplyBridge.showed")(function* (wake: Wake) {
+    if (yield* hasFigures(wake)) return true;
     const rows = yield* sql`SELECT 1 FROM avalon_messages m JOIN avalon_widgets w
         ON w.org_id = m.org_id AND w.message_id = m.message_id AND w.type IN ${sql.in(SHOWS_ONLY)}
       WHERE m.org_id = ${wake.orgId} AND m.chat_id = ${wake.lane.chatId} AND m.author_kind = 'agent'
@@ -2894,21 +2634,17 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const rescue = Effect.fn("AvalonReplyBridge.rescue")(function* (
+  const nudge = Effect.fn("AvalonReplyBridge.nudge")(function* (
     wake: Wake,
     projectId: ProjectId,
     prompt: string,
     waitForFollowUp: WaitForFollowUp | undefined,
-    kind: "rescue" | "nudge" = "rescue",
   ) {
-    const messageId = MessageId.make(
-      kind === "nudge" ? nudgeMessageId(wake.wakeupId) : rescueMessageId(wake.wakeupId),
-    );
     const sent = yield* threads.sendToThread({
-      commandId: CommandId.make(`${STORED_ID.base}${kind}:${wake.wakeupId}`),
+      commandId: CommandId.make(`${STORED_ID.base}nudge:${wake.wakeupId}`),
       projectId,
       threadId: wake.threadId,
-      messageId,
+      messageId: MessageId.make(nudgeMessageId(wake.wakeupId)),
       text: prompt,
       attachments: [],
       mode: "queue",
@@ -2927,6 +2663,35 @@ const make = Effect.gen(function* () {
         () => Effect.void,
         () => Effect.void,
       );
+  });
+  /** What the one nudge says: who waits and what already reached them, or what started the turn. */
+  const nudgePrompt = Effect.fn("AvalonReplyBridge.nudgePrompt")(function* (
+    wake: Wake,
+    answered: boolean,
+    shown: boolean,
+  ) {
+    if (!wake.lane.owed) {
+      const rows = yield* sql<{ json: string }>`SELECT json FROM avalon_events
+        WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} ORDER BY event_id`;
+      const started = yield* Effect.forEach(rows, (row) =>
+        decodeStoredEvent(row.json).pipe(Effect.option),
+      );
+      return replyNudgePrompt(started.flatMap((event) => Option.toArray(event)));
+    }
+    const [asker] = yield* sql<{ name: string }>`SELECT p.display_name AS name
+      FROM avalon_chats c JOIN avalon_people p ON p.org_id = c.org_id
+        AND c.direct_key = p.person_id || ':' || ${wake.agentId}
+      WHERE c.org_id = ${wake.orgId} AND c.chat_id = ${wake.lane.chatId} LIMIT 1`;
+    return answerNudgePrompt({
+      asker: asker?.name ?? "The person who asked",
+      reached: answered
+        ? "card"
+        : shown
+          ? "picture"
+          : wake.updates.length > 0
+            ? "updates"
+            : "nothing",
+    });
   });
 
   /**
@@ -3191,7 +2956,7 @@ const make = Effect.gen(function* () {
         );
       });
       // Sent back for its page and nothing came back: the first text goes as it would have.
-      let skipped: number | undefined;
+      let skipping = false;
       const unanswered = Effect.suspend(() => {
         const asked = wake.pageAsked;
         return stopped || asked === undefined || wake.sentThrough !== undefined
@@ -3201,23 +2966,25 @@ const make = Effect.gen(function* () {
               asked,
             ).pipe(Effect.ignore);
       });
-      const finish = (finalize: boolean) =>
-        unanswered.pipe(
-          Effect.andThen(
-            wake.lock.withPermits(1)(
-              Effect.gen(function* () {
-                if (wake.done) return { answered: true, finalText: false, nudged: false };
-                const turn = yield* settle(wake, input.rootRunId);
-                skipped = yield* skipCutoff(wake);
-                stopped = yield* flushReplies(wake, stopped, !input.rescue, skipped);
-                if (stopped) return { answered: false, ...turn };
-                const refused = yield* pendingRefusal(wake);
-                if (finalize) yield* settleDelivery;
-                return { answered: !stopped && !refused && (yield* answered(wake)), ...turn };
-              }),
-            ),
+      const finish = unanswered.pipe(
+        Effect.andThen(
+          wake.lock.withPermits(1)(
+            Effect.gen(function* () {
+              if (wake.done)
+                return { answered: true, unsent: "", nudged: false, nudgedAt: Infinity };
+              const turn = yield* settle(wake, input.rootRunId);
+              skipping = yield* skipped(wake);
+              stopped ||= yield* wasStopped(wake);
+              if (stopped) return { answered: false, ...turn };
+              const refused = yield* pendingRefusal(wake);
+              return { answered: !refused && (yield* answered(wake)), ...turn };
+            }),
           ),
-        );
+        ),
+      );
+      const deliverRest = Effect.suspend(() =>
+        stopped ? Effect.void : wake.lock.withPermits(1)(settleDelivery),
+      );
       // What follows, such as the memory commit, isn't work on the owner's message.
       const settled = (stopped: boolean) =>
         settleLine(wake).pipe(
@@ -3247,114 +3014,91 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-      // A failed or stopped run is retried or was the owner's choice; only a finished one is owed.
-      const deferDelivery = input.rescue && wake.lane.voice === "send";
-      const first = yield* finish(!deferDelivery);
-      if (
-        !stopped &&
-        input.rescue &&
-        wake.withheld === null &&
-        !first.finalText &&
-        !first.nudged &&
-        wake.sentThrough === undefined &&
-        skipped === undefined &&
-        !wake.answered &&
-        !(yield* showed(wake)) &&
-        (yield* reacted(wake))
-      ) {
-        yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
-        if (deferDelivery) yield* wake.lock.withPermits(1)(settleDelivery);
-        yield* settled(false);
-        return "reacted" as const;
-      }
-      const endingFor = (followUp: "rescue" | "nudge" | null): Ending => {
-        if (followUp === "nudge")
-          return wake.sentThrough !== undefined
+      const endingFor = (nudged: boolean, shown = false): Ending =>
+        wake.sentThrough !== undefined
+          ? nudged
             ? "nudged_sent"
-            : skipped !== undefined
+            : "sent"
+          : skipping
+            ? nudged
               ? "nudged_skipped"
-              : "nudged_neither";
-        if (wake.sentThrough !== undefined) return followUp === "rescue" ? "rescued_sent" : "sent";
-        if (wake.lane.voice === "send" && followUp === "rescue") return "notice";
-        if ([...wake.segments.values()].some((segment) => segment.outcome === "posted"))
-          return followUp === "rescue" ? "rescued_text" : "text";
-        if (followUp === "rescue") return "rescued_none";
-        return skipped !== undefined ? "skipped" : "none";
-      };
+              : "skipped"
+            : shown
+              ? "nudged_shown"
+              : nudged
+                ? "nudged_neither"
+                : "none";
+      const noteUnsent = (unsent: string) =>
+        unsent === "" || wake.sentThrough !== undefined
+          ? Effect.void
+          : journal(wake, [`Not sent: ${cutLabel(unsent)}`]);
+      let turn = yield* finish;
+      // A failed or stopped run is retried or was the owner's choice; only a finished one is owed.
       if (stopped || !input.rescue) {
+        yield* noteUnsent(turn.unsent);
+        yield* deliverRest;
         yield* settled(stopped);
-        if (!stopped && skipped === -1)
+        if (!stopped && skipping)
           yield* sql`UPDATE avalon_events SET state = 'expired'
             WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} AND state = 'claimed'
               AND tag = 'pulse' AND json_extract(json, '$.checkIn') IS NOT NULL`;
-        return endingFor(null);
-      }
-      const followUp = followUpFor({
-        ...first,
-        finalText: first.finalText && wake.lane.quiet !== true,
-        owed: wake.lane.owed,
-        voice: wake.lane.voice,
-        withheld: wake.withheld !== null,
-        sent: wake.sentThrough !== undefined,
-        skipped: skipped !== undefined,
-        heldBack: wake.heldBack === "send" && !(yield* showed(wake)),
-      });
-      if (first.nudged) {
-        if (deferDelivery && !stopped) yield* wake.lock.withPermits(1)(settleDelivery);
-        yield* settled(stopped);
-        return endingFor("nudge");
-      }
-      if (followUp === "nudge") {
-        const rows = yield* sql<{ json: string }>`SELECT json FROM avalon_events
-          WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} ORDER BY event_id`;
-        const started = yield* Effect.forEach(rows, (row) =>
-          decodeStoredEvent(row.json).pipe(Effect.option),
-        );
-        const prompt = replyNudgePrompt(started.flatMap((event) => Option.toArray(event)));
-        yield* rescue(wake, input.projectId, prompt, input.waitForFollowUp, "nudge");
-        yield* finish(true);
-        yield* settled(stopped);
-        return endingFor(followUp);
-      }
-      if (deferDelivery && followUp !== "rescue") yield* wake.lock.withPermits(1)(settleDelivery);
-      if (stopped || (first.answered && wake.withheld?.ownMessageId === undefined)) {
-        yield* settled(stopped);
-        return endingFor(null);
+        return endingFor(false);
       }
       const shown = yield* showed(wake).pipe(Effect.orElseSucceed(() => false));
-      if (followUp === "rescue") {
-        const [asker] =
-          wake.lane.voice !== "send"
-            ? []
-            : yield* sql<{ name: string }>`SELECT p.display_name AS name
-          FROM avalon_chats c JOIN avalon_people p ON p.org_id = c.org_id
-            AND c.direct_key = p.person_id || ':' || ${wake.agentId}
-          WHERE c.org_id = ${wake.orgId} AND c.chat_id = ${wake.lane.chatId} LIMIT 1`;
-        yield* rescue(
-          wake,
-          input.projectId,
-          wake.lane.voice === "send"
-            ? sendRescuePrompt(asker?.name ?? "The person who asked")
-            : shown
-              ? CAPTION_PROMPT
-              : wake.updates.length > 0
-                ? UPDATES_RESCUE_PROMPT
-                : RESCUE_PROMPT,
-          input.waitForFollowUp,
-        );
-        const after = yield* finish(true);
-        if (
-          stopped ||
-          (wake.lane.voice === "send" ? wake.sentThrough !== undefined : after.answered)
-        ) {
-          yield* settled(stopped);
-          return endingFor(stopped ? null : followUp);
-        }
+      const reactsOnly = Effect.suspend(() =>
+        shown || wake.answered || skipping || wake.withheld !== null
+          ? Effect.succeed(false)
+          : reacted(wake),
+      );
+      let reactedOnly = yield* reactsOnly;
+      const owed = wake.lane.owed;
+      const nudged =
+        turn.nudged ||
+        needsNudge({
+          ...turn,
+          owed,
+          answered: turn.answered || reactedOnly,
+          heldBack: wake.heldBack === "send" && !shown,
+          withheld: wake.withheld !== null,
+          sent: wake.sentThrough !== undefined,
+          skipped: skipping,
+        });
+      if (nudged && !turn.nudged) {
+        const prompt = yield* nudgePrompt(wake, turn.answered || reactedOnly, shown);
+        yield* nudge(wake, input.projectId, prompt, input.waitForFollowUp);
+        turn = yield* finish;
+        reactedOnly = yield* reactsOnly;
       }
+      const { nudgedAt } = turn;
+      if (nudged && !skipping)
+        wake.nudgedThrough = Math.max(
+          -1,
+          ...[...wake.steers].flatMap(([ordinal, n]) => (ordinal < nudgedAt ? [n] : [])),
+        );
+      const showing =
+        !stopped &&
+        nudged &&
+        owed &&
+        turn.unsent !== "" &&
+        wake.sentThrough === undefined &&
+        !skipping &&
+        wake.withheld === null &&
+        (yield* wake.lock.withPermits(1)(showUnsent(wake, turn.unsent, nudgedAt)));
+      if (!showing) yield* noteUnsent(turn.unsent);
+      yield* deliverRest;
+      if (reactedOnly && !stopped)
+        yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
       yield* settled(stopped);
-      const ending = endingFor(followUp);
-      if (wake.movedNoticed || (shown && wake.withheld === null)) return ending;
-      yield* sql.withTransaction(failureNotice(wake, first.answered, ending === "notice"));
+      const ending = reactedOnly && !nudged ? "reacted" : endingFor(nudged, showing);
+      const reached = turn.answered || reactedOnly || showing || !owed;
+      if (
+        stopped ||
+        (reached && wake.withheld?.ownMessageId === undefined) ||
+        wake.movedNoticed ||
+        (shown && wake.withheld === null)
+      )
+        return ending;
+      yield* sql.withTransaction(failureNotice(wake, reached, wake.lane.mode === "notice"));
       return ending;
     },
     (effect, input) =>
@@ -3373,7 +3117,7 @@ const make = Effect.gen(function* () {
     const wake = byWakeup.get(wakeupId);
     if (wake === undefined || wake.orgId !== orgId || wake.done || wake.sentThrough !== undefined)
       return false;
-    if ((yield* skipCutoff(wake).pipe(Effect.orElseSucceed(() => -1))) !== undefined) return false;
+    if (yield* skipped(wake).pipe(Effect.orElseSucceed(() => true))) return false;
     if (steer !== undefined) wake.steerEvents.set(steer.n, steer.eventIds);
     return true;
   });
@@ -3893,20 +3637,17 @@ const make = Effect.gen(function* () {
       const wake: Wake = {
         ...input,
         lane: found.value,
-        startingVoice: found.value.voice,
         sentThrough: sent?.through,
-        startedByPerson: found.value.mode === "reply",
         lock: yield* Semaphore.make(1),
-        segments: new Map(),
         relayAttempts: new Map(),
-        tools: new Map(),
-        notes: [],
         updates: [],
         replied: sent?.posted !== undefined,
         answered: sent !== undefined,
         withheld: null,
         steers: new Map(),
         heard: [{ ordinal: -1, eventIds: ids(groups.get(null) ?? []) }],
+        heardAt: 0,
+        nudgedThrough: Infinity,
         steerEvents: new Map(),
         movedNoticed: false,
         lastOutputAt: now,
