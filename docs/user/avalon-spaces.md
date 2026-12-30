@@ -230,6 +230,23 @@ partner paid for it, from the first day of that month or year, so setting one ha
 what you already spent. The year is your financial year. Each budget is in one currency and counts
 only what was paid in it.
 
+### Subscriptions
+
+In Spending, each subscription says what it costs, how often it bills and when it renews. If a person
+pays it, choose them under **Paid personally by** and say whether the company pays them back. On an
+expense, choose the **Subscription** it is a receipt for: who paid and the repayment fill in from there.
+
+- **It renews when its receipt comes.** The renewal date moves on once an expense for that renewal is
+  there, even one from a few days before. Until then it stays where it is and says **No receipt yet**.
+- **Nothing came:** add the receipt, tap **It renewed with no receipt**, or **Mark cancelled**. If an
+  earlier month was skipped, the subscription still counts it under **Renewals with no receipt**.
+- **No date or no billing period:** Avalon Flow doesn't guess one. With no renewal date it never waits
+  for a receipt. With no billing period the date never moves by itself.
+- **If you already use Spending:** nothing changes until an owner taps its update. Your subscriptions
+  keep their dates. One whose day has passed then says **No receipt yet** until you add its receipt or
+  tap **It renewed with no receipt**.
+- **Who sees it:** a teammate with the **Team** role sees and keeps only the subscriptions they pay.
+
 ### What you paid yourself
 
 Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.

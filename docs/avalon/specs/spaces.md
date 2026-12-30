@@ -247,7 +247,9 @@ changes records.
   comes to be so: in the save that made it so, whichever record that was, or by the day when it reads
   `today`. The day is looked at by the same sweep that reminds people (`waits/rounds.ts`), and it is
   done by the owner who published the Space. Of old ones brought in together only the last goes on,
-  and one somebody added already counts as the next.
+  and one somebody added already counts as the next. With `roll` its own date moves on instead, one
+  round at a time and only in that sweep, so `when` can hold it at a round until another record
+  comes, as a subscription waits for its receipt.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
   (`triggers/limits.ts`). Agents may pass work on to one another; it stops where it comes back to
