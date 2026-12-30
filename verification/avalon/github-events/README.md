@@ -30,5 +30,3 @@ Confirmed against `73a62308020`
 **Re-confirmed 2026-12-16** (no spec change). A re-review's diff (`changesSince` in `GitHubWatch.ts`) is what changed since the reviewed head, or the whole PR against its base when that range may hold a merge: the prompt's text, not whether or how often a trigger wakes. The owner's events feed no longer stops at an older-dated row; it keeps reading the page, as the model's look already reads the whole thread.
 
 **Re-confirmed 2026-12-23** (no spec change). `weigh` also moves Space records linked to a pull request when a review is asked, or it is merged or closed (`followPull`). No agent wakes for it, and each move has its own once-only key in the Space, so the rules here don't read it.
-
-**Re-confirmed 2026-12-30** (no spec change). `postReview` and `postIssueComment` post unasked only on the owner's own private repos (`asksFirst`). Elsewhere the claim is given back as when GitHub refuses, so a comment is only ever posted less often; what wakes an agent is unchanged.

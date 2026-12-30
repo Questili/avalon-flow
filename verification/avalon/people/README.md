@@ -32,5 +32,3 @@ Confirmed against `6cfa093cfc`
 **Owed expenses** (2026-12-15, `fix/avalon-own-mailbox-charges-owed-back` after merging avalon `1ca2b61cdca`, re-confirmed: every rule holds, 6,243 states; variants not run). `AvalonAudience.scheduleSetter` names the one setter of a turn only its own live schedule or reminder woke, by the `dueSetters` rule that already decides who a due run is for. No person's level, places, bindings or removal step change. No model change.
 
 **Teammate mail rules** (2026-12-16, `t3/teammate-mail-rules` at avalon `f7d35276b64`, re-confirmed: every rule holds, 6,243 states; variants not run). `turnActors` also names a rule pulse's maker (`ruleMakers`, beside `dueSetters`), so a teammate's mail rule runs with that teammate's holds; whether a rule runs follows its maker's `mailbox` handover. No person's level, places, bindings or removal step changes; a leaver's rules pause as before. No model change.
-
-**Re-confirmed 2026-12-30** (no spec change). `avalonOwnTurn` is gone from `AvalonAccess.ts`: it only kept reviews out of turns no person started. No level, place, binding or removal step changes.

@@ -64,6 +64,7 @@ import {
   companyRepo,
   knownRepos,
   type KnownRepo,
+  ownRepo,
   repoList,
   triageIsOn,
   triageStates,
@@ -2700,35 +2701,9 @@ export type Sent =
     }
   | { readonly _tag: "unknown"; readonly message: string };
 
-const decodeRepoNow = Schema.decodeUnknownOption(
-  Schema.Struct({ full_name: Schema.String, private: Schema.Boolean }),
-);
-
-/**
- * Why agents ask before posting on `repo`, or undefined where they post on their own: a private
- * repo of the owner's login, or of an organisation it owns. Told by GitHub, never by an event or an
- * agent, and read at each post: a repo can turn public or move. What can't be read asks.
- */
-export const asksFirst = Effect.fn("AvalonGitHubWatch.asksFirst")(function* (
-  orgId: AvalonOrgId,
-  repo: string,
-) {
-  const api = yield* AvalonGitHubApi;
-  const named = repo.trim().toLowerCase();
-  const entry = (yield* knownRepos(orgId)).find((one) => one.repo.toLowerCase() === named);
-  const login = (yield* api.connected())?.login.toLowerCase();
-  if (entry === undefined || (entry.ownerAdmin !== true && named.split("/")[0] !== login))
-    return "GitHub doesn't show that repo as the owner's or their own organisation's";
-  const answer = yield* api.call({ path: `repos/${entry.repo}` });
-  const found = answer.status === 200 ? decodeRepoNow(answer.body) : Option.none();
-  if (Option.isNone(found) || found.value.full_name.toLowerCase() !== named)
-    return "Avalon Flow couldn't check on GitHub that the repo is private";
-  return found.value.private ? undefined : "That repo is public";
-});
-
 /**
  * Posts a review on one of the company's repos, signed by the agent: as Avalon's GitHub App where it
- * is installed and can, else as the owner. Whether to ask first is `postReview`'s (`asksFirst`).
+ * is installed and can, else as the owner. Other people's repos are asked first.
  */
 const ownerReview = Effect.fn("AvalonGitHubWatch.review")(
   function* (input: {
@@ -2933,7 +2908,6 @@ const COMMENT_SEND = {
 
 type SentIssueComment =
   | { readonly _tag: "posted"; readonly url: string; readonly createdAt: number }
-  | { readonly _tag: "asks"; readonly why: string }
   | {
       readonly _tag: "refused";
       readonly reason: "not_allowed" | "unavailable";
@@ -2959,9 +2933,6 @@ export const sendIssueComment = Effect.fn("AvalonGitHubWatch.sendIssueComment")(
         reason: "not_allowed",
         message: COMMENT_SEND.notCompany,
       } satisfies SentIssueComment as SentIssueComment;
-    const why = yield* asksFirst(orgId, ours.repo);
-    if (why !== undefined)
-      return { _tag: "asks", why } satisfies SentIssueComment as SentIssueComment;
     const app = yield* gitHubApp;
     const asApp = Option.isSome(app) ? yield* app.value.on(ours.repo) : undefined;
     if (input.outside && asApp === undefined)
@@ -3048,8 +3019,8 @@ export const postedResult = (
 };
 
 /**
- * `avalon_github_review` with the owner's GitHub connected: posted on the company's repos and then
- * told, never a card. Undefined while GitHub isn't connected.
+ * `avalon_github_review` with the owner's GitHub connected: posted at once on the company's repos and
+ * then told, never a card. Undefined while GitHub isn't connected.
  */
 export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview")(function* (
   lead: { readonly orgId: AvalonOrgId; readonly agentId: string; readonly wakeupId?: string },
@@ -3064,7 +3035,7 @@ export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview"
       reason: "invalid_state",
       message: "A review needs a body.",
     });
-  const ours = yield* companyRepo(lead.orgId, input.repo);
+  const ours = yield* ownRepo(lead.orgId, input.repo);
   if (ours === undefined)
     return yield* new AvalonChatError({
       reason: "not_allowed",

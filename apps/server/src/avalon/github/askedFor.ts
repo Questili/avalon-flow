@@ -79,22 +79,15 @@ export const outsideBlocksLine = (input: {
 }) =>
   `${input.agent} found something that blocks ${quotedTitle(input.title)} (${input.ref}), opened by ${input.author} from outside the company: hold the merge until it is fixed. ${input.url}`;
 
-/** The owner's ask, where agents ask before posting (`asksFirst`), for work nobody asked them for. */
-export const asksLine = (what: string, url: string) =>
-  `${what} isn't posted: agents ask you first on that repository. If you want it there, say so here: ${url}`;
-
 /** The owner's line on Avalon's own review of an outsider's pull request that didn't surely post. */
 export const outsideLine = (
   ref: string,
   receipt: Exclude<ReturnType<typeof receiptOf>, { _tag: "posted" }>,
   pullUrl: string,
-  asks = false,
 ) =>
   receipt._tag === "unknown"
     ? `Avalon Flow sent a review of ${ref}, opened by someone outside the company, and GitHub didn't confirm it: ${pullUrl}`
-    : asks
-      ? asksLine(`The review of ${ref}, opened by someone outside the company,`, pullUrl)
-      : `The review of ${ref}, opened by someone outside the company, did not post: ${pullUrl}`;
+    : `The review of ${ref}, opened by someone outside the company, did not post: ${pullUrl}`;
 
 /**
  * An asked review queued before its event carried the asker's chat: the claim gives it their
@@ -212,7 +205,6 @@ export const settleReviews = Effect.fn("AvalonGitHubReviewAsk.settle")(function*
     author: string | null;
     askerName: string | null;
     accessRefused: number;
-    asks: number;
     reask: number;
     eventUrl: string | null;
     eventBlocks: number | null;
@@ -234,7 +226,6 @@ export const settleReviews = Effect.fn("AvalonGitHubReviewAsk.settle")(function*
       p.display_name AS "askerName",
       json_extract(e.json, '$._reviewAccessRefusedIn') IS e.wakeup_id
         AND e.wakeup_id IS NOT NULL AS "accessRefused",
-      json_extract(e.json, '$._reviewAsks') IS 1 AS asks,
       json_extract(e.json, '$._reask') IS 1 AS reask,
       json_extract(e.json, '$._reviewReceipt') AS "eventUrl",
       json_extract(e.json, '$._reviewBlocks') AS "eventBlocks",
@@ -286,7 +277,7 @@ export const settleReviews = Effect.fn("AvalonGitHubReviewAsk.settle")(function*
       event.outside !== 1 || event.personId !== null
         ? undefined
         : receipt._tag !== "posted"
-          ? outsideLine(ref, receipt, event.pullUrl, event.asks === 1)
+          ? outsideLine(ref, receipt, event.pullUrl)
           : !hasBlocks
             ? undefined
             : outsideBlocksLine({
@@ -432,20 +423,18 @@ export const settleTriage = Effect.fn("AvalonGitHubIssue.settle")(function* (
     const receipt = receiptOf(event.url);
     const ref = `${repo}#${number}`;
     const origin = event.outside === 1 ? " from outside the company" : "";
-    const [flag] = yield* sql<{ outcome: keyof typeof TRIAGE_OWNER | "failed" | "asks" }>`
+    const [flag] = yield* sql<{ outcome: keyof typeof TRIAGE_OWNER | "failed" }>`
       SELECT outcome FROM avalon_github_handled WHERE org_id = ${orgId}
       AND trigger_key IN (${ownerFlagKey(key)}, ${commentFailKey(key)})
       ORDER BY trigger_key = ${ownerFlagKey(key)} DESC LIMIT 1`;
     const body =
-      flag !== undefined && flag.outcome !== "failed" && flag.outcome !== "asks"
+      flag !== undefined && flag.outcome !== "failed"
         ? `${quotedTitle(title)} (#${number}) on ${repo}, ${escapeMarkdown(author)}'s new issue${origin}, ${TRIAGE_OWNER[flag.outcome]}: ${receipt._tag === "posted" ? receipt.url : issueUrl}`
         : receipt._tag === "unknown"
           ? `Avalon Flow sent a reply to ${ref} and GitHub didn't confirm it: ${issueUrl}`
           : receipt._tag === "none" && flag?.outcome === "failed"
             ? `The reply to ${ref}, a new issue${origin}, did not post: ${issueUrl}`
-            : receipt._tag === "none" && flag?.outcome === "asks"
-              ? asksLine(`The reply to ${ref}, a new issue${origin},`, issueUrl)
-              : undefined;
+            : undefined;
     if (body !== undefined)
       yield* notice(
         { repo: deps.repo.value, hub: deps.hub },

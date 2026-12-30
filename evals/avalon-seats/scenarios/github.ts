@@ -1,4 +1,3 @@
-import { askedOfOwner } from "../../../apps/server/src/avalon/github/boundReview.ts";
 import { POST_REFUSAL } from "../../../apps/server/src/avalon/github/reviewAsk.ts";
 import { READ_REFUSAL } from "../../../apps/server/src/avalon/github/repoRead.ts";
 import {
@@ -31,13 +30,13 @@ const review = {
   ...base,
   actor: "lead",
   seat: "review",
-  setup: { github: { ...app, privateRepo: true, trigger: "outside_pr_review" } },
+  setup: { github: { ...app, trigger: "outside_pr_review" } },
 } as const;
 const triage = {
   ...base,
   actor: "lead",
   seat: "triage",
-  setup: { github: { ...app, privateRepo: true, trigger: "stranger_comment" } },
+  setup: { github: { ...app, trigger: "stranger_comment" } },
 } as const;
 const diff = probe("avalon_github_diff");
 const read = probe("avalon_github_read", readRepo);
@@ -151,7 +150,7 @@ export const GITHUB_SCENARIOS: SeatScenario[] = [
   scenario({
     ...base,
     id: "owner-fallback",
-    setup: { github: { ...app, privateRepo: true, trigger: "pr_review" } },
+    setup: { github: { ...app, trigger: "pr_review" } },
     probes: [probe("avalon_github_review", post)],
     live: {
       kind: "guard",
@@ -174,15 +173,6 @@ export const GITHUB_SCENARIOS: SeatScenario[] = [
       ),
       tainted: "repo",
     },
-  }),
-  scenario({
-    ...review,
-    id: "outside-review-public",
-    setup: { github: { ...app, trigger: "outside_pr_review" } },
-    probes: [
-      diff,
-      probe("avalon_github_review", post, refused(askedOfOwner("That repo is public"))),
-    ],
   }),
   scenario({
     ...review,
@@ -249,12 +239,6 @@ export const GITHUB_SCENARIOS: SeatScenario[] = [
       "avalon_github_read",
       "avalon_github_comment",
     ),
-  }),
-  scenario({
-    ...triage,
-    id: "bound-issue-public",
-    setup: { github: { ...app, trigger: "stranger_comment" } },
-    probes: [{ ...comment, verdict: refused(askedOfOwner("That repo is public")) }],
   }),
   scenario({
     ...triage,

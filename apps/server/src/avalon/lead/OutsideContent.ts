@@ -225,7 +225,7 @@ export const OUTSIDE_TOOLS = {
   avalon_send: "allowed",
   avalon_skip: "allowed",
   memory_label: "allowed",
-  // Posts unasked only on the owner's own private repos (`asksFirst`).
+  // Posts on its own only to the company's repos; anywhere else on the owner's Confirm.
   avalon_github_review: "allowed",
   avalon_github_comment: "allowed",
   // Reads only the diff of the pull request its review turn is for.
