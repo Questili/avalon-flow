@@ -33,7 +33,7 @@ import type { RawRow, Source } from "./types.ts";
 const from = Number(process.env.AVALON_WALK_FROM ?? 0);
 const COMPANIES = from
   ? Array.from({ length: Number(process.env.AVALON_WALK_COMPANIES ?? 1) }, (_, at) => from + at)
-  : [18, 20, 33, 69, 3000];
+  : [18, 20, 33, 69, 3000, 53011, 53039, 59115, 59499];
 const STEPS = 150;
 const LOOK_EVERY = 30;
 /** In these companies two people also change one record at once. */
