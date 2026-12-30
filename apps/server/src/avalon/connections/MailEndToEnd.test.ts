@@ -7899,7 +7899,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "skips localized replies and forwards on %s while keeping fresh invoices with a References header",
+    "skips a Re: or Fwd: on %s, and reads a biller's mail with any other short start",
     (provider) =>
       setUp(
         (fake) =>
@@ -7910,43 +7910,35 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             yield* readMail(box);
             yield* approved();
             yield* TestClock.adjust("1 minute");
-            const pdf = Buffer.from("%PDF-1.4 invoice").toString("base64");
-            const file = (name: string) => [{ name, mimeType: "application/pdf", data: pdf }];
-            // Localized headerless replies and forwards with ASCII or fullwidth colons.
-            for (const [index, mail] of (
-              [
-                { subject: "AW: Rechnung 201", files: file("aw.pdf") },
-                { subject: "WG: Rechnung 202", files: file("wg.pdf") },
-                { subject: "TR: Facture 203", files: file("tr.pdf") },
-                { subject: "Doorst: Factuur 204", files: file("doorst.pdf") },
-                { subject: "転送：請求書 205", files: file("jp-fwd.pdf") },
-              ] as const
-            ).entries()) {
+            for (const [index, subject] of [
+              "Re: Invoice 201",
+              "Fwd: Invoice 202",
+              "SV: Faktura 203",
+              "TR: Facture 204",
+              "Invoice: #205",
+            ].entries())
               fake.deliver({
                 ...billMail,
                 to: address,
-                subject: mail.subject,
-                files: mail.files,
+                subject,
+                // Some billing systems group the bills they send in one thread.
+                headers: { References: "<billing-series@inkspot.example>" },
+                files: [
+                  {
+                    name: `${index}.pdf`,
+                    mimeType: "application/pdf",
+                    data: Buffer.from(`%PDF-1.4 ${subject}`).toString("base64"),
+                  },
+                ],
                 at: NOW + index + 1,
               });
-            }
-            // Fresh invoice with a regular colon and a References header (used by some billing systems to group automated bills) still passes.
-            fake.deliver({
-              ...billMail,
-              to: address,
-              subject: "Invoice: #208",
-              headers: { References: "<billing-series@inkspot.example>" },
-              files: file("fresh-208.pdf"),
-              at: NOW + 20,
-            });
             yield* readMail(box);
             yield* drain();
-            const queued = yield* sql<{ state: string }>`
-              SELECT state FROM avalon_bill_mail WHERE org_id = ${orgId}`;
-            assert.deepStrictEqual(queued, [{ state: "done" }]);
-            const reads = yield* sql<{ mimeType: string }>`
-              SELECT mime_type AS "mimeType" FROM avalon_bill_reads`;
-            assert.deepStrictEqual(reads, [{ mimeType: "application/pdf" }]);
+            assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_bill_mail`, [
+              { state: "done" },
+              { state: "done" },
+              { state: "done" },
+            ]);
           }),
         {},
         "file",

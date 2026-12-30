@@ -466,8 +466,6 @@ describe("SpaceFeeds", () => {
         const feed = yield* turnedOn();
         yield* arrive("m-forged", { authResults: [] });
         yield* arrive("m-reply", { subject: "Re: Your parcel moved" });
-        yield* arrive("m-de-fwd", { subject: "WG: Your parcel moved" });
-        yield* arrive("m-jp-fwd", { subject: "転送：Your parcel moved" });
         yield* arrive("m-new", { text: TEXT.replace("Rs.", "INR") });
         yield* arrive("m-near", { text: TEXT.replace("Lumen North", "Lumen") });
         yield* arrive("m-mark", { text: TEXT.replace("1,250.00", "1.250") });
