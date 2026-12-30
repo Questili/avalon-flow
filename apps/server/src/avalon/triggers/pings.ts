@@ -104,7 +104,7 @@ const plainStep = (step: string) =>
   step
     .replace(OLD_OVERDUE, "$3 was due $1. What's the status?")
     .replace(OLD_REVIEW, "$1 for $3. Can you review it?");
-/** How long what its person wrote in its chat rests a chase: it may have been the answer. */
+/** How often a chase comes back once its person wrote in its chat: that may have been the answer. */
 const REST_MS = 7 * DAY_MS;
 /** Whether someone gave its promise a day still to come, or took the day away. */
 const hasNewDate = (r: Request, due: string | null, now: number, zone: string) =>
@@ -361,7 +361,8 @@ const make = Effect.gen(function* () {
               (yield* sql<Row>`SELECT * FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL
                 ORDER BY person, item_id`).map((row) => [pingKey(row.person, row.item_id), row]),
             );
-            // Only a reply to the message that names the chase is surely its answer.
+            // Only a reply to the message that names the chase is surely its answer. It is in the
+            // owner's chat, so theirs also ends the chase it says is waiting on somebody else.
             const answered = new Set(
               (yield* sql<{ person: string; itemId: string }>`SELECT DISTINCT i.person,
                   i.item_id AS "itemId"
@@ -371,26 +372,29 @@ const make = Effect.gen(function* () {
                 CROSS JOIN avalon_messages n ON n.message_id = w.message_id
                 CROSS JOIN avalon_messages m ON m.org_id = n.org_id AND m.chat_id = n.chat_id
                   AND m.seq > n.seq AND m.reply_to = n.message_id
-                  AND m.author_person_id = i.person
+                  AND m.author_person_id = CASE WHEN json_valid(i.request_json)
+                    THEN json_extract(i.request_json, '$.owner') END
                   AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
                 WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL
+                  AND (i.person = m.author_person_id OR EXISTS (SELECT 1 FROM avalon_ping_ledger l
+                    WHERE l.org_id = i.org_id AND l.person = i.person AND l.item_id = i.item_id
+                      AND l.escalated_at IS NOT NULL))
                 ORDER BY i.person, i.item_id`).map((row) => pingKey(row.person, row.itemId)),
             );
             const resting = new Set(
               (yield* sql<{ person: string; itemId: string }>`SELECT i.person,
                   i.item_id AS "itemId"
                 FROM avalon_ping_items i
-                CROSS JOIN (SELECT person, item_id, MAX(pinged_at) AS at FROM avalon_ping_ledger
-                  WHERE org_id = ${orgId} AND pinged_at > ${now - REST_MS}
-                  GROUP BY person, item_id) t ON t.person = i.person AND t.item_id = i.item_id
                 WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL AND i.alone_seq IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM avalon_ping_ledger l WHERE l.org_id = i.org_id
+                    AND l.person = i.person AND l.item_id = i.item_id
+                    AND l.pinged_at > ${now - REST_MS})
                   AND EXISTS (SELECT 1 FROM avalon_messages m WHERE m.org_id = i.org_id
                     AND m.chat_id = CASE WHEN json_valid(i.request_json)
                       THEN json_extract(i.request_json, '$.chatId') END
                     AND m.author_person_id = i.person
                     AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
-                    AND m.seq > i.alone_seq
-                    AND m.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', t.at / 1000.0, 'unixepoch'))
+                    AND m.seq > i.alone_seq)
                 ORDER BY i.person, i.item_id`).map((row) => pingKey(row.person, row.itemId)),
             );
             const stopOpen = (r: Request, closed: boolean, resolution?: "closed" | "answered") =>

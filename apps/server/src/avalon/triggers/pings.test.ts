@@ -399,15 +399,56 @@ describe("AvalonPings", () => {
       yield* pings.sweep(orgId);
       yield* pings.sweep(orgId);
       assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
-      // Silence keeps the pace it had.
+      // It goes on by the week, never back to every day.
       yield* TestClock.adjust("1 day");
       yield* pings.sweep(orgId);
-      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09", "2026-11-10"]);
+      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
       const [notice] = yield* sql<{ id: string }>`SELECT message_id AS id FROM avalon_messages
         WHERE author_kind = 'system'`;
       yield* say("reply", "Sent it this morning", notice!.id);
       yield* pings.sweep(orgId);
       assert.strictEqual(yield* open, 0);
+      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting WHERE resolved_at IS NULL`, 0);
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("a chase of somebody else ends when the owner answers the message that names it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const pings = yield* Pings.AvalonPings;
+      const chat = yield* Chat.AvalonChatService;
+      const sql = yield* SqlClient.SqlClient;
+      const open = sql<{ person: string }>`SELECT person FROM avalon_ping_items
+        WHERE stopped_at IS NULL`.pipe(Effect.map((rows) => rows.map((row) => row.person)));
+      const days = sql<{ day: string }>`SELECT day FROM avalon_ping_ledger ORDER BY day`.pipe(
+        Effect.map((rows) => rows.map((row) => row.day)),
+      );
+      yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+      yield* pings.put(request);
+      yield* pings.sweep(orgId);
+      yield* chat.send(
+        { _tag: "person", orgId, personId: person },
+        { chatId, clientMessageId: "sent", body: "Sent it" },
+      );
+      for (let day = 0; day < 13; day++) {
+        yield* TestClock.adjust("1 day");
+        yield* pings.sweep(orgId);
+      }
+      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
+      assert.deepStrictEqual(yield* open, [person]);
+      const [notice] = yield* sql<{ id: string }>`SELECT message_id AS id FROM avalon_messages
+        WHERE author_kind = 'system'`;
+      yield* chat.send(
+        { _tag: "person", orgId, personId: owner },
+        {
+          chatId: ownerChatId,
+          clientMessageId: "theirs",
+          body: "I have it, thanks",
+          replyTo: yield* decodeMessage(notice!.id),
+        },
+      );
+      yield* pings.sweep(orgId);
+      assert.deepStrictEqual(yield* open, []);
       assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting WHERE resolved_at IS NULL`, 0);
     }).pipe(Effect.provide(layer())),
   );
