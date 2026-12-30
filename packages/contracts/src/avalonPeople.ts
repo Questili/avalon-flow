@@ -412,7 +412,7 @@ export const AvalonPeopleUpdateProfileInput = Schema.Struct({
   timeZone: Schema.optional(Schema.NullOr(TimeZone)),
   workHours: Schema.optional(Schema.NullOr(AvalonWorkHours)),
   talkStyle: Schema.optional(Schema.String.check(Schema.isMaxLength(AVALON_PROFILE_TALK_MAX))),
-  /** Null goes back to the company's. */
+  /** Null is none. */
   quietHours: Schema.optional(Schema.NullOr(AvalonPersonQuietHours)),
   /** Only their own. */
   chatsSettleAfterHours: Schema.optional(AvalonChatsSettleAfterHours),

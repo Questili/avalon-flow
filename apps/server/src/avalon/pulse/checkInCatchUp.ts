@@ -77,6 +77,7 @@ const recordPassed = Effect.fn("AvalonPulse.recordPassedSlots")(function* (
     readonly checkIn: number;
     readonly timeZone: string | null;
     readonly workHours: string | null;
+    readonly quietHours: string | null;
   },
   task: Parameters<typeof missedSlot>[0],
   at: {
@@ -164,6 +165,7 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
     lastRunAt: string | null;
     timeZone: string | null;
     workHours: string | null;
+    quietHours: string | null;
     checkIn: number;
     since: number;
     personId: string;
@@ -171,7 +173,8 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
       s.check_in AS "checkIn", MAX(s.updated_at, COALESCE(s.native_edit_at, s.updated_at)) AS since,
       s.time_of_day AS "timeOfDay", s.weekdays,
       s.next_run_at AS "nextRunAt", s.last_run_at AS "lastRunAt",
-      p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
+      p.time_zone AS "timeZone", p.work_hours_json AS "workHours",
+      p.quiet_hours_json AS "quietHours"
     FROM (${scheduleState(sql)}) s
     -- A teammate's own check-in goes by their hours, the company's by the agent owner's.
     JOIN avalon_people p ON p.org_id = s.org_id AND p.person_id = CASE

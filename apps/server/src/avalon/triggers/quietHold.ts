@@ -5,13 +5,11 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
-import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -21,14 +19,13 @@ import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { awayAt, storedWorkHours, workingAt } from "./quietHours.ts";
+import { awayAt, storedQuietHours, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 export { validZone };
 
 /** A message they sent this recently is one a line to them answers, whatever the hour. */
 export const ANSWERS_WITHIN_MS = 10 * MINUTE_MS;
-const decodeJsonQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
 const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(AvalonMessageRelay));
 
 /**
@@ -56,11 +53,10 @@ const personQuietSettings = Effect.fn("AvalonQuiet.config")(function* (
   const company = yield* ownerZone(orgId);
   const own = validZone(person?.zone) ?? company;
   const zone = owner ? company : own;
-  const quiet = Option.getOrUndefined(decodeJsonQuiet(person?.quiet ?? undefined));
   return {
     zone,
     own,
-    quiet,
+    quiet: storedQuietHours(person?.quiet),
     workHours: storedWorkHours(person?.workHours ?? null),
     leave: { away: person?.away ?? null, awayFrom: person?.awayFrom ?? null },
   };

@@ -10,8 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
-import { validZone } from "../runtime/NotificationPolicy.ts";
-import { storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
+import { storedQuietHours, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
@@ -22,18 +22,24 @@ import { nudgeDeclined } from "./declines.ts";
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
 /**
- * Whether a person is inside their working hours at `at`, in their own time zone (else the
- * owner's); someone who set none is always inside them. Nudges, people_read and the pulse all ask
- * this, so an agent never works it out itself.
+ * Whether a person is inside their hours at `at`, in their own time zone (else the owner's): their
+ * working hours when they set them, else outside their quiet hours. The pulse tells an agent this
+ * of each teammate, so it never works it out itself, and a missed check-in waits for it.
  */
 export const inHoursAt = (
-  person: { readonly timeZone: string | null; readonly workHours: string | null },
+  person: {
+    readonly timeZone: string | null;
+    readonly workHours: string | null;
+    readonly quietHours: string | null;
+  },
   ownerZoneId: string,
   at: number,
 ) => {
   const zone = validZone(person.timeZone) ?? validZone(ownerZoneId) ?? "UTC";
   const hours = storedWorkHours(person.workHours);
-  return hours === undefined || workingAt(hours, zone, at);
+  if (hours !== undefined) return workingAt(hours, zone, at);
+  const quiet = storedQuietHours(person.quietHours);
+  return quiet === undefined || !isInQuietHours(at, zone, quiet);
 };
 
 /** Each teammate (not the owner), and whether they are inside their hours now. */
@@ -43,8 +49,14 @@ export const teamHoursNow = Effect.fn("AvalonPulse.teamHoursNow")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
-  const people = yield* sql<{ name: string; timeZone: string | null; workHours: string | null }>`
-    SELECT p.display_name AS name, p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
+  const people = yield* sql<{
+    name: string;
+    timeZone: string | null;
+    workHours: string | null;
+    quietHours: string | null;
+  }>`
+    SELECT p.display_name AS name, p.time_zone AS "timeZone", p.work_hours_json AS "workHours",
+      p.quiet_hours_json AS "quietHours"
     FROM avalon_people p
     WHERE p.org_id = ${orgId}
       AND NOT EXISTS (SELECT 1 FROM avalon_agents a WHERE a.org_id = p.org_id
