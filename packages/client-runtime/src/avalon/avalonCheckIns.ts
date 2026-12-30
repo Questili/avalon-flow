@@ -246,7 +246,7 @@ export type AvalonBriefSheetField = "on" | "time" | "days";
 export function avalonBriefSheetFields(
   sheet:
     | { readonly brief: Pick<AvalonBrief, "kind" | "page"> }
-    | { readonly checkIn: Pick<AvalonCheckIn, "numbers"> },
+    | { readonly checkIn: AvalonCheckIn },
 ): ReadonlyArray<AvalonBriefSheetField> {
   if ("brief" in sheet)
     return [

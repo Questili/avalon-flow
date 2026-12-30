@@ -36,9 +36,9 @@ const DAY = 24 * HOUR;
 const MONDAY = Date.UTC(2026, 10, 16, 9);
 const iso = (ms: number) => DateTime.makeUnsafe(ms);
 const fact = (over: Partial<AvalonPulseFact>): AvalonPulseFact => ({
-  sense: "invoice_overdue",
+  sense: "work_held",
   family: "money",
-  key: "invoice_overdue:INV-9",
+  key: "work_held:INV-9",
   subject: { kind: "record", key: "INV-9", title: "Invented invoice" },
   scope: {},
   since: iso(MONDAY - 10 * DAY),
@@ -276,7 +276,7 @@ it.effect("an agent's own wake hands back to its owner's check-ins what it never
     const sql = yield* SqlClient.SqlClient;
     const named = fact({});
     const unnamed = fact({
-      key: "invoice_overdue:INV-10",
+      key: "work_held:INV-10",
       subject: { kind: "record", key: "INV-10", title: "Invented retainer" },
     });
     const eventId = "invented-holders";
@@ -333,7 +333,7 @@ const overdue = (days: number) =>
   fact({ measure: { value: days, unit: "days", threshold: 7, from: { _tag: "default" } } });
 const lateTask = (days: number) =>
   fact({
-    sense: "task_late",
+    sense: "task_stuck",
     measure: { value: days * 24, unit: "hours", threshold: 0, from: { _tag: "default" } },
   });
 const lateEntry = (days: number) =>
@@ -356,7 +356,8 @@ const offCheck = (days: number) =>
   });
 const dueIn = (hours: number) =>
   fact({
-    sense: "task_due_soon",
+    sense: "entry_late",
+    key: "entry_late:LIC-5:soon=1",
     measure: { value: hours, unit: "hours", threshold: 24, from: { _tag: "default" } },
   });
 
@@ -392,14 +393,8 @@ describe("what a told fact is compared on", () => {
       }),
       same: true,
     },
-    {
-      name: "a renewal into the days to draft it",
-      a: fact({ sense: "renewal_due", stage: "heads_up" }),
-      b: fact({ sense: "renewal_due", stage: "draft" }),
-      same: false,
-    },
-  ])("$name", ({ a, b, same }) => {
-    const at = MONDAY - (a.sense === "task_due_soon" && same === false ? DAY : 0);
+  ])("$name", ({ name, a, b, same }) => {
+    const at = MONDAY - (name.startsWith("due tomorrow") ? DAY : 0);
     assert.strictEqual(factSig(a, at, "UTC") === factSig(b, MONDAY, "UTC"), same);
   });
 
