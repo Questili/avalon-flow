@@ -680,7 +680,7 @@ export function draft(
       stage: k.stages[0] ?? "",
       cur: typeof currency === "string" ? currency : homeOf(s),
       f: { ...kept, ...vals },
-      by: who.by ?? who.id,
+      by: who.id,
       at: stamp,
       changed: stamp,
       since: stamp,
