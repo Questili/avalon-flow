@@ -8,6 +8,7 @@ import {
   AVALON_MAIL_PARTS,
   AVALON_MAIL_WORDS_MOST,
   avalonMailReadOf,
+  avalonMailSinceDay,
   useAvalonMailPlan,
   type AvalonMailActs,
   type AvalonMailField,
@@ -48,6 +49,7 @@ import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
 import { useAvalonEngineFeeds } from "./useAvalonEngineGovern";
+import { EngineMailSince } from "./EngineReadOlder";
 
 const SENDERS_SHOWN = 5;
 
@@ -127,7 +129,9 @@ function Plan(
   });
   const leave = useAvalonAskBeforeDiscard(mail.typed);
   const [topTick, setTopTick] = useState(0);
-  const [month, setMonth] = useState(false);
+  /** The day older mail is read from, or null for only what comes from now on. */
+  const [since, setSince] = useState<string | null>(null);
+  const [opened] = useState(() => Date.now());
   const { shown, kind } = mail;
   const blocked = governBlocked({ ...acts, online });
   const said = (ok: boolean) => {
@@ -145,7 +149,7 @@ function Plan(
           ? m(AVALON_ENGINE_MAIL_COPY.turnOnUntried)
           : m(AVALON_ENGINE_MAIL_COPY.turnOnTried),
       confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
-      onConfirm: () => void mail.keep(true, month).then(said),
+      onConfirm: () => void mail.keep(true, since ?? undefined).then(said),
     });
   return (
     <AvalonWorkFrame
@@ -215,15 +219,18 @@ function Plan(
             />
           )}
           <Tried mail={mail} samples={shown.samples} />
-          {mail.offersMonth ? (
+          {mail.offersOlder ? (
             <ListSection>
               <ListToggleRow
-                label={m(AVALON_ENGINE_MAIL_COPY.alsoThisMonth)}
-                description={m(AVALON_ENGINE_MAIL_COPY.alsoThisMonthHint)}
-                value={month}
+                label={m(AVALON_ENGINE_MAIL_COPY.alsoOlder)}
+                description={m(AVALON_ENGINE_MAIL_COPY.alsoOlderHint)}
+                value={since !== null}
                 disabled={blocked}
-                onValueChange={setMonth}
+                onValueChange={(on) => setSince(on ? avalonMailSinceDay(opened) : null)}
               />
+              {since === null ? null : (
+                <EngineMailSince day={since} now={opened} disabled={blocked} onDay={setSince} />
+              )}
             </ListSection>
           ) : null}
           <View className="gap-3">
