@@ -245,6 +245,7 @@ import {
 } from "../../apps/server/src/avalon/reply/classify.ts";
 import {
   followUpFor,
+  heldForWords,
   replyNudgePrompt,
   SEND_REFUSALS,
   sendRescuePrompt,
@@ -1303,6 +1304,12 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
       if (!(reason in SEND_REFUSALS)) throw new Error(`unknown send refusal: ${reason}`);
       return SEND_REFUSALS[reason];
     })
+    // `{{HELD_FOR_WORDS:avalon_send|Rhea|her words}}`: a message held once for words it hadn't read.
+    .replace(
+      /\{\{HELD_FOR_WORDS:(avalon_send|avalon_ask)\|([^|}]+)\|([^}]+)\}\}/g,
+      (_, tool: "avalon_send" | "avalon_ask", name: string, body: string) =>
+        heldForWords(tool, [{ name, body }]),
+    )
     .replaceAll("{{CONNECTION_ASKED}}", ASKED)
     .replaceAll("{{SEVERAL_ACCOUNTS}}", SEVERAL_ACCOUNTS)
     // A teammate's own mailbox as an owner-only turn hears of it (`{{OTHERS_OWN_MAILBOXES:Zoya}}`).
