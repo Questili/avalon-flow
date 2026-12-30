@@ -10147,6 +10147,8 @@
   "daf06e8be2ca9aba": "Załączniki zostaną wysłane, gdy wróci połączenie.",
   "0f89331499776a5c": "Niektóre załączniki nie są jeszcze gotowe do wysłania. Poczekaj chwilę lub dodaj je ponownie, a potem wyślij jeszcze raz.",
   "38f74018bc9ebe37": "Niektórych załączników nie udało się powiązać z tą wiadomością. Usuń je, dodaj ponownie i wyślij jeszcze raz.",
+  "2b55bee4e8141c85": "Nie wysłano: wklejona treść nie dotarła. Wklej ją ponownie lub wyślij bez niej.",
+  "337f729fbc538637": "Wyślemy, gdy wklejona treść będzie gotowa…",
   "0659fea3c0f8ba89": ["Zapytaj: ", ["name"]],
   "239e02315a53e240": "Wiadomość",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",

@@ -9454,6 +9454,8 @@
   "daf06e8be2ca9aba": "Os anexos serão enviados quando você se reconectar.",
   "0f89331499776a5c": "Alguns anexos ainda não estão prontos para envio. Aguarde um momento ou anexe-os novamente e tente enviar outra vez.",
   "38f74018bc9ebe37": "Alguns anexos não puderam ser vinculados a esta mensagem. Remova-os, anexe novamente e envie outra vez.",
+  "2b55bee4e8141c85": "Não enviado: o conteúdo colado não chegou. Cole de novo ou envie sem ele.",
+  "337f729fbc538637": "Enviando assim que o conteúdo colado chegar…",
   "0659fea3c0f8ba89": ["Perguntar a ", ["name"]],
   "239e02315a53e240": "Mensagem",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",

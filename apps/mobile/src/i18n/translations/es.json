@@ -9499,6 +9499,8 @@
   "daf06e8be2ca9aba": "Los archivos adjuntos se enviarán cuando vuelvas a tener conexión.",
   "0f89331499776a5c": "Algunos archivos adjuntos aún no están listos para enviarse. Espera un momento o vuelve a adjuntarlos y envía de nuevo.",
   "38f74018bc9ebe37": "Algunos archivos adjuntos no se pudieron vincular a este mensaje. Quítalos, vuelve a adjuntarlos y envía de nuevo.",
+  "2b55bee4e8141c85": "No se envió: lo que pegaste no llegó. Pégalo otra vez o envía sin ello.",
+  "337f729fbc538637": "Se enviará en cuanto llegue lo que pegaste…",
   "0659fea3c0f8ba89": ["Preguntar a ", ["name"]],
   "239e02315a53e240": "Mensaje",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",

@@ -9521,6 +9521,8 @@
   "daf06e8be2ca9aba": "Les pièces jointes partiront dès que vous serez reconnecté.",
   "0f89331499776a5c": "Certaines pièces jointes ne sont pas encore prêtes à être envoyées. Attendez un instant ou joignez-les à nouveau, puis renvoyez.",
   "38f74018bc9ebe37": "Certaines pièces jointes n'ont pas pu être associées à ce message. Retirez-les, joignez-les à nouveau, puis renvoyez.",
+  "2b55bee4e8141c85": "Non envoyé : votre collage n’est pas arrivé. Collez à nouveau, ou envoyez sans.",
+  "337f729fbc538637": "Envoi dès que votre collage est arrivé…",
   "0659fea3c0f8ba89": ["Demander à ", ["name"]],
   "239e02315a53e240": "Message",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",

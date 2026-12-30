@@ -14,6 +14,7 @@ import {
   avalonRestorePlan,
   avalonSentWords,
   avalonUnsentChange,
+  makeAvalonPastes,
   type AvalonRestorableContext,
   type AvalonRestorableDraft,
   type AvalonSentWords,
@@ -81,6 +82,7 @@ import {
   removeComposerDraftAttachment,
   setComposerDraftText,
   useComposerDraft,
+  useComposerDraftResetGeneration,
 } from "../../../state/use-composer-drafts";
 import type { AvalonMentionTarget } from "@t3tools/client-runtime/avalon/avalonGroups";
 import {
@@ -443,6 +445,13 @@ export function AvalonComposer({
   const [sending, setSending] = useState(false);
   const sendInFlight = useRef<symbol | null>(null);
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Emptying the box also ends the pastes begun in it, and iOS never says they are over.
+  const generation = useComposerDraftResetGeneration(draftKey)();
+  const [begun, setBegun] = useState(() => ({ generation, pastes: makeAvalonPastes() }));
+  if (begun.generation !== generation) setBegun({ generation, pastes: makeAvalonPastes() });
+  const { pastes } = begun;
+  // Send was tapped and a paste is still on its way; the box stays open, or iOS drops the paste.
+  const [awaitingPaste, setAwaitingPaste] = useState(false);
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const attach = useComposerAttachmentActions({
@@ -619,10 +628,20 @@ export function AvalonComposer({
   const runSend = async (choice: AvalonSendChoice, release: () => void) => {
     const reply = shared.readReplyTo();
     setRefused(null);
-    // A paste still on its way isn't in the draft yet; the next tap sends it.
-    if ((await editorRef.current?.flushPendingInput()) === false) return;
+    const arrived = await pastes
+      .arrived(
+        async () => (await editorRef.current?.flushPendingInput()) !== false,
+        () => setAwaitingPaste(true),
+      )
+      .finally(() => setAwaitingPaste(false));
     const snapshot = getComposerDraftSnapshot(draftKey);
     const currentIds = snapshot.attachments.map((one) => one.id).join(",");
+    if (!arrived)
+      return setRefused({
+        text: snapshot.text,
+        ids: currentIds,
+        why: gt`Not sent: the paste didn't arrive. Paste it again, or send without it.`,
+      });
     const body = snapshot.text.trim();
     if (body.length === 0 && snapshot.attachments.length === 0) return;
     if (body.length > AVALON_MESSAGE_MAX_LENGTH) return;
@@ -767,6 +786,15 @@ export function AvalonComposer({
           {hint}
         </Text>
       )}
+      {awaitingPaste ? (
+        <Text
+          textRole="caption"
+          accessibilityLiveRegion="polite"
+          className="px-1 text-foreground-muted"
+        >
+          {gt`Sending once your paste is in…`}
+        </Text>
+      ) : null}
       {unclear === null ? null : (
         <Text
           textRole="caption"
@@ -923,8 +951,11 @@ export function AvalonComposer({
                 onSelectionChange={select}
                 onSubmit={() => void send()}
                 onPasteImages={
-                  canAttach ? (uris) => void attach.onNativePasteImages(uris) : undefined
+                  canAttach
+                    ? (uris) => void pastes.attach(uris.length, attach.onNativePasteImages(uris))
+                    : undefined
                 }
+                onPasteImagesPending={canAttach ? pastes.reading : undefined}
                 onChangeText={(text) => {
                   const change = avalonUnsentChange(
                     text,

@@ -8996,6 +8996,8 @@
   "daf06e8be2ca9aba": "Attachments send once you're connected again.",
   "0f89331499776a5c": "Some attachments aren't ready to send yet. Wait a moment or reattach them, then send again.",
   "38f74018bc9ebe37": "Some attachments couldn't be linked to this message. Remove and reattach them, then send again.",
+  "2b55bee4e8141c85": "Not sent: the paste didn't arrive. Paste it again, or send without it.",
+  "337f729fbc538637": "Sending once your paste is in…",
   "0659fea3c0f8ba89": ["Ask ", ["name"]],
   "239e02315a53e240": "Message",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",

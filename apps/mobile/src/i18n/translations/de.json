@@ -9679,6 +9679,8 @@
   "daf06e8be2ca9aba": "Anhänge werden gesendet, sobald du wieder verbunden bist.",
   "0f89331499776a5c": "Einige Anhänge sind noch nicht zum Senden bereit. Warte kurz oder füge sie erneut hinzu und sende dann erneut.",
   "38f74018bc9ebe37": "Einige Anhänge konnten nicht mit dieser Nachricht verknüpft werden. Entferne sie, füge sie erneut hinzu und sende dann erneut.",
+  "2b55bee4e8141c85": "Nicht gesendet: Das Eingefügte kam nicht an. Füge es erneut ein oder sende ohne.",
+  "337f729fbc538637": "Wird gesendet, sobald das Eingefügte da ist …",
   "0659fea3c0f8ba89": [["name"], " fragen"],
   "239e02315a53e240": "Nachricht",
   "04e275b137d23a5e": "Name an agent with @ to get an answer",
