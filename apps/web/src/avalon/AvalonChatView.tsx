@@ -1,4 +1,4 @@
-import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
+import { avalonPairLine } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { AvalonComposerNotice, AvalonMentionUnclear } from "./AvalonComposerNotice";
 import { AvalonPausedLine } from "./AvalonPausedLine";
@@ -407,12 +407,7 @@ function Conversation(props: ChatViewProps) {
             ? tasks === null
               ? resolve(AVALON_PAUSED_CHAT.label)
               : `${resolve(AVALON_PAUSED_CHAT.label)} · ${tasks}`
-            : (tasks ??
-              (pairWith === null
-                ? null
-                : away === null
-                  ? AVALON_PEOPLE_CHAT.privacy
-                  : AVALON_CHAT_COPY.awayHolds(away)))
+            : (tasks ?? (pairWith === null ? null : avalonPairLine(away)))
         }
         muted={muted}
         onOpenProfile={

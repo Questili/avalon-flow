@@ -1340,7 +1340,6 @@ export const AVALON_CHAT_COPY = {
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   startTalking: "Say hello to get started",
-  awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,
   unseen: (count: number) =>
     `${count} new ${count === 1 ? "message" : "messages"}. Scroll to the latest.`,
   suggestion: "Suggestion, not sent yet",

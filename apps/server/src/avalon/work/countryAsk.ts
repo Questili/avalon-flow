@@ -31,7 +31,6 @@ import { ownerLevelAsked } from "../people/AvalonAccess.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
 import { DAY_MS } from "../durations.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
-import { holdFor } from "../triggers/quietHold.ts";
 import {
   companyName,
   countryAskProfile,
@@ -294,7 +293,6 @@ export const postCountryAsk = Effect.fn("AvalonCountryAsk.post")(
         let marked = !starts;
         for (const id of people) {
           const personId = AvalonPersonId.make(id);
-          if ((yield* holdFor({ orgId, personId, chatId: undefined })) !== undefined) continue;
           const via = yield* Reach.carrierFor(orgId, personId, ctx.chief);
           if (via === null) continue;
           const [lead] = yield* sql<{ ownerPersonId: string }>`SELECT

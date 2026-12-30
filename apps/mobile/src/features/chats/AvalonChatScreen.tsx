@@ -12,7 +12,7 @@ import {
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
-import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
+import { avalonPairLine } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import {
   useAvalonAccessEnded,
@@ -441,8 +441,7 @@ function AvalonLiveChat(props: {
           environmentId === null || summary === undefined || pairWith === null
             ? null
             : {
-                privacy:
-                  away === null ? AVALON_PEOPLE_CHAT.privacy : AVALON_CHAT_COPY.awayHolds(away),
+                privacy: avalonPairLine(away),
                 open: () =>
                   navigation.navigate("AvalonProfile", {
                     environmentId,

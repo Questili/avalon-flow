@@ -12,7 +12,7 @@ import {
   AvalonPulseHandleAction,
   AvalonPulseRead,
 } from "@t3tools/contracts/avalonPulse";
-import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Clock from "effect/Clock";
@@ -36,8 +36,6 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import { agentServices } from "../mcp/AvalonChatToolkit.ts";
-import { isHeld } from "../lead/LevelGate.ts";
-import { theirTime } from "../triggers/quietHold.ts";
 import {
   SHARED_REFUSAL,
   effectiveAudience,
@@ -578,15 +576,12 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
                 personName: askedBy.slice(0, 80),
               },
             }),
-      }).pipe(
-        Effect.map((posted) => (isHeld(posted) ? posted : undefined)),
-        Effect.mapError(failure),
-      ),
+      }).pipe(Effect.asVoid, Effect.mapError(failure)),
   });
   return {
     person: sent.person,
     day: sent.day,
-    note: `${sent.held === undefined ? "Sent" : `Held until they start: Avalon Flow delivers it at ${theirTime(sent.held.at, sent.held.zone, AVALON_TEXT_LOCALE)},`} in ${sent.person}'s chat with you. Their answer arrives there; if none comes, replan or tell the owner rather than nudging again.`,
+    note: `Sent in ${sent.person}'s chat with you. Their answer arrives there; if none comes, replan or tell the owner rather than nudging again.`,
   };
 });
 
