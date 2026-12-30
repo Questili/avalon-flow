@@ -34,7 +34,7 @@ export function avalonClearChatBody(
   const memory =
     remembers === null
       ? ""
-      : ` What ${remembers === "group" ? "the agents remember" : `${remembers} remembers`} is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.`;
+      : ` What ${remembers === "group" ? "the agents remember" : `${remembers} remembers`} is kept, except quotes from these messages.`;
   const kept = avalonClearChatKept(keptFiles);
   return `${gone}${memory}${kept === null ? "" : ` ${kept}`}`;
 }

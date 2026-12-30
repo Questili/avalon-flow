@@ -327,8 +327,6 @@ export function avalonLeadSaveProblem(error: unknown, creating: boolean): string
         : "Only the person who set up this agent can change it.";
     case "conflict":
       return "Another agent already has this name.";
-    case "limit":
-      return "Avalon Flow has as many agents as it allows.";
     case "not_found":
       return "This agent is no longer here.";
     default:

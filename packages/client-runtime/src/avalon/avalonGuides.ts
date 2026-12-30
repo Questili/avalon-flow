@@ -112,7 +112,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
       msg(
         "Start with your Chief of staff for day-to-day coordination, and add specialist agents like Finance when you need them.",
       ),
-      msg("Review and edit what agents remember in Memory at any time."),
+      msg("Review what agents remember in Memory at any time, and forget what is wrong."),
     ],
     actions: [
       { label: msg("Agents"), target: "settings:agents", ownerOnly: true },

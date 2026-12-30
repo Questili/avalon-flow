@@ -725,7 +725,7 @@ export const AVALON_CARD_COPY = {
   asksToLoadFrom: "This visual asks to load from",
   allowHostTitle: "Allow this host for every visual?",
   allowHostDetail:
-    "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
+    "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later in Settings, under Connections.",
   saveFileFailed: "Couldn't save this file",
   svgUnsafe: (error: string) => `Avalon Flow couldn't save this SVG safely: ${error}.`,
   visualFailed: "Couldn't load this visual.",

@@ -442,8 +442,6 @@ records, steps, rules, totals and roles. Ask your Chief of staff for one in your
 back to an earlier version, pause or archive it, and [Bringing records into a
 Space](./avalon-import.md) for spreadsheets and bank statements.
 
-When you open a record, Avalon Flow says what changed since you last opened it.
-
 In **Settings → Appearance & chats → Open details in**, choose **Side panel** to keep the list or chat
 beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
 screens show one view at a time.
@@ -751,9 +749,9 @@ Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekd
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
 **Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
 whichever of the morning and weekly check-ins comes first carries the week's figures, written by
-Avalon Flow from its records, and the other isn't sent. On the other mornings, the morning check-in
-carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
-three of each at most, until it is settled.
+Avalon Flow from its records, and the other isn't sent. Something late, such
+as an unpaid invoice or a quote past its last day, is told when it becomes late, again after 3 days
+and 7 days, then once a week until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a

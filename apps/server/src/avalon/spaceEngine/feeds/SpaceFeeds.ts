@@ -182,7 +182,7 @@ const MAILBOXES = 8;
 const MAIL_WAITS =
   "No AI model can read its mail right now. The mail waits, and is read once one works.";
 const noModel = ({ person }: Pick<Feed, "person">) =>
-  person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
+  person === null ? `${MAIL_WAITS} Check Settings, AI accounts.` : MAIL_WAITS;
 const ASK_AGAIN = {
   out: "It looks like one you took out. Add it again?",
   void: "It looks like one that was voided. Add it again?",
@@ -1974,7 +1974,7 @@ const make = Effect.gen(function* () {
     }
     if (reply !== undefined)
       yield* sql`UPDATE avalon_engine_feeds SET why = NULL
-        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${noModel(feed)}`;
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND instr(why, ${MAIL_WAITS}) = 1`;
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",

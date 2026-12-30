@@ -24,7 +24,7 @@ export const avalonClearChatWords = (gt: GT) => ({
   /** What clearing a group's chat does, before the tap; pins aren't counted on this screen. */
   body(keptFiles: number | undefined) {
     const kept = this.kept(keptFiles);
-    const said = `${gt`This deletes every message here for good, and unpins anything pinned here.`} ${gt`What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.`}`;
+    const said = `${gt`This deletes every message here for good, and unpins anything pinned here.`} ${gt`What the agents remember is kept, except quotes from these messages.`}`;
     return kept === null ? said : `${said} ${kept}`;
   },
 });
