@@ -156,7 +156,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/offerings.ts": "INDEX_MAX",
   // What one owed-expense or repayment card shows: the vendor kept, its rows and their tables.
   "work/playbooks.ts": "INDEX_MAX LINE_MAX",
-  "work/referenceRates.ts": "MAX_BYTES",
+  "work/referenceRates.ts": "MAX_BYTES DAYS_PER_WRITE",
   "work/statements/bankAlertMailReading.ts": "MAX_TEXT",
   "work/statements/statementFiles.ts": "STATEMENT_CAPS POINTS_PER_CHARACTER",
   "work/statements/statementReader.ts": "READER_LIMITS",

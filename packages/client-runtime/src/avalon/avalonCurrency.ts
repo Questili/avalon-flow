@@ -1,20 +1,11 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a rate's day for React render, outside an Effect runtime.
 import { AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
-import type { AvalonCurrencyRate } from "@t3tools/contracts/avalonFinance";
 import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 
 import { avalonSearchText } from "./avalonSearchText.ts";
 
-/** The rates the owner set and the currency estimates are in. Absent until the profile loads. */
-export interface AvalonRates {
-  readonly home: string;
-  readonly rates: ReadonlyArray<AvalonCurrencyRate>;
-  /** The host's newest reference rates: only `avalonRowEstimate` reads them, never a total. */
-  readonly reference?: ReadonlyArray<AvalonCurrencyRate>;
-}
-
 const dayFormat = avalonWhenFormat("dateYear", { zone: "UTC" });
-/** "Nov 10, 2026" for a rate's `YYYY-MM-DD` day. */
+/** "Nov 10, 2026" for a `YYYY-MM-DD` day. */
 export const avalonRateDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
 
 let names: Intl.DisplayNames | undefined;

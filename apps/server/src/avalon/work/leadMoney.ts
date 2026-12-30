@@ -16,11 +16,14 @@ import {
   AvalonCompanyProfileSetInput,
   AvalonSacCode,
 } from "@t3tools/contracts/avalonFinance";
+import { AvalonDay } from "@t3tools/contracts/avalonMoney";
 import { regionOf } from "@t3tools/contracts/avalonRegion";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AvalonOwnerTimeZone } from "@t3tools/contracts/avalonTriggers";
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
+import { iso } from "../dayText.ts";
+import { FIRST_DAY, ratesInto, readyFor } from "./referenceRates.ts";
 import { AvalonToolText } from "./leadSchemas.ts";
 import { takeLogo } from "../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
@@ -115,6 +118,7 @@ const ProfileText = Schema.NullOr(AvalonToolText(500));
 export const ProfileInput = Schema.Struct({
   sourceEventId: Schema.optional(TrimmedNonEmptyString),
   rates: Schema.optional(Schema.Boolean),
+  ratesOn: Schema.optional(AvalonDay),
   set: Schema.optional(
     Schema.Struct({
       legalName: Schema.optional(ProfileText),
@@ -163,6 +167,8 @@ export const ProfileResult = Schema.Struct({
   next: Schema.optional(Schema.String),
   /** The company said it is not registered for its tax. */
   taxNote: Schema.optional(Schema.String),
+  /** Why the rates asked for aren't here. */
+  ratesNote: Schema.optional(Schema.String),
   /** A new company's country isn't chosen: Avalon knows no currency or tax for it yet. */
   countryNeeded: Schema.optional(Schema.String),
   sensitive: Schema.Literal(true),
@@ -229,13 +235,29 @@ const written = Effect.fnUntraced(function* (
   };
 });
 
+/** The rates an agent asked for, into the company's currency, or why there are none. */
+const askedRates = Effect.fnUntraced(function* (
+  home: string,
+  { rates, ratesOn }: Pick<typeof ProfileInput.Type, "rates" | "ratesOn">,
+) {
+  if (ratesOn === undefined && rates !== true) return {};
+  const day = ratesOn ?? iso(yield* Clock.currentTimeMillis).slice(0, 10);
+  yield* readyFor(day);
+  const { held, rates: found } = yield* ratesInto(home, day);
+  if (found.length > 0) return { referenceRates: found };
+  return {
+    ratesNote:
+      held === undefined
+        ? day < FIRST_DAY
+          ? `The European Central Bank's rates start on ${FIRST_DAY}.`
+          : `Avalon Flow is still getting the rates for ${day}. Ask again in a few minutes.`
+        : `The European Central Bank published no rate for ${home} on ${held}, so there are none into it.`,
+  };
+});
+
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
-  const {
-    profile: current,
-    shown: before,
-    countryNeeded,
-  } = yield* agentProfile(lead.orgId, input.rates);
+  const { profile: current, shown: before, countryNeeded } = yield* agentProfile(lead.orgId);
   let proposed: ReadonlyArray<string> | undefined;
   let changed: ReadonlyArray<string> | undefined;
   if (input.set !== undefined) {
@@ -335,6 +357,8 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   const shownBank = kept({ ...account, code: ifsc ?? code ?? null });
   const number = gstin ?? taxNumber;
   const taxNote = notRegisteredFact(after?.profile ?? current);
+  const { referenceRates, ratesNote } =
+    countryNeeded === undefined ? yield* askedRates(current.homeCurrency, input) : {};
   return {
     profile: {
       ...kept(others),
@@ -342,6 +366,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       timeZone: yield* ownerZone(lead.orgId),
       ...(number ? { taxId: number, taxIdCalled: region?.taxIdLabel } : {}),
       ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }),
+      ...(referenceRates === undefined ? {} : { referenceRates }),
     },
     rev,
     ...(proposed === undefined
@@ -357,6 +382,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
           next: "Saved now, with no card: they asked for it themselves. Say in one line what changed.",
         }),
     ...(taxNote === undefined ? {} : { taxNote }),
+    ...(ratesNote === undefined ? {} : { ratesNote }),
     ...(countryNeeded === undefined ? {} : { countryNeeded }),
     sensitive: true as const,
   };

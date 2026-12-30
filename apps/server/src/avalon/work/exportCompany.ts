@@ -32,8 +32,6 @@ export const companyFor = Effect.fn("AvalonExport.company")(function* (
     holidays = [],
     openHours,
     brand,
-    rates,
-    autoRates,
   } = profile;
   const row = {
     name,
@@ -57,8 +55,6 @@ export const companyFor = Effect.fn("AvalonExport.company")(function* (
     holidays,
     openHours,
     brand,
-    rates,
-    autoRates,
   };
   const text = [
     name,
@@ -79,7 +75,6 @@ export const companyFor = Effect.fn("AvalonExport.company")(function* (
     taxRegistered === false && "Not registered for tax",
     openHours && `Open: ${openHours.from} to ${openHours.to}`,
     ...holidays.map(({ day, name: called }) => `Holiday: ${day} ${called}`),
-    ...rates.map((rate) => `1 ${rate.currency} = ${rate.rate} ${homeCurrency}`),
   ]
     .filter(Boolean)
     .join("\n");
