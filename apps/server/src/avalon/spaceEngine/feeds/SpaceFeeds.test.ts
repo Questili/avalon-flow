@@ -1028,7 +1028,7 @@ describe("mail read by what it means", () => {
       }).pipe(Effect.provide(withReader)),
   );
 
-  it.effect("holds a bill sent only as a file for manual entry, without offering Add", () =>
+  it.effect("passes over a bill sent only as a file, says to check it, and rings nobody", () =>
     Effect.gen(function* () {
       const { orgId, rhea } = Asks;
       const plan = { ...BANK, space: "spending", kind: "expenses", meant: ["what", "amount"] };
@@ -1054,21 +1054,18 @@ describe("mail read by what it means", () => {
       const preview = yield* feeds.tryOut([rhea], { orgId, plan });
       yield* feeds.tick();
       const results = yield* Effect.forEach([0, 1, 2, 3, 4], (i) => item("Mail " + i));
-      assert.deepEqual(
-        results.map((one) => one.state),
-        ["skipped", "skipped", "skipped", "held", "held"],
-      );
+      for (const one of results) {
+        assert.equal(one.state, "skipped");
+        assert.deepEqual(one.can, ["again"]);
+      }
+      for (const one of results.slice(0, 3)) assert.notInclude(one.why!, "attachment");
       for (const one of results.slice(3)) {
-        assert.deepEqual(one.can, ["skip"]);
         const sample = preview.samples.find((s) => s.subject === one.subject)!;
         assert.include(one.why!, "attachment");
         assert.equal(sample.problems[0]!.say, one.why);
       }
       assert.isEmpty(yield* everyRow(orgId, systemWho(), { kind: "expenses" }));
-      assert.lengthOf(
-        (yield* allTold).filter((line) => line.includes("From mail")),
-        1,
-      );
+      assert.isEmpty((yield* allTold).filter((line) => line.includes("From mail")));
     }).pipe(Effect.provide(withReader)),
   );
 
