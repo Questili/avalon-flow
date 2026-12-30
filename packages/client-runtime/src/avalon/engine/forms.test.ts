@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
+import { avalonAmountTyped, avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
 import {
   avalonCellCommand,
   avalonFormCommand,
@@ -44,14 +44,21 @@ it("keeps fractional quantities and refuses broken grouping", () => {
   expect(avalonFieldSent(money, draft.amount, { locale: "de-DE" })).toMatchObject({
     value: { minor: 1234, currency: "KWD" },
   });
-  expect(avalonFieldSent(money, "50 CR")).toMatchObject({
-    ok: false,
-    problem: '"Cr" can mean crore or credit. Write "50 crore" or the full amount.',
+  expect(avalonFieldSent(money, "2 cr")).toMatchObject({
+    value: { minor: 20_000_000_000, currency: "KWD" },
   });
   expect(avalonFieldSent(money, "1,234")).toMatchObject({
     ok: false,
     problem: expect.stringContaining("two ways"),
   });
+  for (const typed of ["1.250", "1,250"]) {
+    expect(
+      avalonFieldSent({ ...money, currency: "INR" }, typed, { locale: "en-IN" }),
+    ).toMatchObject({ value: { minor: 125_000, currency: "INR" } });
+    expect(avalonAmountTyped(typed, "INR", "en-IN")).toBe("₹1,250");
+    expect(avalonAmountTyped("-" + typed, "INR", "en-IN")).toBe("-₹1,250");
+  }
+  expect(avalonAmountTyped("1250.50", "INR", "en-IN")).toBeNull();
   expect(avalonFieldSent(qty, "1,234").ok).toBe(false);
   expect(avalonFieldSent(qty, "1,234", { locale: "de-DE" })).toMatchObject({ value: 1.234 });
   expect(avalonFieldSent(qty, "1,234", { locale: "en-US" })).toMatchObject({ value: 1234 });

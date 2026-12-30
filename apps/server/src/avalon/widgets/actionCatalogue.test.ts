@@ -719,6 +719,15 @@ const expenses = Effect.gen(function* () {
   return rows.flatMap((row) => (row === undefined || row.stage === "void" ? [] : [row.id]));
 });
 
+/** The payments on record, taken-back ones left out. */
+const paid = Effect.gen(function* () {
+  const store = yield* SpaceRecords.SpaceRecords;
+  const rows = yield* Effect.forEach(["money_out:1", "money_out:2"], (id) =>
+    store.record(orgId, systemWho(), id),
+  );
+  return rows.flatMap((row) => (row === undefined || row.stage === "void" ? [] : [row.cells]));
+});
+
 it.effect.each(["existing", "both", "new", "changed"] as const)(
   "a possible second bill shows both sides and waits for the owner's tap: %s",
   (choice) =>
@@ -782,6 +791,8 @@ it.effect.each(["existing", "both", "new", "changed"] as const)(
       const kept = yield* expenses;
       assert.lengthOf(kept, choice === "both" ? 2 : 1);
       assert.strictEqual(kept.includes(recorded), choice !== "new");
+      // Neither paper says it was paid.
+      assert.lengthOf(yield* paid, 0);
     }).pipe(tidewater, Effect.provide(withConnections)),
 );
 
@@ -890,9 +901,9 @@ it.effect("a possible second bill calls one read and not yet kept a suggestion",
   }).pipe(tidewater, Effect.provide(withConnections)),
 );
 
-it.effect(
-  "a receipt matching multiple open bills with the same reused number asks about the closest open bill with Mark paid advice",
-  () =>
+it.effect.each(["tapped", "paid by hand first"] as const)(
+  "a receipt asks about the closest open bill, and keeping that bill marks it paid once: %s",
+  (how) =>
     Effect.gen(function* () {
       const env = yield* billEnv;
       const { chat, direct, sql } = env;
@@ -979,25 +990,53 @@ it.effect(
       ]);
       assert.deepStrictEqual(
         state.options.map((o) => o.label),
-        ["Keep recorded bill", "Keep both", "Keep new bill"],
+        ["Keep recorded bill, mark it paid", "Keep both", "Keep new bill"],
       );
       assert.strictEqual(
         state.blocks.show.at(-1)?.text,
-        "Looks like the receipt for this unpaid bill. Keep the bill and mark it paid.",
+        "The new one is a receipt, paid on 2026-11-12. Keeping the recorded bill also marks it paid that day.",
       );
-      yield* chat.act(rhea, {
+      if (how === "paid by hand first")
+        yield* writeAs(orgId, rhea.personId, [
+          {
+            do: "add",
+            kind: "money_out",
+            with: {
+              expense: "expenses:2",
+              how: "company paid",
+              amount: { minor: 15000, currency: "INR" },
+              paid_on: "2026-11-13",
+            },
+          },
+        ]);
+      const tap = chat.act(rhea, {
         widgetId: cards[0]!.widgetId,
         revision: 1,
         actionId: "choose",
         value: "option-1",
         clientActionId: "keep-nov-5",
       });
+      if (how === "tapped") {
+        yield* tap;
+        yield* tap;
+      } else assert.isTrue(yield* Effect.isFailure(tap));
       assert.lengthOf(yield* expenses, 2);
+      const payments = yield* paid;
+      assert.lengthOf(payments, 1);
+      assert.deepInclude(payments[0], {
+        expense: "expenses:2",
+        paid_on: how === "tapped" ? "2026-11-12" : "2026-11-13",
+        amount: { INR: 15000 },
+        proof: how === "tapped" ? "rcpt-nov" : null,
+      });
       assert.deepStrictEqual(
         yield* sql`SELECT dismissed_at IS NOT NULL AS dismissed, record_id IS NOT NULL AS added
           FROM avalon_bill_reads WHERE org_id=${orgId} AND sha256='rcpt-nov'`,
-        [{ dismissed: 1, added: 0 }],
+        [{ dismissed: how === "tapped" ? 1 : 0, added: 0 }],
       );
+      yield* writeAs(orgId, rhea.personId, [{ do: "reverse", id: "money_out:1" }]);
+      assert.lengthOf(yield* paid, 0);
+      assert.lengthOf(yield* expenses, 2);
     }).pipe(tidewater, Effect.provide(withConnections)),
 );
 

@@ -65,7 +65,7 @@ import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
-import { savedWithPayment, type SentCmd } from "./payment.ts";
+import { alsoUnmatched, savedWithPayment, type SentCmd, takingMatches } from "./payment.ts";
 import { withLinks } from "./sameName.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
@@ -414,7 +414,9 @@ const make = Effect.gen(function* () {
           input.undoes,
           commands.flatMap((command) => (command.do === "add" ? [] : [command.id])),
         ));
-      let outcome = yield* savedWithPayment(one, yield* withLinks(one, commands), attempt);
+      let outcome = yield* takingMatches(one, yield* withLinks(one, commands), (now) =>
+        savedWithPayment(one, now, attempt),
+      );
       // Two people who changed different fields of one record both keep what they saved.
       const [edit] = commands;
       let over: Effect.Success<ReturnType<typeof overtaken>>;
@@ -431,7 +433,8 @@ const make = Effect.gen(function* () {
           if (over === undefined || over.fields.length > 0) break;
           outcome = yield* attempt([{ ...edit, rev: over.rev }]);
         }
-      if ("ok" in outcome)
+      if ("ok" in outcome) {
+        const also = alsoUnmatched(commands, outcome.wrote);
         return {
           _tag: "done",
           seq: outcome.seq,
@@ -440,7 +443,9 @@ const make = Effect.gen(function* () {
               ? yield* addedTo(one, outcome.wrote)
               : toldOf(outcome.wrote),
           ...(stays ? { stayed: SOME_STAY } : {}),
+          ...(also === undefined ? {} : { also }),
         };
+      }
       if ("ask" in outcome && outcome.earlierStep !== undefined)
         return {
           _tag: "refused",

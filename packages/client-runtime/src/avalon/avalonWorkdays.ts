@@ -50,6 +50,18 @@ export const avalonWorkdaysDraftOf = (profile: AvalonCompanyProfile): AvalonWork
   ...(profile.openHours ?? USUAL_HOURS),
 });
 
+/** What two people's changes are kept or taken as one: opening and closing go together. */
+export const avalonWorkdaysGroups = () =>
+  ["daysOff", "holidays", ["from", "to"]] as const satisfies ReadonlyArray<
+    keyof AvalonWorkdaysDraft | ReadonlyArray<keyof AvalonWorkdaysDraft>
+  >;
+export const avalonWorkdaysLabels = (m: M) => ({
+  daysOff: m(AVALON_WORKDAYS.off),
+  holidays: m(AVALON_WORKDAYS.holidays),
+  from: m(AVALON_WORKDAYS.opens),
+  to: m(AVALON_WORKDAYS.closes),
+});
+
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 const dayText = (year: number, month: number, day: number): string | null => {

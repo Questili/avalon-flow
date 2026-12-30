@@ -20,6 +20,8 @@ export type Csv = {
     readonly what: "a total" | "the column names again" | "a note under the total";
     readonly text: string;
   }>;
+  /** What became of lines with more cells than headings, in words. */
+  readonly notes?: ReadonlyArray<string>;
 };
 
 /** Cells looked at in one stretch: a few thousandths of a second. */

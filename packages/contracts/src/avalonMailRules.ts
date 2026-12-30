@@ -397,7 +397,12 @@ export const AvalonMailRulePreview = Schema.Struct({
 export type AvalonMailRulePreview = typeof AvalonMailRulePreview.Type;
 
 export const AvalonMailRuleRunNow = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("queued"), arrivalId: id, eventId: id }),
+  Schema.Struct({
+    status: Schema.Literal("queued"),
+    arrivalId: id,
+    eventId: id,
+    message: Schema.optional(Schema.String),
+  }),
   Schema.Struct({ status: Schema.Literal("no_match"), message: Schema.String }),
   Schema.Struct({ status: Schema.Literal("not_yet"), arrivalId: id, message: Schema.String }),
 ]);

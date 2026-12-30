@@ -180,7 +180,7 @@ const ASK_AGAIN = {
 } as const;
 const isAskAgain = (why: string | null) => why === ASK_AGAIN.out || why === ASK_AGAIN.void;
 const UNSURE = "The reader couldn't tell what this mail says.";
-const ATTACHED = "Check the attachment. If it’s a bill, enter it by hand, then skip this email.";
+const ATTACHED = "Check the attachment. If it’s a bill, enter it by hand.";
 const hasBillFile = ({ c }: Company, kind: string, { body, subject }: MailMessage) =>
   c.kinds[kind]?.d.takes?.bills &&
   body?.attachments.some(({ name, type, inline, link, bytes }) => {
@@ -500,6 +500,7 @@ const make = Effect.gen(function* () {
       bank: company.c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount !== undefined,
       home: yield* homeCurrency(asker.orgId),
       zone: yield* ownerZone(asker.orgId),
+      own: isOwn,
     });
     const target = isOwn ? ownTargetIn(company) : undefined;
     return target === undefined ? meant : ownMeant(target, mail, meant);
@@ -542,6 +543,7 @@ const make = Effect.gen(function* () {
           at === undefined ? places : places.filter(({ index }) => index === at),
           plan.currency ?? asker.home ?? "",
           { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
+          lone === undefined ? mail.subject : undefined,
         );
       }
       if ("say" in found) {
@@ -1172,7 +1174,7 @@ const make = Effect.gen(function* () {
       // Before anything is mapped there is only the mail to show.
       if (blank) return { fate: "held", read: NOTHING_READ };
       if (reply === "nobody") return says("held", `${NO_READER} Try again.`);
-      if (reply?.kind === "other" && attached) return says("unsure", ATTACHED);
+      if (reply?.kind === "other" && attached) return says("skipped", ATTACHED);
       if (reply?.kind === "other")
         return says("skipped", `${noneIn(company, plan)} It would be passed over.`);
       if (reply?.kind === "unsure") return says("unsure", `${UNSURE} It would wait for you.`);
@@ -1602,7 +1604,6 @@ const make = Effect.gen(function* () {
   ): AvalonEngineFeedItem["can"] => {
     const answers =
       says === "no" ? (["always"] as const) : shop === null ? [] : (["never"] as const);
-    if (state === "held" && why === ATTACHED) return ["skip"];
     if (isOwn && state === "made") return ["undo", ...answers];
     if (why === TAKEN_OUT || why === VOIDED) return answers;
     if (state === "held" && isAskAgain(why)) return ["once", "skip"];
@@ -1971,12 +1972,14 @@ const make = Effect.gen(function* () {
     if (reply !== undefined)
       yield* sql`UPDATE avalon_engine_feeds SET why = NULL
         WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${noModel(feed)}`;
-    if (reply?.kind === "other" && hasBillFile(company, plan.kind, message))
-      return yield* finish({ state: "held", why: ATTACHED });
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",
-        why: isOwn ? "It tells of no payment or refund." : noneIn(company, plan),
+        why: hasBillFile(company, plan.kind, message)
+          ? ATTACHED
+          : isOwn
+            ? "It tells of no payment or refund."
+            : noneIn(company, plan),
       });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });
     const meant = yield* meantBy(asker, company, plan, mail, reply, isOwn);

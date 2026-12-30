@@ -66,7 +66,10 @@ const prepared = (statement: Statement) => ({
       : `${statement.check.line} The file doesn't state its currency. Check the currency before importing.`,
 });
 
-/** A plain CSV stays a sheet unless it balances and the destination takes money in both directions. */
+/**
+ * A plain CSV stays a sheet unless it balances, or its balances contradict each other, which has to
+ * be said, and the destination takes money in both directions.
+ */
 export const takesStatement = (fields: ReadonlyArray<AvalonEngineTransferField>) =>
   fields.some((field) => field.kind === "money") &&
   fields.some((field) => field.kind === "date") &&
@@ -82,7 +85,8 @@ export const bankCsv = Effect.fn("SpaceFeeds.bankCsv")(function* (
   // An explicit mapping to the original columns is not a mapping to the statement export.
   if (mappingWidth !== undefined && mappingWidth !== HEADERS.length) return undefined;
   const read = yield* readIsolated(bytes, home);
-  return read._tag === "read" && read.statement.check.status === "adds_up"
+  return read._tag === "read" &&
+    (read.statement.check.status === "adds_up" || read.statement.balancesDiffer)
     ? prepared(read.statement)
     : undefined;
 });

@@ -1286,7 +1286,7 @@ describe("avalonMailRulePreviewView: which recent mail would have matched", () =
     [{ subjectCheckLimit: 200 as const }, "Subject words checked on the latest 200."],
     [
       { subjectCheckLimit: 200 as const, partial: true },
-      "Subject words checked on the latest 200, so older mail may be missing.",
+      "Subject words checked on the latest 200. Some mail may be missing.",
     ],
   ])("says how far subject words were checked: %j", (overrides, note) => {
     expect(avalonMailRulePreviewView(preview(overrides), { now: NOW, words: WORDS }).note).toBe(

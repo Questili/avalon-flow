@@ -677,7 +677,8 @@ const make = Effect.gen(function* () {
             checked.map((row) => row.messageId),
           )
         : [];
-    if (headers.some((header) => header._tag === "unreadable")) return yield* unreadableMail;
+    const unread = headers.filter((header) => header._tag === "unreadable").length;
+    if (unread > 0 && unread === headers.length) return yield* unreadableMail;
     const zone = yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* owner(people, orgId);
@@ -720,7 +721,7 @@ const make = Effect.gen(function* () {
     return {
       matches: matches.reverse(),
       subjectCheckLimit: hasPhrases ? PREVIEW_HEADERS : null,
-      partial: hasPhrases && rows.length > checked.length,
+      partial: hasPhrases && (rows.length > checked.length || unread > 0),
     } satisfies AvalonMailRulePreview;
   }, settle);
 
@@ -761,6 +762,7 @@ const make = Effect.gen(function* () {
       }),
     );
     let chosen: { candidate: Candidate; facts?: Partial<HeaderFacts> } | undefined;
+    let unread = 0;
     if (checksSender || filter.subjectHas.length > 0) {
       for (const candidate of eligible.slice(0, RUN_HEADERS)) {
         const read = connections.arrivals(
@@ -773,7 +775,8 @@ const make = Effect.gen(function* () {
           ? read.pipe(Effect.mapError(() => unreadableMail))
           : read;
         if (header?._tag !== "read") {
-          if (checksSender || header?._tag !== "gone") return yield* unreadableMail;
+          if (checksSender) return yield* unreadableMail;
+          if (header?._tag !== "gone") unread += 1;
           continue;
         }
         const { subject } = header.arrival;
@@ -809,14 +812,19 @@ const make = Effect.gen(function* () {
           current.state !== row.state
         )
           return yield* changed;
-        if (chosen === undefined)
+        if (chosen === undefined) {
+          const none =
+            eligible.length > RUN_HEADERS
+              ? `None of the newest ${RUN_HEADERS} emails match this rule. Older ones weren't checked.`
+              : "No matching mail found.";
           return {
             status: "no_match",
             message:
-              eligible.length > RUN_HEADERS
-                ? `None of the newest ${RUN_HEADERS} emails match this rule. Older ones weren't checked.`
-                : "No matching mail found.",
+              unread === 0
+                ? none
+                : `${none} ${unread === 1 ? "1 email" : `${unread} emails`} couldn't be read.`,
           } satisfies AvalonMailRuleRunNow;
+        }
         const arrivalId = chosen.candidate.arrivalId;
         const [stored] = yield* sql<Candidate>`SELECT arrival_id AS "arrivalId",
         connection_id AS "connectionId", message_id AS "messageId", thread_id AS "threadId",
@@ -847,7 +855,14 @@ const make = Effect.gen(function* () {
         if (eventId === undefined) return yield* unavailable;
         yield* recordManualRuleMail(current, arrivalId, eventId);
         yield* refresh.touch(orgId, "connections");
-        return { status: "queued", arrivalId, eventId } satisfies AvalonMailRuleRunNow;
+        return {
+          status: "queued",
+          arrivalId,
+          eventId,
+          ...(unread === 0
+            ? {}
+            : { message: "Queued. A newer email couldn't be read, so this uses an older one." }),
+        } satisfies AvalonMailRuleRunNow;
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(AvalonEventQueue, queue),

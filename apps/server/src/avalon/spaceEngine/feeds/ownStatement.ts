@@ -212,7 +212,7 @@ export const makeOwnStatement = (deps: {
     const problem = problemIn(outcome);
     if (problem !== undefined || outcome._tag !== "read")
       return problem ?? stopped(`This file can't be read. ${ELSE}`);
-    const { currency, left } = outcome.statement;
+    const { balancesDiffer, currency, left } = outcome.statement;
     const rows = outcome.statement.rows.filter((row) => row.amountMinor > 0);
     const texts = rows.map((row) => lineText(row, outcome.statement));
     const calls = callsFor(texts);
@@ -257,6 +257,7 @@ export const makeOwnStatement = (deps: {
       currency,
       ...(read.rough ? { rough: true as const } : {}),
       ...(left === undefined ? {} : { left }),
+      ...(balancesDiffer === undefined ? {} : { balancesDiffer }),
       seen: near.map((record) => tokenOf(asker, record)),
       lines: theirs.map((line, at) => {
         const record = counted.get(at) ?? maybe.get(at);

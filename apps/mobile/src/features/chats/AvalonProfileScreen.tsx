@@ -22,14 +22,18 @@ import {
   avalonProfileChanges,
   avalonProfileDraft,
   avalonProfileKeys,
+  avalonProfileLabels,
   avalonQuietLine,
   avalonQuietSource,
   avalonSetQuietOn,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
-import { rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonDraftClash,
+  rebaseAvalonDraft,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonPeopleUpdateProfileInput,
@@ -62,6 +66,8 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
+import { sayAvalonEngineDone } from "./engine/engineDone";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { avalonClient } from "./state/avalonClient";
 import {
   avalonMissingEntityState,
@@ -162,6 +168,8 @@ function Frame(props: {
   readonly onClose?: () => void;
   readonly actions?: ComponentProps<typeof AppBar>["actions"];
   readonly confirm?: ComponentProps<typeof AppBar>["confirm"];
+  /** Floats over the page, such as what was just saved. */
+  readonly over?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
@@ -186,6 +194,7 @@ function Frame(props: {
           {props.children}
         </AvalonScrollView>
       </ScreenContent>
+      {props.over}
     </View>
   );
 }
@@ -320,7 +329,14 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
       ]
     : undefined;
   return (
-    <Frame title={title} onBack={back} actions={editActions}>
+    <Frame
+      title={title}
+      onBack={back}
+      actions={editActions}
+      over={
+        <EngineDoneToast target={{ environmentId: target.environmentId, orgId: target.orgId }} />
+      }
+    >
       {target.stale ? (
         <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={target.refresh} />
       ) : null}
@@ -795,6 +811,7 @@ function ProfileForm(props: {
   const save = async () => {
     let base = opened.profile;
     let next = draft;
+    let merged = false;
     if (!props.quietOnly) {
       if (!dirty) {
         saved.current = true;
@@ -802,13 +819,15 @@ function ProfileForm(props: {
       }
       const live = avalonProfileDraft(props.liveProfile);
       const moved = rebaseAvalonDraft(initial, draft, live, avalonProfileKeys(props.mine));
-      if (moved.changed) {
+      if (moved.changed && moved.clashes.length > 0) {
         setInitial(moved.opened);
         setDraft(moved.draft);
-        return setProblem(AVALON_COMPANY.changed);
+        return setProblem(avalonDraftClash(live, moved.clashes, avalonProfileLabels(m), m));
       }
+      merged = moved.changed;
       base = props.liveProfile;
-      next = props.mine ? draft : { ...draft, talkStyle: live.talkStyle };
+      const typed = moved.changed ? moved.draft : draft;
+      next = props.mine ? typed : { ...typed, talkStyle: live.talkStyle };
     }
     const checked = avalonProfileChanges(
       base,
@@ -839,6 +858,7 @@ function ProfileForm(props: {
         ),
       );
     saved.current = true;
+    if (merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
     navigation.goBack();
   };
 

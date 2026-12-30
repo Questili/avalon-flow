@@ -226,6 +226,8 @@ for (const [factor, names] of [
   [1_000_000_000n, "billion billions bn mrd"],
 ] as const)
   for (const word of names.split(" ")) scales.set(word, factor);
+/** RegExp source, for "iu": what multiplies the figure before it. */
+export const AVALON_SCALE_WORD = [...scales.keys()].join("|");
 // A rough figure is still the figure: "~90k", "about 9 lakh".
 const ROUGHLY = /^(?:~|≈|about|around|approx\.?|approximately|roughly|nearly|almost)\s*/iu;
 
@@ -372,6 +374,8 @@ export const parseAvalonMoney = (
       ? "This is kept in " + format.fixed + "."
       : quoted + " names two currencies. Give one amount.",
   };
+  // People type "2 cr" for crore; a file, a mail or a tool may be quoting a bank's credit.
+  const typed = !format.source && !format.decimalMark;
   const before = body.slice(0, hit.index);
   const after = body.slice(hit.index + hit[0].length);
   if (/\d/u.test(after)) return { error: "Write the whole amount as one number." };
@@ -381,13 +385,14 @@ export const parseAvalonMoney = (
     if (trimmed.replace(PART, "").trim()) return invalid;
     for (const token of trimmed.match(PART) ?? []) {
       const word = plain(token);
-      const factor = i === 1 && scales.get(word.toLowerCase());
+      const crore = /^cr$/iu.test(word) && format.source !== "bank";
+      const factor = i === 1 && (crore && typed ? 10_000_000n : scales.get(word.toLowerCase()));
       if (factor) {
         if (factor <= multiplier) return invalid;
         multiplier *= factor;
         continue;
       }
-      if (/^cr$/iu.test(word) && format.source !== "bank")
+      if (crore && !typed)
         return {
           error: '"Cr" can mean crore or credit. Write "' + hit[0] + ' crore" or the full amount.',
         };
@@ -399,7 +404,7 @@ export const parseAvalonMoney = (
       }
       const candidates = avalonWrittenWith(word.toUpperCase(), unit);
       if (!candidates) return invalid;
-      if (/^(?:[£元₩₨]|rs|रु)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
+      if (/^(?:[£元₩₨]|rs|रु|rupees?)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
         usual = candidates.values().next().value;
       codes = codes ? codes.filter((c) => candidates.has(c)) : [...candidates];
       if (!codes.length || (format.fixed && !codes.includes(format.fixed))) return conflict;
@@ -414,7 +419,10 @@ export const parseAvalonMoney = (
   if (single && !format.decimalMark) {
     const marks = marksOf(format.locale);
     const fractionFits = decimals === 3 || multiplier !== 1n;
-    if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
+    // Nobody types a third decimal in a currency with two, so the mark parts the thousands.
+    if (typed && decimals === 2 && multiplier === 1n)
+      format = { ...format, decimalMark: single === "." ? "," : "." };
+    else if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
       format = { ...format, decimalMark: "." };
     } else if (
       marks

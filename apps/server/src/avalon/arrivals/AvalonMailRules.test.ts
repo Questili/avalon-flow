@@ -1236,7 +1236,7 @@ it.effect.each([
   ["live pass", "not checked", livePass, true, false, "queued"],
   ["unreadable mail", "passed", null, true, false, "unavailable"],
   ["no sender filter", "not checked", null, false, false, "queued"],
-  ["unreadable subject mail", "not checked", null, false, true, "unavailable"],
+  ["unreadable subject mail", "not checked", null, false, true, "queued"],
   ["gone subject mail", "not checked", "gone", false, true, "queued"],
 ] as const)("Run now with %s", ([, stored, authResults, namesSender, subjectOnly, expected]) =>
   Effect.gen(function* () {
@@ -1286,13 +1286,7 @@ it.effect.each([
       assert.strictEqual(result.message, "Avalon Flow couldn't read that mail.");
     assert.deepStrictEqual(
       calls,
-      namesSender
-        ? ["message"]
-        : subjectOnly
-          ? authResults === "gone"
-            ? ["message", "older"]
-            : ["message"]
-          : [],
+      namesSender ? ["message"] : subjectOnly ? ["message", "older"] : [],
     );
     if (subjectOnly) {
       const preview = yield* rules.preview(owners, { orgId, ruleId: rule.ruleId }).pipe(
@@ -1301,25 +1295,34 @@ it.effect.each([
           onSuccess: (outcome) => ({ status: "ok" as const, outcome }),
         }),
       );
-      if (authResults === null) {
-        assert.deepStrictEqual(preview, {
-          status: "unavailable",
-          message: "Avalon Flow couldn't read that mail.",
-        });
-      } else {
-        assert.strictEqual(preview.status, "ok");
-        if (preview.status === "ok") {
-          assert.strictEqual(preview.outcome.partial, false);
-          assert.deepStrictEqual(
-            preview.outcome.matches.map((m) => m.arrivalId),
-            ["older-invoice"],
-          );
-        }
+      const isUnread = authResults === null;
+      assert.strictEqual(
+        "message" in result ? result.message : undefined,
+        isUnread ? "Queued. A newer email couldn't be read, so this uses an older one." : undefined,
+      );
+      assert.strictEqual(preview.status, "ok");
+      if (preview.status === "ok") {
+        assert.strictEqual(preview.outcome.partial, isUnread);
+        assert.deepStrictEqual(
+          preview.outcome.matches.map((m) => m.arrivalId),
+          ["older-invoice"],
+        );
       }
     }
     const count = expected === "queued" ? 1 : 0;
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_events`, count);
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_mail_rule_runs`, count);
+    if (subjectOnly) {
+      const isUnread = authResults === null;
+      yield* sql`DELETE FROM avalon_arrivals WHERE arrival_id = 'older-invoice'`;
+      const alone = yield* rules.runNow(owners, { orgId, ruleId: rule.ruleId });
+      assert.deepStrictEqual(alone, {
+        status: "no_match",
+        message: `No matching mail found.${isUnread ? " 1 email couldn't be read." : ""}`,
+      });
+      const none = yield* Effect.exit(rules.preview(owners, { orgId, ruleId: rule.ruleId }));
+      assert.strictEqual(none._tag, isUnread ? "Failure" : "Success");
+    }
   }).pipe(Effect.provide(sqlLayer)),
 );
 

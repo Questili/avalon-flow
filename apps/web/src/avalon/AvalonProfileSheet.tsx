@@ -14,13 +14,18 @@ import {
   avalonProfileChanges,
   avalonProfileDraft,
   avalonProfileKeys,
+  avalonProfileLabels,
   avalonProfileOffersMessage,
   avalonQuietLine,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
-import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonDraftClash,
+  avalonFormTyped,
+  rebaseAvalonDraft,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import type { AvalonAttachment, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
@@ -37,6 +42,7 @@ import { useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
+import { toastManager } from "../components/ui/toast";
 import { Toggle } from "../components/ui/toggle";
 import { type ComposerImageAttachment } from "../composerDraftStore";
 import {
@@ -539,14 +545,15 @@ function AvalonProfileForm(props: {
     if (picture === undefined && !avalonFormTyped(opened, draft)) return props.onDone();
     const live = avalonProfileDraft(profile);
     const moved = rebaseAvalonDraft(opened, draft, live, avalonProfileKeys(props.mine));
-    if (moved.changed) {
+    if (moved.changed && moved.clashes.length > 0) {
       setOpened(moved.opened);
       setDraft(moved.draft);
-      return setProblem(AVALON_COMPANY.changed);
+      return setProblem(avalonDraftClash(live, moved.clashes, avalonProfileLabels(m), m));
     }
+    const merged = moved.changed ? moved.draft : draft;
     const changes = avalonProfileChanges(
       profile,
-      props.mine ? draft : { ...draft, talkStyle: live.talkStyle },
+      props.mine ? merged : { ...merged, talkStyle: live.talkStyle },
     );
     if (!changes.ok) return setProblem(changes.problem);
     const input = {
@@ -570,6 +577,7 @@ function AvalonProfileForm(props: {
         ),
       );
     if (picture != null) URL.revokeObjectURL(picture.preview);
+    if (moved.changed) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
     props.onDone();
   };
 

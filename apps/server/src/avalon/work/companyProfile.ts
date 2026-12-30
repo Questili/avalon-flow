@@ -649,11 +649,6 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       if (pending && patch.country != null && countryCurrency(patch.country) === undefined)
         return yield* unknownCountry(patch.country);
       const hasNumber = typeof patch.gstin === "string" || typeof patch.taxNumber === "string";
-      if (patch.taxRegistered === false && hasNumber)
-        return yield* new AvalonChatError({
-          reason: "invalid_state",
-          message: "A company with a tax number is registered for its tax: send one or the other.",
-        });
       const keeps = !pending && (yield* homeMoneyKept(orgId));
       if (keeps && patch.homeCurrency !== undefined && patch.homeCurrency !== data.homeCurrency)
         return yield* new AvalonChatError({
@@ -669,7 +664,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       )
         return yield* new AvalonChatError({ reason: "invalid_state", message: own.say });
       const { bank, brand, ...rest } = patch;
-      if (patch.taxRegistered === false) rest.taxNumber = null;
+      if (patch.taxRegistered === false && !hasNumber) rest.taxNumber = null;
       const given = <A extends object>(value: A | undefined) =>
         Object.fromEntries(Object.entries(value ?? {}).filter(([, one]) => one !== undefined));
       const { taxRegistered: _said, ...merged }: AvalonCompanyProfileData = {
@@ -679,13 +674,14 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
         bank: { ...data.bank, ...given(bank) },
         brand: { ...data.brand, ...given(brand) },
       };
-      // A tax number and "not registered" exclude each other: the newer word wins. Another
-      // country's tax is another question, so a new country unsays it.
+      // A tax number and "not registered" exclude each other: the newer word wins, and the number
+      // when both come at once. Another country's tax is another question, so a new country unsays it.
       const moved = patch.country !== undefined && patch.country !== moneyOf(data).country;
       const notRegistered =
-        patch.taxRegistered !== undefined
+        !hasNumber &&
+        (patch.taxRegistered !== undefined
           ? patch.taxRegistered === false
-          : data.taxRegistered === false && !hasNumber && !moved;
+          : data.taxRegistered === false && !moved);
       const next: AvalonCompanyProfileData = notRegistered
         ? { ...merged, gstin: null, taxRegistered: false }
         : merged;

@@ -287,6 +287,8 @@ export const AvalonEngineOwnLines = Schema.Union([
     rough: Schema.optional(Schema.Literal(true)),
     /** How many lines had no clear day or amount, and aren't here. */
     left: Schema.optional(NonNegativeInt),
+    /** The file's own balances contradict each other, so nothing vouches for its lines. */
+    balancesDiffer: Schema.optional(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
   /** Its days read in several ways and nothing in it says which: one, as printed and as each. */

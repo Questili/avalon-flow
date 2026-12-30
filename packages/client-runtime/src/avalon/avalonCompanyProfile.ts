@@ -787,6 +787,46 @@ export const avalonCompanyFirstFields = (
   });
 };
 
+const TAX: ReadonlyArray<AvalonCompanyFieldId> = AVALON_COMPANY_SECTIONS.flatMap(({ fields }) =>
+  fields.flatMap(({ id }) =>
+    isBank(id) || ["legalName", "tradeName", "address", "financialYearStartMonth"].includes(id)
+      ? []
+      : [id],
+  ),
+);
+/**
+ * What two people's changes are kept or taken as one. A country decides the year, the tax and
+ * what the bank numbers are, so where the two name different countries all of that is one.
+ */
+export const avalonCompanyGroups = (mine: AvalonCompanyDraft, live: AvalonCompanyDraft) => [
+  "legalName" as const,
+  "tradeName" as const,
+  "address" as const,
+  ...(mine.country.trim() === live.country
+    ? ["financialYearStartMonth" as const, TAX, BANK]
+    : [["financialYearStartMonth" as const, ...TAX, ...BANK]]),
+];
+
+/** What someone else saved, as a clash names it: labels in their country's words. */
+export const avalonCompanyClash = (profile: AvalonCompanyProfile, m: M) => {
+  const saved = avalonCompanyDraftOf(profile);
+  const fields = [...AVALON_COMPANY_SECTIONS, ...avalonCompanySections(countryOf(profile))].flatMap(
+    (section) => section.fields,
+  );
+  const answer = (value: string) => (value === "" ? m(msg("No")) : m(msg("Yes")));
+  return {
+    live: {
+      ...saved,
+      pricesInclude: answer(saved.pricesInclude),
+      notRegistered: answer(saved.notRegistered),
+    },
+    labels: Object.fromEntries(fields.map(({ id, label }) => [id, label])) as Record<
+      AvalonCompanyFieldId,
+      string
+    >,
+  };
+};
+
 /** Nothing has been filled in yet. */
 export const avalonCompanyEmpty = (profile: AvalonCompanyProfile) =>
   Object.entries(avalonCompanyDraftOf(profile)).every(

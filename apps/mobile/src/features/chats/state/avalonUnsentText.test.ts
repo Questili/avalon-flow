@@ -1,11 +1,12 @@
 import type { AvalonMessageId, AvalonMessageRef } from "@t3tools/contracts/avalonChat";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { avalonResolveUploadedAttachments } from "./avalonAttachmentFailure";
 import {
   avalonRestoredDraft,
   avalonRestorePlan,
   avalonUnsentChange,
+  makeAvalonPastes,
   type AvalonSentWords,
 } from "./avalonUnsentText";
 
@@ -184,5 +185,66 @@ describe("avalonResolveUploadedAttachments", () => {
       ["up-1", "draft-1"],
       ["up-2", "draft-2"],
     ]);
+  });
+});
+
+describe("makeAvalonPastes", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("waits for a picture iOS is still reading and the field's own paste, and only then", async () => {
+    vi.useFakeTimers();
+    const pastes = makeAvalonPastes();
+    const waits = vi.fn();
+    expect(await pastes.arrived(async () => true, waits)).toBe(true);
+    expect(waits).not.toHaveBeenCalled();
+
+    pastes.reading(1);
+    let taken = false;
+    let sent: boolean | null = null;
+    void pastes
+      .arrived(async () => taken, waits)
+      .then((arrived) => {
+        sent = arrived;
+      });
+    let attached = (_done: boolean) => {};
+    void pastes.attach(1, new Promise<boolean>((done) => (attached = done)));
+    pastes.reading(-1);
+    await vi.advanceTimersByTimeAsync(300);
+    attached(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent).toBeNull();
+    taken = true;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent).toBe(true);
+    expect(waits).toHaveBeenCalledOnce();
+  });
+
+  it("holds the message when a paste is lost, then lets the next Send go without it", async () => {
+    vi.useFakeTimers();
+    const flush = async () => true;
+    const pastes = makeAvalonPastes();
+    const outcomes: Array<boolean> = [];
+    const send = () => pastes.arrived(flush, () => {}).then((arrived) => outcomes.push(arrived));
+
+    // iOS couldn't read the picture, so none ever comes.
+    pastes.reading(1);
+    void send();
+    await vi.advanceTimersByTimeAsync(0);
+    pastes.reading(-1);
+    await vi.advanceTimersByTimeAsync(100);
+    await send();
+    // The app couldn't attach it.
+    let attached = (_done: boolean) => {};
+    void pastes.attach(1, new Promise<boolean>((done) => (attached = done)));
+    void send();
+    attached(false);
+    await vi.advanceTimersByTimeAsync(100);
+    await send();
+    // It never ends.
+    pastes.reading(1);
+    void send();
+    await vi.advanceTimersByTimeAsync(11_000);
+    await send();
+    expect(outcomes).toEqual([false, true, false, true, false, true]);
   });
 });

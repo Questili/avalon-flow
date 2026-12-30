@@ -7,6 +7,7 @@ import {
   type AvalonImportDateFormat,
 } from "@t3tools/contracts/avalonImport";
 import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { cutText } from "../../text.ts";
 import { atOnce, type Turns } from "../turns.ts";
 import { readTable, type Csv, type CsvRow } from "./table.ts";
 
@@ -74,6 +75,81 @@ const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
     : counts["\t"] > counts[","]
       ? "\t"
       : ",";
+};
+
+const AMOUNT_START = /^[-−(]?\s*(?:\p{L}{0,3}\p{Sc}|rs\.?|[a-z]{3})?\s*[-−]?\d{1,3}$/iu;
+const THOUSANDS = /^\d{3}(?:\.\d+)?\s*(?:\/-|\)|\p{Sc}|[a-z]{3})?$/iu;
+const NUMBERS_HEAD =
+  /\b(?:amount|price|rate|cost|total|fee|value|tax|qty|quantity|paid|due|balance|debit|credit)\b/i;
+const NAMED = 5;
+
+/**
+ * Rows with more cells than headings. "1,200" outside quotes is put back together where nothing else
+ * fits; where 1 and 200 may be two figures, the row is left out. Any other spare cell is left out.
+ */
+const settleWide = (table: Csv, separator: string): Csv => {
+  const width = table.headers.length;
+  const wide = table.rows.filter(({ cells }) => cells.length > width);
+  if (wide.length === 0) return table;
+  const isStart = (cell = "") => cell.length < 40 && AMOUNT_START.test(cell.trim());
+  const splitAt = (cells: ReadonlyArray<string>, next: RegExp) =>
+    separator === ","
+      ? cells.flatMap((cell, i) =>
+          isStart(cell) && next.test(cells[i + 1]?.trim() ?? "") ? [i] : [],
+        )
+      : [];
+  const isSpare = ({ cells }: CsvRow) => cells.slice(width).some((cell) => cell.trim() !== "");
+  // Where some rows run over without a split amount, a longer row proves nothing.
+  const runsOver = wide.some(({ cells }) => splitAt(cells, THOUSANDS).length === 0);
+  const numbers = new Map<number, boolean>();
+  const holdsNumbers = (i: number) => {
+    const had =
+      numbers.get(i) ??
+      (NUMBERS_HEAD.test(table.headers[i] ?? "") ||
+        table.rows.some(
+          ({ cells }) => cells.length <= width && /^\D{0,4}\d[\d.,]*$/u.test(cells[i] ?? ""),
+        ));
+    numbers.set(i, had);
+    return had;
+  };
+  const joined: Array<string> = [];
+  const spare: Array<string> = [];
+  const unclear: Array<string> = [];
+  const rows = table.rows.flatMap((row) => {
+    const { cells, line } = row;
+    if (cells.length <= width) return [row];
+    const [i, ...others] = splitAt(cells, THOUSANDS);
+    // "12,50" is only told from two figures by the cell it pushes out.
+    if (i === undefined && !(isSpare(row) && splitAt(cells, /^\d{2}$/u).length > 0)) {
+      if (isSpare(row))
+        spare.push(
+          `Left out on line ${line}, with no heading: ${cutText(cells.slice(width).join(" ").trim(), 80)}`,
+        );
+      return [{ ...row, cells: cells.slice(0, width) }];
+    }
+    const isClear =
+      i !== undefined &&
+      others.length === 0 &&
+      !runsOver &&
+      cells.slice(width + 1).every((cell) => cell.trim() === "") &&
+      // "1,20,000" is one amount too.
+      !(/\d{2}$/u.test(cells[i]!.trim()) && isStart(cells[i - 1])) &&
+      (isSpare(row) || !holdsNumbers(i + 1));
+    if (!isClear) {
+      unclear.push(
+        `Left out line ${line}, where an amount may be split. Put it in quotes, like "1,200": ${cutText(cells.join(", "), 80)}`,
+      );
+      return [];
+    }
+    const amount = `${cells[i]!.trim()},${cells[i + 1]!.trim()}`;
+    joined.push(`Line ${line} has a comma inside an amount. It is read as ${amount}.`);
+    return [{ ...row, cells: cells.toSpliced(i, 2, amount).slice(0, width) }];
+  });
+  const notes = [unclear, joined, spare].flatMap((some) => [
+    ...some.slice(0, NAMED),
+    ...(some.length > NAMED ? [`${some.length - NAMED} more lines like these.`] : []),
+  ]);
+  return { ...table, rows, notes };
 };
 
 /** RFC 4180 with any of three separators; a quoted field may hold separators and line breaks. */
@@ -154,17 +230,10 @@ export const readingCsv = function* (
   if (table === undefined) return invalid("The file is empty.");
   if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
-  const width = table.headers.length;
-  const splitAmount = (a: string, b?: string) =>
-    /^[-\p{Sc}]?\s*\d{1,3}$/u.test(a.trim()) && /^\d{3}(\.\d+)?$/.test(b?.trim() ?? "");
-  for (const { cells, line } of table.rows) {
-    if (cells.length <= width) continue;
-    if (separator === "," && cells.some((cell, i) => splitAmount(cell, cells[i + 1])))
-      return invalid(`Put the amount on line ${line} in quotes, like "1,200".`);
-    if (cells.slice(width).some((value) => value.trim() !== ""))
-      return invalid(`Check line ${line}. It has more cells than headings.`);
-  }
-  return table;
+  const settled = settleWide(table, separator);
+  return settled.rows.length > 0
+    ? settled
+    : invalid(`Put the amount on line ${table.rows[0]!.line} in quotes, like "1,200".`);
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
 

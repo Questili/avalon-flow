@@ -14,7 +14,7 @@ import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonComp
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
 import { useAvalonTaskAccessCalls } from "./avalonEngineGovernHooks";
-import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoHow, engineUndoPlace } from "./engineAddUndo";
 import { EngineGiveAccessDialog } from "./EngineGiveAccessDialog";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
@@ -125,7 +125,10 @@ export function EngineQuickAddForm(props: {
           title: gt`Added`,
           timeout: ENGINE_UNDO_FOR,
           undone: gt`Removed`,
-          undo: async () => (await engineTakeBack(host, added, m)).why,
+          undo: async () => {
+            const { why, also } = await engineTakeBack(host, added, m);
+            return engineUndoHow(why, also);
+          },
           place,
         });
       }}

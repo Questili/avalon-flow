@@ -121,8 +121,11 @@ export const readCell = (
     }
     case "number": {
       const unit = def.ty.t === "num" ? def.ty.unit : undefined;
-      const read = parseNumberCell(unit === undefined ? raw : withoutUnit(raw, unit), {
-        decimalMark: how.decimalMark,
+      const text = unit === undefined ? raw : withoutUnit(raw, unit);
+      const read = parseNumberCell(text, {
+        // No rate is nineteen thousand percent: "19,000" is 19 with its decimals written out.
+        decimalMark:
+          how.decimalMark ?? (unit === "%" && /^\D*\d+,\d{3}\D*$/.test(text) ? "," : undefined),
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
       });

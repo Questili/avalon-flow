@@ -14,6 +14,7 @@ import {
 import { useGT, useLocale } from "gt-react";
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import { AVALON_MONEY_FORMS } from "@t3tools/client-runtime/avalon/avalonMoneyForms";
+import { avalonAmountTyped } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { FileIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -257,6 +258,14 @@ export function AvalonBillFixDialog(
   });
   const beside = (key: AvalonBillFixField) =>
     problem?.field === key ? <Problem text={problem.text} seen /> : null;
+  const typed = (key: "amount" | "tax") => {
+    const amount = avalonAmountTyped(draft[key], draft.currency, locale);
+    return amount === null || problem?.field === key ? null : (
+      <p id={`${ids[key]}-typed`} className="text-xs text-muted-foreground tabular-nums">
+        {amount}
+      </p>
+    );
+  };
   const save = async () => {
     const checked = avalonBillFixInput(draft, locale);
     if (!checked.ok) return setProblem({ field: checked.field, text: checked.problem });
@@ -310,12 +319,14 @@ export function AvalonBillFixDialog(
           {label("amount", field.amount)}
           <Input
             {...input("amount")}
+            aria-describedby={`${ids.amount}-typed`}
             autoComplete="off"
             aria-required
             placeholder={AVALON_MONEY_FORMS.expense.amountPlaceholder}
             value={draft.amount}
             onChange={(event) => set({ amount: event.target.value })}
           />
+          {typed("amount")}
         </div>
         <CurrencyPick
           id={ids.currency}
@@ -355,10 +366,12 @@ export function AvalonBillFixDialog(
           {label("tax", field.tax)}
           <Input
             {...input("tax")}
+            aria-describedby={`${ids.tax}-typed`}
             autoComplete="off"
             value={draft.tax}
             onChange={(event) => set({ tax: event.target.value })}
           />
+          {typed("tax")}
         </div>
         <div className="flex flex-col gap-1.5">
           {label("number", field.number)}

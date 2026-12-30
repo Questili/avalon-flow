@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 
 import { companyDetailValue, type CompanyDetailName } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
-import type { Cmd, Outcome, RawRow, Refusal, Shown, SpaceStore, Who } from "../types.ts";
+import { kindOfId } from "../reader.ts";
+import type { Cmd, Outcome, RawRow, Refusal, Shown, SpaceStore, Who, Written } from "../types.ts";
 import { mayPay, type Paying, payingOf } from "./paying.ts";
 import { rightsOf } from "./rights.ts";
 import { beginsAs, toldBy } from "./shapes.ts";
@@ -43,12 +44,12 @@ const payment = Effect.fnUntraced(function* (
   c: C,
   by: Paying,
   bill: {
-    /** Its name in the request, which the payment links to. */
-    readonly as: string;
+    /** What the payment links to: its id, or "$" and its name in the request. */
+    readonly to: string;
     readonly day: string;
     /** A bare number is in the bill's own currency, where a payment has no other. */
     readonly money: Money | number;
-    /** The bill as it would be saved. */
+    /** The bill as it is, or would be saved. */
     readonly would: RawRow | undefined;
   },
 ) {
@@ -72,7 +73,7 @@ const payment = Effect.fnUntraced(function* (
       ...(c.kinds[by.kind]!.cur === "@" && typeof bill.money === "object"
         ? { currency: bill.money.currency }
         : {}),
-      [by.link]: `$${bill.as}`,
+      [by.link]: bill.to,
       [by.amount]: bill.money,
       [by.day]: bill.day,
     },
@@ -96,7 +97,18 @@ export const paymentFor = Effect.fn("SpaceEngine.paymentFor")(function* <E, R>(
   const tried = yield* wouldAdd(shownFor(c, asker.who, by, bill.kind));
   if (!("ok" in tried)) return undefined;
   const would = tried.would?.find((row) => row.kind === bill.kind);
-  return yield* payment(asker, c, by, { ...bill, would });
+  return yield* payment(asker, c, by, { ...bill, to: `$${bill.as}`, would });
+});
+
+/** What pays a bill already there. Undefined when this person may not record a payment. */
+export const paymentOn = Effect.fn("SpaceEngine.paymentOn")(function* (
+  asker: Asker,
+  by: Paying,
+  bill: { readonly row: RawRow; readonly day: string; readonly money: Money },
+) {
+  const { c } = yield* asker.store.company(asker.org);
+  if (!mayPay(rightsOf(c, asker.who), by)) return undefined;
+  return yield* payment(asker, c, by, { ...bill, to: bill.row.id, would: bill.row });
 });
 
 /** A command as a form sends it, which may say that what it adds is paid already. */
@@ -155,7 +167,7 @@ export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(functi
   if (typeof minor !== "number" || (currency === undefined && !isSameCurrency))
     return no("The payment for this couldn't be worked out, so nothing was saved.");
   const pays = yield* payment(asker, c, by, {
-    as: bill.as,
+    to: `$${bill.as}`,
     day: typeof on === "string" ? on.slice(0, 10) : asker.today,
     money: currency === undefined ? minor : { minor, currency },
     would,
@@ -169,3 +181,57 @@ export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(functi
   const { field: _field, ...rest } = both;
   return { ...rest, step: 0 };
 });
+
+/** What Bank calls the match of a line with a payment. Its rule `match_stands` keeps the payment there. */
+const BANK_MATCH = "explanations";
+type Reversing = Extract<Cmd, { readonly do: "reverse" }>;
+/** Most matches one payment is looked up with. With more, the rule says to remove them by hand. */
+const MOST_MATCHES = 50;
+
+/**
+ * Tries these. What was refused because a bank line is matched to a payment that goes is tried once
+ * more with the matches going in the same save, so the line is free again and never half of it is done.
+ */
+export const takingMatches = Effect.fn("SpaceEngine.takingMatches")(function* <
+  S extends SentCmd,
+  E,
+  R,
+>(
+  { store, org, who }: Pick<Asker, "store" | "org" | "who">,
+  commands: ReadonlyArray<S>,
+  attempt: (commands: ReadonlyArray<S | Reversing>) => Effect.Effect<Outcome, E, R>,
+) {
+  const tried = yield* attempt(commands);
+  // Hidden: the rule reads money received and paid, and they may open only one of the two.
+  if (!("no" in tried) || (tried.rule !== "match_stands" && tried.rule !== "hidden")) return tried;
+  const goes = new Set(commands.flatMap((one) => (one.do === "reverse" ? [one.id] : [])));
+  const { fields = {} } = (yield* store.company(org)).c.kinds[BANK_MATCH] ?? {};
+  const matches = new Set<string>();
+  for (const to of goes)
+    for (const { name, ty } of Object.values(fields)) {
+      if (ty.t !== "link" || ty.to !== kindOfId(to)) continue;
+      const linked = { field: name, to };
+      const found = yield* store.list(org, who, { kind: BANK_MATCH, linked, size: MOST_MATCHES });
+      for (const { id } of found?.rows ?? []) if (!goes.has(id)) matches.add(id);
+    }
+  if (matches.size === 0) return tried;
+  const both = yield* attempt([
+    ...[...matches].map((id) => ({ do: "reverse" as const, id })),
+    ...commands,
+  ]);
+  return "ok" in both ? both : tried;
+});
+
+/** Said of a save that took a bank match along nobody named: one it wrote that was there before. */
+export const alsoUnmatched = (
+  commands: ReadonlyArray<SentCmd>,
+  wrote: ReadonlyArray<Pick<Written, "id" | "kind" | "rev">>,
+) =>
+  wrote.some(
+    ({ id, kind, rev }) =>
+      kind === BANK_MATCH &&
+      rev > 1 &&
+      !commands.some((one) => one.do === "reverse" && one.id === id),
+  )
+    ? "Also removed the bank match."
+    : undefined;

@@ -1,4 +1,4 @@
-import type { AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
+import { avalonAlso, type AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
@@ -208,7 +208,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string | un
   const undo = async (back: ReadonlyArray<AvalonEngineCommand>, undoes?: number) => {
     avalonRowsMove({ arrive: back.flatMap((one) => (one.do === "add" ? [] : [one.id])) });
     const said = await act(back, undefined, undoes);
-    if (said._tag === "done") return avalonUndoLeft(said, m);
+    if (said._tag === "done") return avalonUndoLeft(said, m) ?? avalonAlso(said, m);
     avalonHaptics.warning();
     return said._tag === "same" ? null : said.say;
   };
@@ -217,9 +217,11 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string | un
     const [command] = commands;
     if (said._tag !== "done" || before === undefined || command === undefined) return said;
     const back = engineBack(command, before, said);
+    const did = command.do === "reverse" ? gt`Removed` : before.label;
+    const also = avalonAlso(said, m);
     sayAvalonEngineDone(
       place,
-      { did: command.do === "reverse" ? gt`Removed` : before.label, to: before.title },
+      also === null ? { did, to: before.title } : `${did}: ${before.title}. ${also}`,
       back === null ? null : () => undo(back, said.seq),
     );
     return said;

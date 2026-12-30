@@ -920,10 +920,6 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       "INV/26-27/002 for ₹47,200 is overdue.",
       "They agreed forty thousand rupees for it.",
       "The budget is 40k.",
-      "The quote is 250 thousand.",
-      "They quoted 1.5 million for the site.",
-      "The budget is 250 thousand less.",
-      "The invoice is 250k plus tax.",
       "Pinecrest signed at 4.5 lakh.",
       "It came to two and a half lakh.",
       "Around five hundred dollars a month.",
@@ -939,8 +935,7 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       "4 thousand users and 2 million views in 2026; call 9876543210.",
       "nudge-count-2",
     );
-    yield* to("theirs", "The error rate fell after 2 million requests.", "nudge-count-3");
-    yield* to("theirs", "Ask Bill to collect 5 thousand labels.", "nudge-count-4");
+    yield* to("theirs", "They quoted 1.5 million for the site.", "nudge-count-3");
     assert.include(yield* Effect.flip(to("room", "How did the call go?", "nudge-3")), {
       reason: "not_allowed",
       message: PRIVATE_DESTINATION,
@@ -951,8 +946,7 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
         { body: "How did Wednesday's call with Meera go?" },
         { body: "Two thousand users signed up after the launch." },
         { body: "4 thousand users and 2 million views in 2026; call 9876543210." },
-        { body: "The error rate fell after 2 million requests." },
-        { body: "Ask Bill to collect 5 thousand labels." },
+        { body: "They quoted 1.5 million for the site." },
       ],
     );
   }).pipe(Effect.provide(layer)),

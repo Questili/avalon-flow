@@ -120,6 +120,13 @@ export function ComposerEditor({
   const pasteContext = async (
     clipboard: Parameters<NonNullable<NativeComposerEditorProps["onPasteContext"]>>[0],
   ) => {
+    if (!acceptsContext && !props.readOnly && props.editable !== false) {
+      const { text, value, selection } = clipboard;
+      const caret = selection.start + text.length;
+      changeText(value.slice(0, selection.start) + text + value.slice(selection.end));
+      props.onSelectionChange?.({ start: caret, end: caret });
+      return;
+    }
     if (
       !draftKey ||
       !acceptsContext ||
