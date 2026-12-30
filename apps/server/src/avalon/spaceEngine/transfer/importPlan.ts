@@ -1171,6 +1171,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const notices = [
     ...(notice ? [notice] : []),
     ...(csv.above === undefined ? [] : [`${ABOVE_NAMES}: ${csv.above.join("; ").slice(0, 200)}`]),
+    ...(csv.notes ?? []),
     ...(csv.left ?? [])
       .slice(0, ROWS_NAMED)
       .map(({ text, what }) => `Left out ${what}: ${cutText(text, 80)}`),

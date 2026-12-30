@@ -283,33 +283,63 @@ const importPaste = Effect.fnUntraced(function* (
 });
 
 describe("SpaceTransfer", () => {
-  it.effect("refuses a shifted amount or a quote that swallows the next expense", () =>
+  it.effect("joins an amount its comma split, and says what it leaves out", () =>
     Effect.gen(function* () {
       yield* seed;
-      const read = (rows: string) =>
-        checkPaste("rhea", "spending", "expenses", "What for,Amount,Notes\n" + rows);
-      for (const rows of [
-        "Lamp,1,200,",
-        "Lamp,1,200,\nBook,2,500,",
-        "Lamp,₹123,456.70,",
-        "Lamp,-2,500,",
-      ]) {
-        const error = yield* Effect.flip(read(rows));
-        assert.include(error.message, "line 2");
-        assert.include(error.message, "quotes");
+      const read = (rows: string, headers = "What for,Amount,Notes") =>
+        checkPaste("rhea", "spending", "expenses", `${headers}\n${rows}`);
+      for (const [rows, amounts] of [
+        ["Lamp,1,200,", ["1,200"]],
+        ["Lamp,1,200,Office", ["1,200"]],
+        ["Lamp,1,200,\nBook,2,500,", ["1,200", "2,500"]],
+        ["Lamp,1,200,\nBook,55,Desk", ["1,200", "55"]],
+        ["Lamp,₹123,456.70,", ["₹123,456.70"]],
+        ["Lamp,Rs 1,200,Office", ["Rs 1,200"]],
+        ["Lamp,-2,500,", ["-2,500"]],
+      ] as const) {
+        const check = yield* read(rows);
+        assert.isTrue(check.ready, rows);
+        assert.deepStrictEqual(
+          check.preview.map((one) => one.values.amount),
+          [...amounts],
+        );
+        assert.include(check.notices.join(), `Line 2 has a comma inside an amount. It is read as`);
       }
-      assert.isTrue((yield* read("Lamp,1,200")).ready);
-      assert.isTrue((yield* read("Lamp,40,Office,\nBook,55,Desk")).ready);
+      // One or the other, and never 1 without a word.
+      for (const [rows, headers] of [
+        ["Lamp,1,200,", "What for,Amount,Tax paid"],
+        ["Lamp,1,200,\nBook,55,7", undefined],
+        ["Lamp,1,200,DR\nPen,40,Desk,DR", undefined],
+        ["Lamp,1,20,000", undefined],
+        ["Lamp,1,20,000,Office", undefined],
+        ["Lamp,1,234,567", undefined],
+        ["Lampe,12,50,Office", undefined],
+      ] as const) {
+        const check = yield* read(`${rows}\nTea,30`, headers);
+        assert.notInclude(
+          check.preview.map((one) => one.line),
+          2,
+          rows,
+        );
+        assert.include(check.notices.join(), "Left out line 2, where an amount may be split.");
+      }
+      const alone = yield* Effect.flip(read("Lamp,1,20,000,Office"));
+      assert.include(alone.message, "line 2 in quotes");
+
+      const spare = yield* read("Lamp,40,Office,DR\nBook,55,Desk");
+      assert.isTrue(spare.ready);
+      assert.strictEqual(spare.willAdd, 2);
+      assert.include(spare.notices.join(), "Left out on line 2, with no heading: DR");
       for (const separator of [",", ";", "\t"]) {
         const text = "What for,Amount,Notes\nLamp,40,Office,\nBook,55".replaceAll(",", separator);
-        assert.isTrue((yield* checkPaste("rhea", "spending", "expenses", text)).ready);
+        const padded = yield* checkPaste("rhea", "spending", "expenses", text);
+        assert.isTrue(padded.ready);
+        assert.deepStrictEqual(padded.notices, []);
       }
+      assert.isTrue((yield* read("Lamp,1,200")).ready);
       for (const [rows, line] of [
-        ["Lamp,1,200,Office", 2],
-        ["Lamp,40,Office,DR", 2],
         ['Lamp,40,"Office\nBook,55,Desk', 2],
         ['"Desk\nlamp",40,"Office', 3],
-        ["Lamp,1,200,\nBook,55,Desk", 2],
       ] as const) {
         const error = yield* Effect.flip(read(rows));
         assert.include(error.message, `line ${line}`);
@@ -318,7 +348,7 @@ describe("SpaceTransfer", () => {
         "rhea",
         "spending",
         "expenses",
-        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,',
+        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,\nDesk,1,200,Office',
       );
     }).pipe(Effect.provide(withDatabase("file"))),
   );
