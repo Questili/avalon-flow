@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { liveConnections } from "../connections/ConnectionRows.ts";
+import { connectionAllowsTeammates, liveConnections } from "../connections/ConnectionRows.ts";
 import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import { playbookForSeat } from "../work/playbookSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -110,9 +110,16 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
       AND r.category = 'playbook' AND r.state <> 'dropped'
       AND ${docSeenBy(sql, viewer)}
     ORDER BY r.created_at, r.key`.pipe(Effect.mapError(persistence));
-  const connections = seesConnections
-    ? yield* liveConnections(orgId).pipe(Effect.mapError(persistence))
-    : [];
+  const connections = yield* liveConnections(orgId).pipe(
+    Effect.flatMap(
+      Effect.filter((row) =>
+        seesConnections || by === null || connectionAllowsTeammates(row)
+          ? Effect.succeed(true)
+          : holds(orgId, by, "mailbox", row.connectionId),
+      ),
+    ),
+    Effect.mapError(persistence),
+  );
   const team = yield* LeadAccess.teamAgent(orgId).pipe(Effect.mapError(persistence));
   return {
     profile: yield* profileIn(lead, by ?? lead.ownerPersonId),

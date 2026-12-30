@@ -93,6 +93,8 @@ export type Row = {
   readonly otherKey: string | null;
   readonly otherTitle: string | null;
   readonly newOwner: string | null;
+  /** It names something this viewer can't open: made while the doc was private, or a link to it. */
+  readonly closed: number;
 };
 
 /** Whether `next` put back exactly what `change` replaced, as an Undo of it writes. */
@@ -118,6 +120,17 @@ export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
       AND l.actor_kind <> 'system' AND l.kind <> 'linked' AND EXISTS (
         SELECT 1 FROM json_each(l.fields_json) lf, json_each(c.fields_json) cf
         WHERE json_extract(lf.value, '$.field') = json_extract(cf.value, '$.field'))`;
+  // Its text then was the owners', or something since may have opened it.
+  const wasPrivate = sql`(COALESCE((SELECT v.owner_only FROM avalon_doc_versions v
+      WHERE v.org_id = c.org_id AND v.record_id = c.record_id AND v.created_at <= c.at
+      ORDER BY v.version DESC LIMIT 1), 0) = 1
+    OR EXISTS (SELECT 1 FROM avalon_doc_changes l, json_each(l.fields_json) lf
+      WHERE l.org_id = c.org_id AND l.record_id = c.record_id AND l.seq >= c.seq
+        AND (json_extract(lf.value, '$.field') IN ('party', 'project')
+          OR (json_extract(lf.value, '$.field') = 'sensitive' AND json_extract(lf.value, '$.to') = 'false')
+          OR (json_extract(lf.value, '$.field') = 'team' AND json_extract(lf.value, '$.to') = 'true'))))`;
+  const unseenEnd = sql`(c.kind = 'linked' AND o.key IS NULL
+    AND json_extract(c.fields_json, '$[0].field') NOT IN ('url', 'pull_request'))`;
   return yield* sql<Row>`SELECT c.seq, c.actor_id AS "agentId", c.record_id AS "recordId", c.at,
       d.key, d.title, c.kind, c.fields_json AS "fieldsJson", c.wakeup_id AS "wakeupId",
       c.kind <> 'linked' AND EXISTS (SELECT 1 ${later}) AS since,
@@ -132,7 +145,8 @@ export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
           AND 'person:' || p.person_id = json_extract(f.value, '$.to')
         LEFT JOIN avalon_agents a ON a.org_id = c.org_id
           AND 'agent:' || a.agent_id = json_extract(f.value, '$.to')
-        WHERE json_extract(f.value, '$.field') = 'owner' LIMIT 1) AS "newOwner"
+        WHERE json_extract(f.value, '$.field') = 'owner' LIMIT 1) AS "newOwner",
+      ${viewer._tag === "ownerLevel" ? sql`0` : sql`(${wasPrivate} OR ${unseenEnd})`} AS closed
     FROM avalon_doc_changes c
     JOIN avalon_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
     LEFT JOIN avalon_docs o ON c.kind = 'linked' AND json_extract(c.fields_json, '$[0].field') = 'record'
@@ -158,8 +172,8 @@ export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
     ORDER BY c.at DESC, c.seq DESC LIMIT ${limit}`;
 });
 
-export const changeOf = (row: Row, undoable = true): AvalonAgentChange => {
-  if (!undoable) {
+export const changeOf = (row: Row, closed = false): AvalonAgentChange => {
+  if (closed) {
     return {
       seq: row.seq,
       at: DateTime.formatIso(DateTime.makeUnsafe(row.at)),
@@ -251,8 +265,7 @@ export const agentChanges = Effect.fn("AvalonAgentChanges.list")(function* (
     wakeups: turns.map((one) => one.wakeupId),
     limit: AGENT_CHANGES_SHOWN,
   });
-  const undoable = viewer._tag === "ownerLevel";
-  return [...docs.map((row) => changeOf(row, undoable)), ...items.map(spaceChangeOf)]
+  return [...docs.map((row) => changeOf(row, row.closed === 1)), ...items.map(spaceChangeOf)]
     .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.seq - a.seq)
     .slice(0, AGENT_CHANGES_SHOWN);
 });
