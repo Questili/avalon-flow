@@ -10392,7 +10392,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           for (const person of [member, "zoya"])
             yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
               VALUES (${orgId}, ${person}, 'mailbox', ${accounts}, ${owner}, 0)`;
-          const deliver = (name: string, subject = name, file = `${name}.txt`) =>
+          const deliver = (
+            name: string,
+            subject = name,
+            file = `${name}.txt`,
+            data = `${name}: two rooms, one kiln.`,
+          ) =>
             fake.deliver({
               to: ACCOUNTS,
               from: "Nara <nara@invented.example>",
@@ -10403,7 +10408,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 {
                   name: file,
                   mimeType: "text/plain",
-                  data: Buffer.from(`${name}: two rooms, one kiln.`).toString("base64"),
+                  data: Buffer.from(data).toString("base64"),
                 },
               ],
             });
@@ -10453,6 +10458,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           for (const kept of [
             deliver("Codes", "Your sign-in code is 551204"),
             deliver("Mail", "Fwd", "Your sign-in code is 551204.eml"),
+            deliver(
+              "Old mail",
+              "Fwd",
+              "Old mail.eml",
+              "Subject: Fwd\r\nContent-Type: message/rfc822\r\n\r\nSubject: Your sign-in code\r\n\r\nYour sign-in code is 551204. It expires in 10 minutes.",
+            ),
           ])
             assert.include((yield* save(member, kept).pipe(Effect.flip)).message, "can't save it");
           const studio = deliver("Studio");
@@ -10541,6 +10552,14 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               AND origin_key LIKE 'mail-attachment:%'`,
             5,
           );
+          // An ordinary mail saved as a file is a file like any other.
+          const letter = deliver(
+            "Letter",
+            "Letter",
+            "Kiln quote.eml",
+            "Subject: Kiln quote\r\n\r\nTwo rooms, one kiln.",
+          );
+          assert.include(yield* save(member, letter), '"title":"Kiln quote.eml","created":true');
 
           // Taken back, the mailbox takes her copy with it; the owners keep both.
           yield* sql`DELETE FROM avalon_handovers WHERE org_id = ${orgId} AND person_id = ${member}`;
