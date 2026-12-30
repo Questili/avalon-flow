@@ -2173,7 +2173,9 @@ describe("WakeupRunner (recovery)", () => {
           yield* Fiber.join(reached);
           if (how === "someone answered it first") yield* answer;
           if (how === "its task ended first") {
-            const { subagents } = yield* threads.getThreadProjection(
+            const {
+              subagents: [asked],
+            } = yield* threads.getThreadProjection(
               task.thread.lineage.parentThreadId!,
             );
             yield* (yield* EventSink.EventSinkV2).write({
@@ -2181,10 +2183,10 @@ describe("WakeupRunner (recovery)", () => {
                 {
                   id: EventId.make("event:ended"),
                   type: "subagent.updated",
-                  threadId: subagents[0]!.threadId,
-                  runId: subagents[0]!.runId,
+                  threadId: asked!.threadId,
+                  ...(asked!.runId === null ? {} : { runId: asked!.runId }),
                   occurredAt: now,
-                  payload: { ...subagents[0]!, status: "interrupted" },
+                  payload: { ...asked!, status: "interrupted" },
                 },
               ],
             });
