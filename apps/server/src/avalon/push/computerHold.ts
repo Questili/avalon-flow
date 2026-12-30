@@ -9,7 +9,7 @@ import { AvalonPushPresence } from "./AvalonPushPresence.ts";
 import type { Push, Recipient } from "./AvalonPushSender.ts";
 
 /** How long someone active on a computer has to read an alert there before their phones ring. */
-export const AVALON_COMPUTER_HOLD = Duration.minutes(2);
+const AVALON_COMPUTER_HOLD = Duration.minutes(2);
 
 /** One alert waiting: what to write its push from again, as its rows are by then. */
 export type HeldAlert = Pick<Push, "topic" | "chatId" | "source"> & {
@@ -55,7 +55,7 @@ export const makeComputerHolds = Effect.fn("AvalonPush.computerHolds")(function*
     personId: AvalonPersonId,
     alerts: Array<HeldAlert>,
   ) {
-    while (true) {
+    while (held.get(key) === alerts) {
       const now = yield* Clock.currentTimeMillis;
       yield* Effect.sleep(Math.max(0, alerts[0]!.at + holdMs - now));
       const read = new Set<HeldAlert>();
@@ -72,7 +72,6 @@ export const makeComputerHolds = Effect.fn("AvalonPush.computerHolds")(function*
       }
       held.delete(key);
       if (left.length > 0) yield* holds.ring(orgId, personId, left);
-      return;
     }
   });
 
