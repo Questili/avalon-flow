@@ -106,6 +106,14 @@ export const AVALON_WHY_ENGLISH = {
     "Chat already open",
     "This device was watching the chat, so Avalon Flow did not send it a push.",
   ],
+  at_computer: [
+    "At a computer",
+    "This person was using Avalon Flow on a computer, so their phone waits two minutes before it rings.",
+  ],
+  read_at_computer: [
+    "Read within two minutes",
+    "This person read it while their phone was waiting to ring, so it did not ring.",
+  ],
   no_longer_reads: [
     "Message no longer readable",
     "Avalon Flow dropped the push because this person could no longer read its message.",

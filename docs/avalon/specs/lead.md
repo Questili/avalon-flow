@@ -43,7 +43,7 @@ Avalon Flow services live in `apps/server/src/avalon/`.
 - `LeadPrompt`: builds the first message of each wake-up.
 - `AvalonLeadToolkit`: the MCP tools the lead calls.
 - `Memory` (`apps/server/src/avalon/memory/`): reads, the front matter cache, and the scoped writer.
-- `DelegatedTasks` and `TaskWake`: a card and a charge for each task a lead delegates, and its end turned into a `task.finished` event.
+- `DelegatedTasks` and `TaskWake`: a card and a charge for each task a lead delegates, and its end or its question turned into a `task.finished` event.
 - `AvalonBudget`, `AvalonStop`, `AvalonLevels`.
 
 ### Records
@@ -161,12 +161,14 @@ export const AvalonEvent = Schema.Union([
     finding: Schema.String,
     itemIds: Schema.Array(AvalonMemoryItemId),
   }),
-  // T3's notice that tasks a lead's thread delegated ended; the wake-up takes over T3's run.
+  // T3's notice that tasks a lead's thread delegated ended, or that one asks (`question`); the
+  // wake-up takes over T3's run.
   Schema.TaggedStruct("task.finished", {
     ...EventBase,
     threadId: ThreadId,
     messageId: MessageId,
     taskIds: Schema.Array(NodeId),
+    question: Schema.optional(RuntimeRequestId),
     chatId: AvalonChatId,
   }),
   // Only for an entry its owner gave this lead, or closed or took back from it (Work, below).
@@ -210,7 +212,7 @@ Events carry references, not bodies. The lead reads the message or payload throu
 | `once` trigger on a deferral                                                   | `deferral.due`   | triggers spec                                             |
 | `fixed_time` routine                                                           | `routine`        | triggers spec (content below)                             |
 | `interval` watchdog                                                            | `watchdog`       | triggers spec                                             |
-| Tasks a lead delegated end                                                     | `task.finished`  | this spec (`TaskWake`)                                    |
+| Tasks a lead delegated end, or one asks                                        | `task.finished`  | this spec (`TaskWake`)                                    |
 | The owner gives a lead a Work entry, or closes or takes back one it holds open | `record.changed` | this spec (`AvalonRecords`)                               |
 | Stop switch turned off                                                         | `resume`         | this spec                                                 |
 
@@ -405,7 +407,7 @@ A `memory_write` refusal the lead can fix says what to change: the front-matter 
 
 There are no Avalon Flow workers. A turn only the owner reads, that has read nothing from outside, gets the provider's own built-in tools (Claude Code's shell, edits and web; Codex's shell, patches, cached web search and image viewing) and the T3 tools above (`fullSessionRefusal` in `AgentSession.ts`). Its shell runs as the Avalon Flow server's OS user with the owner's GitHub login, so the lead does GitHub work itself with `gh`; what it posts is signed (`ghSign.ts`). Reading a company repo's files and searching its code is `avalon_github_read` (`github/repoRead.ts`): GET calls as Avalon Flow's GitHub App, never the owner's login, and in a turn others read a private repo opens only for the person asking. The four first-class harnesses are Claude Code, Codex, Antigravity and OpenCode; the built-ins each lacks are listed in `packages/contracts/src/avalonProviders.ts`, and the agent is told them. Building a change goes to T3's `delegate_task`: the task runs in a worktree, opens the PR, and keeps the asking turn's rights, no more, for as long as that turn would (`governingTurn`). A shared turn, or one that has read outside text, gets none of this: Avalon Flow tools only, each checked against who started the turn. The one exception is Claude Code's own web search in a shared turn: it runs at Anthropic and opens nothing from this machine, and Avalon Flow marks the turn as having read outside text before its results arrive (`webSearchRefusal`). Codex's and ACP agents' shared turns get no web search.
 
-A delegated task gets a card in the chat the request came from (`DelegatedTasks.ts`), and its usage counts against the owner's daily limit for tasks. When it ends, T3 tells the lead's thread; Avalon Flow turns that notice into a `task.finished` event, so the reply runs as an Avalon Flow wake-up and lands in the chat the work was asked from (`TaskWake.ts`).
+A delegated task gets a card in the chat the request came from (`DelegatedTasks.ts`), and its usage counts against the owner's daily limit for tasks. When it ends, T3 tells the lead's thread; Avalon Flow turns that notice into a `task.finished` event, so the reply runs as an Avalon Flow wake-up and lands in the chat the work was asked from (`TaskWake.ts`). A question the task asks takes the same way, with its request in `question`: the lead asks it in that chat and answers the task with `t3_pending_request`. A question already answered starts no turn.
 
 ### The Memory interface and scoped writer (DESIGN 4)
 
@@ -599,7 +601,7 @@ Upstream files touched, one line each:
 
 ## Design corrections
 
-1. **A delegated task's completion wakes its parent thread.** `delegate_task` needs an active parent run, and its completion wakes the parent (`completionWake` has no "never"). On a lead's thread that wake would start a turn outside Avalon Flow's queue, so Avalon Flow turns T3's notice into a `task.finished` event and the wake-up takes over the run T3 started (`TaskWake.ts`).
+1. **A delegated task's completion wakes its parent thread.** `delegate_task` needs an active parent run, and its completion wakes the parent (`completionWake` has no "never"). On a lead's thread that wake would start a turn outside Avalon Flow's queue, so Avalon Flow turns T3's notice (that a task ended, or asks) into a `task.finished` event and the wake-up takes over the run T3 started (`TaskWake.ts`).
 2. **Prompt caching is not something Avalon Flow can configure.** Claude Code and Codex control their own requests. Avalon Flow can only keep the start of its message stable and measure `cachedInputTokens`.
 3. **"Daily budget" can't be measured against plan headroom yet.** T3 reads limits only from cliproxy (`UsageLimitSources`). Avalon Flow counts tokens from turn usage.
 4. **L0 changes stay in a shadow scope.** The lead keeps working memory there without changing company memory.

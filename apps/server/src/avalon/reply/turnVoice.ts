@@ -67,6 +67,7 @@ type StartedBy = {
     | undefined;
   readonly checkIn?: { readonly scheduleId: string } | undefined;
   readonly reason?: string | undefined;
+  readonly question?: string | undefined;
 };
 const CHECK_IN_WORDS: Record<string, string> = {
   "checkin-morning": "the morning check-in",
@@ -109,7 +110,7 @@ const startedWords = (event: StartedBy): string | undefined => {
     case "record.changed":
       return event.reason === "assigned" ? "work given to you" : "a change to work you hold";
     case "task.finished":
-      return "work you delegated finishing";
+      return event.question === undefined ? "work you delegated finishing" : undefined;
     case "action.resolved":
       return "an approval's outcome";
     case "bills.read":

@@ -69,6 +69,7 @@ const company = Effect.gen(function* () {
           status: "ready",
           statusFor: () => "ready",
           drainWithdrawals: Effect.void,
+          drainHolds: Effect.void,
           noteDecision: () => Effect.void,
           drainDecisions: Effect.void,
           lostDecisions: Effect.succeed(0),
