@@ -262,7 +262,8 @@ file, also one with a password. Tick what you paid for the company and add it.
   **Already added**, shops you never add under their own line, and lines that pay no shop,
   such as paying off the card, under **Not payments to a shop**. Any of them can still be ticked.
 - **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
-  it says so. If the file doesn't prove its currency, the order of its days, or which amounts you paid,
+  it says so. If its own opening or closing balance is printed two ways, the lines come in with a note to
+  check them. If the file doesn't prove its currency, the order of its days, or which amounts you paid,
   you are asked once for the whole file. A file with more than one currency, or with lines on more than
   one sheet, is turned down with what to do. Lines without a clear day or amount are counted for you.
 - **May be already there:** a line says so, with what is there and its amount and day, when it could be

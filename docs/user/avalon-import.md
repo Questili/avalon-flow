@@ -54,7 +54,8 @@ added** if it couldn't finish. What was already late in the file reminds nobody;
 
 Choose the PDF, CSV or Excel file your bank gives you. Its rows are read into the same table, and
 you match the columns as for any list. The page says whether the rows add up to the statement's own
-opening and closing balances.
+opening and closing balances. If those balances contradict each other, or a line can't be read, the rest
+still comes in and the page tells you what to check.
 
 If the file opens with a password, you are asked for it. It is used once and not kept.
 
