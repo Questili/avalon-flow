@@ -763,6 +763,7 @@ describe("a Space's import and export", () => {
           currency: "INR",
           rough: true,
           left: 2,
+          balancesDiffer: true,
           seen: ["ride"],
           lines: [
             line(1, "Figma", 126_850, { said: "yes" }),
@@ -848,6 +849,7 @@ describe("a Space's import and export", () => {
     // Only the shop they always say yes to is ticked, and not where it may be there already.
     await expect.element(screen.getByText("Some names may look rough.")).toBeVisible();
     await expect.element(screen.getByText(/^Lines left out, .*: 2$/)).toBeVisible();
+    await expect.element(screen.getByText(/^The balances in this file don't agree/)).toBeVisible();
     await expect
       .element(screen.getByText("May be already there: Notes, $15, Nov 30, 2020"))
       .toBeVisible();

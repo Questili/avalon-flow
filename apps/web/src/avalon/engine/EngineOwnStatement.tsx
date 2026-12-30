@@ -182,6 +182,9 @@ function Lines(props: {
           {read.rough === undefined ? null : (
             <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.roughNames)}</p>
           )}
+          {read.balancesDiffer === undefined ? null : (
+            <p className="text-xs text-foreground">{m(AVALON_ENGINE_MAIL_COPY.balancesDiffer)}</p>
+          )}
           {read.left === undefined ? null : (
             <p className="text-xs text-foreground">
               {m(AVALON_ENGINE_MAIL_COPY.leftOut(read.left))}

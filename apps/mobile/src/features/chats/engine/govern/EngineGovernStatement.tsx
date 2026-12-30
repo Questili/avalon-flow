@@ -268,6 +268,7 @@ function Lines(props: {
   const m = useMessages();
   const notes = [
     ...(read.rough === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.roughNames)]),
+    ...(read.balancesDiffer === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.balancesDiffer)]),
     ...(read.left === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.leftOut(read.left))]),
   ];
   const row = (line: AvalonEngineOwnLine, at: number) => (
