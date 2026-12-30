@@ -1,4 +1,7 @@
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_MANAGE_COPY,
+  avalonQuietSays,
+} from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
@@ -31,17 +34,20 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const [asking, setAsking] = useState<"pause" | "archive" | null>(null);
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
-  const { stays, roles } = people.value;
+  const { stays, roles, quiet } = people.value;
   const held = roles.some((role) => role.everyone !== undefined || role.people.length > 0);
   const blocked = busy || !online || !may;
   const { name } = space;
   const stay = avalonPartsStay(shown.spaces, space.space, locale, m);
-  const withParts = (text: string) => (stay === null ? text : `${text} ${stay}`);
+  const stops = avalonQuietSays(quiet, "asking", locale, m);
+  const withParts = (text: string) => [text, stops, stay].filter((one) => one !== null).join(" ");
+  const cancel = stops === null ? {} : { cancel: m(AVALON_ENGINE_MANAGE_COPY.keepItRunning) };
   const asks = {
     pause: {
       title: gt`Pause ${name}?`,
       detail: withParts(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail)),
       action: gt({ context: "button, pauses a Space" })`Pause`,
+      ...cancel,
     },
     archive: {
       title: gt`Archive ${name}?`,
@@ -51,6 +57,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
           : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailSidebar),
       ),
       action: gt({ context: "button, archives a Space" })`Archive`,
+      ...cancel,
       destructive: true,
     },
   };
@@ -82,8 +89,13 @@ export function EngineManageStatus(props: EngineManagePartProps) {
           />
         </div>
         {space.paused ? (
-          <p className="text-sm text-muted-foreground">
-            {m(AVALON_ENGINE_MANAGE_COPY.pausedDetail)}
+          <p className="text-sm text-muted-foreground wrap-anywhere">
+            {[
+              m(AVALON_ENGINE_MANAGE_COPY.pausedDetail),
+              avalonQuietSays(quiet, "paused", locale, m),
+            ]
+              .filter((one) => one !== null)
+              .join(" ")}
           </p>
         ) : null}
       </SpaceSurface>

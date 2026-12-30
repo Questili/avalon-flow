@@ -511,6 +511,33 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
       yield* sql`INSERT INTO avalon_memory_chunks (org_id, scope_id, path, ordinal, heading, text, chunk_hash)
         VALUES (${orgA}, ${AVALON_SCOPE_COMPANY}, ${theirs.path}, 0, 'Own mail', 'DELETE-ME-PRIVATE', 'legacy-chunk-hash')`;
 
+      // Two promises only they could read, one in each place such items are kept.
+      const promised = (id: string) =>
+        claimMd({ id, title: "DELETE-ME-PROMISE" }).replace("kind: claim", "kind: commitment");
+      yield* store.writeBatch(
+        [
+          {
+            slot: { orgId: orgA, scopeId: privateScope, path: "commitments/own-one.md" },
+            content: promised("own-one"),
+            by: "agent",
+          },
+        ],
+        { admitted: new Set([privateScope]) },
+      );
+      yield* store.writeBatch(
+        [
+          {
+            slot: { ...theirs, path: "commitments/own-two.md" },
+            content: promised("own-two").replace(
+              "links: []",
+              `links: []\nprivate_to: "${leaverA}"`,
+            ),
+            by: "agent",
+          },
+        ],
+        { admitted: company },
+      );
+
       yield* leaverChatOwn({
         orgId: orgA,
         gone: { personId: leaverA, displayName: "Leaver" },
@@ -538,6 +565,12 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
         ),
       ).toBe("Company shared memory");
       expect(yield* store.read(theirs, company)).toBe("");
+      const told = yield* sql<{ line: string }>`SELECT line FROM avalon_bell`;
+      expect(told).toEqual([
+        {
+          line: "2 open promises were kept for them alone, so nobody else can read them. Ask them what they were",
+        },
+      ]);
       // Only the emptied text is left: both versions that held their words are gone.
       const kept = yield* store.history(theirs, company);
       expect(kept.map((version) => version.byKind)).toEqual(["system"]);

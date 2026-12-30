@@ -1093,6 +1093,25 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(layer)),
 );
 
+const PROMISE = [
+  "---",
+  "id: promise",
+  "kind: commitment",
+  "title: Send the menu",
+  "status: open",
+  "due: null",
+  'recorded_at: "1969-12-01T09:00:00.000Z"',
+  'valid_from: "1969-12-01T09:00:00.000Z"',
+  "invalid_at: null",
+  "superseded_by: null",
+  "review_by: null",
+  'source: "chat:shared"',
+  'said_by: "nadia"',
+  "trust: external",
+  "links: []",
+  "---",
+  "",
+].join("\n");
 const LONG = "One quote waits on your answer. ".repeat(490);
 it.effect.each<{
   readonly name: string;
@@ -1463,6 +1482,7 @@ it.effect.each([
         row.scheduleId,
         row.scheduleId === "checkin-morning" ? { figures: true } : {},
       ),
+      promise: PROMISE,
     });
     if (row.measured === true) {
       const due = Date.UTC(1969, 11, 28);
@@ -1485,6 +1505,7 @@ it.effect.each([
         : [bodies[0]!, bodies[1]!.slice(figures.length)];
     assert.strictEqual(page, row.words);
     assert.include(after, "Tripod (Camera Kit), 14 days overdue.");
+    assert.include(after, "- Send the menu (nadia), no date.");
     if (row.measured === true)
       assert.include(
         after,

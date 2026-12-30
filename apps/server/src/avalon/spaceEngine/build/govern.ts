@@ -28,6 +28,7 @@ import { roleGlances } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
+import { quietSays, type Quiet } from "../waits/goingQuiet.ts";
 import { defsOf, withoutSpace } from "./whole.ts";
 import { capital, either, listed, manyOf, roleWord } from "./words.ts";
 
@@ -60,6 +61,8 @@ export type Proposed = {
   readonly question: string;
   readonly detail: string;
   readonly yes: string;
+  /** What not doing it says, when that is more than "Not now". */
+  readonly no?: string;
   /** Roles of other Spaces that were asked for on the same card. */
   readonly also?: ReadonlyArray<GivenBeside>;
   /** Roles of other Spaces it can give in the same tap, or leave out. */
@@ -71,6 +74,7 @@ export type Proposed = {
 };
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const KEEP_ON = "Keep it running";
 const NO_SPACE = "There is no Space like that here any more.";
 
 /** Tells someone which Spaces they can open now, and whose tap it was. */
@@ -84,6 +88,7 @@ export type TellOpened = (input: {
 type Governing = {
   readonly store: SpaceStore;
   readonly opened?: TellOpened | undefined;
+  readonly quiet?: Quiet | undefined;
   readonly drafts: DraftStore;
   readonly engine: string;
   readonly people: (
@@ -116,6 +121,8 @@ export const makeSpaceGovern = (deps: Governing) => {
     const named = (id: string) => ({ id, name: names.get(id) ?? "Someone" });
     return { everyone, named };
   });
+  const quietIn = (orgId: string, space: string) =>
+    deps.quiet?.with(orgId, space) ?? Effect.undefined;
   const liveSpace = Effect.fn("SpaceGovern.live")(function* (orgId: string, space: string) {
     const company = yield* store.company(orgId);
     const source = awakeSources(company).find((one) => one.space === space);
@@ -328,7 +335,9 @@ export const makeSpaceGovern = (deps: Governing) => {
     input: { readonly space: string; readonly beside?: ReadonlyArray<string> | undefined },
   ) {
     yield* owners(asker);
-    return yield* peopleIn(asker, yield* together(asker.orgId, input));
+    const read = yield* peopleIn(asker, yield* together(asker.orgId, input));
+    const quiet = yield* quietIn(asker.orgId, input.space);
+    return { ...read, ...(quiet === undefined ? {} : { quiet }) } satisfies AvalonEnginePeople;
   });
 
   /**
@@ -608,6 +617,9 @@ export const makeSpaceGovern = (deps: Governing) => {
           version,
           at: noted?.at ?? 0,
           by: named(noted?.by ?? ""),
+          ...(noted?.note.did === "archived" && noted.note.quiet !== undefined
+            ? { quiet: noted.note.quiet }
+            : {}),
           everyone: held
             .filter((one) => one.space === space && one.person === null && has(one.role))
             .map((one) => roleWord(one.role)),
@@ -684,6 +696,8 @@ export const makeSpaceGovern = (deps: Governing) => {
       );
     const versions = (some: ReadonlyArray<Source>) =>
       Object.fromEntries(some.map((one) => [one.space, one.version]));
+    // One that may sleep keeps no records, so nothing in it is open.
+    const quiet = sleeps ? undefined : yield* quietIn(orgId, space);
     const note: SpaceNote = sleeps
       ? { did: "asleep", space, put: true }
       : {
@@ -694,6 +708,7 @@ export const makeSpaceGovern = (deps: Governing) => {
           engine: deps.engine,
           paused: company.paused.has(space),
           ...(along.length ? { asleep: versions(along) } : {}),
+          ...(quiet === undefined ? {} : { quiet: quiet.count }),
         };
     const done = yield* store.publish(orgId, {
       sources: left,
@@ -1070,29 +1085,35 @@ export const makeSpaceGovern = (deps: Governing) => {
         ? undefined
         : whyKept(awakeSources(company), space);
       if (why !== undefined) return yield* invalid(why);
+      const quiet = yield* quietIn(orgId, space);
       return {
         version,
         question: `Archive ${def.name}?`,
         detail: [
           "Nobody can open it until it is brought back. Its records and roles are kept.",
+          ...(quiet === undefined ? [] : [quietSays(quiet)]),
           ...(stay === undefined ? [] : [stay]),
         ].join("\n"),
         yes: "Archive",
+        ...(quiet === undefined ? {} : { no: KEEP_ON }),
       };
     }
     const pausing = change.do === "pause";
     if (company.paused.has(space) === pausing)
       return yield* invalid(`${def.name} is ${pausing ? "already" : "not"} paused.`);
+    const quiet = pausing ? yield* quietIn(orgId, space) : undefined;
     return {
       version,
       question: pausing ? `Pause ${def.name}?` : `Turn ${def.name} back on?`,
       detail: pausing
         ? [
             "People can still read it. Nothing in it changes until an owner turns it back on.",
+            ...(quiet === undefined ? [] : [quietSays(quiet)]),
             ...(stay === undefined ? [] : [stay]),
           ].join("\n")
         : "People can change its records again.",
       yes: pausing ? "Pause" : "Turn on",
+      ...(quiet === undefined ? {} : { no: KEEP_ON }),
     };
   });
 
@@ -1133,9 +1154,10 @@ export const makeSpaceGovern = (deps: Governing) => {
     }
     if (!("role" in change)) {
       const paused = change.do === "pause";
+      const quiet = paused ? yield* quietIn(asker.orgId, space) : undefined;
       if (
         company.paused.has(space) !== paused &&
-        !(yield* store.pause(asker.orgId, space, paused, asker.personId))
+        !(yield* store.pause(asker.orgId, space, paused, asker.personId, quiet?.count))
       )
         return yield* invalid("Only an owner can change Spaces, so nothing changed.");
       return paused
@@ -1213,6 +1235,11 @@ const needSays = (
 /** As many as the store gives at once. */
 const NOTES_PAGE = 50;
 
+/** How many it left with no reminders, as its history says it. */
+const quieted = ({ quiet }: { readonly quiet?: number }) =>
+  quiet === undefined
+    ? ""
+    : ` Reminders stopped for ${quiet === 1 ? "1 open thing" : `${quiet} open things`}.`;
 const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
   switch (note.did) {
     case "published":
@@ -1223,16 +1250,15 @@ const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
           ? "Published it for the first time."
           : `Published version ${note.version}.`;
     case "archived":
+      return `Archived it.${quieted(note)}`;
     case "asleep":
-      return note.did === "asleep" && !note.put
-        ? "Kept it ready, for when it is wanted."
-        : "Archived it.";
+      return note.put ? "Archived it." : "Kept it ready, for when it is wanted.";
     case "woken":
       return "Put it to use.";
     case "returned":
       return "Brought it back.";
     case "paused":
-      return "Paused it.";
+      return `Paused it.${quieted(note)}`;
     case "resumed":
       return "Turned it back on.";
     case "roles": {
