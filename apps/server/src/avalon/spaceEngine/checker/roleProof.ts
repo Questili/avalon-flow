@@ -276,14 +276,19 @@ const linkTo = (k: CKind, field: string): string | undefined => {
   return ty?.t === "link" ? ty.to : undefined;
 };
 
-/** Whether a role may take a step that ends with the next one of a repeating record being made. */
+/**
+ * Whether a role may take a step that ends with the next one of a repeating record being made. A rolling date is
+ * never moved by a step: the daily round moves it, as the owner.
+ */
 const mayRepeat = (k: CKind, may: (act: string) => boolean) =>
-  !!k.repeat?.every && [...Object.keys(k.d.moves ?? {}), "edit"].some(may);
+  !!k.repeat?.every && !k.repeat.roll && [...Object.keys(k.d.moves ?? {}), "edit"].some(may);
 /** Other kinds whose next one may come of a change to this one, because their `when` goes by it. */
 const bringsNext = (c: C, k: CKind) =>
   Object.values(c.kinds).filter(
     ({ repeat }) =>
-      !!repeat?.every && repeat.reads.some((r) => r.kind === k.name && r.steps.length > 0),
+      !!repeat?.every &&
+      !repeat.roll &&
+      repeat.reads.some((r) => r.kind === k.name && r.steps.length > 0),
   );
 
 /** Whether the next one of a repeating record may be opened by a `see` this one wasn't. */

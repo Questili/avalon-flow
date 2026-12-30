@@ -990,6 +990,8 @@ export const addsNow = (c: C, s: State, who: Who, id: string): ReadonlyMap<strin
   );
 };
 
+/** Rounds a date moves on one by one. A day typed centuries off then goes straight to now. */
+const MOST_ROLLS = 500;
 /** Asks for the next of one repeating record because of the day it is, and since when its Space has done that. */
 export type Round = { readonly id: string; readonly since: string };
 /** Repeating records whose next one may be due now that these were written: themselves, and those that go by them. */
@@ -1527,6 +1529,7 @@ export function* decideInTurns(
     s = put(s, again, false);
     sent.set(rec.id, { ...one, rec: again });
   }
+  let rolls = 0;
   let last = round && find(s, round.id);
   const from = last && round && last.at > round.since ? last.at : (round?.since ?? "");
   while (last && !last.undone && !last.repeated) {
@@ -1543,7 +1546,9 @@ export function* decideInTurns(
       )
         break;
       const anchorDay = last.anchorDay ?? dayOfMonth(day);
-      const due = nextRepeatDate(day, often, anchorDay, s.today);
+      // One round at a time, for `when` may stop it at one that something else has to move on.
+      rolls += 1;
+      const due = nextRepeatDate(day, often, anchorDay, rolls > MOST_ROLLS ? s.today : undefined);
       if (!due || due === TOO_FAR)
         return refusal(0, { no: "No next date fits this interval.", rule: "type", field: every! });
       const edit = draft(c, s, who, { do: "edit", id: last.id, with: { [on]: due } });
@@ -1554,7 +1559,8 @@ export function* decideInTurns(
       sent.set(last.id, { step: 0, rec, fields: new Set([on]) });
       const no = shut(0, last, rec, before);
       if (no) return no;
-      break;
+      last = rec;
+      continue;
     }
     // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
     const then = { ...s, today: from.slice(0, 10), now: from };
