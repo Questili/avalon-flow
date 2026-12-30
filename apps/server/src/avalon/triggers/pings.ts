@@ -111,6 +111,9 @@ const hasNewDate = (r: Request, due: string | null, now: number, zone: string) =
   r.due !== undefined &&
   r.due !== due &&
   (due === null || (due.length === 10 ? endOfDay(due, zone) : memoryDateMillis(due)) > now);
+/** What someone who left owed the company, as whoever it falls to reads it. */
+export const handedOver = (name: string, left: "company" | "chat", step: string) =>
+  `${name} left the ${left}, so this comes to you: ${step}`.slice(0, 2000).trim();
 /** The one row a chase keeps in its person's bell. */
 const aboutChase = (itemId: string) => `avalon-chase:${itemId}`;
 /**
@@ -134,16 +137,15 @@ const make = Effect.gen(function* () {
             : cause,
         ),
       );
-  const validate = Effect.fn("AvalonPings.validate")(function* (r: Request) {
-    for (const [person, chatId] of [
-      [r.person, r.chatId],
-      [r.owner, r.ownerChatId],
-    ] as const) {
-      const rows =
-        yield* sql`SELECT p.person_id FROM avalon_people p JOIN avalon_chat_members m ON m.org_id = p.org_id AND m.person_id = p.person_id
-        WHERE p.org_id = ${r.orgId} AND p.person_id = ${person} AND m.chat_id = ${chatId} AND m.left_at IS NULL ORDER BY m.member_id`;
-      if (rows.length === 0) return yield* missing;
-    }
+  const inChat = Effect.fn("AvalonPings.inChat")(function* (
+    orgId: AvalonOrgId,
+    person: AvalonPersonId,
+    chatId: AvalonChatId,
+  ) {
+    const rows =
+      yield* sql`SELECT p.person_id FROM avalon_people p JOIN avalon_chat_members m ON m.org_id = p.org_id AND m.person_id = p.person_id
+        WHERE p.org_id = ${orgId} AND p.person_id = ${person} AND m.chat_id = ${chatId} AND m.left_at IS NULL ORDER BY m.member_id`;
+    if (rows.length === 0) return yield* missing;
   });
   const checkOwner = Effect.fn("AvalonPings.checkOwner")(function* (r: Request) {
     // The owner chat must be a live lead's direct chat with that same owner; any of its leads.
@@ -153,6 +155,20 @@ const make = Effect.gen(function* () {
         AND a.owner_person_id = ${r.owner} AND l.owner_chat_id = ${r.ownerChatId}
       ORDER BY l.agent_id`;
     if (owners.length === 0) return yield* ownerMismatch;
+    yield* inChat(r.orgId, r.owner, r.ownerChatId);
+  });
+  /** The same chase, asked of the agent's owner because its person can't be asked in its chat. */
+  const handOver = Effect.fn("AvalonPings.handOver")(function* (r: Request, name: string) {
+    const [person] = yield* sql<{ removed: number }>`SELECT removed_at IS NOT NULL AS removed
+      FROM avalon_people WHERE org_id = ${r.orgId} AND person_id = ${r.person}`;
+    const json = yield* encodeRequest({
+      ...r,
+      person: r.owner,
+      chatId: r.ownerChatId,
+      nextStep: handedOver(name, person?.removed === 0 ? "chat" : "company", plainStep(r.nextStep)),
+    }).pipe(Effect.mapError(() => invalid));
+    yield* sql`INSERT INTO avalon_ping_items (org_id, person, item_id, request_json)
+      VALUES (${r.orgId}, ${r.owner}, ${r.itemId}, ${json}) ON CONFLICT DO NOTHING RETURNING item_id`;
   });
   const stop = Effect.fn("AvalonPings.stop")(function* (
     r: Request,
@@ -197,7 +213,7 @@ const make = Effect.gen(function* () {
       return yield* transaction(
         Effect.gen(function* () {
           yield* checkOwner(r);
-          yield* validate(r);
+          yield* inChat(r.orgId, r.person, r.chatId);
           const rows =
             yield* sql<Row>`SELECT * FROM avalon_ping_items WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId} ORDER BY item_id`;
           const previous = rows[0];
@@ -413,10 +429,17 @@ const make = Effect.gen(function* () {
                 [r.owner, r.ownerChatId, r.person, r.chatId]
                   .map((id) => `${id.length}:${id}`)
                   .join(""),
-                checkOwner(r).pipe(Effect.andThen(validate(r))),
+                checkOwner(r).pipe(Effect.andThen(inChat(r.orgId, r.person, r.chatId))),
               ).pipe(Effect.result);
               if (valid._tag === "Failure") {
-                if (valid.failure._tag === "AvalonChatError") yield* stopOpen(r, false, "closed");
+                if (valid.failure._tag === "AvalonChatError") {
+                  yield* stopOpen(r, false, "closed");
+                  // A review asked of them on GitHub has no date, and isn't the owner's to give.
+                  if (r.due !== undefined && r.person !== r.owner) {
+                    const owners = yield* checkOwner(r).pipe(Effect.result);
+                    if (owners._tag === "Success") yield* handOver(r, candidate.name);
+                  }
+                }
                 yield* Effect.logWarning("Avalon ping destination skipped", {
                   orgId,
                   person: r.person,

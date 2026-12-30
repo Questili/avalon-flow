@@ -435,6 +435,33 @@ describe("AvalonPings", () => {
     }),
   );
 
+  it.effect.each(["company", "chat"] as const)(
+    "a chase falls to the agent's owner when its person leaves the %s, told once a day",
+    (left) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.AvalonPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.put({ ...request, due: "2026-10-30" });
+        yield* pings.sweep(orgId);
+        yield* sql`UPDATE avalon_chat_members SET left_at = '2026-11-01' WHERE person_id = ${person}`;
+        if (left === "company")
+          yield* sql`UPDATE avalon_people SET removed_at = 1 WHERE person_id = ${person}`;
+        for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+        assert.deepStrictEqual(yield* allTold, [
+          "person: Follow-up · Send the review",
+          `owner: Follow-up · reviewer left the ${left}, so this comes to you: Send the review`,
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT person FROM avalon_ping_items WHERE stopped_at IS NULL`,
+          [{ person: owner }],
+        );
+      }).pipe(
+        Effect.provide(layer(undefined, () => Effect.succeed({ ...head, due: "2026-10-30" }))),
+      ),
+  );
+
   it.effect("delivers a person's pings in both chats and keeps the other chase open", () =>
     Effect.gen(function* () {
       const done = yield* Ref.make<string>("");

@@ -456,10 +456,19 @@ const make = Effect.gen(function* () {
         due === null ? NaN : due.length === 10 ? endOfDay(due, clock.zone) : memoryDateMillis(due);
       if (item.kind !== "commitment" || due === null || !(dueAt < now)) continue;
       const handle = item.owner ?? item.said_by;
-      const [person] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
-        FROM avalon_people WHERE org_id = ${orgId} AND handle = ${handle} ORDER BY person_id`.pipe(
-        NodeSqliteClient.readOnly,
-      );
+      const [person] = yield* sql<{
+        personId: string;
+        name: string;
+        removedAt: number | null;
+        here: number;
+        leftAt: string | null;
+      }>`SELECT p.person_id AS "personId",
+          COALESCE(NULLIF(p.display_name, ''), p.handle) AS name, p.removed_at AS "removedAt",
+          COUNT(m.member_id) > COUNT(m.left_at) AS here, MAX(m.left_at) AS "leftAt"
+        FROM avalon_people p LEFT JOIN avalon_chat_members m ON m.org_id = p.org_id
+          AND m.person_id = p.person_id AND m.chat_id = ${item.chat ?? null}
+        WHERE p.org_id = ${orgId} AND p.handle = ${handle}
+        GROUP BY p.person_id ORDER BY p.person_id`.pipe(NodeSqliteClient.readOnly);
       if (person === undefined) {
         yield* Effect.logDebug("Avalon overdue chase skipped: promiser unknown", {
           orgId,
@@ -467,12 +476,24 @@ const make = Effect.gen(function* () {
         });
         continue;
       }
+      const step = `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${dueWords(due, clock)}. What's the status?`;
+      const gone = person.removedAt !== null || person.here === 0;
+      if (!gone) {
+        yield* chase(orgId, lead, item, AvalonPersonId.make(person.personId), step, dueAt, due);
+        continue;
+      }
+      // Due after they left: it falls to the owner. What they were being asked then already did
+      // (`AvalonPings.sweep`), and what was late before that is in the weekly list.
+      const leftAt = person.removedAt ?? (person.leftAt === null ? NaN : Date.parse(person.leftAt));
+      if (!(dueAt > leftAt)) continue;
       yield* chase(
         orgId,
         lead,
-        item,
-        AvalonPersonId.make(person.personId),
-        `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${dueWords(due, clock)}. What's the status?`,
+        { ...item, chat: lead.chatId },
+        lead.owner,
+        person.personId === lead.owner
+          ? step
+          : Pings.handedOver(person.name, person.removedAt === null ? "chat" : "company", step),
         dueAt,
         due,
       );
