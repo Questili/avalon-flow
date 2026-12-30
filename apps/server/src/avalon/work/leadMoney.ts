@@ -312,11 +312,8 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
         ? yield* ownerTypedAsk(lead)
         : undefined;
     if (typist !== undefined) {
-      // Saved as a tap saves it, as theirs.
-      yield* changingCompany(
-        { orgId, by: typist, asked: agentId },
-        saveChanges(orgId, typist, toNow(lines)),
-      );
+      // Saved as a tap saves it, as theirs: they asked, not the agent.
+      yield* changingCompany({ orgId, by: typist }, saveChanges(orgId, typist, toNow(lines)));
       changed = says;
     } else if (wants.length > 0) {
       // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
