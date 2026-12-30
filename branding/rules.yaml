@@ -1397,6 +1397,23 @@ text:
       - packages/client-runtime/src/**
     from: T3 Code
     to: Avalon Flow
+  # Messages people see that arrived with T3 Code a027cf45cd2.
+  - files:
+      - apps/desktop/src/app/DesktopWaylandOutputWorker.ts
+      - apps/desktop/src/electron/ElectronClipboard.ts
+      - apps/server/src/cli/connectRequest.ts
+      - apps/server/src/cloud/ConnectReachability.ts
+      - apps/server/src/preview/passkeys.raw.js
+      - apps/server/src/provider/CodexSound.ts
+      - apps/server/src/usage/UsageService.ts
+      - apps/server/src/usage/cliproxyApi.ts
+      - packages/provider-acp-registry/src/server/AcpRegistrySupport.ts
+      - packages/provider-copilot/src/server/sdk.ts
+      - packages/provider-copilot/src/server/status.ts
+      - packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterApi.ts
+      - packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterPullRequestProvider.ts
+    from: "T3 Code"
+    to: "Avalon Flow"
 
 ignore:
   - reason: >-
