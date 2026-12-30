@@ -47,10 +47,12 @@ export const followUpFor = (input: {
   readonly sent: boolean;
   readonly skipped: boolean;
   readonly finalText: boolean;
+  /** Its one send was held back for a person's words, and never came again. */
+  readonly heldBack?: boolean;
 }): "rescue" | "nudge" | null => {
   if (input.withheld || input.sent || input.skipped) return null;
   if (input.owed) return input.answered ? null : "rescue";
-  return input.voice === "send" && input.finalText ? "nudge" : null;
+  return input.voice === "send" && (input.finalText || input.heldBack === true) ? "nudge" : null;
 };
 
 /** What a triggered turn's header and nudge say started it, from stored fields only. */
@@ -144,6 +146,17 @@ export const updateClientMessageId = Effect.fn("AvalonReplyBridge.updateClientMe
     return `${UPDATE_PREFIX}${wakeupId}:${Hex.encode(hash).slice(0, 16)}`;
   },
 );
+
+/** A person's words this turn hadn't read, handed over with the one message held back for them. */
+export const heldForWords = (
+  tool: "avalon_send" | "avalon_ask",
+  said: ReadonlyArray<{ readonly name: string; readonly body: string }>,
+) =>
+  `${tool === "avalon_send" ? "Nothing was sent" : "Nothing was asked"}: new words came in here while you worked. ${said
+    .map(({ name, body }) => `${name}: "${body}"`)
+    .join(" ")} Take them into account, then call ${tool} again${
+    tool === "avalon_send" ? ", changed or not" : " if you still need the answer"
+  }: it goes out as you write it.`;
 
 export const UPDATE_SHOWN =
   "Shown in the chat without a notification. Carry on; write your reply when the work is done.";
