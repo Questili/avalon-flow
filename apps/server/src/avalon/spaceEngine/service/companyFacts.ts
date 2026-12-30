@@ -71,7 +71,7 @@ export const saysAmount = (c: C, commands: ReadonlyArray<Cmd>) =>
 
 /** What `company.<detail>` and `{company_year}` read, from the company's own profile. */
 export const companyFacts = Effect.fn("SpaceEngine.companyFacts")(function* (org: string) {
-  const { profile } = yield* agentProfile(AvalonOrgId.make(org), false).pipe(
+  const { profile } = yield* agentProfile(AvalonOrgId.make(org)).pipe(
     Effect.orElseSucceed(() => ({ profile: undefined })),
   );
   return profile ? factsOfProfile(profile) : ({} satisfies CompanyDetails);

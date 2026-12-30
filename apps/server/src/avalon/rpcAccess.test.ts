@@ -240,6 +240,7 @@ const MEMBER = [
   // A tap on a page the member sees; the server checks they may see it.
   "avalon.visuals.outside.load",
   "avalon.widgets.act",
+  "avalon.work.companyFile",
   "avalon.work.looked",
   "kin.app.requirement",
   "kin.orgs.list",

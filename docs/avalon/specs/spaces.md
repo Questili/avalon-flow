@@ -171,18 +171,19 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
 - **The record says nothing of how it came.** Its history reads as if the person had added it by hand,
   to an owner and to an owner's agent, since "through mail" would tell them of the feed. Its words
   still carry the mark of a stranger's (`OWN_ROAD`, `outside.ts`).
-- **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
-  compare them. A receipt and its card alert settle by themselves only for the same amount at the same
-  shop, one alert for one receipt; anything else that looks alike waits for the person. Their word that
-  a shop's receipt and a card's alert are one payment is kept for that pair of senders with the last few
-  amounts, so a subscription billed in another currency than the card's isn't asked about each month,
-  nor two plans at one shop. The next is settled when it is the only record it can be, no other mail was
-  settled to it, and both amounts are near a kept one, each in its own currency. The shop's two names
-  then share a yes. Another purchase there within three days and 15% that sends no mail of its own is
-  taken for it: accepted, as the mail list shows it. Adding one after all takes the word back. It is looked
-  for in the transaction that writes, as two mails of one charge can be answered at once. A record the
-  person can't open is not told of, or a mail naming a shop would find out what is there: the charge
-  may then be there twice, which an owner sees.
+- **Counting once asks when it can't be sure.** Amounts in two currencies are compared at the rates of
+  the charge's own day (`work/referenceRates.ts`), only to tell whether they can be one payment: no
+  amount shown, kept or added up is ever converted. A receipt and its card alert settle by themselves
+  only for the same amount at the same shop, one alert for one receipt; anything else that looks alike
+  waits for the person. Their word that a shop's receipt and a card's alert are one payment is kept for
+  that pair of senders with the last few amounts, so a subscription billed in another currency than the
+  card's isn't asked about each month, nor two plans at one shop. The next is settled when it is the
+  only record it can be, no other mail was settled to it, and both amounts are near a kept one, each in
+  its own currency. The shop's two names then share a yes. Another purchase there within three days and
+  15% that sends no mail of its own is taken for it: accepted, as the mail list shows it. Adding one
+  after all takes the word back. It is looked for in the transaction that writes, as two mails of one
+  charge can be answered at once. A record the person can't open is not told of, or a mail naming a
+  shop would find out what is there: the charge may then be there twice, which an owner sees.
 - **A statement is looked at, not kept.** Its lines go to the person's screen and back
   (`feeds/ownStatement.ts`); only what they tick is stored, as records and the note that lets them take
   one out. So everything that stops it is an answer and not an error, since errors are written down where
@@ -198,7 +199,7 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   out stands for its line too, or that line would take the record of another.
 - **What only its person can tell is said, and not ticked.** A record in dollars may be any rupee line of
   that shop in those days: with one such line it is that one, with more each says it may be there. The
-  day's rate, where the host has one, says which it likely is. A record no line is may still be a part of
+  day's rate, where there is one, says which it likely is. A record no line is may still be a part of
   one: a split bill, a tip, a posting up to ten days late, or another name in another currency at the
   day's rate. A mail like that waits. One whose own mail came is whole, so the next coffee there is not
   asked about.

@@ -33,6 +33,7 @@ import * as Docs from "../docs/ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as Export from "./exportBundle.ts";
 import { ownTapOf } from "../files/rpcHandlers.ts";
+import { companyFile } from "./companyFile.ts";
 import * as Company from "./companyDetails.ts";
 import * as Bills from "../bills/bills.ts";
 
@@ -180,6 +181,9 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       }),
       "avalon.work.companyProfile": Effect.fn("AvalonWork.rpc.companyProfile")(function* (input) {
         return yield* call((people) => Company.companyProfile(people, input));
+      }),
+      "avalon.work.companyFile": Effect.fn("AvalonWork.rpc.companyFile")(function* (input) {
+        return yield* call((people) => companyFile(people, input));
       }),
       "avalon.work.setCompanyProfile": Effect.fn("AvalonWork.rpc.setCompanyProfile")(
         function* (input) {

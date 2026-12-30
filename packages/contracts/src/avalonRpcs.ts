@@ -515,6 +515,8 @@ const AVALON_RPC_ACCESS = {
   "avalon.files.setAudience": avalonHandoverAccess("files"),
   "avalon.files.label": avalonHandoverAccess("files"),
   "avalon.work.companyProfile": avalonHandoverAccess("company"),
+  // Anyone on the team: the text holds only what they may see (`AVALON_COMPANY_FILE_PLACES`).
+  "avalon.work.companyFile": "person",
   "avalon.work.exportLink": "owner_level",
   "avalon.work.setCompanyProfile": avalonHandoverAccess("company"),
   "avalon.work.answerCountryCard": avalonHandoverAccess("company"),
@@ -893,6 +895,7 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.files.reach": "avalon-files",
   "avalon.work.looked": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
+  "avalon.work.companyFile": "avalon-work",
   "avalon.work.exportLink": "avalon-work",
   "avalon.work.setCompanyProfile": "avalon-work",
   "avalon.work.answerCountryCard": "avalon-work",

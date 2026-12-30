@@ -62,6 +62,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { offlineCatchUpWords, type OfflineCounts } from "./offlineWords.ts";
 import { tellOwners } from "../bell/bell.ts";
 import { iso } from "../dayText.ts";
+import { ratesProblem } from "./ratesCheck.ts";
 import * as Status from "./statusRows.ts";
 
 /** How long a held turn waits before it tries again by itself, by cause. */
@@ -1353,6 +1354,7 @@ const make = Effect.gen(function* () {
           Effect.map((card) => ({ widgetId: AvalonWidgetId.make(trouble.troubleId), card })),
         ),
       );
+      const rates = yield* ratesProblem().pipe(Effect.provideService(SqlClient.SqlClient, sql));
       const heldByTroubles = troubles.reduce((total, one) => total + one.card.count, 0);
       return {
         host,
@@ -1372,6 +1374,7 @@ const make = Effect.gen(function* () {
               usage,
             },
         backup: host ? yield* backupStatus : null,
+        ...(rates === undefined ? {} : { rates }),
         agents: {
           running: counts?.running ?? 0,
           held: Math.max(heldByTroubles, counts?.held ?? 0),
