@@ -550,9 +550,14 @@ summary of that hour's mail, so mail news can be up to an hour late; the agent t
 needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
 says one arrived, never what it was. Mail a mail rule handles, bills by mail and mail that
 [becomes records of a Space](./avalon-spaces.md#run-a-space-from-any-device), such as your bank's alerts, are still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
-Your own mailbox (below) gets the same hourly summary in your own direct chat with the Chief of
-staff, for you alone: no one else, no group and no company summary sees it. Nothing is read from it
-while it's paused or signed out, or once you leave the company.
+Your own mailbox (below) is checked hourly too, only for mail about the company: a client's reply, a
+company bill or contract, a security warning about an account the company uses. That comes to your own
+direct chat with the Chief of staff, for you alone: no one else, no group and no company summary sees
+it. Mail about your private life, such as your insurance, a school or a doctor, is left alone, and so
+is another reminder of something you were already told. Where Avalon Flow can't tell, no agent brings
+it up; your notifications list names the sender, without a ring. Ask an agent to look in your mailbox,
+or to remind you of something private, and it will. Nothing is read from it while it's paused or
+signed out, or once you leave the company.
 
 Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
