@@ -212,7 +212,9 @@ export const readSheetFile = async (
       return read;
     if (
       read._tag === "read" &&
-      (read.statement.check.status === "adds_up" || read.statement.bank !== null)
+      (read.statement.check.status === "adds_up" ||
+        read.statement.balancesDiffer ||
+        read.statement.bank !== null)
     ) {
       if (format !== "xlsx" && format !== "xls") return read;
       statement = read;

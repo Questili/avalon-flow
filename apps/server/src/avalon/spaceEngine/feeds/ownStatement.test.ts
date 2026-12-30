@@ -24,6 +24,7 @@ import {
   setUp,
 } from "./ownCharges.testkit.ts";
 import { callsFor, linesRequest } from "./readLines.ts";
+import { bankCsv, readStatementTable } from "./statementTable.ts";
 
 const { orgId, rhea, meera, zoya } = Asks;
 const place = { orgId, space: "spending" };
@@ -654,6 +655,37 @@ describe("a person's own statement", () => {
         minors(yield* feeds.ownLines([rhea], { ...yen, way: "back" })),
         [-1_500, 500],
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("says that a file's balances don't agree, under What I paid and in an import", () =>
+    Effect.gen(function* () {
+      const { feeds } = yield* setUp;
+      lines.says = named;
+      const bytes = Buffer.from(
+        "Currency: INR\nOpening Balance: 100.00\nDate,Description,Debit,Credit,Balance\n2026-12-01,Opening Balance,,950.00,950.00\n2026-12-02,NOTELY,50.00,,900.00",
+      );
+      const read = linesIn(
+        yield* feeds.ownLines([rhea], { ...place, data: bytes.toString("base64") }),
+      );
+      assert.isTrue(read.balancesDiffer);
+      assert.deepStrictEqual(
+        read.lines.map((line) => line.minor),
+        [5_000],
+      );
+      const table = yield* readStatementTable(
+        bytes,
+        "INR",
+        undefined,
+        undefined,
+        () => Effect.undefined,
+      );
+      for (const one of [table, yield* bankCsv(bytes, "INR")]) {
+        if (one === undefined || !("said" in one)) return assert.fail(JSON.stringify(one));
+        assert.include(one.said, "balances in this statement don't agree");
+        // The opening balance is no payment.
+        assert.notInclude(one.csv, "Opening Balance");
+      }
     }).pipe(Effect.provide(layer)),
   );
 

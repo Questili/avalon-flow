@@ -84,6 +84,7 @@ const StatementOut = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))).check(Schema.isMaxLength(20)),
   ),
   left: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  balancesDiffer: Schema.optionalKey(Schema.Literal(true)),
 });
 const Reason = Schema.String.check(Schema.isMaxLength(1_000));
 const Outcome = Schema.Union([

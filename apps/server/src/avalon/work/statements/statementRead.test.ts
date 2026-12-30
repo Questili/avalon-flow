@@ -1512,15 +1512,13 @@ describe("statement files", () => {
     assert.notInclude(result.reason, "opening");
   });
 
-  it("refuses contradictory balance signs and redundant amount columns", async () => {
+  it("refuses contradictory running balances and redundant amount columns", async () => {
     const signed =
       "Date,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Payment,-100.00,";
     const split = "Date,Description,Debit,Credit,Amount\n2026-04-01,Cafe,";
     for (const data of [
       signed + "+800.00 Dr",
       signed + "-800.00 Cr",
-      "Opening Balance: +950.00 Dr\n" + signed + "800.00",
-      "Closing Balance: -800.00 Cr\n" + signed + "800.00",
       split + "50.00,,+50.00",
       split + ",100.00,-100.00",
       split + "50.00,,50.00 CR",
@@ -1636,8 +1634,94 @@ describe("statement files", () => {
       [10000, -50000, -50000],
     );
     assert.strictEqual(statement.check.status, "adds_up");
-    for (const conflict of [data.replace("Dr", "Cr"), data.replaceAll("Cr", "Dr")]) {
-      assert.strictEqual((await readStatementFile(text(conflict)))._tag, "unreadable");
+    assert.strictEqual(
+      (await readStatementFile(text(data.replaceAll("Cr", "Dr"))))._tag,
+      "unreadable",
+    );
+    const doubted = await read(text(data.replace("Dr", "Cr")));
+    assert.isNull(doubted.statement.openingMinor);
+    assert.strictEqual(doubted.statement.rows[0]!.direction, "credit");
+    assert.isTrue(doubted.statement.balancesDiffer);
+  });
+
+  it.each([
+    [
+      "an opening's sign against its mark",
+      "Opening Balance: +950.00 Dr\nDate,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+      [null, null],
+    ],
+    [
+      "a closing's sign against its mark",
+      "Opening Balance: 950.00\nClosing Balance: -1000.00 Cr\nDate,Description,Debit,Credit\n2026-04-01,Cafe,50.00,\n2026-04-02,Refund,,100.00",
+      [95_000, null],
+    ],
+    [
+      "the summary against the table's opening line",
+      "Opening Balance: 100.00\nDate,Description,Amount,Balance\n2026-04-01,Opening Balance,950.00,950.00\n2026-04-01,Cafe,50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+      [null, null],
+    ],
+    [
+      "the summary against the table's closing line",
+      "Closing Balance: 100.00\nDate,Description,Debit,Credit,Balance\n2026-04-01,Cafe,50.00,,900.00\n2026-04-02,Refund,,100.00,1000.00\n2026-04-02,Closing Balance,,1000.00,1000.00",
+      [null, null],
+    ],
+    [
+      "an opening line against its own column",
+      "Date,Description,Debit,Credit,Balance\n2026-04-01,Opening Balance,950.00,,950.00\n2026-04-01,Cafe,50.00,,900.00\n2026-04-02,Refund,,100.00,1000.00",
+      [null, null],
+    ],
+  ])("keeps the payments and no doubtful balance: %s", async (_name, file, balances) => {
+    for (const own of [undefined, {}]) {
+      const outcome = await readStatementFile(text(file), undefined, own && { own });
+      // A person's own file may need its currency first; a company's is read in the home one.
+      const result =
+        outcome._tag === "asks"
+          ? await readStatementFile(text(file), undefined, { own: { currency: "INR" } })
+          : outcome;
+      if (result._tag !== "read") return assert.fail(JSON.stringify(result));
+      const { statement } = result;
+      assert.deepStrictEqual(
+        statement.rows.map((row) => [row.description, row.amountMinor, row.direction]),
+        [
+          ["Cafe", 5_000, "debit"],
+          ["Refund", 10_000, "credit"],
+        ],
+      );
+      assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], balances);
+      assert.isTrue(statement.balancesDiffer);
+      assert.strictEqual(statement.check.status, "unchecked");
+      assert.include(statement.check.line, "balances in this statement don't agree");
+    }
+  });
+
+  it("never guesses which way money went when the balances disagree", async () => {
+    // No other balance vouches for the columns, so their person says.
+    const crossed = text(
+      "Currency: INR\nDate,Description,Debit,Credit,Balance\n2026-04-01,Opening Balance,950.00,,950.00\n2026-04-01,Cafe,50.00,,\n2026-04-02,Refund,,100.00,",
+    );
+    assert.deepStrictEqual(await readStatementFile(crossed, undefined, { own: {} }), {
+      _tag: "asks",
+      ask: { about: "way", text: "Cafe, 50.00" },
+    });
+    for (const [way, first, second] of [
+      ["debit", "debit", "credit"],
+      ["credit", "credit", "debit"],
+    ] as const) {
+      const said = await readStatementFile(crossed, undefined, { own: { way } });
+      if (said._tag !== "read") return assert.fail(JSON.stringify(said));
+      assert.deepStrictEqual(
+        said.statement.rows.map((row) => row.direction),
+        [first, second],
+      );
+    }
+    // Neither opening leads to 900, and one answer can't settle amounts that went both ways.
+    const unsigned = text(
+      "Currency: INR\nOpening Balance: 100.00\nDate,Description,Amount,Balance\n2026-04-01,Opening Balance,2000.00,2000.00\n2026-04-01,Cafe,50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+    );
+    for (const options of [{}, { own: {} }]) {
+      const result = await readStatementFile(unsigned, undefined, options);
+      if (result._tag !== "unreadable") return assert.fail(result._tag);
+      assert.include(result.reason, "couldn't tell whether the amount on 2026-04-01");
     }
   });
 

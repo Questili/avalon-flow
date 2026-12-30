@@ -72,6 +72,8 @@ export type Statement = {
   readonly currencyChoice?: ReadonlyArray<string>;
   /** How many possible payments had no readable day or amount. */
   readonly left?: number;
+  /** Its own balances contradict each other: those are null here, and `check` is "unchecked". */
+  readonly balancesDiffer?: true;
 };
 /** Also with a year of two digits before the month and the day, which a person can say of their own. */
 export type DayOrder = DateOrder | "ymd";
@@ -88,6 +90,9 @@ const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const isExact = (value: bigint) => value <= SAFE && value >= -SAFE;
 const TOO_LARGE =
   "Its figures run past what Avalon Flow can add up exactly, so it couldn't check them. Send a shorter period.";
+const BALANCES_DIFFER =
+  "The balances in this statement don't agree. Check the amounts, and which came in or went out, before importing.";
+const NO_WAY = "The balances don't show which amounts are purchases. Check the payment directions.";
 export type TableResult =
   | { readonly _tag: "read"; readonly statement: Statement }
   | { readonly _tag: "asks"; readonly ask: StatementAsk }
@@ -1013,12 +1018,17 @@ const statedBalances = (
   // A carry or abbreviation can fill a missing balance, never displace a printed one.
   const opening = balances.opening ?? fallback.opening;
   const closing = balances.closing ?? fallback.closing;
-  return opening?.conflictingSign || closing?.conflictingSign
-    ? { openingMinor: null, closingMinor: null, conflictingBalances: true as const }
-    : {
-        openingMinor: opening === undefined ? null : balanceValue(opening, kind),
-        closingMinor: closing === undefined ? null : balanceValue(closing, kind),
-      };
+  const valueOf = (amount: ParsedAmount | undefined) =>
+    amount === undefined || amount.conflictingSign ? null : balanceValue(amount, kind);
+  return {
+    openingMinor: valueOf(opening),
+    closingMinor: valueOf(closing),
+    /** What a balance whose sign and mark disagree could be. */
+    doubted: {
+      openingMinor: opening?.conflictingSign ? [opening.minor, -opening.minor] : [],
+      closingMinor: closing?.conflictingSign ? [closing.minor, -closing.minor] : [],
+    },
+  };
 };
 const centerOf = (cell: Cell) => ((cell.x ?? 0) + (cell.right ?? cell.x ?? 0)) / 2;
 
@@ -1077,14 +1087,13 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       `“${thousands.unclear.trim().slice(0, 40)}” in it can be read two ways. Choose the bank's PDF or Excel file instead.`,
     );
   const reading = { currency, head, ...figuresIn(amounts, lines) };
-  const facts = readFacts(lines, reading, thousands.tidy);
-  if (facts.conflictingBalances)
-    return refused(
-      "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
-    );
+  const { doubted, ...facts } = readFacts(lines, reading, thousands.tidy);
   const rowsOf = (carries: boolean) =>
     draftsIn(table, given, order, facts.kind, thousands.tidy, carries);
+  /** Whether the balances bore out the rows last settled, whatever else is said of them. */
+  let isProved = false;
   const settle = (carries: boolean): TableResult => {
+    isProved = false;
     const found = rowsOf(carries);
     if ("reason" in found) return refused(found.reason);
     if (found.drafts.length === 0)
@@ -1092,6 +1101,11 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     const { drafts } = found;
     const reversed = drafts[0]!.date > drafts.at(-1)!.date;
     const balances = { ...facts };
+    const doubts = {
+      openingMinor: [...doubted.openingMinor],
+      closingMinor: [...doubted.closingMinor],
+    };
+    let isCrossed = false;
     for (const side of ["openingMinor", "closingMinor"] as const) {
       const opening = side === "openingMinor";
       const last = opening === reversed;
@@ -1105,13 +1119,14 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
         Math.abs(row.balanceMinor) !== row.amountMinor
       )
         continue;
-      if (
-        (balances[side] !== null && balances[side] !== row.balanceMinor) ||
-        (row.direction !== null &&
-          movement(facts.kind, row.direction, row.amountMinor) !== BigInt(row.balanceMinor))
-      )
-        return refused(`The balances disagree on ${row.date}. Check that line of the statement.`);
-      balances[side] = row.balanceMinor;
+      const crosses =
+        row.direction !== null &&
+        movement(facts.kind, row.direction, row.amountMinor) !== BigInt(row.balanceMinor);
+      isCrossed ||= crosses;
+      const stated = balances[side];
+      if (crosses || (stated !== null && stated !== row.balanceMinor))
+        doubts[side].push(row.balanceMinor, ...(stated === null ? [] : [stated]));
+      balances[side] = doubts[side].length > 0 ? null : row.balanceMinor;
       if (last) drafts.pop();
       else drafts.shift();
       if (!drafts.length) return refused("This statement has a balance but no payments.");
@@ -1122,20 +1137,62 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       table.some(
         ({ cells, isRow }) => isRow && /\d\s*(?:cr|dr)\.?$/i.test(joined(cells.get("balance"))),
       );
-    const settled = settleWay(drafts, asks, balances, marked, (rows, kind) =>
-      statementOf(rows, balances, kind, reading, isRunning, asks !== undefined),
-    );
+    const settleAs = (
+      rows: ReadonlyArray<Draft>,
+      said: StatementReading["asks"],
+      openingMinor = balances.openingMinor,
+    ) =>
+      settleWay(rows, said, { ...balances, openingMinor }, marked, (some, kind) =>
+        statementOf(some, { ...balances, openingMinor }, kind, reading, isRunning, !!asks),
+      );
+    // An unsigned amount goes by the balance before it. Without one, a single answer can't settle all.
+    const isUnproved =
+      doubts.openingMinor.length > 0 &&
+      drafts.some((draft) => draft.balanceMinor !== null) &&
+      drafts.some((draft) => draft.loose !== null) &&
+      !drafts.some((draft) => draft.signedAmount || draft.printed.includes("+"));
+    let settled =
+      doubts.openingMinor.map((one) => settleAs(drafts, asks, one)).find(addsUp) ??
+      settleAs(drafts, isUnproved ? undefined : asks);
+    // The balance's own line contradicts its column, and nothing else vouches for the columns.
+    if (
+      isCrossed &&
+      asks !== undefined &&
+      settled._tag === "read" &&
+      settled.statement.check.status === "unchecked" &&
+      drafts.every((draft) => draft.loose === null)
+    )
+      settled = settleAs(
+        drafts.map((draft) => ({ ...draft, loose: draft.direction === "credit" ? -1 : 1 })),
+        asks,
+      );
     const { left } = found;
-    if (settled._tag !== "read" || left === 0) return settled;
+    if (settled._tag !== "read") return settled;
     const { statement } = settled;
+    isProved = addsUp(settled);
+    const isDoubtful = doubts.openingMinor.length + doubts.closingMinor.length > 0;
+    if (left === 0 && !isDoubtful) return settled;
+    const notes = [
+      ...(isDoubtful ? [BALANCES_DIFFER] : statement.check.line === NO_WAY ? [NO_WAY] : []),
+      ...(left > 0
+        ? [`Possible payments left unread: ${left}. Check the dates and amounts before importing.`]
+        : []),
+    ];
     const check: BalanceCheck =
       statement.check.status === "off"
         ? statement.check
-        : {
-            status: "unchecked",
-            line: `Possible payments left unread: ${left}. Check the dates and amounts before importing.`,
-          };
-    return { _tag: "read", statement: { ...statement, left, check } };
+        : { status: "unchecked", line: notes.join(" ") };
+    return {
+      _tag: "read",
+      statement: {
+        ...statement,
+        openingMinor: balances.openingMinor,
+        closingMinor: balances.closingMinor,
+        ...(left > 0 ? { left } : {}),
+        ...(isDoubtful && check.status !== "off" ? { balancesDiffer: true as const } : {}),
+        check,
+      },
+    };
   };
   if (asks === undefined) {
     const result = settle(false);
@@ -1147,9 +1204,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
   const carried = settle(true);
   // On a page, a line without a day can be the detail of the one above: only the totals tell.
   const isPage = header.columns.some((column) => column.x !== undefined);
-  return isPage && !(carried._tag === "read" && carried.statement.check.status === "adds_up")
-    ? settle(false)
-    : carried;
+  return isPage && !isProved ? settle(false) : carried;
 };
 
 /** The order a table's days are in, or what has to be asked of whose statement it is. */
@@ -1370,6 +1425,8 @@ const draftsIn = (
 /** A line that is likely money back, or a card paid off. */
 const NOT_BOUGHT =
   /payment|received|thank|refund|reversal|cashback|credit|interest|zahlung|gutschrift|erstattung|paiement|rembours|virement|\bpago|abono|reembolso|devoluci|pagamento|estorno|betaling|入金|返金|返品/i;
+const addsUp = (one: TableResult) =>
+  one._tag === "read" && one.statement.check.status === "adds_up";
 const otherWay = (way: Direction): Direction => (way === "debit" ? "credit" : "debit");
 /**
  * Which way the amounts of one column went: by the marks others in it
@@ -1397,8 +1454,6 @@ const settleWay = (
   const basis = card && !marked && negative ? "account" : facts.kind;
   const unclearCard = card && !marked && negative === positive;
   const signed = loose.some((row) => row.signedAmount || row.printed.includes("+"));
-  const addsUp = (one: TableResult) =>
-    one._tag === "read" && one.statement.check.status === "adds_up";
   const opposite = basis === "card" ? "account" : "card";
   if (!loose.length) {
     const result = finish(drafts, basis);
@@ -1457,7 +1512,7 @@ const settleWay = (
     if (result._tag !== "read" || result.statement.check.status === "off") return result;
     const check = {
       status: "unchecked",
-      line: "The balances don't show which amounts are purchases. Check the payment directions.",
+      line: NO_WAY,
     } as const;
     return { _tag: "read", statement: { ...result.statement, check } };
   }
@@ -1476,7 +1531,7 @@ const settleWay = (
 /** The rows as they settle against their balances, or why they don't. */
 const statementOf = (
   drafts: ReadonlyArray<Draft>,
-  facts: Omit<ReturnType<typeof readFacts>, "conflictingBalances">,
+  facts: Omit<ReturnType<typeof readFacts>, "doubted">,
   kind: Statement["kind"],
   { currency, foreign }: { currency: string; foreign: RegExp },
   isRunning: boolean,
