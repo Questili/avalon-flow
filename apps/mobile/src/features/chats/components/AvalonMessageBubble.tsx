@@ -483,7 +483,8 @@ function AvalonMessageBubbleRow(props: {
     deleted || message.afterReading === undefined
       ? null
       : m(avalonChangedAfterReading(message.afterReading));
-  const lapsed = m(avalonLapsedQuestionLine(message)) ?? null;
+  const lapsedLine = avalonLapsedQuestionLine(message);
+  const lapsed = lapsedLine === null ? null : m(lapsedLine);
   const viaCodingAgent = avalonViaCodingAgentBadge(row);
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
