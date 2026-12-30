@@ -30,7 +30,7 @@ export type WorkWeek = {
   readonly open: number;
 };
 /** From nine to five until the company says otherwise. */
-const USUAL_HOURS = ["09:00", "17:00"] as const;
+export const USUAL_HOURS = ["09:00", "17:00"] as const;
 /** The minute of the day a moment says; a day with no time is its first. */
 export const minuteOf = (moment: string) =>
   moment.length > 10 ? Number(moment.slice(11, 13)) * 60 + Number(moment.slice(14, 16)) : 0;
