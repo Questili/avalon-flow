@@ -1,8 +1,6 @@
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { EnvironmentAuthorizationError, AuthAvalonChatScope } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -312,25 +310,6 @@ const NO_BRAND: AvalonCompanyBrand = {
   font: null,
   footer: null,
 };
-/**
- * A rate the owner set: `rate` units of the home currency for one unit of `currency`, as of a day.
- * Only for "about ₹x" beside a foreign amount; never in an exact figure, invoice or export.
- */
-export const AvalonCurrencyRate = Schema.Struct({
-  currency: AvalonCurrency,
-  rate: Schema.String.check(Schema.isPattern(/^(?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/)),
-  asOf: AvalonDay,
-});
-export type AvalonCurrencyRate = typeof AvalonCurrencyRate.Type;
-const AvalonCurrencyRates = Schema.Array(AvalonCurrencyRate).check(
-  Schema.isMaxLength(20),
-  Schema.makeFilter(
-    (rates: ReadonlyArray<AvalonCurrencyRate>) =>
-      new Set(rates.map((one) => one.currency)).size === rates.length &&
-      rates.every((one) => /[1-9]/.test(one.rate)),
-    { expected: "one rate above zero per currency" },
-  ),
-);
 /** A country as ISO 3166 alpha-2 writes it: `IN`, `GB`, `US`. */
 export const AvalonCountryCode = Schema.String.check(Schema.isPattern(/^[A-Z]{2}$/));
 /** The month a financial year starts in: 1 for January. */
@@ -397,24 +376,9 @@ const AvalonCompanyProfileFields = {
   // Profiles stored before the logo and brand existed read as having neither.
   logo: Schema.NullOr(AvalonCompanyLogo).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   brand: AvalonCompanyBrand.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_BRAND))),
-  /** What the company keeps its books in; estimates beside foreign amounts are in it. */
+  /** What the company keeps its books in. */
   homeCurrency: AvalonCurrency.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(AVALON_DEFAULT_HOME_CURRENCY)),
-  ),
-  rates: AvalonCurrencyRates.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  /**
-   * Whether a currency with no rate typed is estimated at the daily reference rates. On unless an
-   * owner turns it off; off, estimates use typed rates only. Absent reads as on, and on is sent
-   * and stored as absent, so a profile that never turned it off reads byte for byte as before.
-   */
-  autoRates: Schema.optionalKey(Schema.Boolean).pipe(
-    Schema.decodeTo(
-      Schema.Boolean,
-      SchemaTransformation.transformOptional<boolean, boolean>({
-        decode: (raw) => Option.some(Option.getOrElse(raw, () => true)),
-        encode: (on) => Option.filter(on, (value) => !value),
-      }),
-    ),
   ),
   /**
    * Where the company is. Stored before countries existed it is absent: a rupee company reads as
@@ -440,34 +404,9 @@ const AvalonCompanyProfileFields = {
 };
 export const AvalonCompanyProfileData = Schema.Struct(AvalonCompanyProfileFields);
 export type AvalonCompanyProfileData = typeof AvalonCompanyProfileData.Type;
-/**
- * A published rate as an estimate uses it: `rate` units of the home currency for one unit of
- * `currency`, worked out from the euro rates the source published for `day`.
- */
-export const AvalonReferenceRate = Schema.Struct({
-  currency: AvalonCurrency,
-  rate: AvalonCurrencyRate.fields.rate,
-  day: AvalonDay,
-  source: Schema.Literal("ECB"),
-});
-export type AvalonReferenceRate = typeof AvalonReferenceRate.Type;
-/** How the host's daily fetch of reference rates went: the newest day it holds, and any failing. */
-export const AvalonRateFetch = Schema.Struct({
-  lastDay: Schema.NullOr(AvalonDay),
-  lastSuccessAt: Schema.NullOr(IsoDateTime),
-  failingSince: Schema.NullOr(IsoDateTime),
-});
-export type AvalonRateFetch = typeof AvalonRateFetch.Type;
 /** The company's legal and bank details: sensitive, the owner's, read by agents only in his turns. */
 export const AvalonCompanyProfile = Schema.Struct({
   ...AvalonCompanyProfileFields,
-  /**
-   * The newest reference rates into the home currency, one per other currency the source
-   * publishes. Absent while `autoRates` is off or none is held for the home currency.
-   */
-  referenceRates: Schema.optional(Schema.Array(AvalonReferenceRate)),
-  /** Absent while `autoRates` is off or before the host first tried to fetch rates. */
-  rateFetch: Schema.optional(AvalonRateFetch),
   rev: NonNegativeInt,
   updatedAt: Schema.NullOr(IsoDateTime),
 });
@@ -529,9 +468,6 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
     }),
   ),
   homeCurrency: Schema.optional(AvalonCurrency),
-  /** Replaces every rate; send the list without one to remove it. */
-  rates: Schema.optional(AvalonCurrencyRates),
-  autoRates: Schema.optional(Schema.Boolean),
   /** A new country also brings its currency, year and tax for any of those not sent with it. */
   country: Schema.optional(Schema.NullOr(AvalonCountryCode)),
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),

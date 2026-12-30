@@ -353,6 +353,23 @@ it.effect.each(["avalon_skip", "avalon_send"] as const)(
           },
         ]);
         assert.deepInclude(progress.structuredContent, { shown: true });
+        // Words that came in since hold back the question they may answer, once a turn.
+        const later = yield* chats.send(owner!, {
+          chatId: chat.chatId,
+          body: "I mean the 11:00 slot.",
+          clientMessageId: "loading-slot-time",
+        });
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at)
+          VALUES ('later', ${orgId}, ${chief}, 'chat.message', 'P1',
+            ${JSON.stringify({ chatId: chat.chatId, messageId: later.messageId })}, 1, 1)`;
+        const asked = yield* call("avalon_ask", {
+          question: "Which slot do you mean?",
+          answers: [{ label: "10:00" }, { label: "11:00" }],
+        });
+        assert.isFalse(asked.ok);
+        assert.include(asked.value.message, "Nothing was asked: new words came in here");
+        assert.include(asked.value.message, '"I mean the 11:00 slot."');
+        assert.deepStrictEqual(yield* sql`SELECT 1 FROM avalon_asks`, []);
       }
       const ended = yield* callEnding(true);
       assert.isFalse(ended.isError);

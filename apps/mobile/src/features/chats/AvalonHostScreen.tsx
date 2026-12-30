@@ -251,6 +251,7 @@ function Host(props: {
         target={target}
         notices={props.notices}
         space={space}
+        rates={view.rates}
         offered={offered}
         can={can}
         taps={

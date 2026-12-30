@@ -1,4 +1,8 @@
-import type { AvalonComputerNotice, AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
+import type {
+  AvalonComputerNotice,
+  AvalonHostRatesProblem,
+  AvalonHostStatusRow,
+} from "@t3tools/contracts/avalonHostCare";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -43,7 +47,8 @@ const AREA_TITLES = {
   provider_plan: msg("AI account plans"),
   agents: msg("Agents"),
   connections: msg("Connections"),
-} satisfies Record<Area, unknown>;
+  exchange_rates: msg("Exchange rates"),
+} satisfies Record<AvalonHostStatusRowView["area"], unknown>;
 
 export const AVALON_HOST_STATE_LABELS = {
   ok: msg({ context: "a status: nothing wrong" })`Fine`,
@@ -71,7 +76,7 @@ export interface AvalonHostStatusAbilities {
 }
 
 export interface AvalonHostStatusRowView {
-  readonly area: Area;
+  readonly area: Area | "exchange_rates";
   readonly title: string;
   readonly state: State;
   readonly stateLabel: string;
@@ -93,7 +98,9 @@ export interface AvalonHostStatusView {
   readonly fine: string | null;
 }
 
-function controlFor(row: AvalonHostStatusRow, can: AvalonHostStatusAbilities | null) {
+type ShownRow = Omit<AvalonHostStatusRow, "area"> & Pick<AvalonHostStatusRowView, "area">;
+
+function controlFor(row: ShownRow, can: AvalonHostStatusAbilities | null) {
   switch (row.area) {
     case "disk_space":
       return can?.canFreeSpace ? "free_space" : null;
@@ -113,7 +120,7 @@ function controlFor(row: AvalonHostStatusRow, can: AvalonHostStatusAbilities | n
 /**
  * The Status part from `avalon.host.statusList`. `can` is null until the page's own host read lands,
  * so no tap is offered that the page couldn't run. `spaceShown` is the page's own Space section
- * already saying the disk is low or full.
+ * already saying the disk is low or full. `rates` comes with the page's own read.
  */
 export function avalonHostStatusView(
   rows: ReadonlyArray<AvalonHostStatusRow>,
@@ -121,9 +128,12 @@ export function avalonHostStatusView(
   can: AvalonHostStatusAbilities | null,
   resolve: M = mSource,
   spaceShown = false,
+  rates: AvalonHostRatesProblem | null = null,
 ): AvalonHostStatusView {
   const at = avalonHostWhen(now);
-  const wrong = rows
+  const ratesRow: ReadonlyArray<ShownRow> =
+    rates === null ? [] : [{ ...rates, area: "exchange_rates", state: "needs_attention" }];
+  const wrong = [...rows, ...ratesRow]
     .filter((row) => row.state !== "ok")
     .sort((a, b) => Number(b.state === "failing") - Number(a.state === "failing"));
   const checked = rows.reduce((last, row) => (row.checkedAt > last ? row.checkedAt : last), "");

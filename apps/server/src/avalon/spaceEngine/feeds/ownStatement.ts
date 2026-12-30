@@ -19,6 +19,7 @@ import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { currencyDigits } from "../../work/money.ts";
+import { readyFor } from "../../work/referenceRates.ts";
 import type { FileOutcome } from "../../work/statements/statementFiles.ts";
 import { likelyCurrencies } from "../../work/statements/statementRegion.ts";
 import { readOwnStatement } from "../../work/statements/statementReader.ts";
@@ -218,7 +219,15 @@ export const makeOwnStatement = (deps: {
     const calls = callsFor(texts);
     const mayAsk =
       calls === 0 || ((yield* deps.hasRoom(orgId)) && (yield* takeCalls(asker, target, calls)));
-    const read = mayAsk ? yield* deps.readLines(texts) : { rough: true, lines: roughLines(texts) };
+    const [oldest] = rows.map((row) => row.date).toSorted();
+    const [read] = yield* Effect.all(
+      [
+        mayAsk ? deps.readLines(texts) : Effect.succeed({ rough: true, lines: roughLines(texts) }),
+        // An amount in another currency is told by its day's rate, which the add after this has then.
+        oldest === undefined ? Effect.void : readyFor(oldest),
+      ],
+      { concurrency: "unbounded" },
+    );
     const who = read.lines.map((one, at) => ({ ...one, who: ordinaryName(one.who, texts[at]!) }));
     const theirs = rows.map((row, at) => {
       const sign = row.direction === "debit" ? 1 : -1;

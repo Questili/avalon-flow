@@ -31,6 +31,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -63,6 +64,7 @@ import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
+import { OlderRates, readyFor } from "../../work/referenceRates.ts";
 import { awakeSources } from "../asleep.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -321,7 +323,12 @@ const make = Effect.gen(function* () {
   const connections = yield* Effect.serviceOption(AvalonConnections);
   const chat = yield* Effect.serviceOption(AvalonChatService);
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
-  const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+  // Both from here: whoever calls has neither, and without the second no older rate is fetched.
+  const olderRates = yield* OlderRates;
+  const withSql = Function.flow(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.provideService(OlderRates, olderRates),
+  );
   const readMeaning = yield* makeMailReader;
   const readLines = yield* makeLineReader;
   const mailboxes = Option.getOrElse(connections, () => NO_MAILBOXES);
@@ -2017,6 +2024,9 @@ const make = Effect.gen(function* () {
     }
     if (weighed.commands.length === 0)
       return yield* finish({ state: "held", why: SAME_RECORD, same: weighed.same });
+    const own = isOwn && anyway === null && said === undefined;
+    const told = own ? chargeIn(company, weighed.commands) : undefined;
+    if (told !== undefined) yield* readyFor(told.day);
     // The record and the note that it was made are one: a stop in between makes neither.
     yield* sql.withTransaction(
       Effect.gen(function* () {

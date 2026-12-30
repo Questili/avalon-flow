@@ -49,6 +49,7 @@ import { nothingElseToTell } from "../pulse/quietMorning.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Predicate from "effect/Predicate";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
@@ -74,6 +75,8 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
+import { typedSql } from "../chat/keySent.ts";
+import { cappedText } from "../lead/quote.ts";
 import { privateDirectChat, teammateScheduleSql } from "../scheduled/personal.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
@@ -99,6 +102,7 @@ import { isClaudeThinkingItem } from "./claudeThinkingItem.ts";
 import { forReply, laneFor, type Lane } from "./replyLane.ts";
 import {
   followUpFor,
+  heldForWords,
   PERSON_TAGS,
   replyNudgePrompt,
   SEND_REFUSALS,
@@ -329,11 +333,13 @@ export class AvalonReplySendError extends Schema.TaggedError<AvalonReplySendErro
       "page owed",
       "page repeated",
       "github only",
+      "person wrote",
     ]),
+    held: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message() {
-    return SEND_REFUSALS[this.reason];
+    return this.reason === "person wrote" ? (this.held ?? "") : SEND_REFUSALS[this.reason];
   }
 }
 
@@ -525,6 +531,9 @@ type Wake = {
   pageAsked?: PageAsked;
   // `avalon_visual` refused or failed in this turn, so its text stands in for the page.
   pageFailed?: true;
+  // What was held back, once a turn, for a person's words it hadn't read (`unreadWords`). A restart
+  // loses this, so a turn it interrupts may be held once more.
+  heldBack?: "send" | "ask";
   // The sentences of the pages this turn made. A restart loses them, and only the check on them.
   pageSentences?: ReadonlySet<string>;
   readonly segments: Map<TurnItemId, Segment>;
@@ -648,6 +657,10 @@ export class AvalonReplyBridge extends Context.Service<
     >;
     readonly update: (input: UpdateInput) => Effect.Effect<UpdateResult, AvalonReplyUpdateError>;
     readonly skip: (input: SkipInput) => Effect.Effect<string, AvalonReplySkipError>;
+    /** The refusal for a question to this turn's own chat, once, when a person's words there are unread. */
+    readonly holdAsk: (
+      input: Pick<SendInput, "orgId" | "wakeupId">,
+    ) => Effect.Effect<string | undefined>;
     /** `avalon_visual` refused or failed in the turn on `threadId`: its text may stand in. */
     readonly pageFailed: (threadId: ThreadId) => Effect.Effect<void>;
     /** `avalon_visual` made a page in the turn on `threadId`, saying these (`readAvalonVisualPage`). */
@@ -698,6 +711,13 @@ const isAnswer = (item: OrchestrationV2TurnItem) =>
   item.type === "assistant_message" && item.phase !== "commentary" && !isClaudeThinkingItem(item);
 const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonMessageId)));
 const withoutNul = (text: string) => text.replaceAll("\u0000", "");
+/** Whether an `avalon_chat_read` call shows `chatId`'s newest messages, not one message or an older page. */
+const readsNewest = (input: unknown, chatId: AvalonChatId) =>
+  Predicate.hasProperty(input, "chatId") &&
+  input.chatId === chatId &&
+  !["messageId", "beforeSeq", "afterSeq"].some((key) => Predicate.hasProperty(input, key));
+/** The most of people's unread words a held message hands over (`unreadWords`), shared among them. */
+const UNREAD_CHARS = 4_000;
 const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProjection, "messages">) =>
   withoutNul(
     item.textOmitted === true
@@ -1805,6 +1825,89 @@ const make = Effect.gen(function* () {
     };
   });
 
+  // When the turn last read its chat's newest messages itself, by its own tool call.
+  const lastLook = Effect.fn("AvalonReplyBridge.lastLook")(function* (wake: Wake) {
+    const [row] = yield* sql<{ runId: RunId | null }>`SELECT run_id AS "runId" FROM avalon_wakeups
+      WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}`;
+    if (row?.runId == null) return -Infinity;
+    const { turnItems } = yield* turnRecords(threads, wake.threadId, row.runId, {
+      turnItemTypes: ["dynamic_tool"],
+      turnItemStatuses: ["completed"],
+    });
+    return Math.max(
+      ...turnItems.map((item) =>
+        item.type === "dynamic_tool" &&
+        /(?:^|__|\.)avalon_chat_read$/.test(item.toolName ?? "") &&
+        readsNewest(item.input, wake.lane.chatId) &&
+        item.startedAt !== null
+          ? DateTime.toEpochMillis(item.startedAt)
+          : -Infinity,
+      ),
+    );
+  });
+
+  // What people wrote in the turn's chat that it hasn't read: still queued, or joining the turn with
+  // no sign yet that the model has it. `gate.read` decides what the turn may be shown.
+  const unreadWords = Effect.fn("AvalonReplyBridge.unreadWords")(
+    function* (wake: Wake) {
+      const rows = yield* sql<{ messageId: AvalonMessageId; name: string; at: number }>`SELECT
+          m.message_id AS "messageId", p.display_name AS name, e.received_at AS at
+        FROM avalon_events e
+        JOIN avalon_messages m ON m.org_id = e.org_id
+          AND m.message_id = json_extract(e.json, '$.messageId')
+        JOIN avalon_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+        WHERE e.org_id = ${wake.orgId} AND e.agent_id = ${wake.agentId} AND e.tag = 'chat.message'
+          AND m.chat_id = ${wake.lane.chatId} AND m.status = 'posted'
+          AND ${sql.literal(typedSql("m"))}
+          AND ((e.state = 'queued' AND e.received_at >= ${wake.startedAt})
+            OR (e.state = 'claimed' AND e.wakeup_id = ${wake.wakeupId}
+              AND NOT ${forReply(sql, wake.wakeupId)}
+              AND NOT ${forReply(sql, wake.wakeupId, wake.steers.values())}))
+        GROUP BY m.message_id ORDER BY m.seq`;
+      const looked = rows.length === 0 ? -Infinity : yield* lastLook(wake);
+      const unread = rows.filter((row) => row.at > looked);
+      const reader = unread.length === 0 ? undefined : yield* agent(wake);
+      if (reader === undefined) return [];
+      const each = Math.floor(UNREAD_CHARS / unread.length);
+      const found = yield* Effect.forEach(unread, ({ messageId, name }) =>
+        gate.read(reader, { chatId: wake.lane.chatId, messageId }).pipe(
+          Effect.map((messages) =>
+            messages.map(({ body }) => ({
+              name: cappedText(name),
+              body: body.trim() === "" ? "(a file, no words)" : cappedText(body, each),
+            })),
+          ),
+        ),
+      );
+      return found.flat();
+    },
+    // A failed look never keeps the agent from speaking.
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Avalon couldn't look for unread words", { cause }).pipe(Effect.as([])),
+    ),
+  );
+
+  const holdAsk = Effect.fn("AvalonReplyBridge.holdAsk")(
+    function* (input: Pick<SendInput, "orgId" | "wakeupId">) {
+      const wake = byWakeup.get(input.wakeupId);
+      if (wake === undefined || wake.orgId !== input.orgId) return undefined;
+      return yield* wake.lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (wake.done || wake.heldBack !== undefined || (yield* wasStopped(wake)))
+            return undefined;
+          yield* replyBoundary(wake, true);
+          const said = yield* unreadWords(wake);
+          if (said.length === 0) return undefined;
+          wake.heldBack = "ask";
+          return heldForWords("avalon_ask", said);
+        }),
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Avalon couldn't check a question", { cause }).pipe(Effect.as(undefined)),
+    ),
+  );
+
   const update = Effect.fn("AvalonReplyBridge.update")(function* (input: UpdateInput) {
     const wake = byWakeup.get(input.wakeupId);
     const notRunning = new AvalonReplyUpdateError({ reason: "not running" });
@@ -1997,6 +2100,16 @@ const make = Effect.gen(function* () {
                   postedAttachments: [] as ReadonlyArray<AvalonAttachment>,
                 };
               }
+              // Returned, not failed: what `gate.read` marks the turn with must commit.
+              if (
+                kept === undefined &&
+                wake.heldBack === undefined &&
+                level !== "check_in" &&
+                routedChatId === undefined
+              ) {
+                const said = yield* unreadWords(wake);
+                if (said.length > 0) return { held: heldForWords("avalon_send", said) };
+              }
               // A schedule's text with no page, or one that says its page again, goes back to the
               // agent once (`SEND_REFUSALS`); one with files is already made, and a quiet morning's
               // line needs none.
@@ -2082,7 +2195,12 @@ const make = Effect.gen(function* () {
               }),
             }),
           );
-        if (prepared !== undefined) yield* prepared.drop(committed.postedAttachments);
+        if (prepared !== undefined)
+          yield* prepared.drop("held" in committed ? [] : committed.postedAttachments);
+        if ("held" in committed) {
+          wake.heldBack = "send";
+          return yield* new AvalonReplySendError({ reason: "person wrote", held: committed.held });
+        }
         const { result, through, last, files } = committed;
         wake.sentThrough = through;
         wake.sendReceipt = { text: input.text, level: requestedLevel, result, files };
@@ -3164,6 +3282,7 @@ const make = Effect.gen(function* () {
         withheld: wake.withheld !== null,
         sent: wake.sentThrough !== undefined,
         skipped: skipped !== undefined,
+        heldBack: wake.heldBack === "send" && !(yield* showed(wake)),
       });
       if (first.nudged) {
         if (deferDelivery && !stopped) yield* wake.lock.withPermits(1)(settleDelivery);
@@ -3846,6 +3965,7 @@ const make = Effect.gen(function* () {
     }),
     recordRelayAttempt,
     send,
+    holdAsk,
     pageFailed: Effect.fn("AvalonReplyBridge.pageFailed")((threadId: ThreadId) =>
       Effect.sync(() => {
         const wake = wakes.get(threadId);
