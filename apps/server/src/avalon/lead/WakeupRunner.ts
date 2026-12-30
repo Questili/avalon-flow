@@ -60,7 +60,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { absorbFinishedTasks } from "./outsideWork.ts";
-import { noticeState } from "./TaskWake.ts";
+import { noticeState, questionWaits } from "./TaskWake.ts";
 import * as AvalonIdentity from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshHub, AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
@@ -858,6 +858,7 @@ const make = Effect.gen(function* () {
           json_extract(json, '$.taskIds') AS "taskIds"
         FROM avalon_events WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId}
           AND wakeup_id = ${row.wakeupId} AND tag = 'task.finished'
+          AND json_extract(json, '$.question') IS NULL
         ORDER BY event_id`;
       const found = yield* finishedFor(
         row.orgId,
@@ -2853,11 +2854,17 @@ const make = Effect.gen(function* () {
                   ? routines.value.isEnabled(orgId, event.routine)
                   : Effect.succeed(true),
               );
-            // A finished-task notice T3 steered into a turn already going was answered there.
+            // A finished-task notice T3 steered into a turn already going was answered there. A
+            // task's question T3 withdrew, or someone answered, before its run began needs no turn.
             events = yield* Effect.filter(events, (event) =>
               event._tag === "task.finished"
                 ? noticeRecords(threads, event.threadId, event.messageId).pipe(
-                    Effect.map((records) => noticeState(records, event.messageId)._tag !== "seen"),
+                    Effect.map((records) => noticeState(records, event.messageId)._tag),
+                    Effect.flatMap((state) =>
+                      state === "missed" && event.question !== undefined
+                        ? questionWaits(event.question).pipe(provideSql)
+                        : Effect.succeed(state !== "seen"),
+                    ),
                   )
                 : Effect.succeed(true),
             );
@@ -3031,7 +3038,9 @@ const make = Effect.gen(function* () {
             for (const [eventId, people] of yield* finishedFor(
               orgId,
               agentId,
-              events.flatMap((event) => (event._tag === "task.finished" ? [event] : [])),
+              events.flatMap((event) =>
+                event._tag === "task.finished" && event.question === undefined ? [event] : [],
+              ),
             ))
               workFor.set(
                 eventId,

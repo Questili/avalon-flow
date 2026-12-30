@@ -5,7 +5,12 @@ import {
   type AvalonWakeupId,
 } from "@t3tools/contracts/avalonChat";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
-import { type MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type MessageId,
+  type NodeId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
@@ -112,14 +117,47 @@ export const taskChat = Effect.fn("AvalonTaskWake.taskChat")(function* (threadId
   return row === undefined ? undefined : { ...row, chatId: AvalonChatId.make(row.chatId) };
 });
 
+type TaskNotice = {
+  readonly taskIds: ReadonlyArray<NodeId>;
+  /** The run that handed the tasks out, when T3 names it. */
+  readonly parentRunId?: string;
+  readonly question?: RuntimeRequestId;
+};
+
+/**
+ * What T3 tells a thread of the tasks it delegated: that they ended, or that one asks something
+ * (`DelegatedTaskQuestionReactor`, whose message id ends in the request's).
+ */
+const taskNotice = (message: OrchestrationV2ConversationMessage): TaskNotice | undefined => {
+  if (message.delegatedCompletion !== undefined) return message.delegatedCompletion;
+  const source = message.notification?.source;
+  const asks = `message:delegated-task-question:${message.threadId}:`;
+  return source?.kind === "delegated_task" &&
+    message.createdBy === "agent" &&
+    message.creationSource === "server" &&
+    message.id.startsWith(asks)
+    ? { taskIds: source.taskIds, question: RuntimeRequestId.make(message.id.slice(asks.length)) }
+    : undefined;
+};
+
+/** Whether a task's question still waits for its answer. */
+export const questionWaits = Effect.fn("AvalonTaskWake.questionWaits")(function* (
+  question: RuntimeRequestId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM orchestration_v2_projection_runtime_requests
+    WHERE runtime_request_id = ${question} AND status = 'pending'`;
+  return rows.length > 0;
+});
+
 /** How often a pass looks again for notices whose quick tries all failed. */
 const SCAN_EVERY = "5 minutes";
 
 /**
- * T3 tells a thread when tasks it delegated end (`ProviderContinuationService`). On a lead's own
- * thread that notice becomes a `task.finished` event, so an Avalon wake-up owns the run that answers
- * it and its one reply lands in the chat the work was asked from. Keyed on T3's message, so a
- * replay or a rescan enqueues the same event.
+ * T3 tells a thread when tasks it delegated end (`ProviderContinuationService`) or one asks. On a
+ * lead's own thread that notice becomes a `task.finished` event, so an Avalon wake-up owns the run
+ * that answers it and its one reply lands in the chat the work was asked from. Keyed on T3's
+ * message, so a replay or a rescan enqueues the same event.
  */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -129,15 +167,23 @@ export const make = Effect.gen(function* () {
   const enqueue = Effect.fn("AvalonTaskWake.enqueue")(function* (
     message: OrchestrationV2ConversationMessage,
   ) {
-    const completion = message.delegatedCompletion;
-    if (completion === undefined || message.threadId.startsWith(SHARED_THREAD_PREFIX)) return;
+    const notice = taskNotice(message);
+    if (notice === undefined || message.threadId.startsWith(SHARED_THREAD_PREFIX)) return;
     const lead = yield* taskChat(message.threadId);
     if (lead === undefined) return;
+    const [task] =
+      notice.parentRunId !== undefined
+        ? [notice]
+        : yield* sql<{ parentRunId: string | null }>`SELECT run_id AS "parentRunId"
+            FROM orchestration_v2_projection_subagents
+            WHERE thread_id = ${message.threadId} AND subagent_id IN ${sql.in(notice.taskIds)}
+            ORDER BY subagent_id LIMIT 1`;
+    const parentRunId = task?.parentRunId ?? null;
     // The turn that started helpers took their findings in its own call.
-    if (yield* isHelperRun(message.threadId, completion.parentRunId)) return;
+    if (yield* isHelperRun(message.threadId, parentRunId)) return;
     const eventId = hashedEventId("task", message.id);
     // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
-    const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds);
+    const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, notice.taskIds);
     yield* stampEvent(lead.orgId, eventId, stamp);
     // The wake-up that owns the run T3 put the notice in (`wakeupOfRun`: steered into a turn's
     // run, running or since finished) has the task's text, so it carries the task's mark. A notice
@@ -159,7 +205,7 @@ export const make = Effect.gen(function* () {
     // The turn whose run handed the work out: its result answers whoever asked there.
     const asked = yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"
       FROM avalon_wakeups WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}
-        AND run_id = ${completion.parentRunId}
+        AND run_id = ${parentRunId}
       ORDER BY started_at, wakeup_id`;
     yield* queue
       .enqueue({
@@ -172,7 +218,8 @@ export const make = Effect.gen(function* () {
         provenance: { _tag: "system" },
         threadId: message.threadId,
         messageId: message.id,
-        taskIds: completion.taskIds,
+        taskIds: notice.taskIds,
+        ...(notice.question === undefined ? {} : { question: notice.question }),
         chatId: lead.chatId,
         ...(asked.length === 0 ? {} : { askedIn: asked.map((row) => row.wakeupId) }),
       })
@@ -235,10 +282,7 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(read)) continue;
       const records = read.value;
       for (const message of records.messages)
-        if (
-          message.delegatedCompletion !== undefined &&
-          noticeState(records, message.id)._tag === "live"
-        )
+        if (taskNotice(message) !== undefined && noticeState(records, message.id)._tag === "live")
           waiting.push(message);
     }
     for (const message of unqueued.values())
@@ -272,7 +316,7 @@ export const layer = Layer.effectDiscard(
     const threads = yield* ThreadManagement.ThreadManagementService;
     const watch = threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
-        event.type === "message.updated" && event.payload.delegatedCompletion !== undefined
+        event.type === "message.updated" && taskNotice(event.payload) !== undefined
           ? wake.deliver(event.payload)
           : Effect.void,
       ),

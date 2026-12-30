@@ -17,6 +17,7 @@ import {
   ProviderTurnId,
   ProjectId,
   type RunId,
+  RuntimeRequestId,
   TurnItemId,
   ProviderThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -49,6 +50,7 @@ import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonStop from "./AvalonStop.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markOutside, outsideRead } from "./OutsideContent.ts";
+import { outsideWorkRefusal } from "./outsideWork.ts";
 import * as TaskWake from "./TaskWake.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
@@ -64,7 +66,9 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as DateTime from "effect/DateTime";
 import { AVALON_MAX_CONSECUTIVE_REFUSALS } from "./refusalLoop.ts";
+import * as DelegatedTaskQuestionReactor from "../../orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import {
@@ -2034,6 +2038,187 @@ describe("WakeupRunner (recovery)", () => {
                   return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: "/private/tmp" };
                 }),
             }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect.each(["the owner answers it there", "someone answered it first"] as const)(
+    "a delegated task's question reaches the chat it was asked from, once: %s",
+    (how) =>
+      Effect.gen(function* () {
+        const ownerAnswers = how === "the owner answers it there";
+        const childWorks = yield* Deferred.make<void>();
+        const asks = yield* Deferred.make<void>();
+        const question = "Keep the old invoices, or archive them?";
+        const requestId = RuntimeRequestId.make("request:invoices");
+        let onTurn: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const bridge = yield* ReplyBridge.AvalonReplyBridge;
+          const sql = yield* SqlClient.SqlClient;
+          let child: ThreadId | undefined;
+          let turns = 0;
+          // As `t3_pending_request` answers it.
+          const answer = Effect.suspend(() =>
+            threads.dispatch({
+              type: "runtime-request.respond",
+              commandId: CommandId.make("answer-invoices"),
+              threadId: child!,
+              requestId,
+              answers: { keep: "Archive" },
+              createdBy: "agent",
+              creationSource: "mcp",
+            }),
+          );
+          onTurn = (threadId) =>
+            Effect.gen(function* () {
+              if (!threadId.startsWith(STORED_ID.prefix)) return;
+              turns += 1;
+              if (turns === 1) {
+                const parent = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+                yield* threads.dispatch({
+                  type: "delegated_task.request",
+                  commandId: CommandId.make("delegate-invoices"),
+                  parentThreadId: threadId,
+                  parentRunId: parent.id,
+                  parentNodeId: parent.rootNodeId!,
+                  task: "Tidy the invoices",
+                  completionWake: "always",
+                  modelSelection: selection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  createdBy: "agent",
+                  creationSource: "mcp",
+                });
+                child = (yield* threads.getThreadProjection(threadId)).subagents[0]!.childThreadId!;
+              }
+              // The question's own turn wrote plain text, so Avalon asks for it with avalon_send.
+              if (turns === 3) {
+                const [turn] = yield* sql<{ wakeupId: AvalonWakeupId }>`
+                  SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups WHERE status = 'running'`;
+                yield* bridge.send({
+                  orgId,
+                  wakeupId: turn!.wakeupId,
+                  text: question,
+                  level: "now",
+                });
+              }
+              if (turns === 4) {
+                assert.isUndefined(
+                  yield* outsideWorkRefusal(threadId, "t3_pending_request", { threadId: child }),
+                );
+                yield* answer;
+              }
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+          const seen = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
+            threads.streamDomainEvents.pipe(
+              Stream.filter(matches),
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.forkScoped({ startImmediately: true }),
+            );
+          yield* privateRequest("ask");
+          yield* Layer.build(TaskWake.layer);
+          yield* (yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor).start();
+          const childStarted = yield* seen(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.threadId === child &&
+              event.payload.status === "running",
+          );
+          yield* Fiber.join(yield* run());
+          yield* Fiber.join(childStarted);
+          const task = yield* threads.getThreadProjection(child!);
+          const now = yield* DateTime.now;
+          const reached = yield* seen(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId !== child &&
+              event.payload.ordinal === 2 &&
+              event.payload.status === (ownerAnswers ? "running" : "completed"),
+          );
+          yield* (yield* EventSink.EventSinkV2).write({
+            events: [
+              {
+                id: EventId.make("event:invoices"),
+                type: "runtime-request.updated",
+                threadId: child!,
+                runId: task.runs[0]!.id,
+                occurredAt: now,
+                payload: {
+                  id: requestId,
+                  nodeId: task.runs[0]!.rootNodeId!,
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "user_input",
+                  status: "pending",
+                  responseCapability: {
+                    type: "live",
+                    providerSessionId: task.providerSessions[0]!.id,
+                  },
+                  createdAt: now,
+                  resolvedAt: null,
+                },
+              },
+            ],
+          });
+          yield* Fiber.join(reached);
+          if (!ownerAnswers) yield* answer;
+          const claiming = yield* run();
+          yield* Deferred.succeed(asks, undefined);
+          yield* Fiber.join(claiming);
+          if (ownerAnswers) {
+            // The rest of posting a message: it is counted in the chat and opens its answering time.
+            yield* sql`UPDATE avalon_chats SET last_seq = last_seq + 1 WHERE chat_id = 'direct'`;
+            yield* ownerSays("answer", "direct");
+            const repo = yield* AvalonChatRepository.AvalonChatRepository;
+            const chat = yield* repo.getChat({ orgId, chatId: AvalonChatId.make("direct") });
+            const said = yield* repo.getMessage({
+              orgId,
+              messageId: AvalonMessageId.make("answer"),
+            });
+            yield* (yield* Floor.AvalonFloor).open(
+              Option.getOrThrow(said),
+              Option.getOrThrow(chat),
+            );
+            yield* wake("answer");
+          }
+          assert.deepStrictEqual(
+            yield* sql`SELECT chat_id, body FROM avalon_messages
+              WHERE author_kind <> 'human' AND status = 'posted' ORDER BY seq`,
+            ["On it.", ...(ownerAnswers ? [question, "Archiving them."] : [])].map((body) => ({
+              chat_id: "direct",
+              body,
+            })),
+          );
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM avalon_events WHERE tag = 'task.finished'`,
+            [{ state: "done" }],
+          );
+          const request = yield* projections.getRuntimeRequest(child!, requestId);
+          assert.strictEqual(request?.status, "resolved");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            harnessWith(
+              {
+                onTurn: ({ threadId }) => Effect.suspend(() => onTurn(threadId)),
+                holdRunning: (ordinal, threadId) =>
+                  !threadId.startsWith(STORED_ID.prefix)
+                    ? childWorks
+                    : ordinal === 2 && ownerAnswers
+                      ? asks
+                      : undefined,
+                replyText: (ordinal) =>
+                  ["On it.", question, undefined, "Archiving them."][ordinal - 1],
+              },
+              Layer.merge(
+                ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
+                DelegatedTaskQuestionReactor.layer,
+              ),
+            ),
           ),
         );
       }).pipe(provideDeterministicTestRuntime),
