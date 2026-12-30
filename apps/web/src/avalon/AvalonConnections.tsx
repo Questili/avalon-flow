@@ -847,6 +847,7 @@ export function AddDialog(props: {
     name: useId(),
     url: useId(),
     key: useId(),
+    header: useId(),
     org: useId(),
     secretUrl: useId(),
   };
@@ -1000,6 +1001,21 @@ export function AddDialog(props: {
                   </p>
                 </div>
               )}
+              {chosen && custom ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={ids.header}>{m(COPY.headerLabel)}</Label>
+                  <Input
+                    id={ids.header}
+                    value={draft.header}
+                    placeholder={m(COPY.headerPlaceholder)}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    onChange={(event) => setDraft({ ...draft, header: event.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">{m(COPY.headerHint)}</p>
+                </div>
+              ) : null}
               {service?.fields.includes("org") === true ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={ids.org}>{m(COPY.orgLabel)}</Label>
