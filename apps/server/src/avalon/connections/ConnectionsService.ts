@@ -5299,10 +5299,13 @@ const make = Effect.gen(function* () {
       );
     // What reading withholds, a copy in Files would hand over. A mail's file is named by its subject.
     const listed = { name: file.name, type: file.mimeType };
-    const mails = isMailFile(listed) ? [...file.within, ...mailFileWords(file.bytes)] : file.within;
     if (
       guardMailFile(listed).name !== file.name ||
-      mails.some((mail) => looksLikeSignInMail(mail.subject, mail.text))
+      file.within.some((mail) => looksLikeSignInMail(mail.subject, mail.text)) ||
+      (isMailFile(listed) &&
+        mailFileWords(file.bytes).some(
+          (mail) => guardMailText(mail.subject, mail.text).hidden !== undefined,
+        ))
     )
       return yield* fail(
         "invalid_state",

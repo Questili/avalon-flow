@@ -79,6 +79,7 @@ const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
 
 const AMOUNT_START = /^[-−(]?\s*(?:\p{L}{0,3}\p{Sc}|rs\.?|[a-z]{3})?\s*[-−]?\d{1,3}$/iu;
 const THOUSANDS = /^\d{3}(?:\.\d+)?\s*(?:\/-|\)|\p{Sc}|[a-z]{3})?$/iu;
+const DECIMALS = /^\d{2}$/u;
 const NUMBERS_HEAD =
   /\b(?:amount|price|rate|cost|total|fee|value|tax|qty|quantity|paid|due|balance|debit|credit)\b/i;
 const NAMED = 5;
@@ -131,16 +132,19 @@ const settleWide = (table: Csv, separator: string): Csv => {
     table.rows.every(
       (row) => row.cells.length === table.rows[0]!.cells.length && !hasWordComma(row),
     );
-  const someSplit = !runsOver && wide.some(({ cells }) => splitAt(cells, THOUSANDS).length === 1);
+  // Once a longer row looks split, a row of normal width that looks the same is no safer.
+  const splitLike = [THOUSANDS, DECIMALS].filter((next) =>
+    wide.some((row) => (next === THOUSANDS || isSpare(row)) && splitAt(row.cells, next).length > 0),
+  );
   const rows = table.rows.flatMap((row) => {
     const { cells, line } = row;
     if (cells.length <= width)
-      return someSplit && splitAt(cells, THOUSANDS).length > 0
+      return splitLike.some((next) => splitAt(cells, next).length > 0)
         ? leaveOut(row, MAY_BE_SPLIT)
         : [row];
     const [i, ...others] = splitAt(cells, THOUSANDS);
     // "12,50" is only told from two figures by the cell it pushes out.
-    if (i === undefined && !(isSpare(row) && splitAt(cells, /^\d{2}$/u).length > 0)) {
+    if (i === undefined && !(isSpare(row) && splitAt(cells, DECIMALS).length > 0)) {
       if (isSpare(row) && !isColumn) return leaveOut(row, "which has more cells than headings");
       if (isSpare(row))
         spare.push(

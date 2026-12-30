@@ -330,6 +330,9 @@ describe("SpaceTransfer", () => {
         ["Tea,30,Desk\nRent, 2026,45000,Office", 3, "which has more cells than headings"],
         ["Tea,30,Desk\nRent,2026,45000,Office", 3, "which has more cells than headings"],
         ["Cab,1,200\nLamp,1,300,Office\nTea,30,Desk", 2, "where an amount may be split"],
+        ["Cab,1,200\nLamp,1,300,Office\nTea,30,Desk,", 2, "where an amount may be split"],
+        ["Cab,1,200\nLamp,1,300,\nTea,30,Desk", 2, "where an amount may be split"],
+        ["Cab,12,50\nTea,13,75,Desk\nPen,5,Desk", 2, "where an amount may be split"],
       ] as const) {
         const check = yield* read(rows);
         assert.notInclude(

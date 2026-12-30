@@ -10470,6 +10470,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               "Old mail.eml",
               "Subject: Fwd\r\nContent-Type: message/rfc822\r\n\r\nSubject: Your sign-in code\r\n\r\nYour sign-in code is 551204. It expires in 10 minutes.",
             ),
+            deliver(
+              "A link",
+              "Fwd",
+              "Welcome.eml",
+              'Subject: Sign in to Acme\r\nContent-Type: text/html\r\n\r\n<p>Click to sign in.</p><a href="https://acme.example/magic-login?token=INVENTED">Sign in</a>',
+            ),
           ])
             assert.include((yield* save(member, kept).pipe(Effect.flip)).message, "can't save it");
           const studio = deliver("Studio");

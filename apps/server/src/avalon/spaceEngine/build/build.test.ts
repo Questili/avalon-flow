@@ -2492,11 +2492,17 @@ kinds:
       note: {type: text}
       margin: {type: money}
       asked_by: {type: person, start: "me", words: Asked by}
+      buyer: {type: link, to: buyers}
     stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
     moves:
       send: {words: Send, from: [draft], to: sent, tap: true}
     values: {total: {is: "sum(quote_lines.price)"}}
     done: "stage = 'sent'"
+  buyers:
+    title: name
+    words: {one: Buyer, many: Buyers}
+    fields:
+      name: {type: text, need: true}
   quote_lines:
     title: item
     currency: quote
@@ -2516,7 +2522,7 @@ kinds:
       note: {type: text}
 roles:
   writer:
-    quotes: {see: all, show: [name, note, asked_by], do: [add, edit]}
+    quotes: {see: all, show: [name, note, asked_by, buyer], do: [add, edit, send]}
 screens:
   quote: {of: quotes, info: {record: [name, total], lead: [total]}}
 `;
@@ -2636,6 +2642,23 @@ screens:
         (yield* multiStore.history(orgId, rheaMultiWho, added.id))!.map((one) => one.by),
         [rhea],
       );
+
+      // The card stays in Zoya's chat, so what changed is said as she sees it, whoever taps.
+      const zoyaSends = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "move", id: added.id, by: "send" }],
+      }).pipe(withMulti);
+      yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "set-buyer",
+        via: "app",
+        commands: [
+          { do: "add", kind: "buyers", as: "b", with: { name: "Orbit Ltd" } },
+          { do: "edit", id: added.id, with: { buyer: "$b" } },
+        ],
+      });
+      const ownerSends = yield* tapped(rhea, zoyaSends, multiBuild);
+      assert.include(ownerSends.text, "can't open");
+      assert.notInclude(ownerSends.text, "Orbit");
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
       // refused at permission check (`not_allowed`), never leaking `note` or closing the card!

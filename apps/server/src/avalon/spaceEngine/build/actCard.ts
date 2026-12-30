@@ -931,6 +931,9 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
     return yield* notAllowed("This card was made for someone else. Ask me yourself.");
   const store = yield* resolveSpaceStore;
   const who = yield* tapperOf(store, tap, plan.draw);
+  // What this says stays on the asker's card, so it is read as they read it, whoever taps.
+  const eyes =
+    plan.draw.ceiling === "owner" ? who : yield* store.who(orgId, { id: who.id, owner: false });
   const company = yield* store.company(orgId);
 
   // 1. Every sealed record is still one they may open.
@@ -938,11 +941,11 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   const whole = takenWhole(plan.commands);
   const added: Array<{ readonly to: string; readonly kind: string }> = [];
   for (const one of plan.revs.toSorted((a, b) => Number(b.target) - Number(a.target))) {
-    const row = now.get(one.id) ?? (yield* store.record(orgId, who, one.id));
+    const row = now.get(one.id) ?? (yield* store.record(orgId, eyes, one.id));
     if (row === undefined) return offered(`${one.title} is no longer available as shown`);
     now.set(one.id, row);
     if (!whole.has(one.id)) continue;
-    for (const [id, rest] of yield* restOf(store, orgId, who, company.c, row)) {
+    for (const [id, rest] of yield* restOf(store, orgId, eyes, company.c, row)) {
       now.set(id, rest);
       if (
         company.c.kinds[rest.kind]?.part !== undefined &&
@@ -954,9 +957,9 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
 
   // 2. Every Space these records live under is as it was, and running.
   const outlines = new Map(outlinesFor(company).map((one) => [one.space, one] as const));
-  const rights = rightsOf(company.c, who);
+  const rights = rightsOf(company.c, eyes);
   const nameOf = (one: { readonly space: string; readonly name: string }) =>
-    tap.owner || outlines.get(one.space)?.kinds.some(rights.opens)
+    eyes.owner || outlines.get(one.space)?.kinds.some(rights.opens)
       ? one.name
       : "A Space these records depend on";
   const updated = "Ask again to confirm with the updated Space.";
@@ -998,7 +1001,7 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
     const diffs = yield* describeRecordDiff(
       store,
       orgId,
-      who,
+      eyes,
       company.c,
       sealed,
       live,
