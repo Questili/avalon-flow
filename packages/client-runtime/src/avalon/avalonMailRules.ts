@@ -193,7 +193,7 @@ export const AVALON_MAIL_RULES = {
   previewFailed: "Couldn't check recent mail.",
   previewEmpty: "No mail in the last 30 days would have matched.",
   previewChecked: "Subject words checked on the latest 200.",
-  previewPartial: "Subject words checked on the latest 200, so older mail may be missing.",
+  previewPartial: "Subject words checked on the latest 200. Some mail may be missing.",
   wouldHave: {
     match: "Would have run",
     held_cap: "Would have waited: monthly limit",
@@ -832,7 +832,7 @@ export function avalonMailRuleRunNowAnswer(result: AvalonMailRuleRunNow): {
 } {
   const status: string = result.status;
   const ran = status !== "no_match" && status !== "not_yet";
-  const said = "message" in result ? result.message.trim() : "";
+  const said = "message" in result ? (result.message ?? "").trim() : "";
   return {
     text: said !== "" ? said : ran ? AVALON_MAIL_RULES.runNowDone : AVALON_MAIL_RULES.runNowNothing,
     ran,

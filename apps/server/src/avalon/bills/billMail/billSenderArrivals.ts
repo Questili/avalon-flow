@@ -140,8 +140,10 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
         files: message.body.attachments.map((file) => guardMailFile(file).name),
       });
       if (verdict === undefined) {
+        // Waiting as long again as the mail is old doubles each gap, up to a day.
         if (checkAfter > 0)
-          yield* sql`UPDATE avalon_bill_sender_mail SET check_after = ${receivedAt + HOLD_MS + 1}
+          yield* sql`UPDATE avalon_bill_sender_mail
+            SET check_after = ${Math.max(retry, now + Math.min(now - receivedAt, DAY_MS))}
             WHERE ${claimed}`;
         return;
       }

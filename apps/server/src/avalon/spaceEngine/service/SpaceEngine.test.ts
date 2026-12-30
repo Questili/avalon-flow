@@ -2210,11 +2210,12 @@ it.effect("adding a VAT number restores the configured rate on new invoices", ()
       [saved.taxRegistered, row?.cells.tax_percent, cleared.taxNumber],
       [undefined, 20, null],
     );
-    assert.propertyVal(
-      yield* Effect.flip(save({ taxNumber, taxRegistered: false })),
-      "reason",
-      "invalid_state",
-    );
+    const both = yield* save({ taxNumber, taxRegistered: false });
+    assert.deepEqual([both.taxNumber, both.taxRegistered], [taxNumber, undefined]);
+    const gstin = "29AAACQ1234F1Z5";
+    const indian = yield* save({ country: "IN", gstin, taxRegistered: false });
+    assert.deepEqual([indian.gstin, indian.taxRegistered], [gstin, undefined]);
+    yield* save({ country: "GB", taxRegistered: false });
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE avalon_company_profile SET profile_json = json_set(profile_json, '$.taxNumber', ${taxNumber}) WHERE org_id = ${orgId}`;
     assert.include(yield* save({ tradeName: "Orbit" }), { taxNumber, taxRegistered: false });
