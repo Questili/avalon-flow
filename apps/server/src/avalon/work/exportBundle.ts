@@ -831,7 +831,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.json  How the company is set up, in the same form as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Settings that company.json doesn't hold: quiet hours, exchange rates you typed, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
+    "settings.txt and settings.jsonl  Settings that company.json doesn't hold: quiet hours, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing senders.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",

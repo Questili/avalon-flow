@@ -8,12 +8,14 @@ import type {
   AvalonEngineOwnLines,
 } from "@t3tools/contracts/avalonEngineFeeds";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
 
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
+import { OlderRates } from "../../work/referenceRates.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { writeAs } from "../tasks.testkit.ts";
 import {
@@ -225,6 +227,7 @@ describe("a person's own statement", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  const olderDays: Array<string> = [];
   it.effect("marks what mails and people already counted, one line for one record", () =>
     Effect.gen(function* () {
       const { feeds, on, mail, later, choose, item, expenses, sql } = yield* setUp;
@@ -273,13 +276,21 @@ describe("a person's own statement", () => {
         ["Figma", "Figma", "yes", "maybe"],
         ["Notely", undefined, undefined, undefined],
       ]);
+      const rates = Effect.fnUntraced(function* (day: string) {
+        for (const [currency, rate] of [
+          ["USD", "1.1"],
+          ["INR", "95"],
+        ])
+          yield* sql`INSERT INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
+            VALUES ('ECB', ${day}, ${currency}, ${rate}, 0)`;
+      });
+      // A day before those held is asked for, whoever called, and the file is shown without it.
+      yield* rates("2026-12-20");
+      const unrated = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
+      assert.deepStrictEqual(marked(unrated), marked(read));
+      assert.include(olderDays, "2026-12-14");
       // The day's rate can, and the other is still not taken for a payment of its own.
-      for (const [currency, rate] of [
-        ["USD", "1.1"],
-        ["INR", "95"],
-      ])
-        yield* sql`INSERT INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
-          VALUES ('ECB', '2026-12-01', ${currency}, ${rate}, 0)`;
+      yield* rates("2026-12-14");
       const rated = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
       assert.deepStrictEqual(marked(rated), [
         first,
@@ -329,7 +340,18 @@ describe("a person's own statement", () => {
       yield* later();
       assert.strictEqual((yield* item(rhea, alerts, "Alert")).state, "skipped");
       assert.lengthOf(yield* expenses, before + 1);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provide(
+            Layer.succeed(OlderRates, (day) => {
+              olderDays.push(day);
+              return undefined;
+            }),
+          ),
+        ),
+      ),
+    ),
   );
 
   const rides = (days: ReadonlyArray<number>) =>

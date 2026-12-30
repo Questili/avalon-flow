@@ -25,7 +25,6 @@ import { guardRows, knownRepos, watchRow } from "../github/githubWatchStore.ts";
 import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
 import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
-import { readProfile } from "./companyProfile.ts";
 import { iso } from "./recordRows.ts";
 
 const PAGE = 200;
@@ -63,16 +62,6 @@ export const settingsFor = (viewer: PersonIdentity) =>
         row: { kind: "quietHours", ...quietHours },
         text: `Quiet hours: ${quietHours.from}–${quietHours.to}`,
       });
-
-      const { homeCurrency, rates, autoRates } = yield* readProfile(orgId);
-      if (rates.length > 0 || !autoRates)
-        out.push({
-          row: { kind: "exchangeRates", homeCurrency, rates, autoRates },
-          text: [
-            `Exchange rates: daily rates ${autoRates ? "on" : "off"}`,
-            ...rates.map((rate) => `1 ${rate.currency} = ${rate.rate} ${homeCurrency}`),
-          ].join("\n"),
-        });
 
       const { current } = yield* readCompanySettings(orgId);
       const companyPairs = Object.entries(current.values)

@@ -8,6 +8,7 @@ import {
   avalonTroubleWords,
   type AvalonHostBackUpResult,
   type AvalonHostFreeSpaceResult,
+  type AvalonHostRatesProblem,
   type AvalonHostRetryResult,
   type AvalonHostStatus,
   type AvalonTroubleAction,
@@ -211,6 +212,8 @@ export interface AvalonHostPageView {
   /** "3 things waiting to run", while work is held; null when nothing waits. */
   readonly waiting: string | null;
   readonly failing: ReadonlyArray<AvalonHostFailingView>;
+  /** Only while exchange rates haven't come for days: a row of the Status part. */
+  readonly rates: AvalonHostRatesProblem | null;
   /** Try again, beside the work it runs: only while something waits. A trouble's card has its own. */
   readonly canRetry: boolean;
   readonly version: string;
@@ -284,6 +287,7 @@ export function avalonHostPageView(status: AvalonHostStatus, now: number): Avalo
         : `Agents are working on ${plural(agents.running, "thing", "things")} now`,
     waiting: agents.held === 0 ? null : `${plural(agents.held, "thing", "things")} waiting to run`,
     failing,
+    rates: status.rates ?? null,
     canRetry: agents.held > 0,
     version: status.version,
     restarted: at(status.startedAt),

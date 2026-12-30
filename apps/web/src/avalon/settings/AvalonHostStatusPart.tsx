@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import {
   avalonHostFailed,
+  type AvalonHostPageView,
   type AvalonHostSpaceView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import {
@@ -78,6 +79,7 @@ export function AvalonHostStatusPart(props: {
   readonly offered?: ReadonlySet<AvalonHostStatusControl>;
   /** The page's own read of the disk, which its Space section draws. */
   readonly space?: AvalonHostSpaceView | null;
+  readonly rates?: AvalonHostPageView["rates"];
   readonly taps: Readonly<Record<PageControl, AvalonHostPageTap>> | null;
 }) {
   const { environmentId, orgId } = props;
@@ -179,7 +181,7 @@ export function AvalonHostStatusPart(props: {
         <AvalonSettingsEmpty>{failure.text}</AvalonSettingsEmpty>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown);
+    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown, props.rates);
     const tiles = avalonHostTiles(rows, space, m);
     if (view.fine === null && view.rows.length === 0)
       return <AvalonSettingsEmpty>{m(COPY.empty)}</AvalonSettingsEmpty>;
