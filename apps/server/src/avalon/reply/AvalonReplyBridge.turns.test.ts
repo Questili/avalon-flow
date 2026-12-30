@@ -225,6 +225,19 @@ it.effect.each([
     expected: ["CI is green on main."],
   },
   {
+    // Claude 5.1+ hands back text before a tool as a short summary of it, marked as thinking.
+    name: "a summary of what it wrote before a tool, then the reply",
+    items: (runId: RunId) => [
+      {
+        ...narration(1, runId),
+        text: "The March invoices are all paid except Orbit's, which is 12 days late, and Zoya's, which she disputes. I explained why each one is open, what each client said last week, and which of the two I would chase first.",
+      },
+      tool("t1", 2, "mcp__avalon__avalon_journal", runId),
+      text("a", 3, "Two March invoices are open.", runId),
+    ],
+    expected: ["Two March invoices are open."],
+  },
+  {
     name: "a message steered in after the reply gets its own bubble group, once",
     items: (runId: RunId, wakeupId: AvalonWakeupId) => [
       text("a", 1, "Apples, red and round.\n\nThere are three.", runId),

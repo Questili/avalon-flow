@@ -11,6 +11,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -1074,13 +1075,15 @@ export const AvalonEvent = Schema.Union([
     chatId: Schema.optional(AvalonChatId),
     origin: Schema.optional(AvalonEventOrigin),
   }),
-  // T3's notice on a lead's thread that tasks it delegated ended (`TaskWake.ts`). The wake-up
-  // takes over the run T3 started for it, so the reply lands once in `chatId`.
+  // T3's notice on a lead's thread that tasks it delegated ended, or that one of them asks
+  // (`question`, its request) and is not finished (`TaskWake.ts`). The wake-up takes over the run
+  // T3 started for it, so the reply lands once in `chatId`.
   Schema.TaggedStruct("task.finished", {
     ...EventBase,
     threadId: ThreadId,
     messageId: MessageId,
     taskIds: Schema.Array(NodeId).check(Schema.isMaxLength(50)),
+    question: Schema.optional(RuntimeRequestId),
     chatId: AvalonChatId,
     askedIn: AvalonEventAskedIn,
   }),
