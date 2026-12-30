@@ -2261,7 +2261,10 @@ it.effect("keeps one next bill, invoice and date across sweeps, retries and reop
         via: "repeats",
         since: NOW,
       });
+    const renewed = (request: string) =>
+      act(store, "org", request, [{ do: "move", id: "subscriptions:1", by: "renewed" }]);
     today = "2027-02-01";
+    wrote(yield* renewed("january"));
     assert.deepEqual(yield* sweep(), ["expenses:2", "subscriptions:1"]);
     assert.deepEqual(yield* sweep(), []);
     for (const kind of ["invoices", "expenses", "dates"]) {
@@ -2273,6 +2276,8 @@ it.effect("keeps one next bill, invoice and date across sweeps, retries and reop
       );
     }
     today = "2027-03-01";
+    assert.deepEqual(yield* sweep(), []);
+    wrote(yield* renewed("february"));
     assert.deepEqual(yield* sweep(), ["subscriptions:1"]);
     assert.strictEqual(
       (yield* store.record("org", owner, "subscriptions:1"))?.cells.renews,

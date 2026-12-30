@@ -1258,8 +1258,10 @@ screens:
         const subId = idOf(added, "sub");
         const expId = idOf(added, "exp");
 
+        const renewed = () => act("rhea", [{ do: "move", id: subId, by: "renewed" }]);
         // Advance to Feb 1: subscription rolls to 2027-02-28 (anchor 31), expense spawns 2027-02-28 (anchor 31).
         yield* TestClock.setTime(Date.UTC(2027, 1, 1, 10, 0));
+        yield* renewed();
         const febMade = yield* store.rounds(orgId, owner, {
           via: "repeats",
           ids: [subId, expId],
@@ -1292,6 +1294,7 @@ screens:
 
         // Advance to Mar 1: both must roll/spawn to Mar 31 (preserving anchor 31), not Mar 28.
         yield* TestClock.setTime(Date.UTC(2027, 2, 1, 10, 0));
+        yield* renewed();
         const marMade = yield* store.rounds(orgId, owner, {
           via: "repeats",
           ids: [subId, febExpId],
@@ -1304,6 +1307,7 @@ screens:
         // Intentional edit without Undo still re-anchors to the chosen day.
         yield* act("rhea", [{ do: "edit", id: subId, with: { renews: "2027-03-15" } }]);
         yield* TestClock.setTime(Date.UTC(2027, 3, 1, 10, 0));
+        yield* renewed();
         yield* store.rounds(orgId, owner, {
           via: "repeats",
           ids: [subId],
