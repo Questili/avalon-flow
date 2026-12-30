@@ -29,7 +29,7 @@ import {
   avalonAgentArea,
   avalonAgentInHand,
   avalonLeadModelName,
-  avalonLeadOwnerSeesLine,
+  AVALON_AGENT_CHAT_PRIVACY,
   avalonLeadTrackingDetail,
   avalonProviderLimitLine,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
@@ -175,6 +175,7 @@ export function AvalonAgentSettingsPage(props: {
 }
 
 function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
+  const m = useMessages();
   const { environmentId, orgId, agentId } = props.target;
   const navigate = useNavigate();
   const router = useRouter();
@@ -233,9 +234,7 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
                   ? `Message ${contact.name} here like a colleague.`
                   : contact.intro}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {avalonLeadOwnerSeesLine(contact.ownerName)}
-              </p>
+              <p className="text-xs text-muted-foreground">{m(AVALON_AGENT_CHAT_PRIVACY)}</p>
               <Button
                 size="sm"
                 variant="outline"

@@ -345,12 +345,10 @@ export function avalonLeadContactAbout(contact: { readonly name: string; readonl
   return intro === "" ? `Message ${contact.name} here like a colleague.` : intro;
 }
 
-/** Told to a teammate in their chat with a lead's details: the owner can read that chat. */
-export function avalonLeadOwnerSeesLine(ownerName: string | undefined): string {
-  return ownerName === undefined
-    ? "Whoever runs this workspace can see chats with agents."
-    : `${ownerName} runs this workspace and can see chats with agents.`;
-}
+/** Told to a teammate beside an agent they message: the host's read rule, and who holds the data. */
+export const AVALON_AGENT_CHAT_PRIVACY = msg(
+  "Your chat with an agent is your own: nobody else can open it, not even an owner. Whoever runs Avalon Flow's computer holds the data stored on it.",
+);
 
 /**
  * The viewer may read this chat and no longer write in it: the lead's owner stopped them
