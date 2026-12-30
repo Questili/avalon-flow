@@ -77,6 +77,7 @@ import { AvalonLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Reach from "../lead/Reach.ts";
 import { signed } from "./agentMark.ts";
 import {
+  asksLine,
   blocksLine,
   chatOnlyLine,
   outsideBlocksLine,
@@ -95,7 +96,7 @@ import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
-import { blocksKey, headKey, POSTING } from "./boundReview.ts";
+import { askedOfOwner, blocksKey, headKey, POSTING } from "./boundReview.ts";
 import { CHECKS_OFFER, checkAuthorLinked } from "./headChecks.ts";
 import * as People from "../people/AvalonPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
@@ -109,7 +110,6 @@ import {
   PULL_REFUSAL,
 } from "./reviewAsk.ts";
 const { DIFF_CAP } = GitHubWatch;
-import { OWN_TURN_REVIEW_REFUSAL } from "../people/AvalonAccess.ts";
 
 /**
  * Ambermill (invented): Rhea owns it and the GitHub login Avalon watches with; Dev, Zoya and Meera
@@ -436,6 +436,13 @@ const ambermill = Effect.fn("test.ambermill")(function* (github: FakeGitHub) {
     githubEvents,
   };
 });
+
+/** The company's own repo as a private one, where agents post without asking. */
+const setPrivate = (github: FakeGitHub, repo: string, hidden = true) => {
+  const entry = github.world.repos.find((one) => one.full_name === repo)!;
+  entry.private = hidden;
+  entry.collaborators = ["dev-gh"];
+};
 
 const outcomes = (value: Record<string, unknown>): ReadonlyArray<readonly [string, string]> =>
   (value.pulls as ReadonlyArray<{ repo: string; number: number; outcome: string }>).map((pull) => [
@@ -1602,25 +1609,31 @@ it.effect.each([
 });
 
 it.effect(
-  "a turn Avalon woke by itself posts no review; the owner's own ask in his chat does",
+  "with nobody asking, a review posts on the owner's own private repo and asks everywhere else",
   () => {
     const { github, layer } = harness();
+    // Theirs: the connected login can push there, but is only a member of the organisation.
+    const PARTNER = "tidewater/harbor";
+    github.world.accounts = [{ login: "tidewater", id: 7, type: "Organization", role: "member" }];
+    github.addRepo({ full_name: PARTNER });
     return Effect.gen(function* () {
-      github.openItem({
-        repo: APP,
-        pull: true,
-        author: "dev-gh",
-        association: "MEMBER",
-        title: "Parse invoice dates",
-      });
+      for (const repo of [LEDGER, APP, PARTNER])
+        github.openItem({
+          repo,
+          pull: true,
+          author: "dev-gh",
+          association: "MEMBER",
+          title: "Parse invoice dates",
+        });
       const { ask, end, runReview, directOf, owner, queue, sql, orgId, told } =
         yield* ambermill(github);
-      const post = callAs("tech", "avalon_github_review", {
-        repo: APP,
-        number: 1,
-        body: "One nit.",
-        event: "COMMENT",
-      });
+      const post = (repo: string) =>
+        callAs("tech", "avalon_github_review", {
+          repo,
+          number: 1,
+          body: "One nit.",
+          event: "COMMENT",
+        });
       yield* sql`UPDATE avalon_events SET state = 'done'
       WHERE org_id = ${orgId} AND tag = 'github' AND state = 'queued'`;
       const { event } = yield* queue.enqueue({
@@ -1634,22 +1647,37 @@ it.effect(
         factKeys: ["task_stuck:W-1"],
       });
       yield* runReview(event.eventId);
-      const refused = yield* post;
-      assert.isFalse(refused.ok);
-      assert.strictEqual(refused.value.message, OWN_TURN_REVIEW_REFUSAL);
-      assert.lengthOf(github.world.reviews, 0);
+
+      const own = yield* post(LEDGER);
+      assert.isTrue(own.ok, JSON.stringify(own.value));
+      const why = [
+        [APP, "That repo is public"],
+        [PARTNER, "GitHub doesn't show that repo as the owner's or their own organisation's"],
+      ] as const;
+      for (const [repo, words] of why)
+        assert.strictEqual((yield* post(repo)).value.message, POST_REFUSAL.askFirst(words));
+      github.world.failing = [`repos/${LEDGER}`];
+      assert.strictEqual(
+        (yield* post(LEDGER)).value.message,
+        POST_REFUSAL.askFirst("Avalon Flow couldn't check on GitHub that the repo is private"),
+      );
+      github.world.failing = [];
+      assert.deepStrictEqual(
+        github.world.reviews.map((one) => one.repo),
+        [LEDGER],
+      );
       yield* end("completed");
 
       const chat = yield* directOf(owner.personId);
       yield* ask(owner.personId, chat, "Post your review of #1");
-      const posted = yield* post;
+      const posted = yield* post(APP);
       assert.isTrue(posted.ok, JSON.stringify(posted.value));
-      assert.lengthOf(github.world.reviews, 1);
+      assert.lengthOf(github.world.reviews, 2);
       const head = headOf(github, APP, 1);
       assert.deepStrictEqual(yield* told(chat), [
         `${postedLine(`${APP}#1`, head, String(posted.value.url))}\n\nChecks at ${head.slice(0, 7)}: none ran on this change.\n\nThis repository has no checks set up, so no tests ran. I can open a pull request that adds them so they run on GitHub; say if you want it.`,
       ]);
-      assert.notInclude(github.world.reviews[0]!.body, "I can open a pull request");
+      assert.notInclude(github.world.reviews[1]!.body, "I can open a pull request");
     }).pipe(Effect.provide(layer));
   },
 );
@@ -1771,6 +1799,7 @@ it.effect(
   "after an asked review posts, new commits get one re-review that posts against the new head",
   () => {
     const { github, layer } = harness();
+    setPrivate(github, APP);
     return Effect.gen(function* () {
       for (const title of ["Parse invoice dates", "Round the totals"])
         github.openItem({ repo: APP, pull: true, author: "dev-gh", association: "MEMBER", title });
@@ -1826,6 +1855,7 @@ it.effect(
   "an outsider's pull request is reviewed once per head, only there and as a comment; only GitHub's refusal frees the head",
   () => {
     const { github, layer } = harness();
+    setPrivate(github, APP);
     return Effect.gen(function* () {
       const { end, runReview, look, githubEvents, handled, told, sql, orgId } =
         yield* ambermill(github);
@@ -1911,6 +1941,25 @@ it.effect(
       // Nothing blocking: the owner hears nothing more.
       yield* end("completed");
       assert.deepStrictEqual(yield* told(ownerChat!.chatId), ownerHeard);
+
+      // Public by the next push: this seat can't speak to the owner, so Avalon asks.
+      setPrivate(github, APP, false);
+      github.push({ repo: APP, number: pulls[1]!, diff: "+a third line\n" });
+      for (let minute = 0; minute < 6; minute++) yield* look;
+      yield* runReview((yield* githubEvents).at(-1)!.eventId);
+      assert.strictEqual(
+        (yield* post(pulls[1]!)).value.message,
+        askedOfOwner("That repo is public"),
+      );
+      assert.lengthOf(github.world.reviews, 2);
+      yield* end("completed");
+      assert.deepStrictEqual(yield* told(ownerChat!.chatId), [
+        ...ownerHeard,
+        asksLine(
+          `The review of ${APP}#${pulls[1]}, opened by someone outside the company,`,
+          `https://github.com/${APP}/pull/${pulls[1]}`,
+        ),
+      ]);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -3465,7 +3514,7 @@ it.effect(
 it.effect("triage outside requires the app and inside can post as the owner", () => {
   const { github, layer } = harness({}, { app: true });
   return Effect.gen(function* () {
-    const { startIssue, end, sql, ownerChat, orgId } = yield* tidewater(github, false);
+    const { startIssue, end, sql, ownerChat, orgId, told } = yield* tidewater(github, false);
     yield* startIssue();
     assert.strictEqual(
       (yield* postTriage("Digest arrives early.")).value.message,
@@ -3483,6 +3532,24 @@ it.effect("triage outside requires the app and inside can post as the owner", ()
     assert.deepStrictEqual(
       github.world.comments.map(({ number, user }) => [number, user]),
       [[issue.number, OWNER_LOGIN]],
+    );
+    yield* end("completed");
+
+    // On a public repo nothing posts, and Avalon asks the owner.
+    setPrivate(github, TRIAGE_REPO, false);
+    const open = yield* startIssue(true);
+    assert.strictEqual(
+      (yield* postTriage("Digest arrives early.")).value.message,
+      askedOfOwner("That repo is public"),
+    );
+    assert.lengthOf(github.world.comments, 1);
+    yield* end("completed");
+    assert.strictEqual(
+      (yield* told(ownerChat)).at(-1),
+      asksLine(
+        `The reply to ${TRIAGE_REPO}#${open.number}, a new issue,`,
+        `https://github.com/${TRIAGE_REPO}/issues/${open.number}`,
+      ),
     );
   }).pipe(Effect.provide(layer));
 });

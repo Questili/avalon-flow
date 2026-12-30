@@ -21,17 +21,20 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import {
-  isOwnerHimself,
-  OWN_TURN_REVIEW_REFUSAL,
-  avalonOwnTurn,
-  ownerLevel,
-} from "../people/AvalonAccess.ts";
+import { isOwnerHimself, ownerLevel, ownerLevelAsked } from "../people/AvalonAccess.ts";
 import { cutText } from "../text.ts";
 import { reviewAccessRefused } from "./askedFor.ts";
-import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
+import {
+  askedOfOwner,
+  blocksKey,
+  boundReview,
+  headKey,
+  POSTING,
+  receiptOf,
+} from "./boundReview.ts";
 import {
   type ApiAnswer,
+  asksFirst,
   claimTrigger,
   FIRST_REVIEW_HEAD,
   AvalonGitHubApi,
@@ -124,6 +127,8 @@ export const POST_REFUSAL = {
     `A review of ${ref} was sent and GitHub never said whether it took it, so Avalon Flow sends no other. Nothing was posted.`,
   unknown: (ref: string) =>
     `GitHub didn't say whether it took the review of ${ref}, so Avalon Flow won't send it again. It may be on the pull request.`,
+  askFirst: (why: string) =>
+    `${why}, so nothing was posted. Ask the owner in chat before posting there, then post in a turn the owner started.`,
 } as const;
 
 const decodeVisibility = Schema.decodeUnknownOption(Schema.Struct({ private: Schema.Boolean }));
@@ -698,22 +703,30 @@ export const readReviewDiff = Effect.fn("AvalonGitHubReviewAsk.diff")(function* 
   };
 });
 
+/** A review for no asked pull request: where agents ask first, only in a turn an owner started. */
+const unaskedReview = Effect.fn("AvalonGitHubReviewAsk.unasked")(function* (
+  lead: { readonly orgId: AvalonOrgId; readonly agentId: string; readonly wakeupId: string },
+  input: Parameters<typeof sendReview>[1],
+) {
+  if ((yield* (yield* AvalonGitHubApi).connected()) === null) return undefined;
+  const why = yield* asksFirst(lead.orgId, input.repo);
+  if (why !== undefined && !(yield* ownerLevelAsked(lead.orgId, lead.agentId, lead.wakeupId)))
+    return yield* refuse(POST_REFUSAL.askFirst(why));
+  return yield* ownerGitHubReview(lead, input);
+});
+
 /**
  * `avalon_github_review`. A turn bound to one pull request at one head (`boundReview`) posts there
- * once, against that head, its receipt on the head's row. An asked or outside review posts only
- * there, an outside one as a comment only; a teammate's re-review may post elsewhere unbound, as it
- * has a shell. The head is claimed before anything is sent and kept unless GitHub refused it.
+ * once, its receipt on the head's row, the head claimed before anything is sent and kept unless
+ * GitHub refused it. An outside review is a comment only. One nobody asked for posts only where
+ * agents needn't ask (`asksFirst`).
  */
 export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
   lead: { readonly orgId: AvalonOrgId; readonly agentId: string; readonly wakeupId: string },
   input: Parameters<typeof sendReview>[1],
 ) {
   const bound = yield* boundReview(lead);
-  if (bound === undefined) {
-    if (yield* avalonOwnTurn(lead.orgId, lead.agentId, lead.wakeupId))
-      return yield* refuse(OWN_TURN_REVIEW_REFUSAL);
-    return yield* ownerGitHubReview(lead, input);
-  }
+  if (bound === undefined) return yield* unaskedReview(lead, input);
   const sql = yield* SqlClient.SqlClient;
   const ref = `${bound.repo}#${bound.number}`;
   if (input.repo.trim().toLowerCase() !== bound.repo.toLowerCase() || input.number !== bound.number)
@@ -721,7 +734,7 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
       ? yield* refuse(POST_REFUSAL.other(ref))
       : bound.outside
         ? yield* refuse(POST_REFUSAL.only(ref))
-        : yield* ownerGitHubReview(lead, input);
+        : yield* unaskedReview(lead, input);
   const ours = yield* companyRepo(lead.orgId, bound.repo);
   if (ours === undefined)
     return yield* refuse(
@@ -736,6 +749,13 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
     );
   if (bound.head === undefined || bound.head === "")
     return yield* refuse("Avalon Flow couldn't read the pull request's head. Nothing was posted.");
+  const why = bound.asked ? undefined : yield* asksFirst(lead.orgId, ours.repo);
+  if (why !== undefined) {
+    if (!bound.outside) return yield* refuse(POST_REFUSAL.askFirst(why));
+    yield* sql`UPDATE avalon_events SET json = json_set(json, '$._reviewAsks', 1)
+      WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}`;
+    return yield* refuse(askedOfOwner(why));
+  }
   const claimed = bound.reask
     ? yield* sql`UPDATE avalon_events SET json = json_set(json, '$._reviewReceipt', ${POSTING})
         WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { POSTING, receiptOf } from "./boundReview.ts";
+import { askedOfOwner, POSTING, receiptOf } from "./boundReview.ts";
 import { sendIssueComment } from "./GitHubWatch.ts";
 import { triageIsOn } from "./githubWatchStore.ts";
 import { issueCommentText } from "./issueCommentText.ts";
@@ -178,17 +178,24 @@ export const postIssueComment = Effect.fn("AvalonGitHubIssue.postComment")(funct
         url: sent.url,
         next: commentNext(outside),
       };
+    case "asks":
     case "refused":
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* save(commentFailKey(key), "failed", yield* Clock.currentTimeMillis);
+          yield* save(
+            commentFailKey(key),
+            sent._tag === "asks" ? "asks" : "failed",
+            yield* Clock.currentTimeMillis,
+          );
           yield* sql`DELETE FROM avalon_lead_tool_calls WHERE org_id = ${lead.orgId}
           AND wakeup_id = ${lead.wakeupId} AND call_key = ${callKey}`;
           yield* sql`UPDATE avalon_github_handled SET review_url = NULL
           WHERE org_id = ${lead.orgId} AND trigger_key = ${key} AND review_url = ${POSTING}`;
         }),
       );
-      return yield* refuse(sent.message, sent.reason);
+      return yield* sent._tag === "asks"
+        ? refuse(askedOfOwner(sent.why))
+        : refuse(sent.message, sent.reason);
     case "unknown":
       return yield* refuse(COMMENT_REFUSAL.unknown(ref), "unavailable");
   }

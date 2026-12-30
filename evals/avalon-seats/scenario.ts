@@ -87,6 +87,8 @@ export type GitHubFixture = {
     | "outside_pr_review";
   /** Who wrote the comment or label, when not the owner: only the owner's gives the turn a shell. */
   readonly by?: "member";
+  /** The company's watched repo is private here, so agents post on it without asking. */
+  readonly privateRepo?: true;
   /** Avalon Flow reviewed this pull request before its head moved. */
   readonly reviewedBefore?: boolean;
 };

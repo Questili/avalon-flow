@@ -471,6 +471,7 @@ describe("AvalonGitHubWatch", () => {
         title: "Add a hello script",
         body: "Closes #1",
       });
+      github.world.repos[0]!.private = true;
       github.world.repos[0]!.roles = { zoya: "write", meera: "write", "stranger-one": "read" };
       for (const [author, body] of [
         ["meera", "The dispatch tests are in CI."],

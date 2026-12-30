@@ -24,6 +24,10 @@ export const receiptOf = (url: string | null) =>
       ? ({ _tag: "unknown" } as const)
       : ({ _tag: "posted", url } as const);
 
+/** What a turn that can't speak to the owner is told where agents ask first: Avalon asks instead. */
+export const askedOfOwner = (why: string) =>
+  `${why}, so nothing was posted. Avalon Flow asks the owner itself: end the turn.`;
+
 export interface BoundReview {
   readonly eventId: string;
   readonly repo: string;

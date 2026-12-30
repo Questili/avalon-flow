@@ -472,6 +472,9 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
       names.set(fixture.id, made.connectionId);
       if (made.address !== undefined) fill(made.address, names);
     }
+    const [ours] = world.repos;
+    github.fake.world.repos.find((one) => one.full_name === ours!.name)!.private =
+      setup.github?.privateRepo ?? ours!.private;
     if (setup.github !== undefined) {
       github.connected = setup.github.ownerLogin !== false;
       yield* co.installGitHubApp(setup.github.appInstalled !== false);
