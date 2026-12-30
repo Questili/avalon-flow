@@ -1084,9 +1084,11 @@ describe("AvalonOutsideMedia service", () => {
     let calls = 0;
     return Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
+      const fetching = yield* Deferred.make<void>();
       return yield* withMedia(
         () => {
           calls += 1;
+          Deferred.doneUnsafe(fetching, Exit.void);
           return calls === 1
             ? Deferred.await(gate).pipe(Effect.as({ body: PNG_BYTES }))
             : Effect.succeed({ body: PNG_BYTES });
@@ -1099,7 +1101,7 @@ describe("AvalonOutsideMedia service", () => {
               .serve({ url, method: "GET", rangeHeader: "bytes=0-1", viewer: "viewer-a" })
               .pipe(Effect.flatMap(readResponse)),
           );
-          yield* Effect.yieldNow;
+          yield* Deferred.await(fetching);
           const whole = yield* media
             .serve({ url, method: "GET", viewer: "viewer-b" })
             .pipe(Effect.flatMap(readResponse));
@@ -1117,10 +1119,12 @@ describe("AvalonOutsideMedia service", () => {
       let calls = 0;
       return Effect.gen(function* () {
         const never = yield* Deferred.make<void>();
+        const fetching = yield* Deferred.make<void>();
         const waiting = yield* Deferred.make<void>();
         return yield* withMedia(
           () => {
             calls += 1;
+            Deferred.doneUnsafe(fetching, Exit.void);
             return calls === 1
               ? Deferred.await(never).pipe(Effect.as({ body: PNG_BYTES }))
               : Effect.succeed({ body: PNG_BYTES });
@@ -1132,7 +1136,7 @@ describe("AvalonOutsideMedia service", () => {
                 .serve({ url: "https://cdn.example/left.png", method: "GET", viewer })
                 .pipe(Effect.flatMap(readResponse));
             const leaving = yield* Effect.forkChild(read("viewer-a"));
-            yield* Effect.yieldNow;
+            yield* Deferred.await(fetching);
             const staying = yield* Effect.forkChild(read("viewer-b"));
             yield* Deferred.await(waiting);
             yield* Fiber.interrupt(leaving);

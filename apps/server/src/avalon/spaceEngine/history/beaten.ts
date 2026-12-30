@@ -48,12 +48,14 @@ export const beaten = Effect.fn("SpaceHistory.beaten")(function* (input: {
       ? stage !== undefined && became.stage === stage && was.stage !== stage
       : rev === row.rev && op !== "add" && Object.keys(became).length > 0,
   );
-  const names = Object.entries(last?.op === "add" ? {} : (last?.became ?? {})).flatMap(
-    ([name, value]) =>
+  // Each store keeps a change's fields in its own order.
+  const names = Object.entries(last?.op === "add" ? {} : (last?.became ?? {}))
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([name, value]) =>
       kind.fields[name]?.ty.t === "person" && typeof value === "string" && value !== last?.was[name]
         ? [{ name, value }]
         : [],
-  );
+    );
   const people = yield* peopleNames(orgId, [
     ...(last === undefined ? [] : [last.by]),
     ...names.map((one) => one.value),
