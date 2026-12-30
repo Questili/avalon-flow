@@ -78,7 +78,9 @@ export const AVALON_COMPANY = {
 export const AVALON_COMPANY_TEXT = {
   title: msg("Show as text"),
   detail: msg("Company details, people and what each can open, in one text you can copy."),
-  careful: msg("It can include tax and bank details. Check who will see it before you paste it."),
+  careful: msg(
+    "It holds what you may see, which can include tax and bank details. Check who will see it before you paste it. Changing a copy changes nothing here.",
+  ),
   loading: msg("Loading the text"),
   loadFailed: msg("Couldn't load the text"),
   refused: {

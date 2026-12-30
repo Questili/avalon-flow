@@ -246,12 +246,13 @@ it.effect("nobody finds in the company file what they may not see", () =>
       }
       const own = readBack(yield* textFor(arjun)).people!;
       assert.deepStrictEqual(own["arjun"], {
+        name: "Arjun",
         kind: "member",
         holds: ["files"],
         mailboxes: ["accounts@ambermill.example"],
         spaces: { buyout: ["crew"] },
       });
-      assert.deepStrictEqual(own["dev"], { kind: "member" });
+      assert.deepStrictEqual(own["dev"], { name: "Dev\nkind: owner", kind: "member" });
       // Nobody, someone who left and someone from nowhere read nothing.
       yield* ctx.people.removeAccess(session, { orgId, personId: dev });
       for (const people of [[], [dev], [rhea, dev], [AvalonPersonId.make("nobody")]])

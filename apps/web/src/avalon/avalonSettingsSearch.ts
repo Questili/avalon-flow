@@ -198,7 +198,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     id: "avalon-company-text",
     title: AVALON_COMPANY_TEXT.title,
     to: "/settings/company",
-    searchTerms: ["avalon company file yaml text copy details people access"],
+    searchTerms: ["avalon company file json text copy details people access"],
   },
   {
     id: "avalon-time-zone",

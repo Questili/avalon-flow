@@ -708,7 +708,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
   );
   const { logo } = yield* readProfile(orgId);
   const company = yield* readCompanyFile(orgId, viewerOfPeople([personId]), true);
-  const companyKept = yield* safeToWrite("company.yaml", company);
+  const companyKept = yield* safeToWrite("company.json", company);
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
       if (!logo || !(yield* chat.attachmentReadable(viewer, logo.attachmentId)))
@@ -829,9 +829,9 @@ const make = Effect.fn("AvalonExport.make")(function* (
     "record-notes.txt and record-notes.jsonl  What people and agents wrote under each record. The files they put there are in files/.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
-    "company.yaml  How the company is set up, as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
+    "company.json  How the company is set up, in the same form as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Settings that company.yaml doesn't hold: quiet hours, exchange rates you typed, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
+    "settings.txt and settings.jsonl  Settings that company.json doesn't hold: quiet hours, exchange rates you typed, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing senders.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
@@ -875,7 +875,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
       Stream.concat(section("schedules", schedulesFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(
-        companyKept ? Stream.make({ name: "company.yaml", data: text(company) }) : Stream.empty,
+        companyKept ? Stream.make({ name: "company.json", data: text(company) }) : Stream.empty,
       ),
       Stream.concat(section("record-changes", changesFor(spaces), ["jsonl"])),
       Stream.concat(

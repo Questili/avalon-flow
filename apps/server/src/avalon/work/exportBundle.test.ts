@@ -41,6 +41,7 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { readBack } from "./companyFile.testkit.ts";
 import { EXPORT_READS, exportLink, exportZip, readExportToken } from "./exportBundle.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
@@ -530,11 +531,10 @@ describe("Download everything", () => {
           Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
         );
         assert.deepStrictEqual(zip.get("company/logo.svg"), logoBytes);
-        const company = zip.get("company.yaml")!.toString();
-        assert.include(company, "legal_name: Invented Trading");
+        const company = zip.get("company.json")!.toString();
+        assert.include(company, '"legal_name": "Invented Trading"');
         assert.include(company, "18 Example Road");
-        assert.include(company, "The bank details are left out.");
-        assert.notInclude(company, "bank:");
+        assert.notInclude(company, '"bank"');
         assert.include(zip.get("README.txt")!.toString(), "for Invented Trading");
         for (const ext of ["jsonl", "txt"]) {
           const agents = zip.get("agents." + ext)!.toString();
@@ -1185,7 +1185,7 @@ ${body}`;
           "schedules.txt",
           "agents.jsonl",
           "agents.txt",
-          "company.yaml",
+          "company.json",
           "record-changes.jsonl",
           "record-notes.jsonl",
           "record-notes.txt",
@@ -1372,7 +1372,7 @@ ${body}`;
             (${from}, 'ops', ${owner}, ${"Use token ghp_INVENTED" + "I".repeat(28)}, ${NOW}),
             (${from}, 'chief', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
 
-        // 1. The time zone and reach limits, which company.yaml says; quiet hours, company settings,
+        // 1. The time zone and reach limits, which company.json says; quiet hours, company settings,
         //    agent defaults and visual hosts, which the settings files do.
         yield* sql`UPDATE avalon_trigger_settings
           SET time_zone = 'Europe/Berlin', quiet_hours_json = '{"from":"21:30","to":"07:30"}'
@@ -1498,13 +1498,10 @@ ${body}`;
           assert.include(settings, "Keep morning briefs under five bullets.");
           assert.include(settings, "charts.invented.example");
         }
-        const company = zip.get("company.yaml")!.toString();
-        for (const said of [
-          "time_zone: Europe/Berlin",
-          "{person: mate, agent: chief}",
-          "inventory-mcp:",
-        ])
+        const company = zip.get("company.json")!.toString();
+        for (const said of ['"time_zone": "Europe/Berlin"', '"inventory-mcp": {'])
           assert.include(company, said);
+        assert.deepStrictEqual(readBack(company).kept_apart, { agents: { chief: ["mate"] } });
         assert.include(
           zip.get("MISSING.txt")!.toString(),
           "settings  1 item did not pass the secret check",

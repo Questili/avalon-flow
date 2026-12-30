@@ -1,5 +1,6 @@
 import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
+  AvalonCompany,
   AVALON_COMPANY_FILE_PLACES,
   type AvalonCompanyFileInput,
   type AvalonCompanyFilePlace,
@@ -9,10 +10,10 @@ import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { AVALON_HANDOVERS } from "@t3tools/contracts/avalonHandovers";
 import { AvalonBudgetLimits } from "@t3tools/contracts/avalonLead";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Document, isMap, isNode, isScalar, isSeq, type Node, Scalar } from "yaml";
 
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
@@ -31,7 +32,7 @@ import { ownerOnly, readOwnerZone, workFailure } from "./recordRows.ts";
 import { type AvalonViewer, viewerOfPeople } from "./teamView.ts";
 
 /**
- * The company as one text. The stored rows are the truth: this only reads them, through the readers
+ * The company as one JSON text, `AvalonCompany`. The stored rows are the truth: this only reads them, through the readers
  * the real gates use, and shows each reader the places `AVALON_COMPANY_FILE_PLACES` lets them see.
  */
 
@@ -65,8 +66,6 @@ const said = (value: unknown): unknown => {
   });
   return kept.length === 0 ? undefined : Object.fromEntries(kept);
 };
-const yesNo = (value: boolean | null | undefined) =>
-  value == null ? undefined : value ? "yes" : "no";
 /** A name as a key, and a number after it when an earlier one has it. */
 const keyed = <A>(all: ReadonlyArray<A>, nameOf: (one: A) => string) => {
   const taken = new Set<string>();
@@ -121,10 +120,10 @@ const detailsOf = (profile: AvalonCompanyProfile, timeZone: string) => {
         }
       : undefined,
     tax: {
-      registered: yesNo(profile.taxRegistered),
+      registered: profile.taxRegistered,
       name: tax?.name,
       rate: tax?.rate,
-      prices_include: yesNo(tax?.pricesInclude),
+      prices_include: tax?.pricesInclude,
       number: profile.gstin ?? profile.taxNumber,
       income_tax_number: profile.pan,
       place_of_supply: profile.placeOfSupply,
@@ -153,12 +152,11 @@ const dailyLimit = Effect.fn("AvalonCompanyFile.dailyLimit")(function* (orgId: A
   const [row] = yield* sql<{ json: string }>`SELECT limits_json AS json
     FROM avalon_budget_limits WHERE org_id = ${orgId}`;
   const limits = row === undefined ? undefined : yield* decodeLimits(row.json);
-  const set = said({
-    agents: limits?.leadUnits,
-    tasks: limits?.workerUnits,
-    teammates: limits?.teammateUnits,
-  });
-  return set ?? "none";
+  return {
+    agents: limits?.leadUnits ?? "none",
+    tasks: limits?.workerUnits ?? "none",
+    teammates: limits?.teammateUnits ?? "none",
+  };
 });
 
 type Named = { readonly id: string; readonly name: string };
@@ -189,11 +187,19 @@ const spacesOf = Effect.fn("AvalonCompanyFile.spaces")(function* (orgId: AvalonO
   };
 });
 
+/** Under each first name, the second ones, both in order. */
+const grouped = (pairs: ReadonlyArray<readonly [string, string]>) =>
+  Object.fromEntries(
+    [...Map.groupBy(pairs, ([one]) => one)]
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([one, some]) => [one, some.map(([, other]) => other).toSorted()]),
+  );
+
 /** Everything the file can say, for the owner level. `readCompanyFile` takes from it what a reader sees. */
 const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const profile = yield* readProfile(orgId);
-  const { zone, source } = yield* readOwnerZone(orgId);
+  const { zone } = yield* readOwnerZone(orgId);
   const people = yield* sql<PersonRow>`SELECT p.person_id AS id, p.display_name AS name, p.handle,
       ${sql.literal(accessSql("p"))} AS access
     FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
@@ -219,7 +225,10 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
   const given = Map.groupBy(yield* handoverRows(orgId), (one) => one.personId);
   const spaces = yield* spacesOf(orgId);
 
-  const apart: Array<Tree> = [];
+  const apart: Record<"people" | "agents", Array<readonly [string, string]>> = {
+    people: [],
+    agents: [],
+  };
   for (const limit of yield* Reach.liveLimits(orgId)) {
     const party = (kind: string, id: string) =>
       kind === "person"
@@ -229,12 +238,12 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
     const other = party(limit.otherKind, limit.otherId);
     // A stored limit binds no owner and nobody who left: only one in force is said.
     if ((yield* Reach.mayReach(orgId, one, other)) !== "restricted") continue;
-    const both = [handles.get(limit.oneId), handles.get(limit.otherId)];
-    apart.push(
-      limit.oneKind === limit.otherKind
-        ? { people: both.toSorted() }
-        : { person: both.find(Boolean), agent: agentKey.get(limit.oneId) },
-    );
+    const [first, second] = [handles.get(limit.oneId), handles.get(limit.otherId)]
+      .flatMap((handle) => handle ?? [])
+      .toSorted();
+    const agent = agentKey.get(limit.oneId);
+    if (first !== undefined && second !== undefined) apart.people.push([first, second]);
+    else if (first !== undefined && agent !== undefined) apart.agents.push([agent, first]);
   }
 
   const team = yield* teamAgent(orgId);
@@ -243,7 +252,7 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
     agents: {
       answers_for_the_team: team === null ? undefined : agentKey.get(team),
       daily_limit: yield* dailyLimit(orgId),
-      company_memory: (yield* teamMemoryOn(orgId)) ? "on" : "off",
+      company_memory: yield* teamMemoryOn(orgId),
     },
     services: Object.fromEntries(
       services.map(([key, one]) => [
@@ -258,6 +267,7 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
         return [
           one.handle,
           {
+            name: one.name,
             kind: one.access === "member" ? "member" : "owner",
             holds: AVALON_HANDOVERS.filter(
               (thing) => thing !== "mailbox" && held.some((had) => had.thing === thing),
@@ -268,9 +278,9 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
         ];
       }),
     ),
-    kept_apart: apart,
+    kept_apart: { people: grouped(apart.people), agents: grouped(apart.agents) },
   };
-  return { file, people, zoneFromHost: source !== "stored" };
+  return { file, people };
 });
 
 /** One place of the whole file, at its own path. `mine` names the one key a `self` place is read at. */
@@ -302,53 +312,7 @@ const readBy = (place: AvalonCompanyFilePlace, readers: ReadonlyArray<Reader> | 
   readers.every(({ sees }) => place.reads.some((one) => sees.has(one))) ||
   (readers.length === 1 && place.reads.includes("self") && ("self" as const));
 
-const FLOW = new Set(["days_off", "open", "holds", "mailboxes"]);
-const HEAD = " Avalon Flow writes this from its own records. Changing this copy changes nothing.";
-const written = (
-  file: Tree,
-  whole: Effect.Success<ReturnType<typeof wholeFile>>,
-  note: string | undefined,
-) => {
-  const doc = new Document(file);
-  doc.commentBefore = note === undefined ? HEAD : `${HEAD}\n ${note}`;
-  const at = (...path: ReadonlyArray<string>) => {
-    const node = doc.getIn(path, true);
-    return isNode(node) ? node : undefined;
-  };
-  const inline = (node: Node | undefined) => {
-    if (isMap(node) || isSeq(node)) node.flow = true;
-  };
-  // Lists of a few words, and the small maps in a list, read better on one line.
-  const flow = (node: unknown): void => {
-    if (isSeq(node)) for (const one of node.items) if (isMap(one)) one.flow = true;
-    if (!isMap(node)) return;
-    for (const { key, value } of node.items) {
-      const name = isScalar(key) ? String(key.value) : "";
-      if (FLOW.has(name) || (isSeq(value) && value.items.every(isScalar))) inline(value as Node);
-      flow(value);
-    }
-  };
-  flow(doc.contents);
-  if (isMap(doc.contents))
-    for (const { key } of doc.contents.items.slice(1)) if (isScalar(key)) key.spaceBefore = true;
-  // Bare, an older YAML reader takes 10:00 for a number.
-  const hours = at("time", "open");
-  if (isSeq(hours))
-    for (const one of hours.items) if (isScalar(one)) one.type = Scalar.QUOTE_DOUBLE;
-  if (whole.zoneFromHost) {
-    const zone = at("details", "time_zone");
-    if (zone) zone.comment = " this computer's, until you choose one";
-  }
-  const shown = at("people");
-  if (isMap(shown))
-    for (const { key } of shown.items) {
-      const person = whole.people.find((one) => isScalar(key) && one.handle === String(key.value));
-      // On one line whatever was typed: a line break would end the comment and start a new entry.
-      if (person && isScalar(key))
-        key.commentBefore = ` ${person.name.replaceAll(/\s+/gu, " ").trim()}`;
-    }
-  return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
-};
+const written = Schema.encodeUnknownEffect(fromJsonStringPretty(AvalonCompany));
 
 /** The company file as `viewer` may read it; for several people, what every one of them may see. */
 export const readCompanyFile = Effect.fn("AvalonCompanyFile.read")(function* (
@@ -379,13 +343,7 @@ export const readCompanyFile = Effect.fn("AvalonCompanyFile.read")(function* (
       const path = place.at.split(".");
       return joined(sofar, taken(whole.file, path, seen === "self" ? mine : undefined));
     }, {});
-    const note =
-      asked !== "owners"
-        ? "It holds only what you may see."
-        : away
-          ? "The bank details are left out."
-          : undefined;
-    return written((said(file) ?? {}) as Tree, whole, note);
+    return yield* written(said(file) ?? {});
   }).pipe(sql.withTransaction, NodeSqliteClient.readOnly);
 });
 

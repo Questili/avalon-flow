@@ -915,7 +915,7 @@ roles and access, the chats and attachments you can open, and company memory wit
 rules. It also holds schedules and check-ins, agents and their characters, company settings, and
 which services are connected.
 
-`company.yaml` in the ZIP holds the company's details, its people and what each can open, as one
+`company.json` in the ZIP holds the company's details, its people and what each can open, as one
 text. To read or copy it without a download, use **Settings → Company details → Show as text**; it
 shows only what you may see. Changing a copy changes nothing in Avalon Flow.
 

@@ -1,30 +1,146 @@
 import * as Schema from "effect/Schema";
 import { AvalonOrgId } from "./avalonChat.ts";
-import type { AvalonHandoverThing } from "./avalonHandovers.ts";
+import { AVALON_HANDOVERS, type AvalonHandoverThing } from "./avalonHandovers.ts";
+
+const text = Schema.optionalKey(Schema.String);
+const flag = Schema.optionalKey(Schema.Boolean);
+const names = Schema.Array(Schema.String);
+const spaces = Schema.optionalKey(Schema.Record(Schema.String, names));
+const limit = Schema.Union([Schema.Finite, Schema.Literal("none")]);
+const roles = {
+  spaces,
+  /** Roles that open nothing now: their Space is put away, or no longer has them. */
+  spaces_closed: spaces,
+};
+
+/**
+ * The company file. Each value has a path that stays its own: people go by handle, holidays by day.
+ * What isn't set, or isn't the reader's to see, is absent. Its order here is the order it is written
+ * in. Numbers and codes a bank or tax office gave are text, so none loses a zero.
+ */
+export const AvalonCompany = Schema.Struct({
+  details: Schema.optionalKey(
+    Schema.Struct({
+      legal_name: text,
+      trading_name: text,
+      address: text,
+      country: text,
+      time_zone: text,
+      logo: text,
+      documents: Schema.optionalKey(
+        Schema.Struct({ colour: text, second_colour: text, font: text, footer: text }),
+      ),
+    }),
+  ),
+  time: Schema.optionalKey(
+    Schema.Struct({
+      days_off: Schema.optionalKey(names),
+      open: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.String])),
+      holidays: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    }),
+  ),
+  money: Schema.optionalKey(Schema.Struct({ currency: text, year_starts: text })),
+  tax: Schema.optionalKey(
+    Schema.Struct({
+      registered: flag,
+      name: text,
+      rate: text,
+      prices_include: flag,
+      number: text,
+      income_tax_number: text,
+      place_of_supply: text,
+      usual_code: text,
+      export_undertaking: text,
+      export_undertaking_date: text,
+      second: Schema.optionalKey(Schema.Struct({ name: text, rate: text, number: text })),
+    }),
+  ),
+  bank: Schema.optionalKey(
+    Schema.Struct({
+      account_name: text,
+      account_number: text,
+      code: text,
+      swift: text,
+      bank: text,
+      branch: text,
+      upi: text,
+    }),
+  ),
+  agents: Schema.optionalKey(
+    Schema.Struct({
+      answers_for_the_team: text,
+      /** Absent where the computer doesn't keep to one. */
+      daily_limit: Schema.optionalKey(
+        Schema.Struct({ agents: limit, tasks: limit, teammates: limit }),
+      ),
+      company_memory: flag,
+    }),
+  ),
+  services: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ open_to: Schema.Literals(["everyone", "owners"]) }),
+    ),
+  ),
+  /** What every teammate has besides their own. */
+  everyone: Schema.optionalKey(Schema.Struct(roles)),
+  people: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        name: text,
+        kind: Schema.Literals(["owner", "member"]),
+        holds: Schema.optionalKey(Schema.Array(Schema.Literals(AVALON_HANDOVERS))),
+        mailboxes: Schema.optionalKey(names),
+        ...roles,
+      }),
+    ),
+  ),
+  /** Who can't message whom. Two people are said once, under the handle that sorts first. */
+  kept_apart: Schema.optionalKey(
+    Schema.Struct({
+      people: Schema.optionalKey(Schema.Record(Schema.String, names)),
+      agents: Schema.optionalKey(Schema.Record(Schema.String, names)),
+    }),
+  ),
+});
+export type AvalonCompany = typeof AvalonCompany.Type;
+
+type PathIn<T> = T extends ReadonlyArray<unknown> | string | number | boolean
+  ? never
+  : {
+      [K in keyof T & string]:
+        | (string extends K ? "*" : K)
+        | `${string extends K ? "*" : K}.${PathIn<NonNullable<T[K]>>}`;
+    }[keyof T & string];
+/** Where a value is in the file; `*` stands for any one name, as each person's handle. */
+export type AvalonCompanyPath = PathIn<AvalonCompany>;
 
 /** Who reads a place besides the owners: everyone, whoever holds a hand-over, or the person it is about. */
 export type AvalonCompanyFileReader = "everyone" | "self" | AvalonHandoverThing;
 
 export interface AvalonCompanyFilePlace {
-  /** Where it is in the file; `*` stands for any one name, as each person's handle. */
-  readonly at: string;
+  readonly at: AvalonCompanyPath;
   readonly label: string;
   /** Empty: owners alone. */
   readonly reads: ReadonlyArray<AvalonCompanyFileReader>;
-  /** What an agent's change to it waits for: an owner's tap always, only when it gives more, or never. */
-  readonly tap: "always" | "raising" | "never";
+  /**
+   * What an agent's change to it waits for: an owner's tap always, only when it gives more, or
+   * never. `elsewhere`: the file only shows it, and it changes where it is kept.
+   */
+  readonly tap: "always" | "raising" | "never" | "elsewhere";
 }
 
 const place = (
-  at: string,
+  at: AvalonCompanyPath,
   label: string,
   reads: AvalonCompanyFilePlace["reads"],
   tap: AvalonCompanyFilePlace["tap"],
 ): AvalonCompanyFilePlace => ({ at, label, reads, tap });
 
 /**
- * Every place of the company file, in its order. The writer shows nothing that isn't here, so a new
- * value stays hidden until this says who reads it. The rows stay the truth; the file is written from them.
+ * Who reads each place of `AvalonCompany`, and whose tap its changes need. The writer shows nothing
+ * that isn't here, so a new value stays hidden until this says who reads it.
  */
 export const AVALON_COMPANY_FILE_PLACES: ReadonlyArray<AvalonCompanyFilePlace> = [
   place("details.legal_name", "Legal name", ["everyone"], "always"),
@@ -50,6 +166,7 @@ export const AVALON_COMPANY_FILE_PLACES: ReadonlyArray<AvalonCompanyFilePlace> =
   place("services.*.open_to", "Services", ["connections"], "always"),
   place("everyone.spaces", "Everyone's Spaces", ["everyone"], "always"),
   place("everyone.spaces_closed", "Closed Spaces", [], "always"),
+  place("people.*.name", "Name", ["everyone"], "elsewhere"),
   place("people.*.kind", "Owner or member", ["everyone"], "always"),
   place("people.*.holds", "Holds", ["self"], "always"),
   place("people.*.mailboxes", "Mailboxes", ["self"], "always"),
@@ -60,6 +177,6 @@ export const AVALON_COMPANY_FILE_PLACES: ReadonlyArray<AvalonCompanyFilePlace> =
 
 export const AvalonCompanyFileInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonCompanyFileInput = typeof AvalonCompanyFileInput.Type;
-/** The company as text, with only what the caller may see. */
+/** `AvalonCompany` as JSON text, with only what the caller may see. */
 export const AvalonCompanyFile = Schema.Struct({ text: Schema.String });
 export type AvalonCompanyFile = typeof AvalonCompanyFile.Type;

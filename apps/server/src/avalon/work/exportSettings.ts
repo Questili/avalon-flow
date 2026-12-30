@@ -46,7 +46,7 @@ const nameMaps = Effect.fn("AvalonExport.nameMaps")(function* (orgId: AvalonOrgI
   return { people, agents };
 });
 
-/** Settings `company.yaml` doesn't hold, as the exporting owner sees them; other people's own agent instructions stay out. */
+/** Settings `company.json` doesn't hold, as the exporting owner sees them; other people's own agent instructions stay out. */
 export const settingsFor = (viewer: PersonIdentity) =>
   Stream.unwrap(
     Effect.gen(function* () {
