@@ -425,7 +425,7 @@ export const makeMemoryStore = (options: {
         seq: room.seq,
         id: now.id,
         at: options.now?.() ?? 0,
-        by: who.id,
+        by: who.by ?? who.id,
         via,
         op: opOf(was, now),
         rev: now.rev,

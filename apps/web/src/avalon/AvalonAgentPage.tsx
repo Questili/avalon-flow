@@ -490,11 +490,11 @@ function AgentPageBody(props: {
         onClose={props.onClose}
       />
       <AgentCheckIns environmentId={environmentId} orgId={orgId} page={page} />
-      {seesConnections ? (
+      {seesConnections || page.connections.length > 0 ? (
         <AvalonAgentSection
           title={AVALON_AGENT_PAGE.reach}
           action={
-            isChatOnlySession() ? null : (
+            isChatOnlySession() || !seesConnections ? null : (
               <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("connections")}>
                 Connections
               </Button>

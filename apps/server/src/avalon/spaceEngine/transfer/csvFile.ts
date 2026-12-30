@@ -79,13 +79,14 @@ const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
 
 const AMOUNT_START = /^[-−(]?\s*(?:\p{L}{0,3}\p{Sc}|rs\.?|[a-z]{3})?\s*[-−]?\d{1,3}$/iu;
 const THOUSANDS = /^\d{3}(?:\.\d+)?\s*(?:\/-|\)|\p{Sc}|[a-z]{3})?$/iu;
+const DECIMALS = /^\d{2}$/u;
 const NUMBERS_HEAD =
   /\b(?:amount|price|rate|cost|total|fee|value|tax|qty|quantity|paid|due|balance|debit|credit)\b/i;
 const NAMED = 5;
 
 /**
  * Rows with more cells than headings. "1,200" outside quotes is put back together where nothing else
- * fits; where 1 and 200 may be two figures, the row is left out. Any other spare cell is left out.
+ * fits; a row that could be read two ways is left out. A column with no heading is left out alone.
  */
 const settleWide = (table: Csv, separator: string): Csv => {
   const width = table.headers.length;
@@ -115,12 +116,36 @@ const settleWide = (table: Csv, separator: string): Csv => {
   const joined: Array<string> = [];
   const spare: Array<string> = [];
   const unclear: Array<string> = [];
+  const leaveOut = ({ cells, line }: CsvRow, why: string) => {
+    unclear.push(`Left out line ${line}, ${why}: ${cutText(cells.join(", "), 80)}`);
+    return [];
+  };
+  const MAY_BE_SPLIT = 'where an amount may be split. Put it in quotes, like "1,200"';
+  // "Rent, 2026": only a comma in words leaves a space after some commas of a line and not others.
+  const hasWordComma = ({ cells }: CsvRow) => {
+    const rest = cells.slice(1).filter((cell) => cell.trim() !== "");
+    return rest.some((cell) => /^\s/u.test(cell)) && !rest.every((cell) => /^\s/u.test(cell));
+  };
+  // A column with no heading stands on every row. On some rows alone, a comma moved the rest along.
+  const isColumn =
+    table.rows.length > 1 &&
+    table.rows.every(
+      (row) => row.cells.length === table.rows[0]!.cells.length && !hasWordComma(row),
+    );
+  // Once a longer row looks split, a row of normal width that looks the same is no safer.
+  const splitLike = [THOUSANDS, DECIMALS].filter((next) =>
+    wide.some((row) => (next === THOUSANDS || isSpare(row)) && splitAt(row.cells, next).length > 0),
+  );
   const rows = table.rows.flatMap((row) => {
     const { cells, line } = row;
-    if (cells.length <= width) return [row];
+    if (cells.length <= width)
+      return splitLike.some((next) => splitAt(cells, next).length > 0)
+        ? leaveOut(row, MAY_BE_SPLIT)
+        : [row];
     const [i, ...others] = splitAt(cells, THOUSANDS);
     // "12,50" is only told from two figures by the cell it pushes out.
-    if (i === undefined && !(isSpare(row) && splitAt(cells, /^\d{2}$/u).length > 0)) {
+    if (i === undefined && !(isSpare(row) && splitAt(cells, DECIMALS).length > 0)) {
+      if (isSpare(row) && !isColumn) return leaveOut(row, "which has more cells than headings");
       if (isSpare(row))
         spare.push(
           `Left out on line ${line}, with no heading: ${cutText(cells.slice(width).join(" ").trim(), 80)}`,
@@ -135,12 +160,7 @@ const settleWide = (table: Csv, separator: string): Csv => {
       // "1,20,000" is one amount too.
       !(/\d{2}$/u.test(cells[i]!.trim()) && isStart(cells[i - 1])) &&
       (isSpare(row) || !holdsNumbers(i + 1));
-    if (!isClear) {
-      unclear.push(
-        `Left out line ${line}, where an amount may be split. Put it in quotes, like "1,200": ${cutText(cells.join(", "), 80)}`,
-      );
-      return [];
-    }
+    if (!isClear) return leaveOut(row, MAY_BE_SPLIT);
     const amount = `${cells[i]!.trim()},${cells[i + 1]!.trim()}`;
     joined.push(`Line ${line} has a comma inside an amount. It is read as ${amount}.`);
     return [{ ...row, cells: cells.toSpliced(i, 2, amount).slice(0, width) }];
@@ -233,7 +253,9 @@ export const readingCsv = function* (
   const settled = settleWide(table, separator);
   return settled.rows.length > 0
     ? settled
-    : invalid(`Put the amount on line ${table.rows[0]!.line} in quotes, like "1,200".`);
+    : invalid(
+        `Line ${table.rows[0]!.line} has more cells than headings. Put an amount or words with a comma in quotes, like "1,200", or name every column.`,
+      );
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
 

@@ -10,10 +10,17 @@ import type { C } from "./lang.ts";
 
 /** Who asks. An owner sees and does everything; anyone else has what their roles give them. */
 export type Who = {
+  /** Whose "me" it is. */
   readonly id: string;
   readonly owner: boolean;
   readonly roles: ReadonlyArray<string>;
+  /** The owner who confirmed what `id` asked for: theirs are the rights, and the name in History. */
+  readonly by?: string;
 };
+
+/** Whoever says yes, to what `asker` asked for. */
+export const confirming = (who: Who, asker: string): Who =>
+  who.id === asker ? who : { ...who, id: asker, by: who.id };
 
 /** What a person or an agent asks the engine to do. One request may hold several, across Spaces. */
 export type Cmd =

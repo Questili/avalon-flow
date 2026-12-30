@@ -15,6 +15,7 @@ import { TapAhead } from "../../chat/tapAhead.ts";
 import { DAY_MS } from "../../durations.ts";
 import { turnChat } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
+import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
 import { type ImportPlan, type OwnAmounts, sealPlans } from "../../widgets/cardPlans.ts";
@@ -30,6 +31,7 @@ import {
   readyImport,
   saveImport,
 } from "../transfer/importSave.ts";
+import { confirming } from "../types.ts";
 import { undoBeside, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";
@@ -283,8 +285,8 @@ const nothing = (text: string): Answered => ({
 const GONE = "This was already added, or a newer card took its place.";
 
 /**
- * All of a tap that takes long, done only for the person who asked: the check again, held to
- * what the card said. It writes nothing, so it runs before the tap's transaction, and
+ * All of a tap that takes long, done for the person who asked: the check again, held to what the
+ * card said. It writes nothing, so it runs before the tap's transaction, and
  * `importFromCard` finds it in `TapAhead`.
  */
 export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
@@ -297,7 +299,7 @@ export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
   const found = (no: string) => ({ tap, plan, found: { no: nothing(no) } });
   const sealed = yield* sealedAs(orgId, plan.ask);
   if (sealed === undefined) return found(GONE);
-  if (sealed.personId !== personId)
+  if (sealed.personId !== personId && !(yield* ownerLevel(orgId, personId)))
     return yield* new AvalonChatError({
       reason: "not_allowed",
       message: "This card was made for someone else. Ask me yourself.",
@@ -305,7 +307,8 @@ export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
   if (sealed.file !== undefined && !(yield* isFileAsItWas(orgId, personId, sealed.file)))
     return found("The file changed after this card. Ask again to add what it says now.");
   const store = yield* resolveSpaceStore;
-  const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  const tapper = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  const asker = { ...tapper, who: confirming(tapper.who, sealed.personId) };
   return yield* readyImport(asker, {
     ...sealed.input,
     orgId,

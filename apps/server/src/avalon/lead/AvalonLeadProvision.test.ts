@@ -2140,7 +2140,7 @@ describe("AvalonLeadProvision", () => {
   );
 
   it.effect(
-    "scopes the agent page to what an Agents holder may see and keeps agent Undo owner-only",
+    "an Agents holder sees and undoes what an agent changed, except what they can't open",
     () => {
       const fileLayer = Provision.layer.pipe(
         Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
@@ -2235,7 +2235,9 @@ describe("AvalonLeadProvision", () => {
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
             url, url_host, auth, reach, teammates_allowed, state, account_label, created_at, updated_at)
           VALUES (${orgId}, 'conn-bank', 'google', 'Secret Bank', 'builtin', NULL,
-            'gmail.googleapis.com', 'oauth', 'closed', 0, 'active', 'ceo-private@example.com', 1, 1)`;
+            'gmail.googleapis.com', 'oauth', 'closed', 0, 'active', 'ceo-private@example.com', 1, 1),
+          (${orgId}, 'conn-stats', 'posthog', 'PostHog', 'remote', 'https://stats.example/mcp',
+            'stats.example', 'none', 'open', 1, 'active', NULL, 2, 2)`;
 
         const [secretSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
           WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId} AND kind = 'updated'
@@ -2243,6 +2245,9 @@ describe("AvalonLeadProvision", () => {
         const [openSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
           WHERE org_id = ${orgId} AND record_id = ${openDoc.recordId} AND kind = 'updated'
           ORDER BY seq DESC LIMIT 1`;
+        const [scrubbedSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${openedSecretDoc.recordId}
+            AND actor_kind = 'agent' AND kind = 'updated' ORDER BY seq DESC LIMIT 1`;
 
         // Owner sees everything (including old/new title fields) and can undo.
         const ownerPage = yield* ownerLevelAgentPage({ by: owner, orgId, agentId: tech.agentId });
@@ -2261,9 +2266,9 @@ describe("AvalonLeadProvision", () => {
           ownerPage.playbooks.map((p) => p.title),
           "Secret M&A Playbook",
         );
-        assert.strictEqual(ownerPage.connections.length, 1);
+        assert.strictEqual(ownerPage.connections.length, 2);
 
-        // Bob (Agents handover only) sees only what he may open, no old/new doc text, no connections, and no Undo.
+        // Bob (Agents handover only) sees all of it but what he can't open.
         const bobPage = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
         assert.notInclude(
           bobPage.changed.map((c) => c.key),
@@ -2281,8 +2286,10 @@ describe("AvalonLeadProvision", () => {
           (c) => c.key === openDoc.key && c.kind === "updated",
         );
         assert.isDefined(bobOpenChange);
-        assert.isEmpty(bobOpenChange?.fields);
-        assert.isFalse(bobOpenChange?.undo);
+        assert.deepStrictEqual(bobOpenChange?.fields, [
+          { field: "title", from: "Team Notes", to: "Team Notes Updated" },
+        ]);
+        assert.isTrue(bobOpenChange?.undo);
         assert.notInclude(
           bobPage.playbooks.map((p) => p.title),
           "Secret M&A Playbook",
@@ -2291,23 +2298,39 @@ describe("AvalonLeadProvision", () => {
           bobPage.playbooks.map((p) => p.title),
           "Team Standup Playbook",
         );
-        assert.isEmpty(bobPage.connections);
+        assert.deepStrictEqual(
+          bobPage.connections.map((one) => one.label),
+          ["PostHog"],
+        );
 
-        // Bob cannot undo either the secret doc or the visible doc.
+        // Bob undoes the open doc's change, and neither the secret doc's nor the scrubbed one's.
         const undoSecret = yield* ownerLevelUndoChange({
           by: bob,
           orgId,
           agentId: tech.agentId,
           seq: secretSeq!.seq,
         }).pipe(Effect.flip);
-        assert.isTrue(undoSecret._tag === "AvalonChatError" && undoSecret.reason === "not_allowed");
-        const undoOpen = yield* ownerLevelUndoChange({
+        assert.propertyVal(undoSecret, "reason", "not_found");
+        const undoScrubbed = yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: scrubbedSeq!.seq,
+        }).pipe(Effect.flip);
+        assert.propertyVal(undoScrubbed, "reason", "not_allowed");
+        yield* ownerLevelUndoChange({
           by: bob,
           orgId,
           agentId: tech.agentId,
           seq: openSeq!.seq,
-        }).pipe(Effect.flip);
-        assert.isTrue(undoOpen._tag === "AvalonChatError" && undoOpen.reason === "not_allowed");
+        });
+        const titles = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id IN (${openDoc.recordId}, ${openedSecretDoc.recordId})
+          ORDER BY title`;
+        assert.deepStrictEqual(
+          titles.map((one) => one.title),
+          ["Clean Team Brief", "Team Notes"],
+        );
 
         const [afterRefused] = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
           WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId}`;
@@ -2317,7 +2340,7 @@ describe("AvalonLeadProvision", () => {
         yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
           VALUES (${orgId}, ${bobId}, 'connections', '', ${hostOwner.personId}, 2)`;
         const bobWithConns = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
-        assert.strictEqual(bobWithConns.connections.length, 1);
+        assert.strictEqual(bobWithConns.connections.length, 2);
 
         // Owner can still undo the secret doc edit.
         yield* ownerLevelUndoChange({

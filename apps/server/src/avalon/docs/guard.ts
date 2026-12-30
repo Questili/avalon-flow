@@ -15,7 +15,7 @@ import { holds } from "../people/handoverRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { hasLiveTeamSession } from "../work/teamView.ts";
 import { docOpen } from "./access.ts";
-import { DOC_MONEY_KINDS } from "./docRules.ts";
+import { DOC_MONEY_KINDS, docMoneyDocsOf } from "./docRules.ts";
 import { recordsHeld } from "./homes.ts";
 
 // What someone below the owner level may write to a doc, decided inside the write from stored
@@ -96,11 +96,18 @@ export const docGuard = Effect.fn("AvalonDocs.guard")(function* (
     (changes &&
       seen !== undefined &&
       (seen.category === "playbook" || seen.originKey === STORED_ID.offerings)) ||
-    ((changes || row === undefined) && COMPANY_DOC_KINDS.includes(input.category))
+    (row === undefined && COMPANY_DOC_KINDS.includes(input.category))
   )
     return yield* TEAM_REFUSED;
   const held = yield* recordsHeld(orgId, personId, [seen?.projectId, projectIdOf(input)]);
   const isOn = seen?.projectId != null && held.has(seen.projectId);
+  // One of their project's docs becomes a playbook or policy only if they may edit it by hand.
+  if (
+    changes &&
+    COMPANY_DOC_KINDS.includes(input.category) &&
+    (!isOn || (yield* docMoneyDocsOf(orgId, [row!.recordId])).size > 0)
+  )
+    return yield* TEAM_REFUSED;
   const given = (field: keyof DocWrite["input"]) => input[field] !== undefined;
   // Whoever marked it "Only me", or someone who holds Files, may take the mark off again.
   const mayUnmark =

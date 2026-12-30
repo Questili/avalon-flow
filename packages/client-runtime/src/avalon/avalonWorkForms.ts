@@ -139,7 +139,12 @@ export async function avalonSaveMerged<D extends object, C extends AvalonCompany
 ) {
   const opened = form.draftOf(form.base);
   let live = form.live.rev > form.base.rev ? form.live : form.base;
-  for (let tries = 1; ; tries++) {
+  for (let tries = 1; tries <= 3; tries++) {
+    if (tries > 1) {
+      const fresh = await form.read();
+      if (fresh === null || fresh.rev <= live.rev) break;
+      live = fresh;
+    }
     const now = form.draftOf(live);
     const moved = rebaseAvalonDraft(opened, form.draft, now, form.groups?.(form.draft, now));
     if (moved.changed && moved.clashes.length > 0) {
@@ -153,11 +158,8 @@ export async function avalonSaveMerged<D extends object, C extends AvalonCompany
     const outcome = checked.input === null ? null : await form.send(checked.input);
     if (outcome === null || outcome.ok) return { _tag: "saved", merged: moved.changed } as const;
     if (!outcome.changed) return { _tag: "failed", problem: outcome.problem } as const;
-    const fresh = tries < 3 ? await form.read() : null;
-    if (fresh === null || fresh.rev <= live.rev)
-      return { _tag: "failed", problem: AVALON_COMPANY.changed } as const;
-    live = fresh;
   }
+  return { _tag: "failed", problem: AVALON_COMPANY.changed } as const;
 }
 
 // Reading one client or project

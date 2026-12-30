@@ -85,6 +85,7 @@ regexes = [
   '''API_KEY=abc123''',
   '''aW1hZ2UtYnl0ZXMtbXVzdC1uZXZlci1yZWFjaC1jbGllbnRz''',
   '''api/vendor/lib''',
+  '''8f3kd92mz71q''',
 ]
 
 [[allowlists]]

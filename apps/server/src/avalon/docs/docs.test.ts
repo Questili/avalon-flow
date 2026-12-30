@@ -34,7 +34,9 @@ import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
+import { agentChanges } from "../lead/changeRows.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { markOutside, outsideStamp } from "../lead/OutsideContent.ts";
 import { SHARED_TOOLS, sharedToolAllowed } from "../lead/SharedTools.ts";
@@ -4457,7 +4459,7 @@ it.effect("a file on a doc's kept comment is held when its chat is cleared", () 
 );
 
 it.effect(
-  "a project member's agent cannot edit, archive or convert a playbook or What we sell, while an owner in a shared chat and project policies still work",
+  "a project member's agent changes what they may edit by hand: a note can become a playbook, but not be rewritten after, nor What we sell",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -4576,31 +4578,32 @@ it.effect(
         "not_allowed",
       );
 
-      // Converting an existing project doc into a playbook or policy is refused.
-      assert.strictEqual(
-        reasonOf(
-          yield* Effect.flip(
-            LeadDocs.move(scopeOf(lead), {
-              key: note.row.key,
-              sourceEventId: "mate-event",
-              kind: "playbook",
-            }),
-          ),
-        ),
-        "not_allowed",
-      );
-      assert.strictEqual(
-        reasonOf(
-          yield* Effect.flip(
-            LeadDocs.move(scopeOf(lead), {
-              key: note.row.key,
-              sourceEventId: "mate-event",
-              kind: "policy",
-            }),
-          ),
-        ),
-        "not_allowed",
-      );
+      // A quote is the owner's by hand, so it doesn't become a playbook either.
+      const quote = yield* newDoc("Invented price list.", {
+        title: "Fit-out quote",
+        kind: "quote",
+        projectId: fitout,
+        originKey: "test:project-quote",
+      });
+      const quoted = yield* LeadDocs.move(scopeOf(lead), {
+        key: quote.row.key,
+        sourceEventId: "mate-event",
+        kind: "playbook",
+      }).pipe(Effect.flip);
+      assert.include(["not_allowed", "not_found"], reasonOf(quoted));
+
+      // Their project's note becomes a playbook, which the owner sees and can undo.
+      const converted = yield* LeadDocs.move(scopeOf(lead), {
+        key: note.row.key,
+        sourceEventId: "mate-event",
+        kind: "playbook",
+      });
+      assert.strictEqual(converted.kind, "playbook");
+      const [change] = yield* agentChanges(AVALON_OWNER_LEVEL, orgId, lead);
+      assert.deepInclude(change, { key: note.row.key, undo: true });
+      yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: change!.seq, by: ownerId });
+      const undone = yield* OwnerDocs.get([owner], { orgId, key: note.row.key });
+      assert.notStrictEqual(undone.kind, "playbook");
       assert.strictEqual(
         reasonOf(
           yield* Effect.flip(
@@ -5102,6 +5105,8 @@ it.effect("doc_create refuses ambiguous person/agent and duplicate agent names w
     assert.strictEqual(reasonOf(clash), "invalid_state");
     assert.include(clash.message, "p-alex");
     assert.include(clash.message, "a-alex");
+    // The agent chooses from what was said; the person is asked only when that doesn't tell.
+    assert.include(clash.message, "Ask only if you can't tell");
 
     // Explicit ids, marked forms, and me/you/owner still resolve without a question.
     for (const okOwner of ["Alex (agent)", "Alex (a-alex)", "p-alex", "me", "you", "owner"]) {

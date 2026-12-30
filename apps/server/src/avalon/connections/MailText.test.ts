@@ -2,11 +2,13 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   htmlToText,
+  mailFileWords,
   messageBody,
   senderCheck,
   senderCheckSummary,
   senderVerdict,
 } from "./MailText.ts";
+import { looksLikeSignInMail } from "./mailSecretGuard.ts";
 
 const b64 = (text: string) => Buffer.from(text).toString("base64url");
 
@@ -323,5 +325,74 @@ describe("MailText", () => {
     if (verdict === "not checked") expect(summary).toMatch(/^not checked \(.+\)$/);
     else if (verdict === "failed") expect(summary).toBe("failed");
     else expect(summary).toBeUndefined();
+  });
+});
+
+describe("a mail saved as a file", () => {
+  const eml = (head: ReadonlyArray<string>, body: string) => [...head, "", body].join("\r\n");
+  const ordinary = eml(
+    ["From: Nara <nara@invented.example>", "Subject: Kiln quote", "Content-Type: text/plain"],
+    "Two rooms, one kiln: 1,20,000 in all. Call me on 98200 12345.",
+  );
+  const code = eml(
+    [
+      "From: Acme <no-reply@acme.example>",
+      `Subject: =?UTF-8?B?${Buffer.from("Your Acme sign-in code").toString("base64")}?=`,
+      "Content-Type: text/html; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+    ],
+    Buffer.from("<p>Your sign-in code is <b>551204</b>. It expires in 10 minutes.</p>")
+      .toString("base64")
+      .replace(/(.{40})/g, "$1\r\n"),
+  );
+  const carrying = (inner: string, type: string, how: string) =>
+    eml(
+      ["Subject: Fwd", 'Content-Type: multipart/mixed;\r\n boundary="b 1"'],
+      `--b 1\r\nContent-Type: text/plain\r\n\r\nSee attached.\r\n--b 1\r\nContent-Type: ${type}\r\nContent-Transfer-Encoding: ${how}\r\n\r\n${inner}\r\n--b 1--\r\n`,
+    );
+  const signIn = (file: string | Uint8Array) =>
+    mailFileWords(typeof file === "string" ? Buffer.from(file) : file).some((mail) =>
+      looksLikeSignInMail(mail.subject, mail.text),
+    );
+  /** A compound file's words as Outlook lays them out: UTF-16 runs between binary. */
+  const msg = (...words: ReadonlyArray<string>) =>
+    Buffer.concat([
+      Buffer.from("d0cf11e0a1b11ae1", "hex"),
+      Buffer.alloc(504),
+      ...words.flatMap((one) => [Buffer.from(one, "utf16le"), Buffer.alloc(64, 0)]),
+    ]);
+
+  it("is judged on its own words, those of a mail inside it too", () => {
+    expect(signIn(ordinary)).toBe(false);
+    expect(signIn(carrying(ordinary, "message/rfc822", "7bit"))).toBe(false);
+    expect(signIn(code)).toBe(true);
+    expect(signIn(carrying(code, "message/rfc822", "7bit"))).toBe(true);
+    const packed = Buffer.from(carrying(code, "message/rfc822", "7bit")).toString("base64");
+    expect(signIn(carrying(packed, 'application/octet-stream; name="old.eml"', "base64"))).toBe(
+      true,
+    );
+    const quote = ["__substg1.0_0037001F", "Kiln quote", "Two rooms, one kiln: 1,20,000 in all."];
+    const secret = ["Your Acme sign-in code", "Your sign-in code is 551204. It expires soon."];
+    expect(signIn(msg(...quote))).toBe(false);
+    expect(signIn(msg(...quote, ...secret))).toBe(true);
+    expect(
+      signIn(
+        carrying(
+          msg(...secret).toString("base64"),
+          'application/vnd.ms-outlook; name="a.msg"',
+          "base64",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("is read without failing, however long or badly made it is", () => {
+    const parts = "--b\r\nContent-Type: text/plain; name=name=name=\r\n\r\nx\r\n".repeat(200_000);
+    for (const file of [
+      Buffer.from(eml(["Content-Type: multipart/mixed; boundary=b"], parts)),
+      Buffer.from(`Subject: ${"=?a".repeat(2_000_000)}`),
+      msg("Word ".repeat(2_000_000)),
+    ])
+      expect(signIn(file)).toBe(false);
   });
 });
