@@ -49,14 +49,11 @@ export const AVALON_PROFILE_COPY = {
   talkHint: "Agents read this before they write to you. Only you can change it.",
   noTalk: "Not said yet",
   hoursLabel: "Working hours",
-  /** The hours' own row under Working hours, beside Time zone. */
-  hoursRow: "Hours",
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
   quietHint: msg("Alerts stay silent. Messages still arrive in chat right away."),
   noHours: "Not set",
   noSkills: "Nothing yet",
-  noTags: "No roles yet",
   /** Web's profile rows: one word for every empty value. */
   rowEmpty: "Not set",
   pictureAdd: "Add picture",
@@ -230,12 +227,8 @@ export interface AvalonProfileDraft {
   readonly quietTo: string;
 }
 
-/**
- * What a profile's quiet hours mean when the person set none: the company's quiet hours
- * (`AvalonPeopleProfilesResult.quietHours`).
- */
+/** Whose clock a profile's quiet hours run on. */
 export interface AvalonProfileHolding {
-  readonly companyQuiet?: AvalonPersonQuietHours | undefined;
   readonly companyZone?: string | null;
   readonly isOwner: boolean;
 }
@@ -273,8 +266,8 @@ export function avalonSetQuietOn<
 }
 
 /** Their quiet hours, as they stand. Quiet hours hold only once configured; equal times mean off. */
-function avalonProfileQuiet(profile: AvalonPersonProfile, holding: AvalonProfileHolding) {
-  return profile.quietHours ?? holding.companyQuiet ?? AVALON_QUIET_OFF;
+function avalonProfileQuiet(profile: AvalonPersonProfile) {
+  return profile.quietHours ?? AVALON_QUIET_OFF;
 }
 
 /** As in personQuietSettings, the owner uses company time even with a different profile zone. */
@@ -285,15 +278,9 @@ export function avalonQuietSource(
   resolve: M = mSource,
   draft?: AvalonProfileDraft,
 ): string {
-  const quiet = avalonProfileQuiet(profile, holding);
-  const effective = draft === undefined ? quiet : avalonDraftQuietHours(draft);
-  const inherited =
-    profile.quietHours === undefined &&
-    (draft === undefined || (effective.from === quiet.from && effective.to === quiet.to));
-  const source = inherited ? resolve(msg("Company default")) : resolve(msg("Custom hours"));
   const personal = draft === undefined ? profile.timeZone : draft.timeZone.trim() || null;
   const zone = holding.isOwner ? holding.companyZone : (personal ?? holding.companyZone);
-  return `${source} · ${zone ? avalonZoneLabel(zone, locale) : resolve(msg("Company time zone"))}`;
+  return `${resolve(msg("Custom hours"))} · ${zone ? avalonZoneLabel(zone, locale) : resolve(msg("Company time zone"))}`;
 }
 
 export function avalonQuietLine(
@@ -303,8 +290,7 @@ export function avalonQuietLine(
   resolve: M = mSource,
   draft?: AvalonProfileDraft,
 ): string {
-  const quiet =
-    draft === undefined ? avalonProfileQuiet(profile, holding) : avalonDraftQuietHours(draft);
+  const quiet = draft === undefined ? avalonProfileQuiet(profile) : avalonDraftQuietHours(draft);
   if (!avalonQuietIsOn(quiet)) return resolve(msg("Off"));
   const span = avalonClockSpan(quiet.from, quiet.to, locale);
   return `${span} · ${avalonQuietSource(profile, holding, locale, resolve, draft)}`;
@@ -435,11 +421,8 @@ export const avalonProfileLabels = (m: M) => ({
   timeZone: AVALON_PROFILE_COPY.timeZoneLabel,
 });
 
-export function avalonProfileDraft(
-  profile: AvalonPersonProfile,
-  holding: AvalonProfileHolding = { isOwner: false },
-): AvalonProfileDraft {
-  const quiet = avalonProfileQuiet(profile, holding);
+export function avalonProfileDraft(profile: AvalonPersonProfile): AvalonProfileDraft {
+  const quiet = avalonProfileQuiet(profile);
   const quietOn = avalonQuietIsOn(quiet);
   return {
     quietOn,
@@ -481,7 +464,7 @@ export function avalonProfileChanges(
       };
     }
   | { readonly ok: false; readonly problem: string } {
-  const current = avalonProfileDraft(profile, holding);
+  const current = avalonProfileDraft(profile);
   const kept = <K extends keyof AvalonProfileDraft>(k: K) => draft[k] === current[k];
   const displayName = draft.displayName.trim();
   if (displayName === "") return { ok: false, problem: "Add a name." };
@@ -499,7 +482,7 @@ export function avalonProfileChanges(
   if (mine && draft.quietOn && (!TIME.test(draft.quietFrom) || !TIME.test(draft.quietTo)))
     return { ok: false, problem: "Write quiet hours as 24-hour HH:MM, such as 22:00." };
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const currentQuiet = holding === undefined ? undefined : avalonProfileQuiet(profile, holding);
+  const currentQuiet = holding === undefined ? undefined : avalonProfileQuiet(profile);
   const rawQuiet = avalonDraftQuietHours(draft);
   const quietHours = avalonQuietIsOn(rawQuiet) ? rawQuiet : AVALON_QUIET_OFF;
   const quietUnchanged =

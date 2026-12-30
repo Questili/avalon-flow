@@ -281,7 +281,7 @@ const runner = Layer.effectDiscard(
       // The watch starts from before the catch-up, so no run it stops can end unseen.
       yield* watchPausedRuns(stop);
       yield* stop.attach({
-        ...(yield* AvalonStop.makeFanOut(routines)),
+        ...(yield* AvalonStop.makeFanOut()),
         abort: runner.abort,
         steerMessageChange: runner.steerMessageChange,
       });

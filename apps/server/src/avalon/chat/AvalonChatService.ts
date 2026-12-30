@@ -31,7 +31,6 @@ import {
   AvalonWaitingId,
   type AvalonWakeupId,
   AvalonWidgetId,
-  type AvalonMessageFileRef,
   type AvalonMessageRefInput,
   AvalonMessagesReactInput,
   AvalonMessagesSendInput,
@@ -175,7 +174,6 @@ import {
 } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
-import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
 import { namedForViewer } from "./namedForViewer.ts";
 import {
@@ -1813,7 +1811,6 @@ const make = Effect.gen(function* () {
       readonly body: string;
       readonly attachments?: ReadonlyArray<AvalonAttachment> | undefined;
       readonly refs?: ReadonlyArray<AvalonMessageRefInput> | undefined;
-      readonly fileRefs?: ReadonlyArray<AvalonMessageFileRef> | undefined;
       readonly intent: AvalonAgentIntent | null;
       readonly mentions: ReadonlyArray<AvalonMemberId>;
       readonly replyTo: AvalonMessageId | null;
@@ -1869,9 +1866,6 @@ const make = Effect.gen(function* () {
         ? {}
         : { attachments: input.attachments }),
       ...(input.refs === undefined || input.refs.length === 0 ? {} : { refs: input.refs }),
-      ...(input.fileRefs === undefined || input.fileRefs.length === 0
-        ? {}
-        : { fileRefs: input.fileRefs }),
       intent: input.intent,
       mentions: input.mentions,
       replyTo: input.replyTo,
@@ -3339,27 +3333,9 @@ const make = Effect.gen(function* () {
     const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
-    // A lead posts text; only a person's message can be files alone, or point at a doc.
+    // A lead posts text; only a person's message can be attachments alone, or point at a doc.
     if (identity._tag === "agent" && request.body.trim().length === 0) return yield* invalidState;
     if (identity._tag === "agent" && (request.refs?.length ?? 0) > 0) return yield* invalidState;
-    // A person mentions only files they may open; one they can't reads as one that isn't there.
-    // An agent's mentions come with its file tools.
-    if ((request.fileRefs?.length ?? 0) > 0) {
-      if (identity._tag === "agent") return yield* invalidState;
-      const drawn = yield* fileChips(
-        identity.orgId,
-        { _tag: "person", personId: identity.personId, ownTap: false },
-        (request.fileRefs ?? []).map((ref) => ref.id),
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(() => invalidState),
-      );
-      if (drawn.some((chip) => chip._tag === "locked" || chip._tag === "gone"))
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: "Avalon Flow couldn't find one of those files.",
-        });
-    }
     if (
       (identity._tag === "agent" && input.intent === undefined) ||
       (identity._tag === "person" && input.intent !== undefined)

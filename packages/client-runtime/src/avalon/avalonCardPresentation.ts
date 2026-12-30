@@ -755,7 +755,6 @@ const AVALON_CARD_RECEIPT_COPY = {
   closed: msg({ context: "a card that closed without an answer" })`Closed`,
   recorded: msg({ context: "a bank statement's rows were recorded" })`Recorded`,
   billsDone: msg({ context: "every bill in a batch is read and kept" })`Bills done`,
-  newerCheck: msg({ context: "a money-in check a newer check replaced" })`Newer check below`,
   countrySet: msg({ context: "the company's country was chosen" })`Country set`,
 } as const;
 

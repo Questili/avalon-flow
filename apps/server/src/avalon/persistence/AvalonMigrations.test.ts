@@ -6752,3 +6752,62 @@ it.effect("K324 takes a record's name off the chats about it, and leaves every o
     ]);
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
+
+it.effect("K338 gives a company's quiet hours to each of its people who set none, once", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runAvalonMigrations();
+    const none = '{"from":"00:00","to":"00:00"}';
+    const own = '{"from":"23:30","to":"06:00"}';
+    for (const [org, hours] of [
+      ["night", '{"from":"22:00","to":"07:00"}'],
+      ["open", none],
+      ["broken", "[]"],
+      ["torn", '{"from":'],
+    ] as const) {
+      yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES (${org}, 'Avalon', ${timestamp})`;
+      yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief,
+          evening_summary, dream, full_rebuild_weekday, owner_check_weekday, owner_check,
+          quiet_hours_json)
+        VALUES (${org}, 'UTC', '08:30', '18:30', '03:00', 0, 1, '09:00', ${hours})`;
+    }
+    yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('new', 'Avalon', ${timestamp})`;
+    for (const [id, org, hours, removed] of [
+      ["dev", "night", null, null],
+      ["left", "night", null, 1],
+      ["meera", "night", own, null],
+      ["off", "night", none, null],
+      ["rhea", "open", null, null],
+      ["sana", "broken", null, null],
+      ["tara", "torn", null, null],
+      ["zoya", "new", null, null],
+    ] as const)
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
+          quiet_hours_json, removed_at)
+        VALUES (${id}, ${org}, ${id}, ${id}, ${timestamp}, ${hours}, ${removed})`;
+    const rerun = sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 338`.pipe(
+      Effect.andThen(runAvalonMigrations()),
+    );
+    const people = Effect.map(
+      sql<{ id: string; hours: string | null }>`SELECT person_id AS id, quiet_hours_json AS hours
+        FROM avalon_people ORDER BY person_id`,
+      (rows) => Object.fromEntries(rows.map((row) => [row.id, row.hours])),
+    );
+    assert.deepStrictEqual(yield* rerun, avalonMigrationsFrom(338));
+    const moved = {
+      dev: '{"from":"22:00","to":"07:00"}',
+      left: null,
+      meera: own,
+      off: none,
+      rhea: null,
+      sana: null,
+      tara: null,
+      zoya: null,
+    };
+    assert.deepStrictEqual(yield* people, moved);
+    // Again: what someone changed since stays as they left it.
+    yield* sql`UPDATE avalon_people SET quiet_hours_json = ${none} WHERE person_id = 'dev'`;
+    assert.deepStrictEqual(yield* rerun, avalonMigrationsFrom(338));
+    assert.deepStrictEqual(yield* people, { ...moved, dev: none });
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);

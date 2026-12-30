@@ -57,7 +57,6 @@ export const AVALON_TASKS_KEYS_COPY = {
   theirsIntro: (name: string) =>
     `Coding agent keys ${name} made for connected AI apps. Only ${name} can make one; you can remove them.`,
   none: "No keys yet.",
-  noneTheirs: (name: string) => `${name} has no coding agent keys.`,
   loadFailed: "Couldn't load coding agent keys.",
   make: "Make a key",
   makeTitle: "Make a coding agent key",

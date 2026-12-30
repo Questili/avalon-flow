@@ -60,7 +60,6 @@ export const AVALON_GITHUB_COPY = {
   disconnectDetail: (login: string) =>
     `Agents stop acting as ${login}. To end it on GitHub too, revoke GitHub CLI under Settings → Applications.`,
   revokeUrl: "https://github.com/settings/applications",
-  revokeLabel: "Authorized apps on GitHub",
   loadFailed: "Couldn't load your GitHub connection",
 } as const;
 

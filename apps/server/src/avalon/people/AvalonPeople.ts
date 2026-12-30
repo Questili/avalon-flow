@@ -45,7 +45,6 @@ import {
   AvalonChatsSettleAfterHours,
   AvalonChatOpensIn,
   AvalonPersonProfile,
-  AvalonPersonQuietHours,
   type AvalonPeopleSetOwnerNameInput,
 } from "@t3tools/contracts/avalonPeople";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
@@ -113,12 +112,7 @@ import {
   isOwnerLevelSql,
   ownerLevel,
 } from "./AvalonAccess.ts";
-import {
-  awayAt,
-  AVALON_NO_QUIET_HOURS,
-  leaveAhead,
-  storedWorkHours,
-} from "../triggers/quietHours.ts";
+import { awayAt, leaveAhead, storedQuietHours, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import {
@@ -202,7 +196,6 @@ const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(AvalonPersonProfile);
 const decodeSettleAfter = Schema.decodeUnknownSync(AvalonChatsSettleAfterHours);
 const decodeOpensIn = Schema.decodeUnknownSync(AvalonChatOpensIn);
-const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
 const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonRoleTags));
 const decodeProfile = (
   row: {
@@ -226,6 +219,7 @@ const decodeProfile = (
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
   const { talkStyle, quietHours, away, awayFrom, removed, ...rest } = row;
   const zone = validZone(row.timeZone) ?? company;
+  const quiet = storedQuietHours(quietHours);
   return decodeProfileRow({
     ...rest,
     ...(removed === 1 ? { removed: true } : {}),
@@ -236,11 +230,8 @@ const decodeProfile = (
         ? { awayUntil: away }
         : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
-    // A stored value that won't read is no value: the company's hours apply, as they do when held.
-    ...Option.match(decodeQuiet(quietHours), {
-      onNone: () => ({}),
-      onSome: (hours) => ({ quietHours: hours }),
-    }),
+    // A stored value that won't read is no value, as it is when an alert is weighed.
+    ...(quiet === undefined ? {} : { quietHours: quiet }),
     roleTags: Option.getOrElse(decodeRoleTags(row.roleTags), () => []),
     workHours: storedWorkHours(row.workHours) ?? null,
   });
@@ -2269,13 +2260,6 @@ export const make = Effect.gen(function* () {
     const rows = yield* profileRows(orgId);
     const ownerLevelReader = yield* level(orgId, reader.personId);
     const peopleManager = ownerLevelReader || (yield* holdsPeople(orgId, reader.personId));
-    const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
-      FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonPeople.quietHours")),
-    );
-    const quietHours = Option.getOrElse(decodeQuiet(settings?.hours), () => ({
-      ...AVALON_NO_QUIET_HOURS,
-    }));
     // Whose profile the reader may change: the same check `updateProfile` runs.
     const editable = new Set<string>();
     for (const row of rows)
@@ -2323,7 +2307,6 @@ export const make = Effect.gen(function* () {
       return {
         profiles: rows.map(withEdit),
         ownerPersonId: identity.owner.personId,
-        quietHours,
       };
     // The Team list's open and late counts: owner-level, as people_read's load is.
     const load = yield* loads(orgId, yield* Clock.currentTimeMillis).pipe(
@@ -2336,7 +2319,6 @@ export const make = Effect.gen(function* () {
         return { ...withEdit(profile), load: { open, late } };
       }),
       ownerPersonId: identity.owner.personId,
-      quietHours,
     };
   });
   /**

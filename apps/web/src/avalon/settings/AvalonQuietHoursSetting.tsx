@@ -74,13 +74,12 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
       </AvalonSettingsSection>
     );
   const holding: AvalonProfileHolding = {
-    companyQuiet: held.quietHours,
     companyZone: zone,
     isOwner: held.ownerPersonId === me,
   };
   if (sent?.saved === true && result?._tag === "Success" && !result.waiting) setSent(null);
   const profile = sent === null ? read : { ...read, quietHours: sent.quiet };
-  const draft = avalonProfileDraft(profile, holding);
+  const draft = avalonProfileDraft(profile);
   const editable =
     allowed &&
     avalonMayEditProfile({
@@ -170,7 +169,7 @@ function AvalonQuietTimesDialog(props: {
   const m = useMessages();
   const { busy } = props;
   const [opened] = useState(() => ({ profile: props.profile, holding: props.holding }));
-  const [initial] = useState(() => avalonProfileDraft(opened.profile, opened.holding));
+  const [initial] = useState(() => avalonProfileDraft(opened.profile));
   const [draft, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

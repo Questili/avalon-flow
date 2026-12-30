@@ -10,7 +10,6 @@ import {
   avalonAgentChangeOffer,
   avalonAgentModelLine,
   avalonAgentPageCan,
-  avalonAgentQuietLine,
   avalonAgentRewriteStarter,
   avalonAgentUsageLine,
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
@@ -931,7 +930,6 @@ function AgentCheckIns(props: {
   readonly page: AvalonAgentPage;
 }) {
   const { environmentId, orgId, page } = props;
-  const quiet = avalonAgentQuietLine(page.quietHours);
   const result = useAtomValue(avalonClient.checkIns({ environmentId, input: { orgId } }));
   const checkIns = (Option.getOrNull(AsyncResult.value(result))?.checkIns ?? []).filter(
     (checkIn) => checkIn.agentId === page.profile.agentId,
@@ -968,7 +966,6 @@ function AgentCheckIns(props: {
           ))}
         </ul>
       )}
-      {quiet === null ? null : <p className="text-xs text-muted-foreground">{quiet}</p>}
     </AvalonAgentSection>
   );
 }

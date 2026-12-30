@@ -51,7 +51,6 @@ const isAvalonChatError = Schema.is(AvalonChatError);
 const leadRefusal = Schema.is(LeadProvision.AvalonLeadProvisionError);
 const leadReasons = {
   not_owner: "not_allowed",
-  unknown_project: "invalid_state",
   no_models: "no_models",
   unsupported_model: "invalid_state",
   not_found: "not_found",
@@ -573,7 +572,6 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
               charter: input.charter,
               intro: input.intro,
               model: input.model,
-              workerProjects: input.workerProjects ?? [],
             }).pipe(
               Effect.provideContext(avalon.value.services.value),
               Effect.provideService(ServerSettingsService, settings.value),

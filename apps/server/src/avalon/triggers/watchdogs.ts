@@ -56,7 +56,6 @@ const WATCHDOG_EVERY_MS: Readonly<Record<AvalonWatchdog, number>> = {
   trigger_reconcile: 15 * MINUTE_MS,
 };
 const READ_TIMEOUT = "30 seconds";
-const PAGE = 100;
 const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
 
 /** One issue or pull request as GitHub has it now. */
@@ -88,7 +87,7 @@ export interface AvalonWatchdogGithubReaderShape {
 }
 
 // githubReaders.ts replaces this with reads as the owner's GitHub login. Without it the GitHub
-// watchdogs stay off and `github_recheck` requests wait in the inbox.
+// watchdogs stay off.
 export const AvalonWatchdogGithubReader = Context.Reference<AvalonWatchdogGithubReaderShape | null>(
   "t3/avalon/triggers/watchdogs/AvalonWatchdogGithubReader",
   { defaultValue: () => null },
@@ -312,10 +311,8 @@ const make = Effect.gen(function* () {
 
   const githubRecheck = Effect.fn("AvalonWatchdogs.githubRecheck")(function* (orgId: AvalonOrgId) {
     const reader = yield* AvalonWatchdogGithubReader;
-    // Without a reader nothing is compared, so the requests wait rather than being consumed.
     if (reader === null) return;
     const now = yield* Clock.currentTimeMillis;
-    const requests = yield* inbox.listPending(orgId, PAGE, undefined, ["github_recheck"]);
     // A deferral a tap cancelled is no longer tracked, whatever memory still says.
     const items = (yield* withRuns(orgId, yield* openItems(orgId)).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -364,7 +361,6 @@ const make = Effect.gen(function* () {
         });
       }
 
-    const complete = wanted.every((link) => !github.failed(link));
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const lead = yield* leadOf(orgId);
@@ -374,12 +370,6 @@ const make = Effect.gen(function* () {
             count: findings.length,
           });
         if (lead !== undefined) yield* enqueueFindings(orgId, lead, findings, now);
-        // Only a sweep that read every repo answers a request; otherwise it waits for the next.
-        if (complete)
-          yield* inbox.markConsumed(
-            orgId,
-            requests.map((fire) => fire.fireId),
-          );
       }),
     );
   });

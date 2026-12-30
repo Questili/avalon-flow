@@ -45,9 +45,6 @@ function avalonLiveViewer(
     avalonViewerReachKey(me),
     me.places?.docs,
     me.refused,
-    me.shell?.sections
-      .map(({ id, on }) => [id, on] as const)
-      .sort(([a], [b]) => a.localeCompare(b)),
   ]);
 }
 

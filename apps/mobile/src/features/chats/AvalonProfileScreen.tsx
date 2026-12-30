@@ -153,7 +153,6 @@ function useTarget(params: AvalonProfileParams) {
       }),
     runsWorkspace: held !== null && held.ownerPersonId === personId,
     holding: {
-      companyQuiet: held?.quietHours,
       isOwner: held !== null && held.ownerPersonId === personId,
     } satisfies AvalonProfileHolding,
   };
@@ -766,7 +765,7 @@ function ProfileForm(props: {
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   // Compare the draft to what this sheet opened with, not a later update from another device.
   const [opened] = useState({ profile, holding: props.holding });
-  const [initial, setInitial] = useState(() => avalonProfileDraft(opened.profile, opened.holding));
+  const [initial, setInitial] = useState(() => avalonProfileDraft(opened.profile));
   const [draft, setDraft] = useState<AvalonProfileDraft>(initial);
   const { zone } = useAvalonWorkZone(
     props,

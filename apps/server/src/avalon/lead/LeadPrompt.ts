@@ -3321,9 +3321,7 @@ const memoryIds = (event: AvalonEvent): ReadonlyArray<AvalonMemoryItemId> =>
       : []
     : event._tag === "watchdog"
       ? event.itemIds
-      : event._tag === "routine"
-        ? (event.ownerCheckItems ?? []).map((entry) => entry.itemId)
-        : [];
+      : [];
 
 /**
  * An event's facts for a turn anyone else may read: only the items in `known` are named, and a
@@ -3343,8 +3341,6 @@ const sharedEventFacts = (event: AvalonEvent, known: ReadonlySet<string>) => {
     facts.itemIds = event.itemIds.filter((id) => known.has(id));
     if (!event.itemIds.every((id) => known.has(id))) delete facts.finding;
   }
-  if (event._tag === "routine" && event.ownerCheckItems !== undefined)
-    facts.ownerCheckItems = event.ownerCheckItems.filter((entry) => known.has(entry.itemId));
   return facts;
 };
 

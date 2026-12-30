@@ -17,9 +17,8 @@ import { LATE_MS } from "../triggers/ownClock.ts";
 import { lastNativeTapAt } from "../triggers/nativeFire.ts";
 import { currentFixedTimeSlot } from "../../scheduledTasks/Schedule.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { companyQuietHours, inHoursAt } from "./nudge.ts";
+import { inHoursAt } from "./nudge.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
-import type { AvalonQuietHours } from "../triggers/quietHours.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
 
 /** With the host's work limits on, a check-in the host slept through is caught up this long. */
@@ -78,6 +77,7 @@ const recordPassed = Effect.fn("AvalonPulse.recordPassedSlots")(function* (
     readonly checkIn: number;
     readonly timeZone: string | null;
     readonly workHours: string | null;
+    readonly quietHours: string | null;
   },
   task: Parameters<typeof missedSlot>[0],
   at: {
@@ -85,7 +85,6 @@ const recordPassed = Effect.fn("AvalonPulse.recordPassedSlots")(function* (
     readonly zone: string;
     readonly anchor: string;
     readonly owners: string;
-    readonly quiet: AvalonQuietHours | undefined;
     readonly firing: boolean;
     readonly limited: boolean;
   },
@@ -136,7 +135,7 @@ const recordPassed = Effect.fn("AvalonPulse.recordPassedSlots")(function* (
       if (at.now < closes) {
         let hoursLeft = false;
         for (let t = at.now; t < closes && !hoursLeft; t += STEP_MS)
-          hoursLeft = inHoursAt(row, at.owners, t, at.quiet);
+          hoursLeft = inHoursAt(row, at.owners, t);
         if (hoursLeft) continue;
         reason = "outside_hours";
       }
@@ -166,6 +165,7 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
     lastRunAt: string | null;
     timeZone: string | null;
     workHours: string | null;
+    quietHours: string | null;
     checkIn: number;
     since: number;
     personId: string;
@@ -173,7 +173,8 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
       s.check_in AS "checkIn", MAX(s.updated_at, COALESCE(s.native_edit_at, s.updated_at)) AS since,
       s.time_of_day AS "timeOfDay", s.weekdays,
       s.next_run_at AS "nextRunAt", s.last_run_at AS "lastRunAt",
-      p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
+      p.time_zone AS "timeZone", p.work_hours_json AS "workHours",
+      p.quiet_hours_json AS "quietHours"
     FROM (${scheduleState(sql)}) s
     -- A teammate's own check-in goes by their hours, the company's by the agent owner's.
     JOIN avalon_people p ON p.org_id = s.org_id AND p.person_id = CASE
@@ -183,7 +184,6 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
   const zone = AvalonSchedules.hostTimeZone();
   const limited = yield* agentWorkLimits;
   const owners = yield* ownerZone(orgId);
-  const quiet = yield* companyQuietHours(orgId);
   const due: Array<{ readonly row: (typeof rows)[number]; readonly opens: number }> = [];
   /** By person, the latest check-in T3's scheduler runs now or ran by itself. */
   const own = new Map<string, number>();
@@ -218,8 +218,8 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
     };
     const anchor = validZone(row.timeZone) ?? owners;
     const opens = row.checkIn === 1 ? missedSlot(task, now, zone, limited, anchor) : undefined;
-    const firing = opens !== undefined && inHoursAt(row, owners, now, quiet);
-    yield* recordPassed(orgId, row, task, { now, zone, anchor, owners, quiet, firing, limited });
+    const firing = opens !== undefined && inHoursAt(row, owners, now);
+    yield* recordPassed(orgId, row, task, { now, zone, anchor, owners, firing, limited });
     if (firing) due.push({ row, opens });
   }
   // One catch-up per person: the latest slot carries what the earlier ones would have told. A

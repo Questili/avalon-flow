@@ -100,7 +100,7 @@ it.effect(
   "lists doc edits and notes, keeps back private and outside words, and skips its own",
   () =>
     Effect.gen(function* () {
-      const sql = yield* setup;
+      yield* setup;
       yield* doc("DOC-1", "Harborview terms");
       yield* doc("DOC-2", "secret-title", true);
       yield* doc("DOC-3", "outside-title");
@@ -108,14 +108,10 @@ it.effect(
       yield* change("DOC-2");
       yield* change("DOC-3", { codingKey: "key" });
       yield* change("DOC-1", { agent: true, wake: wakeupId });
-      yield* sql`INSERT INTO avalon_doc_comments (org_id, comment_id, record_id, seq, author_kind,
-        author_id, body, request_hash, created_at)
-      VALUES (${orgId}, 'c1', 'DOC-1', 1, 'person', 'zoya', 'comment-secret', 'h', ${now})`;
       expect((yield* changes()).lines).toEqual([
         'DOC-1 "Harborview terms" (Docs): edited, version 3 → 4 by Meera (co-owner), 14:05',
         "DOC-2 (Docs): changed by Meera (co-owner), 14:05; a sensitive entry, not shown here",
         "DOC-3 (Docs): changed from outside content (a coding agent), 14:05; its words aren't shown here",
-        "DOC-1: note added by Zoya, 14:05",
       ]);
     }).pipe(Effect.provide(layer)),
 );

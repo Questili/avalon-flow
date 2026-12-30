@@ -41,6 +41,7 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { readBack } from "./companyFile.testkit.ts";
 import { EXPORT_READS, exportLink, exportZip, readExportToken } from "./exportBundle.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
@@ -530,10 +531,10 @@ describe("Download everything", () => {
           Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
         );
         assert.deepStrictEqual(zip.get("company/logo.svg"), logoBytes);
-        assert.include(JSON.parse(zip.get("company.jsonl")!.toString()), {
-          name: "Invented Trading",
-        });
-        assert.notInclude(zip.get("company.txt")!.toString(), "Invented Studio");
+        const company = zip.get("company.json")!.toString();
+        assert.include(company, '"legal_name": "Invented Trading"');
+        assert.include(company, "18 Example Road");
+        assert.notInclude(company, '"bank"');
         assert.include(zip.get("README.txt")!.toString(), "for Invented Trading");
         for (const ext of ["jsonl", "txt"]) {
           const agents = zip.get("agents." + ext)!.toString();
@@ -542,9 +543,6 @@ describe("Download everything", () => {
           assert.include(agents, "Help the studio.");
           assert.notInclude(agents, "Unsafe agent");
           assert.notInclude(agents, "Hidden agent");
-          const company = zip.get("company." + ext)!.toString();
-          assert.include(company, "Invented Trading");
-          assert.include(company, "18 Example Road");
         }
         for (const [, body] of zip) {
           assert.notInclude(body.toString(), CANARY);
@@ -1187,8 +1185,7 @@ ${body}`;
           "schedules.txt",
           "agents.jsonl",
           "agents.txt",
-          "company.jsonl",
-          "company.txt",
+          "company.json",
           "record-changes.jsonl",
           "record-notes.jsonl",
           "record-notes.txt",
@@ -1275,7 +1272,6 @@ ${body}`;
         "avalon_doc_sequences",
         "avalon_doc_links",
         "avalon_doc_changes",
-        "avalon_doc_comments",
         "avalon_doc_comment_files",
         "avalon_doc_looks",
         "avalon_doc_versions",
@@ -1294,11 +1290,11 @@ ${body}`;
         "avalon_schedules",
         "avalon_scheduled_memory",
         "avalon_trigger_settings",
-        "avalon_company_settings",
         "avalon_budget_limits",
         "avalon_agent_defaults",
         "avalon_agent_instructions",
         "avalon_team_agents",
+        "avalon_team_memory",
         "avalon_visual_hosts",
         "avalon_visual_seal",
         "avalon_reach_limits",
@@ -1374,13 +1370,11 @@ ${body}`;
             (${from}, 'ops', ${owner}, ${"Use token ghp_INVENTED" + "I".repeat(28)}, ${NOW}),
             (${from}, 'chief', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
 
-        // 1. Company settings: clock/quiet hours, company settings, budget limits, agent defaults,
-        //    visual hosts, reach limits.
+        // 1. The time zone and reach limits, which company.json says; agent defaults and visual
+        //    hosts, which the settings files do.
         yield* sql`UPDATE avalon_trigger_settings
-          SET time_zone = 'Europe/Berlin', quiet_hours_json = '{"from":"21:30","to":"07:30"}'
+          SET time_zone = 'Europe/Berlin'
           WHERE org_id = ${from}`;
-        yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev)
-          VALUES (${from}, '{"planWarnAtPercent":85,"dailyLimitWarnAtPercent":"off","milestoneLinking":"automatic","scheduledRunOwnerDailyCap":40,"extraSecret":"INVENTED-settings-extra"}', 2)`;
         yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json)
           VALUES (${from}, '{"leadUnits":500000,"workerUnits":null,"teammateUnits":100000,"extraSecret":"INVENTED-limits-extra"}')`;
         yield* sql`INSERT INTO avalon_agent_defaults (org_id, models_json, scout_model_json)
@@ -1494,15 +1488,14 @@ ${body}`;
         // Settings
         for (const ext of ["jsonl", "txt"]) {
           const settings = zip.get("settings." + ext)!.toString();
-          assert.include(settings, "Europe/Berlin");
-          assert.include(settings, "21:30");
-          assert.include(settings, "automatic");
-          assert.include(settings, "500000");
           assert.include(settings, "invented-default");
           assert.include(settings, "Keep morning briefs under five bullets.");
           assert.include(settings, "charts.invented.example");
-          assert.include(settings, "Zoya");
         }
+        const company = zip.get("company.json")!.toString();
+        for (const said of ['"time_zone": "Europe/Berlin"', '"inventory-mcp": {'])
+          assert.include(company, said);
+        assert.deepStrictEqual(readBack(company).kept_apart, { agents: { chief: ["mate"] } });
         assert.include(
           zip.get("MISSING.txt")!.toString(),
           "settings  1 item did not pass the secret check",

@@ -493,7 +493,6 @@ export const AVALON_AGENTS_COPY = {
   loadFailed: "Couldn't load your agents.",
   /** The heading form, for a failure with Retry. */
   loadFailedTitle: "Couldn't load your agents",
-  teammateViewHint: "Optional. Teammates see this and nothing above.",
 } as const;
 
 /**

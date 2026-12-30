@@ -185,7 +185,6 @@ vi.mock("../state/avalonClient", () => {
       spaceProposeAction: command,
       spaceConfirmAction: command,
       spaceCancelAction: command,
-      workDiscuss: command,
       workUpdate: command,
       workTickStep: command,
       connectionSetSendFrom: command,

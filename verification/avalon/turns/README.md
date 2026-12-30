@@ -10,4 +10,4 @@
 
 **Covers**: `apps/server/src/avalon/lead/AvalonEventQueue.ts` `turnRoomSql`, `claim`, `steer`, `giveWay`, `actedAlready`, `finish` and `requeueUnfinished`; `apps/server/src/avalon/lead/WakeupRunner.ts` `recoverOrg`; the unique index of `apps/server/src/avalon/persistence/migrations/K271_RunningChatKey.ts`, which keeps the first rule in the database; and `apps/server/src/avalon/persistence/migrations/K326_TurnsPerChat.ts`, which drops the older index that let an agent run only one turn at all.
 
-Confirmed on 2026-12-25 against `ffa34934b1e` (`origin/main`), aligning per-message reply tracking across `Steer`/`Show`/`End`/`Crash` with `requeueUnfinished` (`replied_at IS NOT NULL`) and removing the unused `"never-aside"` branch.
+Confirmed on 2026-12-25 against `ffa34934b1e` (`origin/main`), aligning per-message reply tracking across `Steer`/`Show`/`End`/`Crash` with `requeueUnfinished` (`replied_at IS NOT NULL`) and removing the unused `"never-aside"` branch. Read again on 2026-12-31 for the removal of routines, company quiet hours and requests nothing sends: only an event nothing makes lost its filter before a turn; no claim, steer or finish changes.

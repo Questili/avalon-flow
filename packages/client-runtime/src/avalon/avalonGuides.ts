@@ -48,7 +48,6 @@ export const AVALON_GUIDE_COPY = {
   askChiefHeading: msg("Try asking Chief of staff"),
   howThisWorks: msg("How this works"),
   openGuides: msg("Open Guides"),
-  supportHeading: msg("Support & diagnostics"),
   allSpaces: msg("All Spaces"),
   allSpacesHint: msg("Open any Space, or change your bottom bar."),
   spacesAndBar: msg("Spaces and bottom bar"),

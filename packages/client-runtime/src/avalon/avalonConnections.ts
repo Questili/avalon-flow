@@ -79,7 +79,6 @@ export const AVALON_CONNECTIONS_COPY = {
     resolve(msg`${{ host }}, an address inside your network`),
   addTitle: msg("Add a connection"),
   serviceLabel: msg("Service"),
-  chooseService: msg("Choose a service"),
   searchServices: msg("Search services"),
   nameLabel: msg("Name"),
   nameOptional: msg("Name (optional)"),
@@ -134,13 +133,8 @@ export const AVALON_CONNECTIONS_COPY = {
   sendsFrom: msg("Sends from"),
   defaultAddress: msg("default"),
   toolsTitle: msg("Tools"),
-  toolsDetail: msg(
-    "Ask me first shows you a card with exactly what it will do. Even when Allowed, events with another guest, or on a calendar that is shared or can't be checked, ask you.",
-  ),
   modeOff: msg("Off"),
   modeAllowed: msg("Allowed"),
-  modeRead: msg("Read"),
-  modeAsk: msg("Ask me"),
   modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
   modeLabel: msg("When asked"),
@@ -1197,8 +1191,6 @@ const MAIL_WAITS = msg(
 
 export const AVALON_MAIL_COPY = {
   section: msg("Company mail and calendar"),
-  providerAccounts: (preset: "google" | "microsoft", resolve: M = mSource) =>
-    resolve(preset === "google" ? msg("Google accounts") : msg("Microsoft accounts")),
   open: msg("Open"),
   /** Under a choice one account's tools don't share. */
   differsByTool: msg("Set differently for each tool below. Pick one to set them all."),
@@ -1238,7 +1230,6 @@ export const AVALON_MAIL_COPY = {
   before: msg("Before"),
   now: msg("Now"),
   noDescription: msg("No description."),
-  allFailed: msg("Couldn't change every account. Some may already have the new choice."),
   pauseTitle: msg("Pause"),
   pauseDetail: msg("Agents stop using it until you resume. Nothing else changes."),
   resumeTitle: msg("Paused"),
@@ -1248,8 +1239,6 @@ export const AVALON_MAIL_COPY = {
   otherServicesEmpty: msg("Connect another service and your agents can look things up in it."),
   addService: msg("Add service"),
   addServiceTitle: msg("Add a service"),
-  removeAccountTitle: (address: string, resolve: M = mSource) =>
-    resolve(msg`Remove ${{ address }}?`),
   removeAccountDetail: msg("Agents stop using it at once and Avalon Flow forgets its sign-in."),
 } as const;
 
@@ -1414,8 +1403,6 @@ export const AVALON_MY_MAILBOX_COPY = {
   loadFailed: msg("Couldn't load your mailbox"),
   teammatesTitle: msg("Teammates' mailboxes"),
   teammatesFooter: msg("You see each address, never the mail in it."),
-  /** Whose a connected mailbox is, said beside it. */
-  companys: msg("Company account"),
   yours: msg("Yours"),
   makeMine: msg("Make this my own mailbox"),
   makeMineRow: msg("Avalon Flow stops watching it for the company. Your sign-in stays."),
@@ -1529,13 +1516,11 @@ export const AVALON_CONNECTIONS_LIST = {
   fewerMail: msg("Show fewer"),
   mailWork: msg("What agents do with company mail"),
   mailRulesDetail: msg("What agents do when certain mail arrives"),
-  bankDetail: msg("Alerts become bank transactions"),
   billsDetail: msg("Bills become suggested expenses"),
   waiting: (count: number, resolve: M = mSource) => resolve(msg`${{ count }} waiting`),
   otherConnections: msg("Other connections"),
   notConnected: msg("Not connected"),
   connected: msg("Connected"),
-  githubDetail: msg("Code and pull requests"),
   stale: (time: string, resolve: M = mSource) =>
     resolve(msg`Avalon Flow's computer hasn't answered since ${{ time }}`),
   staleDetail: msg(
@@ -1621,8 +1606,6 @@ export const AVALON_ACCOUNT_PAGE = {
     "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
   ),
   pausedUntil: msg("Paused until you sign in again."),
-  againTitle: (address: string, resolve: M = mSource) =>
-    resolve(msg`Sign in to ${{ address }} again?`),
   againDetail: (rules: number | null, resolve: M = mSource) =>
     rules === null || rules === 0
       ? resolve(msg("Its settings stay as they are."))
@@ -1635,8 +1618,6 @@ export const AVALON_ACCOUNT_PAGE = {
             },
           )}`,
         ),
-  againAction: (provider: string, resolve: M = mSource) =>
-    resolve(msg`Continue to ${{ provider }}`),
 } as const;
 
 /** The name a person gave an account, or null when it only repeats the address or provider. */

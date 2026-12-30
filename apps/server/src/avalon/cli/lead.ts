@@ -197,7 +197,6 @@ const createCommand = Command.make("create", {
           domain: flags.domain,
           charter: flags.charter,
           model,
-          workerProjects: [],
         });
         if (flags.json) return yield* Console.log(encodeJson(result));
         yield* Console.log(

@@ -1024,6 +1024,34 @@ export const AVALON_PLACES = [
     "form": true
   },
   {
+    "id": "company-text",
+    "name": "The company written out as text, to read or copy",
+    "synonyms": [
+      "Show as text",
+      "Company file",
+      "Copy the company details",
+      "Who can open what"
+    ],
+    "web": [
+      "settings",
+      "section:Company details",
+      "section:Show as text"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonCompany",
+      "AvalonCompanyText"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Written from what is set, holding only what the reader may see. Changing a copy changes nothing. The same text, without the bank details, is company.json in Download everything.",
+    "form": false
+  },
+  {
     "id": "working-days",
     "name": "The days and hours the company works, and its holidays",
     "synonyms": [

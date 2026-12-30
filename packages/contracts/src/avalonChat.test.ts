@@ -658,13 +658,6 @@ const samples = {
     { _tag: "file", id: "F-1204567891", folder: true },
   ],
   AvalonFileId: ["F-1", "F-1204"],
-  AvalonMessageFileRef: [{ id: "F-12" }],
-  AvalonMessageFileChip: [
-    { _tag: "open", id: "F-12", name: "Brief.md", path: "Clients › Harbourline", kind: "file" },
-    { _tag: "trashed", id: "F-12", name: "Brief.md", daysLeft: 29, restorable: true },
-    { _tag: "gone", id: "F-12" },
-    { _tag: "locked", id: "F-12" },
-  ],
   AvalonMessageLink: [
     { text: "W-1", to: { _tag: "record", key: "W-1", kind: "task" }, note: "Logo files · Open" },
     { text: "Finance", to: { _tag: "chat", chatId: "chat-finance" }, note: null },

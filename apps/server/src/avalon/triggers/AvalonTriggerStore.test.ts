@@ -6,7 +6,6 @@ import {
   AvalonTriggerFired,
   AvalonTriggerFireId,
   AvalonTriggerId,
-  AvalonTriggerSettings,
 } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -45,7 +44,6 @@ const decodeTrigger = Schema.decodeSync(AvalonTrigger);
 const decodeTriggerId = Schema.decodeSync(AvalonTriggerId);
 const decodeFire = Schema.decodeSync(AvalonTriggerFired);
 const decodeFireId = Schema.decodeSync(AvalonTriggerFireId);
-const decodeSettings = Schema.decodeEffect(AvalonTriggerSettings);
 const isFireConflict = Schema.is(AvalonTriggerStore.AvalonTriggerFireConflict);
 
 function trigger(id = "trigger-a", orgId = orgA): AvalonTrigger {
@@ -430,21 +428,8 @@ describe("AvalonTriggerStore", () => {
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
-        const settings = yield* decodeSettings({
-          orgId: orgA,
-          timeZone: "Asia/Kolkata",
-          morningBrief: "08:30",
-          eveningSummary: "18:30",
-          dream: "03:00",
-          fullRebuildWeekday: 0,
-          ownerCheckWeekday: 1,
-          ownerCheck: "09:00",
-          quietHours: { from: "21:00", to: "08:00" },
-        });
-        yield* sql`
-      INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary, dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
-      VALUES (${settings.orgId}, ${settings.timeZone}, ${settings.morningBrief}, ${settings.eveningSummary}, ${settings.dream}, ${settings.fullRebuildWeekday}, ${settings.ownerCheckWeekday}, ${settings.ownerCheck}, ${JSON.stringify(settings.quietHours)})
-    `;
+        yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary, dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${orgA}, 'Asia/Kolkata', '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"00:00","to":"00:00"}')`;
         for (const org of [orgA, orgB]) {
           yield* sql`
         INSERT INTO avalon_ping_ledger (org_id, person, item_id, day, pinged_at)

@@ -549,7 +549,6 @@ const make = Effect.gen(function* () {
     }
 
     const findings = yield* scanner.scan({
-      orgId,
       files: [...toWrite].map(([file, content]) => ({ path: file, content: Buffer.from(content) })),
     });
     if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
@@ -858,7 +857,7 @@ const make = Effect.gen(function* () {
       supersededEntry = { path: oldPath, text: oldText };
       scanFiles.push({ path: oldPath, content: Buffer.from(oldText) });
     }
-    const findings = yield* scanner.scan({ orgId, files: scanFiles });
+    const findings = yield* scanner.scan({ files: scanFiles });
     if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
 
     if (supersededEntry !== undefined) {
@@ -1130,7 +1129,6 @@ const make = Effect.gen(function* () {
             });
           }
           const findings = yield* scanner.scan({
-            orgId: input.orgId,
             files: [{ path: "rules.md", content: Buffer.from(input.text, "utf8") }],
           });
           if (findings.length > 0) {

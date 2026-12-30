@@ -1221,7 +1221,7 @@ describe("WakeupRunner (carry)", () => {
               WHERE org_id = ${orgId}`;
             break;
           case "source failure":
-            yield* sql`DROP TABLE avalon_doc_comments`;
+            yield* sql`CREATE TABLE avalon_engine_record_notes (unreadable TEXT)`;
             break;
           case "snapshot":
             yield* sql`UPDATE avalon_session_seen SET snapshot_json = json_remove(snapshot_json, '$.seen')`;

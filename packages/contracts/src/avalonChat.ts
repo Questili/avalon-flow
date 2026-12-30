@@ -129,34 +129,6 @@ export const AVALON_MESSAGE_REFS_CAP = 5;
 /** A file or folder in Files, such as `F-12`: the one handle anything that points at it keeps. */
 export const AvalonFileId = Schema.String.check(Schema.isPattern(/^F-[1-9]\d{0,9}$/));
 export type AvalonFileId = typeof AvalonFileId.Type;
-/** What a message holds for a file it mentions: only the id, never its name, place or bytes. */
-export const AvalonMessageFileRef = Schema.Struct({ id: AvalonFileId });
-export type AvalonMessageFileRef = typeof AvalonMessageFileRef.Type;
-export const AVALON_MESSAGE_FILE_REFS_CAP = 8;
-/**
- * A mentioned file as this reader may see it, worked out by the host at read time: its current
- * name and place, in Trash, deleted for good, or locked (no name, no place, no size).
- */
-export const AvalonMessageFileChip = Schema.Union([
-  Schema.TaggedStruct("open", {
-    id: AvalonFileId,
-    name: AvalonTrimmedText,
-    /** Its folders from the top, joined with " › "; empty at the top. */
-    path: AvalonText,
-    kind: Schema.Literals(["folder", "file"]),
-  }),
-  Schema.TaggedStruct("trashed", {
-    id: AvalonFileId,
-    name: AvalonTrimmedText,
-    /** Absent while it is kept until a person deletes it (`AvalonFileItem.trashed`). */
-    daysLeft: Schema.optional(NonNegativeInt),
-    restorable: Schema.Boolean,
-  }),
-  Schema.TaggedStruct("gone", { id: AvalonFileId }),
-  Schema.TaggedStruct("locked", { id: AvalonFileId }),
-]);
-export type AvalonMessageFileChip = typeof AvalonMessageFileChip.Type;
-
 /** Where a name in a message goes: a chat, a teammate's profile, a record, a file, or Settings. */
 export const AvalonMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
@@ -490,10 +462,6 @@ export const AvalonMessage = Schema.Struct({
   refs: Schema.optional(Schema.Array(AvalonMessageRef)),
   // What this reader may open from the text; absent when it names nothing they can.
   links: Schema.optional(Schema.Array(AvalonMessageLink)),
-  // Files the sender mentioned, by id only; absent on a message that mentions none.
-  fileRefs: Schema.optional(Schema.Array(AvalonMessageFileRef)),
-  // Each of `fileRefs` as this reader may see it, worked out by the host; absent with none.
-  files: Schema.optional(Schema.Array(AvalonMessageFileChip)),
   embeds: Schema.optional(
     Schema.Array(AvalonEmbed).check(Schema.isMaxLength(AVALON_MESSAGE_FIGURES_MAX)),
   ),
@@ -1613,21 +1581,11 @@ export const AvalonMessagesSendInput = Schema.Struct({
   refs: Schema.optional(
     Schema.Array(AvalonMessageRefInput).check(Schema.isMaxLength(AVALON_MESSAGE_REFS_CAP)),
   ),
-  /** Files the message mentions, by id; the host checks the sender may open each. */
-  fileRefs: Schema.optional(
-    Schema.Array(AvalonMessageFileRef).check(Schema.isMaxLength(AVALON_MESSAGE_FILE_REFS_CAP)),
-  ),
 }).check(
   Schema.makeFilter(
-    (input: {
-      readonly body: string;
-      readonly attachments?: ReadonlyArray<unknown> | undefined;
-      readonly fileRefs?: ReadonlyArray<unknown> | undefined;
-    }) =>
-      isBlankBody(input.body) &&
-      (input.attachments?.length ?? 0) === 0 &&
-      (input.fileRefs?.length ?? 0) === 0
-        ? "a message needs text, an attachment or a file"
+    (input: { readonly body: string; readonly attachments?: ReadonlyArray<unknown> | undefined }) =>
+      isBlankBody(input.body) && (input.attachments?.length ?? 0) === 0
+        ? "a message needs text or an attachment"
         : undefined,
   ),
 );

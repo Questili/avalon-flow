@@ -4,7 +4,6 @@ import {
   AvalonChatId,
   AVALON_MESSAGE_BODY_MAX_LENGTH,
   AvalonFileId,
-  AVALON_MESSAGE_FILE_REFS_CAP,
   AvalonMemberId,
   type AvalonMessage,
   AvalonMessageId,
@@ -142,11 +141,9 @@ export const TakePrivateResult = Schema.Struct({
 });
 
 /** `avalon_relay`'s and `avalon_send`'s files (`files/chatFiles.ts`). */
-export const FilesToSend = Schema.Array(AvalonFileId)
-  .check(Schema.isMaxLength(AVALON_MESSAGE_FILE_REFS_CAP))
-  .annotate({
-    description: "Ids from files_list, sent only where everyone can open them.",
-  });
+export const FilesToSend = Schema.Array(AvalonFileId).check(Schema.isMaxLength(8)).annotate({
+  description: "Ids from files_list, sent only where everyone can open them.",
+});
 export const RelayInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).pipe(
     Schema.annotateEncoded({

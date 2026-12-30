@@ -24,6 +24,7 @@ import { AvalonChatScreen } from "./AvalonChatScreen";
 import { AvalonChatsScreen, AvalonCompanyChatsScreen } from "./AvalonChatsScreen";
 import { AvalonBillSenderAddScreen } from "./AvalonBillSenders";
 import { AvalonCompanyScreen } from "./AvalonCompanyScreen";
+import { AvalonCompanyTextScreen } from "./AvalonCompanyText";
 import { AvalonCompanyFormScreen } from "./AvalonCompanyForm";
 import { AvalonWorkdaysFormScreen } from "./AvalonWorkdays";
 import { AvalonHostScreen } from "./AvalonHostScreen";
@@ -277,6 +278,10 @@ export const AVALON_SCREENS = {
   AvalonCompanyForm: createNativeStackScreen({
     screen: AvalonCompanyFormScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  AvalonCompanyText: createNativeStackScreen({
+    screen: AvalonCompanyTextScreen,
+    options: pageRoute(),
   }),
   AvalonWorkdaysForm: createNativeStackScreen({
     screen: AvalonWorkdaysFormScreen,

@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import type { AvalonDocDetail, AvalonRecipe } from "@t3tools/contracts/avalonDocs";
 import type { AvalonListDefinition } from "@t3tools/contracts/avalonFinance";
-import type { AvalonRecordDetail } from "@t3tools/contracts/avalonWork";
 
 import { avalonListName } from "./avalonLists.ts";
 import { formatAvalonTime } from "./avalonScreenState.ts";
@@ -12,7 +11,6 @@ export const AVALON_TEMPLATES_SETTINGS = {
   open: (title: string) => `Open template: ${title}`,
   done: "Done",
   privateLabel: "Keep what it makes private",
-  usedFor: (list: string) => `Used for ${list.toLowerCase()}`,
 };
 
 export const AVALON_TEMPLATES = {
@@ -25,7 +23,6 @@ export const AVALON_TEMPLATES = {
   previewing: "Making a preview…",
   previewFailed: "That template made no file to preview.",
   undo: "Undo last change",
-  undoTitle: "Undo this template's last change?",
   undoDetail: "It goes back to how it was before. You can undo the undo.",
   undone: "Undone.",
   removed: "Undone. That change made this template, so it's gone until you undo again.",
@@ -42,11 +39,8 @@ export const AVALON_TEMPLATES = {
     "Documents it makes from now on are private: only you see them, and agents only in your own chats.",
   set: "Marked private.",
   isDefault: (list: string) => `Used for ${list.toLowerCase()}`,
-  pickFor: (list: string) => `Use for ${list.toLowerCase()}`,
-  defaultSet: (list: string) => `Avalon Flow now makes ${list.toLowerCase()} with this template.`,
   askChange: "Change how invoices look",
   askChangeDraft: "I'd like to change how our invoices look: ",
-  noPreviewEntry: "Preview needs an entry. Open one from its list and use Make invoice there.",
 };
 
 export interface AvalonTemplateView {
@@ -114,41 +108,6 @@ export function avalonTemplateGroups(
       title: list === null ? "Other documents" : avalonListName(list, lists),
       templates,
     }));
-}
-
-export interface AvalonNotesVersion {
-  readonly key: string;
-  readonly text: string;
-  /** "Finance, 7 Nov"; null for the first version, which came before the kept history. */
-  readonly by: string | null;
-}
-
-/**
- * Earlier versions of an entry's notes, newest first, from its history. The current notes are
- * not among them; an empty version is skipped as there is nothing to bring back.
- */
-export function avalonNotesVersions(
-  item: Pick<AvalonRecordDetail, "changes" | "notes">,
-  names: AvalonWorkNames,
-  now: Date,
-): ReadonlyArray<AvalonNotesVersion> {
-  const edits = item.changes.flatMap((change) =>
-    change.fields
-      .filter((field) => field.field === "notes")
-      .map((field) => ({ change, from: field.from, to: field.to })),
-  );
-  const versions: AvalonNotesVersion[] = edits.slice(1).map(({ change, to }) => ({
-    key: String(change.seq),
-    text: to ?? "",
-    by: `${avalonWorkActorName(change.by, names)}, ${formatAvalonTime(new Date(change.at), now)}`,
-  }));
-  const first = edits.at(-1);
-  if (first !== undefined) versions.push({ key: "first", text: first.from ?? "", by: null });
-  const current = item.notes.trim();
-  return versions.filter((version) => {
-    const text = version.text.trim();
-    return text !== "" && text !== current;
-  });
 }
 
 /**

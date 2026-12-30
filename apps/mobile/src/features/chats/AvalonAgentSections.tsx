@@ -6,7 +6,6 @@ import { useNavigation } from "@react-navigation/native";
 import {
   AVALON_AGENT_PAGE,
   avalonAgentPageFolds,
-  avalonAgentQuietLine,
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonCheckInLine } from "@t3tools/client-runtime/avalon/avalonCheckIns";
@@ -115,12 +114,7 @@ export function AvalonAgentSections(props: {
         )
       ) : (
         <>
-          <CheckIns
-            environmentId={environmentId}
-            orgId={orgId}
-            page={page}
-            checkIns={checkIns ?? []}
-          />
+          <CheckIns environmentId={environmentId} orgId={orgId} checkIns={checkIns ?? []} />
           {seesConnections || page.connections.length > 0 ? <Reach page={page} /> : null}
           <Playbooks environmentId={environmentId} orgId={orgId} page={page} />
         </>
@@ -191,16 +185,12 @@ function Empty(props: { readonly text: string }) {
 function CheckIns(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly page: AvalonAgentPage;
   readonly checkIns: ReadonlyArray<AvalonCheckIn>;
 }) {
-  const { environmentId, orgId, page } = props;
+  const { environmentId, orgId } = props;
   const navigation = useNavigation();
   return (
-    <ListSection
-      title={AVALON_AGENT_PAGE.checkIns}
-      footer={avalonAgentQuietLine(page.quietHours) ?? undefined}
-    >
+    <ListSection title={AVALON_AGENT_PAGE.checkIns}>
       {props.checkIns.length === 0 ? (
         <Empty text={AVALON_AGENT_PAGE.checkInsNone} />
       ) : (

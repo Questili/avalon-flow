@@ -16,15 +16,9 @@ import {
   type AvalonOrgId,
   AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
-import type {
-  AvalonWorkDiscussInput,
-  AvalonWorkDiscussResult,
-} from "@t3tools/contracts/avalonWork";
 import { afterPersonLeft } from "../chat/groupOwner.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import type { AvalonGroups } from "../chat/AvalonGroups.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/AvalonIdentity.ts";
 import {
   actingPeopleForAgent,
@@ -32,14 +26,8 @@ import {
   RECORD_CHAT_PREFIX,
   taskChatRoleFor,
 } from "../chat/memberAccess.ts";
-import {
-  chatRefsFor,
-  chatsShownTo,
-  RECORD_CHAT_NAME,
-  type StoredChat,
-} from "../chat/recordChat.ts";
+import { RECORD_CHAT_NAME, type StoredChat } from "../chat/recordChat.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
-import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { AvalonPresence } from "../reply/AvalonPresence.ts";
 import { shortHash } from "../shortHash.ts";
@@ -130,37 +118,6 @@ const recordPeopleIds = Effect.fn("AvalonRecordDiscuss.peopleIds")(function* (
     }
   }
   return visible;
-});
-
-const personAgentChat = Effect.fn("AvalonRecordDiscuss.personAgentChat")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  holder?: AvalonAgentId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    chatId: string;
-    agentId: string;
-    domain: string | null;
-  }>`SELECT c.chat_id AS "chatId", am.agent_id AS "agentId", l.domain
-    FROM avalon_chats c
-    JOIN avalon_chat_members pm ON pm.org_id = c.org_id AND pm.chat_id = c.chat_id
-      AND pm.principal_kind = 'person' AND pm.person_id = ${personId} AND pm.left_at IS NULL
-    JOIN avalon_chat_members am ON am.org_id = c.org_id AND am.chat_id = c.chat_id
-      AND am.principal_kind = 'agent' AND am.left_at IS NULL
-    JOIN avalon_agents a ON a.org_id = am.org_id AND a.agent_id = am.agent_id
-      AND a.retired_at IS NULL
-    LEFT JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
-    WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
-      ${holder === undefined ? sql`` : sql`AND am.agent_id = ${holder}`}
-    ORDER BY CASE WHEN l.domain = ${CHIEF_OF_STAFF_DOMAIN} THEN 0 ELSE 1 END,
-      c.last_message_at DESC, c.created_at ASC
-    LIMIT 1`.pipe(workFailure);
-  const first = rows[0];
-  return {
-    agentChatId: first === undefined ? null : AvalonChatId.make(first.chatId),
-    agentId: first === undefined ? (holder ?? null) : AvalonAgentId.make(first.agentId),
-  };
 });
 
 /**
@@ -346,242 +303,6 @@ export const putOnTask = Effect.fn("AvalonTaskDiscuss.putOnTask")(function* <
     });
   }
   return target;
-});
-
-/** Opens or resumes the chat about any Space record (`{ space, kind, id }` or record id). */
-export const discussSpaceRecord = Effect.fn("AvalonRecordDiscuss.discuss")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: {
-    readonly orgId: AvalonOrgId;
-    readonly record: SpaceRecordRef | string;
-    readonly withPersonId?: AvalonPersonId | undefined;
-    readonly direct?: { readonly personId?: AvalonPersonId | undefined } | undefined;
-  },
-  withPerson?: AvalonGroups["Service"]["withPerson"],
-) {
-  const viewer = yield* viewerOf(people, input.orgId);
-  const { orgId } = input;
-  const me = viewer.person.personId;
-  const repo = yield* AvalonChatRepository;
-  const hub = yield* AvalonChatHub;
-  const sql = yield* SqlClient.SqlClient;
-  const who = yield* whoFor(orgId, me).pipe(workFailure);
-  const keyLabel = typeof input.record === "string" ? input.record : input.record.id;
-
-  const rec = yield* resolveRecordForViewer(orgId, who, input.record).pipe(workFailure);
-  if (rec === undefined) return yield* notFound(keyLabel);
-
-  const withPersonId = input.direct?.personId ?? input.withPersonId;
-  if (withPersonId !== undefined) {
-    if (withPersonId === me)
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: "Pick a teammate other than yourself to discuss this record with.",
-      });
-    const [target] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
-      FROM avalon_people
-      WHERE org_id = ${orgId} AND person_id = ${withPersonId} AND removed_at IS NULL
-      LIMIT 1`.pipe(workFailure);
-    if (target === undefined)
-      return yield* new AvalonChatError({
-        reason: "not_found",
-        message: "That teammate isn't on the team any more.",
-      });
-    if (!(yield* canPersonSeeRecord(orgId, withPersonId, rec.id).pipe(workFailure))) {
-      return yield* new AvalonChatError({
-        reason: "not_allowed",
-        message: "They can't open this record. Pick someone who can.",
-      });
-    }
-  }
-
-  const nowMs = yield* Clock.currentTimeMillis;
-  const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
-  const extraPeople = withPersonId === undefined ? [me] : [me, withPersonId];
-
-  const existing = yield* repo
-    .getChatByTask({ orgId, taskRecordId: rec.id })
-    .pipe(Effect.mapError(() => unavailable));
-
-  if (input.direct?.personId !== undefined && Option.isSome(existing))
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "This record now has a discussion. Reopen it to see the chat.",
-    });
-
-  if (Option.isSome(existing)) {
-    const wasArchived = existing.value.archivedAt !== null;
-    const reopenMembers = wasArchived ? yield* recordPeopleIds(orgId, rec, extraPeople) : [];
-    const joined: Array<Effect.Success<ReturnType<typeof ensureRecordChatMember>>> = [];
-    const current = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const chat = existing.value;
-          if (wasArchived) {
-            yield* sql`UPDATE avalon_chats SET archived_at = NULL
-              WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
-            for (const person of reopenMembers) {
-              const added = yield* ensureRecordChatMember(repo, chat, person.personId, nowIso);
-              if (added !== undefined) joined.push(added);
-            }
-          } else {
-            for (const pid of extraPeople) {
-              const added = yield* ensureRecordChatMember(repo, chat, pid, nowIso);
-              if (added !== undefined) joined.push(added);
-            }
-          }
-          yield* ensureRecordAgents(repo, hub, chat, rec, nowIso, wasArchived);
-          const latest = yield* repo.getChat({ orgId, chatId: chat.chatId });
-          return Option.getOrElse(latest, () => chat);
-        }),
-      )
-      .pipe(Effect.mapError((err) => (err._tag === "AvalonChatError" ? err : unavailable)));
-    if (wasArchived) {
-      yield* hub.publish({ type: "chat.created", orgId, chat: current });
-    }
-    for (const member of joined) {
-      if (member !== undefined) {
-        yield* hub.publish({
-          type: "member.updated",
-          orgId,
-          chatId: current.chatId,
-          member,
-        });
-      }
-    }
-    const [chat] = yield* chatsShownTo(orgId, me, [current]).pipe(workFailure);
-    return { _tag: "chat" as const, chat: chat!, created: false } satisfies AvalonWorkDiscussResult;
-  }
-
-  const members = yield* recordPeopleIds(orgId, rec, extraPeople);
-  const other = members.find((member) => member.personId !== me);
-  const pair = input.direct !== undefined && members.length === 2 && other !== undefined;
-  if (input.direct?.personId !== undefined && (!pair || other?.personId !== input.direct.personId))
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "The people on this record changed. Reopen it to see them.",
-    });
-  if (members.length <= 1 || pair) {
-    const task = (yield* chatRefsFor(orgId, me, [rec.id]).pipe(workFailure)).get(rec.id);
-    if (task === undefined) return yield* notFound(keyLabel);
-    if (pair) {
-      if (withPerson === undefined) return yield* unavailable;
-      const chat = yield* withPerson(people, { orgId, personId: other.personId }).pipe(workFailure);
-      return {
-        _tag: "direct" as const,
-        chatId: chat.chatId,
-        task,
-      } satisfies AvalonWorkDiscussResult;
-    }
-    const holderId = primaryHolder(rec.cKind, rec.row);
-    const holderAgent =
-      holderId === null
-        ? undefined
-        : (yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM avalon_agents
-            WHERE org_id = ${orgId} AND agent_id = ${holderId} AND retired_at IS NULL LIMIT 1`.pipe(
-            workFailure,
-          ))[0]?.agentId;
-    const holder = holderAgent === undefined ? undefined : AvalonAgentId.make(holderAgent);
-    const agent = yield* personAgentChat(orgId, me, holder);
-    if (
-      holder !== undefined &&
-      agent.agentChatId === null &&
-      (yield* Reach.reaches(orgId, Reach.person(me), Reach.agent(holder)).pipe(workFailure))
-    ) {
-      const chats = yield* AvalonChatService;
-      const direct = yield* chats
-        .createDirect(viewer.person, { orgId, agentId: holder })
-        .pipe(workFailure);
-      agent.agentChatId = direct.chatId;
-    }
-    return {
-      _tag: "solo" as const,
-      agentChatId: agent.agentChatId,
-      agentId: agent.agentId,
-      task,
-    } satisfies AvalonWorkDiscussResult;
-  }
-
-  const candidateChatId = recordChatIdFor(orgId, rec.id);
-  const result = yield* sql
-    .withTransaction(
-      Effect.gen(function* () {
-        const before = yield* repo.getChatByTask({ orgId, taskRecordId: rec.id });
-        const chat = Option.isSome(before)
-          ? before.value
-          : yield* repo.createChat({
-              orgId,
-              chatId: candidateChatId,
-              kind: "team_group",
-              title: RECORD_CHAT_NAME,
-              teamId: null,
-              directKey: null,
-              lastMessageAt: null,
-              createdAt: nowIso,
-              archivedAt: null,
-              leadAgentId: null,
-              defaultAnswerer: false,
-              taskRecordId: rec.id,
-            });
-        const created = Option.isNone(before);
-        const addedMembers: Array<
-          NonNullable<Effect.Success<ReturnType<typeof ensureRecordChatMember>>>
-        > = [];
-        for (const person of members) {
-          const added = yield* ensureRecordChatMember(repo, chat, person.personId, nowIso);
-          if (added !== undefined) addedMembers.push(added);
-        }
-        yield* ensureRecordAgents(repo, hub, chat, rec, nowIso, created);
-        yield* sql`UPDATE avalon_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
-            shared_from_seq = COALESCE(shared_from_seq, 1)
-          WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
-        if (created) {
-          yield* migrateTaskCommentsForRecord(orgId, rec.id, chat.chatId);
-        }
-        const hydrated = Option.getOrElse(
-          yield* repo.getChat({ orgId, chatId: chat.chatId }),
-          () => chat,
-        );
-        return { chat: hydrated, created, addedMembers };
-      }),
-    )
-    .pipe(Effect.mapError((err) => (err._tag === "AvalonChatError" ? err : unavailable)));
-
-  if (result.created) {
-    yield* hub.publish({ type: "chat.created", orgId, chat: result.chat });
-  } else {
-    for (const member of result.addedMembers) {
-      yield* hub.publish({
-        type: "member.updated",
-        orgId,
-        chatId: result.chat.chatId,
-        member,
-      });
-    }
-  }
-  const [shown] = yield* chatsShownTo(orgId, me, [result.chat]).pipe(workFailure);
-  return {
-    _tag: "chat" as const,
-    chat: shown!,
-    created: result.created,
-  } satisfies AvalonWorkDiscussResult;
-});
-
-export const discuss = Effect.fn("AvalonTaskDiscuss.discuss")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: AvalonWorkDiscussInput,
-  withPerson?: AvalonGroups["Service"]["withPerson"],
-) {
-  return yield* discussSpaceRecord(
-    people,
-    {
-      orgId: input.orgId,
-      record: input.key,
-      ...(input.withPersonId === undefined ? {} : { withPersonId: input.withPersonId }),
-      ...(input.direct === undefined ? {} : { direct: input.direct }),
-    },
-    withPerson,
-  );
 });
 
 /**
