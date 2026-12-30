@@ -43,10 +43,11 @@ import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { chatRecordId } from "../chat/memberAccess.ts";
 import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
-import { companyName } from "./companyProfile.ts";
+import { companyName, readProfile } from "./companyProfile.ts";
 import { dayIn } from "./money.ts";
 import { iso, ownerZone, workFailure } from "./recordRows.ts";
-import { agentsFor, companyFor } from "./exportCompany.ts";
+import { readCompanyFile } from "./companyFile.ts";
+import { agentsFor } from "./exportCompany.ts";
 import { changesFor, notesFor, recordFiles, spacesFor, spacesOf } from "./exportSpaces.ts";
 import {
   connectionsFor,
@@ -55,6 +56,7 @@ import {
   schedulesFor,
   settingsFor,
 } from "./exportSettings.ts";
+import { viewerOfPeople } from "./teamView.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
@@ -99,6 +101,7 @@ export const EXPORT_READS = [
   "avalon_agent_defaults",
   "avalon_agent_instructions",
   "avalon_team_agents",
+  "avalon_team_memory",
   "avalon_visual_hosts",
   "avalon_visual_seal",
   "avalon_reach_limits",
@@ -703,12 +706,14 @@ const make = Effect.fn("AvalonExport.make")(function* (
       ),
     })),
   );
-  const company = yield* companyFor(viewer, displayName ?? "");
+  const { logo } = yield* readProfile(orgId);
+  const company = yield* readCompanyFile(orgId, viewerOfPeople([personId]), true);
+  const companyKept = yield* safeToWrite("company.yaml", company);
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
-      if (!company.logo || !(yield* chat.attachmentReadable(viewer, company.logo.attachmentId)))
+      if (!logo || !(yield* chat.attachmentReadable(viewer, logo.attachmentId)))
         return Stream.empty;
-      const file = yield* logoFile(company.logo).pipe(
+      const file = yield* logoFile(logo).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(ServerConfig.ServerConfig, config),
       );
@@ -824,9 +829,9 @@ const make = Effect.fn("AvalonExport.make")(function* (
     "record-notes.txt and record-notes.jsonl  What people and agents wrote under each record. The files they put there are in files/.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
-    "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
+    "company.yaml  How the company is set up, as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning and run settings, daily work limits, agent defaults, your own agent instructions, allowed visual hosts and reach limits.",
+    "settings.txt and settings.jsonl  Settings that company.yaml doesn't hold: quiet hours, exchange rates you typed, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing senders.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
@@ -869,7 +874,9 @@ const make = Effect.fn("AvalonExport.make")(function* (
       Stream.concat(section("spaces", spacesFor(spaces))),
       Stream.concat(section("schedules", schedulesFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
-      Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(
+        companyKept ? Stream.make({ name: "company.yaml", data: text(company) }) : Stream.empty,
+      ),
       Stream.concat(section("record-changes", changesFor(spaces), ["jsonl"])),
       Stream.concat(
         section("record-notes", notesFor(spaces, keepNoteFile)).pipe(
