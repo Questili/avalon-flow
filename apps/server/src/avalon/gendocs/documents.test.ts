@@ -31,6 +31,7 @@ import * as DateTime from "effect/DateTime";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import * as Hub from "../chat/AvalonChatHub.ts";
 import * as ChatRepository from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { chatShared } from "../chat/sharing.ts";
@@ -164,6 +165,7 @@ const gate = Layer.unwrap(
 );
 const sqlite = makeMigratedSqliteLayer({ storage: "file" });
 const base = Layer.mergeAll(identity, gate).pipe(
+  Layer.provideMerge(Hub.layer),
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ChatRepository.layer),
   Layer.provideMerge(AvalonPersistence.layer),
