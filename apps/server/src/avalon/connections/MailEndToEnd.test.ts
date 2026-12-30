@@ -5269,7 +5269,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
-    "respects P2 budget for candidate model reads without blocking already-classified offers, and caps retries on unreadable replies",
+    "respects P2 budget for candidate model reads without blocking already-classified offers, and spaces out retries until the reader answers",
     () =>
       setUp(
         (fake) =>
@@ -5298,6 +5298,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             let denyAfterNextRead = false;
             let admits = 0;
             let reads = 0;
+            let answer: "other" | undefined;
             const budget = {
               admit: (_org: unknown, priority: string) => {
                 assert.strictEqual(priority, "P2");
@@ -5317,7 +5318,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 denyAfterNextRead = false;
                 budgetAllowed = false;
               }
-              return Effect.undefined;
+              return Effect.succeed(answer);
             }, budget);
 
             // Over budget: no candidate model read, row remains unclaimed, already-classified offer still posts.
@@ -5333,7 +5334,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               ),
             );
 
-            // Budget opens: first attempt + one short retry 5 minutes later, then no further model calls.
+            // Budget opens: one retry after 5 minutes, then each wait is longer than the last.
             budgetAllowed = true;
             yield* TestClock.adjust("1 minute");
             yield* tick;
@@ -5341,23 +5342,36 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             yield* TestClock.adjust("5 minutes");
             yield* tick;
             assert.strictEqual(reads, 2);
-            const [afterSecond] = yield* sql<{
-              verdict: string | null;
-              checkAfter: number;
-              receivedAt: number;
-            }>`SELECT verdict, check_after AS "checkAfter", received_at AS "receivedAt"
-              FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`;
-            assert.isNull(afterSecond!.verdict);
-            assert.isAbove(afterSecond!.checkAfter, afterSecond!.receivedAt + 30 * 86_400_000);
-
-            for (const step of ["5 minutes", "1 hour", "1 day", "10 days"] as const) {
-              yield* TestClock.adjust(step);
+            for (let i = 0; i < 24; i++) {
+              yield* TestClock.adjust("5 minutes");
               yield* tick;
             }
-            assert.strictEqual(reads, 2);
+            assert.isAtLeast(reads, 4);
+            assert.isAtMost(reads, 6);
+            for (let i = 0; i < 9; i++) {
+              const before = reads;
+              yield* TestClock.adjust("1 day");
+              yield* tick;
+              yield* tick;
+              assert.strictEqual(reads, before + 1);
+            }
+
+            // Once the reader answers, the mail is never read again.
+            answer = "other";
+            yield* TestClock.adjust("1 day");
+            yield* tick;
+            assert.deepStrictEqual(
+              yield* sql`SELECT verdict FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`,
+              [{ verdict: "other" }],
+            );
+            const answered = reads;
+            yield* TestClock.adjust("2 days");
+            yield* tick;
+            assert.strictEqual(reads, answered);
+            answer = undefined;
 
             // Six new senders arrive together; budget allows only the first read, then refuses.
-            const batchNow = NOW + 11 * 86_400_000 + 3_600_000 + 13 * 60_000;
+            const batchNow = yield* Clock.currentTimeMillis;
             for (let i = 1; i <= 6; i++) {
               fake.deliver({
                 to: ACCOUNTS,
@@ -5373,7 +5387,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             const admitsBeforeBatch = admits;
             denyAfterNextRead = true;
             yield* tick;
-            assert.strictEqual(reads, 3);
+            assert.strictEqual(reads, answered + 1);
             assert.strictEqual(admits - admitsBeforeBatch, 2);
             const unclaimed = yield* sql<{
               address: string;
@@ -5388,13 +5402,13 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             budgetAllowed = true;
             yield* TestClock.adjust("1 minute");
             yield* tick;
-            assert.strictEqual(reads, 8);
+            assert.strictEqual(reads, answered + 6);
             yield* TestClock.adjust("5 minutes");
             yield* tick;
-            assert.strictEqual(reads, 14);
+            assert.strictEqual(reads, answered + 12);
             yield* TestClock.adjust("5 minutes");
             yield* tick;
-            assert.strictEqual(reads, 14);
+            assert.strictEqual(reads, answered + 12);
           }),
         {},
         "file",
