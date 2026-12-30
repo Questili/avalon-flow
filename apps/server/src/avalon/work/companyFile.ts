@@ -94,6 +94,7 @@ const detailsOf = (profile: AvalonCompanyProfile, timeZone: string) => {
       legal_name: profile.legalName,
       trading_name: profile.tradeName,
       address: profile.address,
+      started_on: profile.startedOn,
       country: profile.country,
       time_zone: timeZone,
       logo: profile.logo?.name,

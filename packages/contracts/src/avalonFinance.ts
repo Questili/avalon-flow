@@ -374,6 +374,8 @@ const AvalonCompanyProfileFields = {
     Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z0-9]{8,20}$/))),
   ),
   lutDate: Schema.optional(Schema.NullOr(AvalonDay)),
+  /** The day the company began: nothing it owes is older. Absent until an owner says, never guessed. */
+  startedOn: Schema.optional(Schema.NullOr(AvalonDay)),
   // Profiles stored before the logo and brand existed read as having neither.
   logo: Schema.NullOr(AvalonCompanyLogo).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   brand: AvalonCompanyBrand.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_BRAND))),
@@ -446,6 +448,7 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
   sac: Schema.optional(AvalonCompanyProfileFields.sac),
   lutNumber: AvalonCompanyProfileFields.lutNumber,
   lutDate: AvalonCompanyProfileFields.lutDate,
+  startedOn: AvalonCompanyProfileFields.startedOn,
   bank: Schema.optional(
     Schema.Struct({
       accountName: Schema.optional(AvalonCompanyBank.fields.accountName),
