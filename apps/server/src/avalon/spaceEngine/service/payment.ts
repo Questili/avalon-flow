@@ -44,12 +44,12 @@ const payment = Effect.fnUntraced(function* (
   c: C,
   by: Paying,
   bill: {
-    /** Its name in the request, which the payment links to. */
-    readonly as: string;
+    /** What the payment links to: its id, or "$" and its name in the request. */
+    readonly to: string;
     readonly day: string;
     /** A bare number is in the bill's own currency, where a payment has no other. */
     readonly money: Money | number;
-    /** The bill as it would be saved. */
+    /** The bill as it is, or would be saved. */
     readonly would: RawRow | undefined;
   },
 ) {
@@ -73,7 +73,7 @@ const payment = Effect.fnUntraced(function* (
       ...(c.kinds[by.kind]!.cur === "@" && typeof bill.money === "object"
         ? { currency: bill.money.currency }
         : {}),
-      [by.link]: `$${bill.as}`,
+      [by.link]: bill.to,
       [by.amount]: bill.money,
       [by.day]: bill.day,
     },
@@ -97,7 +97,18 @@ export const paymentFor = Effect.fn("SpaceEngine.paymentFor")(function* <E, R>(
   const tried = yield* wouldAdd(shownFor(c, asker.who, by, bill.kind));
   if (!("ok" in tried)) return undefined;
   const would = tried.would?.find((row) => row.kind === bill.kind);
-  return yield* payment(asker, c, by, { ...bill, would });
+  return yield* payment(asker, c, by, { ...bill, to: `$${bill.as}`, would });
+});
+
+/** What pays a bill already there. Undefined when this person may not record a payment. */
+export const paymentOn = Effect.fn("SpaceEngine.paymentOn")(function* (
+  asker: Asker,
+  by: Paying,
+  bill: { readonly row: RawRow; readonly day: string; readonly money: Money },
+) {
+  const { c } = yield* asker.store.company(asker.org);
+  if (!mayPay(rightsOf(c, asker.who), by)) return undefined;
+  return yield* payment(asker, c, by, { ...bill, to: bill.row.id, would: bill.row });
 });
 
 /** A command as a form sends it, which may say that what it adds is paid already. */
@@ -156,7 +167,7 @@ export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(functi
   if (typeof minor !== "number" || (currency === undefined && !isSameCurrency))
     return no("The payment for this couldn't be worked out, so nothing was saved.");
   const pays = yield* payment(asker, c, by, {
-    as: bill.as,
+    to: `$${bill.as}`,
     day: typeof on === "string" ? on.slice(0, 10) : asker.today,
     money: currency === undefined ? minor : { minor, currency },
     would,

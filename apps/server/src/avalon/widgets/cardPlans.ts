@@ -135,6 +135,8 @@ const DuplicateBillPlan = Schema.Struct({
   signature: Schema.String,
   keep: Schema.Literals(["existing", "both", "new"]),
   suggested: Schema.optionalKey(Schema.Boolean),
+  /** The card said that keeping the other bill marks it paid on this day. */
+  paidOn: Schema.optionalKey(Schema.String),
 });
 export type DuplicateBillPlan = typeof DuplicateBillPlan.Type;
 
