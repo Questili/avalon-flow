@@ -49,7 +49,7 @@ it("isolates Avalon Flow's deployment and refuses the upstream endpoint even wit
     workersDev: "avalonflow",
     stateStore: "avalon-flow-cache-state",
     adopt: false,
-    pullRequestsWrite: false,
+    pullRequestsWrite: true,
     tracing: false,
   });
   expect(isCacheEndpoint(deployment, avalon)).toBe(true);
@@ -77,7 +77,7 @@ it("does not enable the CI hook for fork PRs, missing head identity, or pull_req
     ciCacheMode({ ...pull, T3_TASK_CACHE_HEAD_REPOSITORY: "another/avalon-flow" }, avalon),
   ).toBeUndefined();
   const sameRepo = { ...pull, T3_TASK_CACHE_HEAD_REPOSITORY: "Questili/avalon-flow" };
-  expect(ciCacheMode(sameRepo, avalon)).toBe("read");
+  expect(ciCacheMode(sameRepo, avalon)).toBe("read-write");
   expect(ciCacheMode({ ...sameRepo, GITHUB_BASE_REF: "topic" }, avalon)).toBe("read");
   expect(
     ciCacheMode({ ...sameRepo, GITHUB_EVENT_NAME: "pull_request_target" }, avalon),

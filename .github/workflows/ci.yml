@@ -72,14 +72,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # With a sparse checkout, actions/checkout fetches file contents in a second round
+      # trip, slower than one shallow fetch of everything. The repository is public, so Git
+      # needs no credentials.
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: &shallow_checkout |
+          export GIT_TERMINAL_PROMPT=0
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          # A hung HTTPS fetch otherwise consumes the whole job without reaching the retries.
+          fetch() { timeout -k 5 45 git fetch --no-tags --depth=1 origin "$GITHUB_SHA"; }
+          fetch || { sleep 5 && fetch; } || { sleep 10 && fetch; }
+          git sparse-checkout set --no-cone --stdin <<< "$SPARSE_PATTERNS"
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
       - name: Reject repository-owned PR assets
         run: |
@@ -118,13 +128,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: *shallow_checkout
 
       # Packages saved for this runner image install with no network; see the script.
       - name: Find saved browser secret helper build libraries
@@ -286,13 +295,12 @@ jobs:
       TEST_DESKTOP: ${{ matrix.lane == 'packages' && (needs.changes.outputs.test_packages == '' || contains(format(' {0} ', needs.changes.outputs.test_packages), ' @t3tools/desktop ')) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: *shallow_checkout
 
       # Packages saved for this runner image install with no network; see the script.
       - name: Find saved browser secret helper build libraries
@@ -447,6 +455,7 @@ jobs:
   test_mobile:
     permissions:
       contents: read
+      id-token: write
     name: Test Mobile ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_mobile != 'false' }}
@@ -458,13 +467,12 @@ jobs:
         shard: [1, 2]
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: *shallow_checkout
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
@@ -472,6 +480,7 @@ jobs:
           install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts... --filter=@t3tools/monorepo
           save-pnpm-store: ${{ matrix.shard == 1 && 'true' || 'false' }}
           save-vite-plus: "false"
+          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       - name: Test
         run: |
@@ -504,13 +513,12 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: *shallow_checkout
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
@@ -609,16 +617,13 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
-      # Depth 2 brings the base commit the change is diffed against.
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 2
-          sparse-checkout: |
+        env:
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: *shallow_checkout
 
       - name: Forward the server test gate
         id: changes
