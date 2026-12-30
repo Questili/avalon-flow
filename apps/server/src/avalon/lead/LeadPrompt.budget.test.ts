@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { AvalonMessageId, type AvalonAuthor, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
 import { AvalonEvent } from "@t3tools/contracts/avalonLead";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -14,7 +13,6 @@ import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { AvalonLeadPrompt, type AvalonLeadPromptInput } from "./LeadPrompt.ts";
-import { voiceFor } from "../reply/turnVoice.ts";
 import { WEEK_FIGURES_TITLE } from "../pulse/weekly.ts";
 import {
   agentId,
@@ -171,15 +169,7 @@ it.effect.each(Object.keys(TURN_KINDS) as Array<keyof typeof TURN_KINDS>)(
       const prompt = yield* AvalonLeadPrompt;
       const given: AvalonLeadPromptInput = {
         ...input,
-        // The voice the runner's lane carries with the switch at its default (`replyLane.ts`).
-        lane: {
-          chatId,
-          mode: turn.mode,
-          voice: voiceFor({
-            tags: [event._tag],
-            sendOnly: DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly,
-          }),
-        },
+        lane: { chatId, mode: turn.mode },
         events: [event],
       };
       const built = yield* prompt.build(given);
@@ -216,7 +206,7 @@ it.effect(
       const prompt = yield* AvalonLeadPrompt;
       const given: AvalonLeadPromptInput = {
         ...input,
-        lane: { chatId, mode: "reply", voice: "text" },
+        lane: { chatId, mode: "reply" },
         events: [event],
       };
       const full = yield* prompt.build(given);
@@ -244,7 +234,7 @@ it.effect.each([
     yield* stored(input.wakeupId, [event]);
     const built = yield* (yield* AvalonLeadPrompt).build({
       ...input,
-      lane: { chatId, mode: "notice", voice: "send" },
+      lane: { chatId, mode: "notice" },
       events: [event],
       routineFacts: new Map([[event.eventId, "{}"]]),
       ...(row.quiet ? { quietMorning: true as const } : {}),
@@ -275,7 +265,7 @@ it.effect("gives a brief's page Avalon Flow's own lines before the agent draws i
       return yield* (yield* AvalonLeadPrompt).build({
         ...input,
         wakeupId,
-        lane: { chatId, mode: "notice", voice: "send" },
+        lane: { chatId, mode: "notice" },
         events: [event],
       });
     });

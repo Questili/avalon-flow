@@ -181,7 +181,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, AvalonAsks, AvalonChatService, AvalonEventQueue],
     description:
-      "Ask one person on a card (to; omitted: who you're answering); reply after it, once. In a group, a member's work approval posts there (only they can tap); else in their chat with you. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). files: names of files they sent here. about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives. Name only the where, id, buttons it returns; never say when they'll see it. close: id, about key or exact question; answer if replied in words (draft: Changes first). Record changes: space_do. A password, PIN, code or key: request_secret, delivery \"file\".",
+      "Ask one person on a card (to; omitted: who you're answering); avalon_send your reply after it, once. In a group, a member's work approval posts there (only they can tap); else in their chat with you. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). files: names of files they sent here. about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives. Name only the where, id, buttons it returns; never say when they'll see it. close: id, about key or exact question; answer if replied in words (draft: Changes first). Record changes: space_do. A password, PIN, code or key: request_secret, delivery \"file\".",
     parameters: ChoiceCard.LeadAskInput,
     success: ChoiceCard.AskResult,
   })
@@ -207,7 +207,8 @@ export const AvalonLeadToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("avalon_send", {
     ...shared,
-    description: "Post the reply to this turn’s chat and end the turn, or show a progress update.",
+    description:
+      "Post your reply to this turn’s chat and end the turn, or show a progress update. Text outside this tool reaches no one.",
     parameters: Schema.Struct({
       text: AvalonAgentMessageBody.annotate({
         description: "The whole message, written exactly as a reply: a bubble or a page.",
@@ -237,7 +238,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_skip", {
     ...shared,
     description:
-      "End without a new message when nobody is waiting on an answer. The note stays in your journal.",
+      "End without a new message when nobody is waiting on an answer, or a card or reaction is the answer. The note stays in your journal.",
     parameters: Schema.Struct({
       note: Schema.optionalKey(TrimmedNonEmptyString),
     }),
@@ -250,7 +251,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_react", {
     ...chat,
     description:
-      "React to a message in the chat your reply goes to, as a person would; a new one replaces yours. If it says enough, end the turn without text. Never an approval.",
+      "React to a message in the chat your reply goes to, as a person would; a new one replaces yours. If it says enough, send nothing more. Never an approval.",
     parameters: Schema.Struct({ messageId: AvalonMessageId, emoji: AvalonReactionEmoji }),
     success: AvalonReaction,
   }).annotate(McpSchema.EnabledWhen, enabled),

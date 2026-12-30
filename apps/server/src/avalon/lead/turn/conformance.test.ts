@@ -175,9 +175,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "c23d483fb46e7db01a6dd5481950f6168bff3450186c97b372742142edd6cffe"],
-  ["acpRegistry", "9e27688a6568888ceb76d8f2296cc69edec18d36925e4d57956ed0cee5ef0bb6"],
-  ["antigravity", "9e27688a6568888ceb76d8f2296cc69edec18d36925e4d57956ed0cee5ef0bb6"],
+  ["codex", "03383d1c967a40aeecbbe8ca72fdda56d4b63dc63878ba499691080a5f7dcbad"],
+  ["acpRegistry", "ddd91af8491377c12ad102f618c7a55e4470f39148fd18feb2d67672addcb796"],
+  ["antigravity", "ddd91af8491377c12ad102f618c7a55e4470f39148fd18feb2d67672addcb796"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [avalonInstructions("owner", driver), avalonInstructions("confined", driver)];
   assert.deepStrictEqual(

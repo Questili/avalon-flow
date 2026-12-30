@@ -113,7 +113,10 @@ const SCHEDULED_PAGE_RULE =
 const QUIET_CHECK_IN_RULE =
   "Avalon Flow found nothing to tell this morning, so make no page: avalon_send, level quiet, one short plain line that nothing needs them, no greeting.";
 
-/** A triggered turn's header line when only avalon_send reaches anyone. */
+/** Said in every turn a person started: without it, agents forget the tool far more often. */
+export const REPLY_HEADER =
+  "Only avalon_send reaches anyone: it posts your answer to that chat and ends the turn.";
+/** A triggered turn's header line. */
 export const sendHeader = (input: {
   readonly words: string;
   readonly asker: string | undefined;
@@ -219,12 +222,10 @@ export interface AvalonLeadPromptInput {
     readonly includedEventIds: ReadonlyArray<AvalonEventId>;
     readonly omittedEventIds: ReadonlyArray<AvalonEventId>;
   }) => void;
-  /** The chat the lead's plain text goes to; see the reply bridge. */
+  /** The chat `avalon_send` posts to; see the reply bridge. */
   readonly lane?: {
     readonly chatId: AvalonChatId;
     readonly mode: "reply" | "notice";
-    /** "send": a trigger started the turn and only avalon_send reaches anyone (`turnVoice.ts`). */
-    readonly voice?: "text" | "send";
     /** Someone waits on what came of the turn, such as finished work they asked for. */
     readonly owed?: boolean;
     /** Nothing the turn writes reaches a chat, such as bills read in the background. */
