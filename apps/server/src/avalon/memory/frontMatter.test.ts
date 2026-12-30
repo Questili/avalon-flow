@@ -53,14 +53,8 @@ it.effect.each([
     valid: false,
   },
   {
-    name: "person settings",
-    text: fixtureItem({ tz: "America/New_York", quiet_hours: { from: "22:00", to: "07:00" } }),
-    valid: true,
-  },
-  { name: "invalid person zone", text: fixtureItem({ tz: "Invalid/Zone" }), valid: true },
-  {
-    name: "invalid person hours",
-    text: fixtureItem({ quiet_hours: { from: "25:99", to: "morning" } }),
+    name: "an old note's person settings, which nothing reads now",
+    text: fixtureItem({ tz: "Invalid/Zone", quiet_hours: { from: "25:99", to: "morning" } }),
     valid: true,
   },
   {
@@ -95,12 +89,6 @@ it.effect.each([
     expect(result._tag === "Success").toBe(valid);
     if (result._tag === "Success") {
       expect(result.success.frontMatter.review_by).toBe("2026-11-13");
-      if (text.includes("America/New_York")) {
-        expect(result.success.frontMatter.tz).toBe("America/New_York");
-        expect(result.success.frontMatter.quiet_hours).toEqual({ from: "22:00", to: "07:00" });
-      }
-      if (text.includes("Invalid/Zone")) expect(result.success.frontMatter.tz).toBeUndefined();
-      if (text.includes("25:99")) expect(result.success.frontMatter.quiet_hours).toBeUndefined();
       if (text.includes("pull_request"))
         expect(result.success.frontMatter.on).toEqual({
           event: "pull_request",
