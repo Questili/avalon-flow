@@ -4550,7 +4550,6 @@ it.effect.each([
       eventId: "check",
       dedupeKey: null,
       routine: "owner_check",
-      ownerCheckItems: [{ itemId: "zqmark-check", reason: "past_review" }],
     },
   },
   {
