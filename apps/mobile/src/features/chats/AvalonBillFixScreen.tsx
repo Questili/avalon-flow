@@ -11,6 +11,7 @@ import {
   type AvalonBillFixField,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
+import { avalonAmountTyped } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { avalonWorkDayOf, avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_NO_CURRENCY, AvalonBillSha256 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -97,6 +98,8 @@ function BillFixForm(
     setDraft((current) => ({ ...current, ...patch }));
     setProblem(null);
   };
+  const amountTyped = (key: "amount" | "tax") =>
+    avalonAmountTyped(draft[key], draft.currency, locale) ?? undefined;
   const days = [0, 1, 2].map((back) => {
     const day = new Date(now);
     day.setDate(day.getDate() - back);
@@ -236,7 +239,7 @@ function BillFixForm(
               placeholder={gt`Such as 2,350`}
               keyboard="plain"
               autoFocus={opensOn === "amount"}
-              hint={needed("amount")}
+              hint={needed("amount") ?? amountTyped("amount")}
               disabled={fix.busy}
               onChangeText={(amount) => set({ amount })}
             />
@@ -294,6 +297,7 @@ function BillFixForm(
             <AvalonWorkTextField
               label={field.tax}
               value={draft.tax}
+              hint={amountTyped("tax")}
               keyboard="plain"
               disabled={fix.busy}
               onChangeText={(tax) => set({ tax })}

@@ -419,7 +419,10 @@ export const parseAvalonMoney = (
   if (single && !format.decimalMark) {
     const marks = marksOf(format.locale);
     const fractionFits = decimals === 3 || multiplier !== 1n;
-    if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
+    // Nobody types a third decimal in a currency with two, so the mark parts the thousands.
+    if (typed && decimals === 2 && multiplier === 1n)
+      format = { ...format, decimalMark: single === "." ? "," : "." };
+    else if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
       format = { ...format, decimalMark: "." };
     } else if (
       marks
