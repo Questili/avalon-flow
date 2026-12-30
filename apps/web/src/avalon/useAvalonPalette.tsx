@@ -112,6 +112,7 @@ export function useAvalonPalette(input: {
   const {
     hits: avalonHits,
     messages: avalonMessages,
+    memoryMissed,
     moreMessages,
   } = useAvalonPaletteHits(avalonNewLead, avalonPaletteQuery(input.query));
   const avalonEnginePalette = useAvalonEnginePalette({
@@ -292,6 +293,25 @@ export function useAvalonPalette(input: {
           ];
         });
 
+  // Its page has a search of its own, so the row leads there.
+  const memoryItems = (inView: boolean): CommandPaletteActionItem[] =>
+    inView || !memoryMissed
+      ? []
+      : [
+          {
+            kind: "action",
+            value: "avalon-hit:memory-missed",
+            searchTerms: [input.query],
+            title: m(AVALON_SEARCH.memoryMissed),
+            icon: <BrainIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              openAvalonSettings(router.history, "memory", {
+                find: avalonPaletteQuery(input.query),
+              });
+            },
+          },
+        ];
+
   const avalonMessageItems = (inView: boolean): CommandPaletteActionItem[] =>
     avalonNewLead === null || inView
       ? []
@@ -327,7 +347,7 @@ export function useAvalonPalette(input: {
       {
         value: "avalon-search",
         label: avalonNarrow ? gt`Files and memory · ${{ avalonNarrow }}` : gt`Files and memory`,
-        items: avalonItems(inView),
+        items: [...avalonItems(inView), ...memoryItems(inView)],
       },
       {
         value: "avalon-search-messages",

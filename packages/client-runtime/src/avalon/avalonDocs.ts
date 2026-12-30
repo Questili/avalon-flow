@@ -243,6 +243,7 @@ export const AVALON_SEARCH = {
     detail: "Tasks, clients, contacts, projects, docs and money, by any words in them.",
   },
   failed: "Couldn't search",
+  memoryMissed: msg("Memory couldn't be searched just now, so nothing from it is shown."),
   narrow: (count: number) => `These are the best ${count}. Add a word to narrow.`,
 } as const;
 
@@ -1353,6 +1354,8 @@ export interface AvalonSearchState {
   readonly loading: boolean;
   /** Why the last search failed, said through `avalonFailure`; null when it didn't. */
   readonly failed: { readonly cause: unknown } | null;
+  /** What agents remember couldn't be read for `hits`, so none of it is among them. */
+  readonly memoryMissed?: boolean;
 }
 
 export const AVALON_SEARCH_INITIAL: AvalonSearchState = {
@@ -1527,6 +1530,7 @@ export function createAvalonSearch(options: {
             ? (result.value.messages ?? [])
             : [...state.messages, ...(result.value.messages ?? [])],
         messageCursor: result.value.messageCursor,
+        memoryMissed: result.value.memoryUnavailable === true,
         answered: text,
         loading: false,
         failed: null,
