@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import {
+  AVALON_PERSONAL_PLAN_ADVICE,
+  avalonOnPersonalPlan,
+} from "@t3tools/client-runtime/avalon/avalonPlanAdvice";
 import {
   AVALON_NEW_TEAMMATE_SEES,
   AVALON_PLACE_SWITCHES,
@@ -24,15 +29,17 @@ import {
   type AvalonTeamEdits,
   type AvalonTeamList,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonInviteId, AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ShareIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
-import { Alert, AlertDescription } from "../components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -49,9 +56,11 @@ import { QRCodeSvg } from "../components/ui/qr-code";
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { usePreparedConnection } from "../state/session";
+import { serverEnvironment } from "../state/server";
+import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
+import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { useAvalonOwnerLevel, useAvalonPublicUrl } from "./useAvalonOwnerLevel";
@@ -81,6 +90,11 @@ export function AvalonInviteDialog(props: {
   // Only the name form asks before closing; once the link is made there is nothing left to lose.
   const [typed, setTyped] = useState(false);
   const { close, ask } = useAvalonFormDiscard(props.state.stage === "name" && typed, props.onClose);
+  const { history } = useRouter();
+  const toAiAccounts = useAvalonFormDiscard(typed, () => {
+    props.onClose();
+    openAvalonAiAccounts(history);
+  });
   return (
     <Dialog
       open
@@ -92,6 +106,7 @@ export function AvalonInviteDialog(props: {
         {props.state.stage === "name" ? (
           <NameForm
             environmentId={props.environmentId}
+            orgId={props.orgId}
             busy={busy}
             setBusy={setBusy}
             actions={props.actions}
@@ -99,6 +114,7 @@ export function AvalonInviteDialog(props: {
             onMade={props.onMade}
             onTyped={setTyped}
             onClose={close}
+            onAiAccounts={toAiAccounts.close}
           />
         ) : (
           <InviteLink
@@ -114,13 +130,48 @@ export function AvalonInviteDialog(props: {
           />
         )}
         {ask}
+        {toAiAccounts.ask}
       </DialogPopup>
     </Dialog>
   );
 }
 
+/** Advice only: adding a teammate works the same with or without it. */
+function PersonalPlanAdvice(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+  readonly disabled: boolean;
+  readonly onAiAccounts: () => void;
+}) {
+  const { environmentId, orgId } = props;
+  const m = useMessages();
+  const defaults = useAtomValue(avalonClient.agentDefaults({ environmentId, input: { orgId } }));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const mayOpen = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  if (!avalonOnPersonalPlan(defaults, providers)) return null;
+  return (
+    <Alert variant="info" role="note">
+      <AlertDescription>{m(AVALON_PERSONAL_PLAN_ADVICE)}</AlertDescription>
+      {mayOpen ? (
+        <AlertAction>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={props.disabled}
+            onClick={props.onAiAccounts}
+          >
+            {m(AVALON_GUIDE_COPY.aiAccounts)}
+          </Button>
+        </AlertAction>
+      ) : null}
+    </Alert>
+  );
+}
+
 function NameForm(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly busy: boolean;
   readonly setBusy: (busy: boolean) => void;
   readonly actions: AvalonTeamActions;
@@ -129,6 +180,7 @@ function NameForm(props: {
   /** Whether what is typed would be lost on closing (`avalonInviteTyped`), told as it changes. */
   readonly onTyped: (typed: boolean) => void;
   readonly onClose: () => void;
+  readonly onAiAccounts: () => void;
 }) {
   const m = useMessages();
   const { busy } = props;
@@ -269,6 +321,12 @@ function NameForm(props: {
               </Button>
             </fieldset>
           )}
+          <PersonalPlanAdvice
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            disabled={busy}
+            onAiAccounts={props.onAiAccounts}
+          />
           {problem === null ? null : (
             <Alert variant="error">
               <AlertDescription>{m(problem)}</AlertDescription>

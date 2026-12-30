@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import {
+  AVALON_PERSONAL_PLAN_ADVICE,
+  avalonOnPersonalPlan,
+} from "@t3tools/client-runtime/avalon/avalonPlanAdvice";
 import {
   AVALON_NEW_TEAMMATE_SEES,
   AVALON_PLACE_SWITCHES,
@@ -14,6 +19,7 @@ import {
   avalonTeammateNameMatch,
   type AvalonMadeInvite,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -31,6 +37,8 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { avalonClient } from "./state/avalonClient";
@@ -223,10 +231,34 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
                   </Text>
                 </AvalonFoldSection>
               ) : null}
+              <PersonalPlanAdvice {...target} />
             </>
           )}
         </AvalonScrollView>
       </ScreenContent>
     </View>
+  );
+}
+
+/** Advice only: adding a teammate works the same with or without it. */
+function PersonalPlanAdvice({ environmentId, orgId }: AvalonTeamTarget) {
+  const m = useMessages();
+  const navigation = useNavigation();
+  const defaults = useAtomValue(avalonClient.agentDefaults({ environmentId, input: { orgId } }));
+  const providers = useEnvironmentServerConfig(environmentId)?.providers;
+  const mayOpen = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  if (!avalonOnPersonalPlan(defaults, providers)) return null;
+  return (
+    <Notice
+      message={m(AVALON_PERSONAL_PLAN_ADVICE)}
+      {...(mayOpen
+        ? {
+            action: {
+              label: m(AVALON_GUIDE_COPY.aiAccounts),
+              onPress: () => navigation.navigate("SettingsProviderAccounts"),
+            },
+          }
+        : {})}
+    />
   );
 }

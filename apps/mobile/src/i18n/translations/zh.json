@@ -7972,6 +7972,7 @@
   "f566af156e484375": ["Pin to ", ["chat"]],
   "ce66e0add1719591": ["Unpin from ", ["chat"]],
   "7242f5173f69f064": "No chats you can pin to.",
+  "2d619b7a9b5019bc": "你的智能体使用的是个人 AI 套餐。团队请使用企业套餐或 API 密钥。",
   "ca31a524af20ad2e": "已安排",
   "89fbcaca4b63be36": "设置早间例行沟通",
   "12c7f146187d3148": "我的",
