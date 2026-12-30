@@ -93,6 +93,8 @@ export const AVALON_ENGINE_COPY = {
   nothingToAdd: msg("Nothing to add"),
   /** The host's own line (`SOME_STAY`), here so that it has a translation. */
   someStay: msg("Some changes stay."),
+  /** The host's own line too (`alsoUnmatched`). */
+  alsoUnmatched: msg("Also removed the bank match."),
   adds: (what: string) => msg`Adds ${{ what }}.`,
   addsNone: msg("Nothing to add."),
   stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,

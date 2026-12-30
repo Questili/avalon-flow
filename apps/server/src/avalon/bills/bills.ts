@@ -124,6 +124,7 @@ import {
   NO_BILL_SPACE,
   NO_ROOM_FOR_BILL_PAYER,
   pausedMessage,
+  payBillRecord,
   readSpaceRecords,
   recordsWithBills,
   requireBillPerson,
@@ -2936,6 +2937,15 @@ const titleOf = (vendor: string, day: string) => {
   return `${capText(vendor.trim(), 240)}, ${month} ${day.slice(0, 4)}`;
 };
 
+/** The file a record of this bill holds. */
+const filedAs = Effect.fn("AvalonBills.filedAs")(function* (orgId: AvalonOrgId, row: Row) {
+  const sql = yield* SqlClient.SqlClient;
+  // oxlint-disable-next-line t3code/avalon-file-reads -- Link only this bill's own Money file. A raw attachment would be adopted again.
+  const [filed] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+    WHERE org_id = ${orgId} AND source_key = ${`bill:${row.sha256}`}`;
+  return filed?.id ?? row.attachmentId;
+});
+
 /** Writes a bill into the company's bill-taking Space through `SpaceRecords` as `who`. */
 const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
   orgId: AvalonOrgId,
@@ -2974,10 +2984,8 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     tax = printedMoney(read.tax, money.currency);
     if (tax?.minor === 0) tax = undefined;
   }
-  // oxlint-disable-next-line t3code/avalon-file-reads -- Link only this bill's own Money file. A raw attachment would be adopted again.
-  const [source] = yield* sql<{ name: string | null; filed: string | null }>`SELECT
-    (SELECT display_name FROM avalon_people WHERE org_id = ${orgId} AND person_id = ${row.addedBy}) AS name,
-    (SELECT file_id FROM avalon_files WHERE org_id = ${orgId} AND source_key = ${`bill:${row.sha256}`}) AS filed`;
+  const [source] = yield* sql<{ name: string | null }>`SELECT display_name AS name
+    FROM avalon_people WHERE org_id = ${orgId} AND person_id = ${row.addedBy}`;
   const fromMail = row.mailFrom !== null && row.mailAt !== null;
   const vendor = read.vendor ?? "";
   const day = read.date ?? dayIn(yield* Clock.currentTimeMillis, zone);
@@ -2999,7 +3007,7 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     money,
     ...(tax === undefined ? {} : { tax }),
     ...(category === undefined ? {} : { category }),
-    attachmentId: source?.filed ?? row.attachmentId,
+    attachmentId: yield* filedAs(orgId, row),
     ...(paidBy !== undefined ? { paidBy } : paymentStatus === "paid" ? { paid: true } : {}),
     notes,
     ownerId: row.addedBy,
@@ -4377,13 +4385,17 @@ export const readAgain = Effect.fn("AvalonBills.readAgain")(function* (
   );
 }, workFailure);
 
-export const duplicateDecision = ({ keep, suggested }: DuplicateBillPlan) => {
+export const duplicateDecision = ({ keep, suggested, paidOn }: DuplicateBillPlan) => {
   switch (keep) {
-    case "existing":
-      return {
-        button: suggested ? "Keep suggested bill" : "Keep recorded bill",
-        line: "Dismiss the new bill. Its file stays.",
-      };
+    case "existing": {
+      const button = suggested ? "Keep suggested bill" : "Keep recorded bill";
+      return paidOn === undefined
+        ? { button, line: "Dismiss the new bill. Its file stays." }
+        : {
+            button: `${button}, mark it paid`,
+            line: `Mark it paid on ${paidOn}, with this receipt. No second expense is added.`,
+          };
+    }
     case "both":
       return { button: "Keep both", line: "Count both as separate expenses." };
     case "new":
@@ -4453,10 +4465,24 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     ? Boolean(prior && saidOf(prior)?.values.paidBy) || original?.paymentStatus === "paid"
     : old.outstanding !== true;
   const newPaid = paidBy !== undefined || current.paymentStatus === "paid";
-  const advice =
-    newPaid && !oldPaid
-      ? "Looks like the receipt for this unpaid bill. Keep the bill and mark it paid."
+  const numbers = [billNumberKey(original?.number), billNumberKey(current.number)];
+  // Only a paper that says the company paid just this. With another number it may be another bill.
+  const paidOn =
+    current.paymentStatus === "paid" &&
+    paidBy === undefined &&
+    !oldPaid &&
+    target.payment !== undefined &&
+    old.minor === money.minor &&
+    old.currency === money.currency &&
+    (!numbers[0] || !numbers[1] || numbers[0] === numbers[1])
+      ? current.date
       : undefined;
+  const advice =
+    paidOn !== undefined
+      ? `The new one is a receipt, paid on ${paidOn}. Keeping the ${isUnkeptBill ? "suggested" : "recorded"} bill also marks it paid that day.`
+      : newPaid && !oldPaid
+        ? "Looks like the receipt for this unpaid bill. Keep the bill and mark it paid."
+        : undefined;
   const figure = (minor: number, currency: string) =>
     `${currency} ${formatAvalonMoney(minor, currency, { bare: true, cents: "always" })}`;
   const parts = [
@@ -4491,6 +4517,8 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     vendor: current.vendor,
     locked,
     advice,
+    money,
+    paidOn,
   };
 });
 
@@ -4518,7 +4546,7 @@ const offerDuplicate = Effect.fn("AvalonBills.offerDuplicate")(function* (
   if (Option.isNone(chat)) return;
   const comparison = yield* duplicateReview(orgId, hash);
   if (!comparison) return;
-  const { row, signature, parts, vendor, locked, isUnkeptBill, advice } = comparison;
+  const { row, signature, parts, vendor, locked, isUnkeptBill, advice, paidOn } = comparison;
   const options: DuplicateBillPlan["keep"][] = ["existing", "both"];
   if (!locked) options.push("new");
   const choices = options.map((keep) => {
@@ -4528,6 +4556,7 @@ const offerDuplicate = Effect.fn("AvalonBills.offerDuplicate")(function* (
       signature,
       keep,
       suggested: isUnkeptBill,
+      ...(keep === "existing" && paidOn !== undefined ? { paidOn } : {}),
     };
     const { button, line } = duplicateDecision(plan);
     return { plan, label: button, line };
@@ -4587,6 +4616,7 @@ export const answerDuplicate = Effect.fn("AvalonBills.answerDuplicate")(function
   const people = [{ _tag: "person" as const, orgId, personId }];
   const { who } = yield* requireBillPerson(people, orgId);
   const { old, prior, isUnkeptBill, target } = match;
+  let recordId = isUnkeptBill ? undefined : old.recordId;
   if (plan.keep === "new") {
     if (isUnkeptBill && prior !== undefined) {
       yield* dismiss(people, { orgId, sha256: prior.sha256 });
@@ -4628,6 +4658,7 @@ export const answerDuplicate = Effect.fn("AvalonBills.answerDuplicate")(function
         },
       );
       if ("like" in saved) return yield* invalid(ALREADY_RECORDED);
+      recordId = saved.made;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE avalon_bill_reads SET record_id = ${saved.made}
         WHERE org_id = ${orgId} AND sha256 = ${prior.sha256}`;
@@ -4635,7 +4666,25 @@ export const answerDuplicate = Effect.fn("AvalonBills.answerDuplicate")(function
     }
   }
   if (plan.keep === "existing") {
+    let text = duplicateDecision(plan).button;
+    if (plan.paidOn !== undefined) {
+      // `match.paidOn` is worked out again now, so a bill paid since the card was drawn gets nothing.
+      const why =
+        match.paidOn === undefined || recordId === undefined
+          ? "It changed since this question was asked."
+          : yield* payBillRecord(orgId, who, target, recordId, {
+              requestId: `dup-paid:${plan.signature}`,
+              day: match.paidOn,
+              money: match.money,
+              attachmentId: yield* filedAs(orgId, match.row),
+            });
+      text =
+        why === undefined
+          ? `Kept the bill and marked it paid on ${plan.paidOn}.`
+          : `Kept the bill, but it isn't marked paid: ${why}`;
+    }
     yield* dismiss(people, { orgId, sha256: plan.hash });
+    return { title: "Done", text };
   } else {
     yield* addAnyway(people, {
       orgId,

@@ -191,9 +191,10 @@ export function EngineFormDialog(props: {
   const first = begin?.name ?? can.asks[0]?.name ?? "";
   const undoLast = async (one: AvalonAdded) => {
     setBusy(true);
-    const { gone, why } = await engineTakeBack(host, one, m);
+    const { gone, why, also } = await engineTakeBack(host, one, m);
     setBusy(false);
     if (why !== null) toastAvalonDone("", why);
+    else if (also !== null) toastAvalonDone(gt`Removed`, null, also);
     if (!gone) return;
     setRounds((held) => avalonAddTakenBack(held, one));
     announce(gt`Removed`);

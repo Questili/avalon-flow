@@ -30,6 +30,12 @@ export const avalonUndoSays = (
 ): string | null =>
   said._tag === "done" ? avalonUndoLeft(said, m) : said._tag === "same" ? null : said.say;
 
+/** What went along with a save, in the host's words. Null when only what was asked was done. */
+export const avalonAlso = (
+  said: AvalonEngineAnswer,
+  m: Parameters<typeof avalonUndoLeft>[1],
+): string | null => (said._tag === "done" && said.also !== undefined ? m(said.also) : null);
+
 /** One record after another from a form that stays open. */
 export interface AvalonAddRounds {
   /** Part of each field's key: what a field keeps beside the draft, such as a search, starts over. */

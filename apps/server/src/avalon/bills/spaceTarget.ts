@@ -11,7 +11,7 @@ import { everyRow, isRowDone, systemWho, whoFor } from "../spaceEngine/service/c
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { owedOption } from "../spaceEngine/service/ownPaid.ts";
 import { type Paying, payingOf } from "../spaceEngine/service/paying.ts";
-import { paymentFor } from "../spaceEngine/service/payment.ts";
+import { paymentFor, paymentOn } from "../spaceEngine/service/payment.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { openViewer } from "../spaceEngine/store/viewer.ts";
@@ -511,6 +511,46 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
   if ("ask" in outcome) return { like: outcome.ask[0]! };
   if (outcome.step === 1) return yield* invalid(outcome.no);
   return yield* mapRefusal(target, outcome);
+});
+
+/**
+ * Records that a bill already there was paid. The receipt goes on the payment, so taking the payment
+ * back takes it off too. Answers why not when it couldn't.
+ */
+export const payBillRecord = Effect.fn("AvalonBills.payBillRecord")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  recordId: string,
+  receipt: {
+    readonly requestId: string;
+    readonly day: string;
+    readonly money: { readonly minor: number; readonly currency: string };
+    readonly attachmentId: string;
+  },
+) {
+  const store = yield* spaceStore();
+  const row = yield* store.record(orgId, who, recordId);
+  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+  const home = yield* homeCurrency(orgId);
+  const asker = { store, org: orgId, who, home, today: now.slice(0, 10), now };
+  const pays =
+    row && target.payment && (yield* paymentOn(asker, target.payment, { ...receipt, row }));
+  if (!pays) return "You can't record payments.";
+  const { kinds } = (yield* store.company(orgId)).c;
+  const proof = Object.values(kinds[pays.kind]!.fields).find((field) => field.ty.t === "file");
+  const outcome = yield* store.act(orgId, who, {
+    requestId: receipt.requestId,
+    via: "bill:duplicate",
+    commands: [
+      proof ? { ...pays, with: { ...pays.with, [proof.name]: receipt.attachmentId } } : pays,
+    ],
+    newFiles: new Set([receipt.attachmentId]),
+  });
+  if ("no" in outcome) return outcome.no;
+  if ("ask" in outcome) return "This payment is already recorded.";
+  if (proof) yield* (yield* AvalonDocFiling).attached(orgId);
+  return undefined;
 });
 
 const mapRefusal = (
