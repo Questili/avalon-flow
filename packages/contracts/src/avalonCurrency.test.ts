@@ -104,6 +104,15 @@ describe("one currency table", () => {
     expect(parseAvalonMoney("1.250k", "INR")).toHaveProperty("error");
     for (const source of ["file", "tool"] as const)
       expect(parseAvalonMoney("1.250", "INR", { source })).toMatchObject({ reason: "decimal" });
+    for (const source of [undefined, "file", "tool"] as const) {
+      for (const text of ["500 rupees", "1 rupee"])
+        expect(parseAvalonMoney(text, "USD", { source })).toMatchObject({
+          money: { currency: "INR" },
+        });
+      expect(parseAvalonMoney("500 rupees", "LKR", { source })).toMatchObject({
+        money: { currency: "LKR" },
+      });
+    }
     for (const text of ["2 cr", "2Cr.", "₹2 CR"])
       expect(parseAvalonMoney(text, "INR"), text).toMatchObject({
         money: { minor: 2_000_000_000, currency: "INR" },

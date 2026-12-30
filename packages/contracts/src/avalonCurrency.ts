@@ -404,7 +404,7 @@ export const parseAvalonMoney = (
       }
       const candidates = avalonWrittenWith(word.toUpperCase(), unit);
       if (!candidates) return invalid;
-      if (/^(?:[£元₩₨]|rs|रु)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
+      if (/^(?:[£元₩₨]|rs|रु|rupees?)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
         usual = candidates.values().next().value;
       codes = codes ? codes.filter((c) => candidates.has(c)) : [...candidates];
       if (!codes.length || (format.fixed && !codes.includes(format.fixed))) return conflict;
