@@ -103,7 +103,13 @@ describe("a doc opened from its page", () => {
           ? { ...docFixture(), ...(input.sensitive === true ? {} : { batchId: "fb-1" }) }
           : {
               ...docFixture({ sensitive: true }),
-              wider: { _tag: "wider", gains: [{ name: "Tara" }], priced: true, planId: plan },
+              wider: {
+                _tag: "wider",
+                gains: [{ name: "Tara" }],
+                priced: true,
+                historyKept: true,
+                planId: plan,
+              },
             };
     const env = EnvironmentId.make("env_1");
     const orgId = AvalonOrgId.make("org_1");
@@ -144,7 +150,7 @@ describe("a doc opened from its page", () => {
     await expect
       .element(
         dialog.getByText(
-          "Tara would be able to open it there. It has prices, so only people with Money can.",
+          "Tara would be able to open it there. It has prices, so only people with Money can. Earlier versions stay private.",
         ),
       )
       .toBeVisible();

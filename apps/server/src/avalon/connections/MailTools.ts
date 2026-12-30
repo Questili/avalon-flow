@@ -27,7 +27,6 @@ import {
 import {
   firstLines,
   MAIL_TOOL,
-  type MailAgendaEvent,
   type MailCalendarEvent,
   type MailContext,
   type Mailbox,
@@ -39,7 +38,7 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { guardMailText, WITHHELD } from "./mailSecretGuard.ts";
+import { guardMailFile, guardMailText, WITHHELD } from "./mailSecretGuard.ts";
 import { senderCheckForAddress, senderCheckReasonText } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
@@ -362,42 +361,6 @@ export const httpsLink = (link: string | undefined) => {
 
 export const agendaZone = (zone: string | undefined) =>
   zone !== undefined && Option.isSome(DateTime.zoneMakeNamed(zone)) ? zone : null;
-
-export const agendaStartOrder = (a: MailAgendaEvent, b: MailAgendaEvent) =>
-  a.start < b.start ? -1 : a.start > b.start ? 1 : 0;
-
-export const agendaTime = (value: string | undefined, allDay: boolean) => {
-  if (value === undefined) return null;
-  if (allDay) return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value))
-    return null;
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? DateTime.formatIso(DateTime.makeUnsafe(at)) : null;
-};
-
-type MailAgendaPage = {
-  readonly events: ReadonlyArray<MailAgendaEvent>;
-  readonly next: string | null;
-};
-
-/** Every event in the window, read one page at a time, soonest first. */
-export const agendaPages = Effect.fn("AvalonMail.agendaPages")(function* (
-  read: (next: string | null) => Effect.Effect<MailAgendaPage, AvalonGatewayError>,
-) {
-  const events: Array<MailAgendaEvent> = [];
-  const seen = new Set<string>();
-  let next: string | null = null;
-  do {
-    const page: MailAgendaPage = yield* read(next);
-    events.push(...page.events);
-    next = page.next;
-    // A calendar that hands back a page it already gave would never end.
-    if (next !== null && seen.has(next))
-      return yield* failure("protocol", "The calendar kept giving the same page.");
-    if (next !== null) seen.add(next);
-  } while (next !== null);
-  return events.sort(agendaStartOrder);
-});
 
 const MESSAGE_CHARS = 12_000;
 const PREVIEW_CHARS = 300;
@@ -809,7 +772,7 @@ const call = Effect.fn("AvalonMail.call")(function* (
             ...(checkReason === null ? {} : { senderCheckReason: checkReason }),
             text: rendered.text,
             ...(rendered.hidden === undefined ? {} : { hidden: rendered.hidden }),
-            attachments: message.body?.attachments ?? [],
+            attachments: (message.body?.attachments ?? []).map(guardMailFile),
           };
         }),
       });
@@ -952,7 +915,6 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     attachmentBytes: vendor.attachmentBytes,
     messageBytes: vendor.messageBytes,
     postedBytes: vendor.postedBytes,
-    agenda: (http, token, window) => vendor.agenda({ http, token }, window),
     tools: readTools(vendor),
     attachment: vendor.attachment,
     sendTools: sendTools(vendor),

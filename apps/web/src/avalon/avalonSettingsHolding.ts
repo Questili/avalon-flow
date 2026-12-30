@@ -16,7 +16,6 @@ const AVALON_SETTING_PAGES: Readonly<Record<string, AvalonSettingsPage>> = {
 const AVALON_SETTING_ELSEWHERE: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-agent-model": "agents",
   "avalon-talk-to": "agents",
-  "avalon-other-agents": "agents",
   "avalon-stop": "agents",
   "avalon-invite": "team",
   "avalon-who-can-message": "team",

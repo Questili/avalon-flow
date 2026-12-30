@@ -1,6 +1,5 @@
 {
   "apps/mobile/src/features/chats/components/AvalonScreenState.tsx": 1,
-  "apps/server/src/avalon/blocks/AvalonBlocks.test.ts": 1,
   "apps/server/src/avalon/claudeConfinement.ts": 1,
   "apps/server/src/avalon/connections/ConnectionsService.ts": 2,
   "apps/server/src/avalon/connections/Google.ts": 1,

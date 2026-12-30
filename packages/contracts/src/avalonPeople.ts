@@ -31,7 +31,6 @@ import {
 import { AvalonCountryCode, AvalonDaysOff, AvalonMonthNumber } from "./avalonFinance.ts";
 import { AvalonCurrency, AvalonDay } from "./avalonMoney.ts";
 import { TimeOfDay, TimeZone } from "./avalonTime.ts";
-import { AvalonScopeTransferInput, AvalonScopeTransferResult } from "./avalonScopes.ts";
 import {
   AvalonHandover,
   AvalonHandoverChangeInput,
@@ -531,7 +530,6 @@ export const AVALON_PEOPLE_WS_METHODS = {
   peopleSetGithubLogin: "avalon.people.setGithubLogin",
   peopleSetAccess: "avalon.people.setAccess",
   peopleSetPlaces: "avalon.people.setPlaces",
-  scopeTransfer: "avalon.scopes.transfer",
   accessMe: "avalon.access.me",
   peopleProfiles: "avalon.people.profiles",
   peopleUpdateProfile: "avalon.people.updateProfile",
@@ -619,11 +617,6 @@ export const AvalonPeopleRpcs = [
     success: AvalonPersonPlaces,
     error: AvalonPeopleError,
   }),
-  Rpc.make(AVALON_PEOPLE_WS_METHODS.scopeTransfer, {
-    payload: AvalonScopeTransferInput,
-    success: AvalonScopeTransferResult,
-    error: AvalonPeopleError,
-  }),
   Rpc.make(AVALON_PEOPLE_WS_METHODS.accessMe, {
     payload: AvalonAccessMeInput,
     success: AvalonAccessMeResult,
@@ -680,8 +673,6 @@ export const AVALON_PEOPLE_RPC_SCOPES = {
   [AVALON_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleSetAccess]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleSetPlaces]: AuthAvalonChatScope,
-  // The service lets only who runs the chat's scope move it, and only to a scope they are in.
-  [AVALON_PEOPLE_WS_METHODS.scopeTransfer]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.accessMe]: AuthAvalonChatScope,
   // Everyone in the org reads profiles; the service checks who may edit whose.
   [AVALON_PEOPLE_WS_METHODS.peopleProfiles]: AuthAvalonChatScope,

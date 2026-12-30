@@ -77,7 +77,7 @@ import {
   storedLabels,
   teamMemoryOn,
 } from "../memory/sensitivity.ts";
-import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
+import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import {
   askerOf,
@@ -123,7 +123,11 @@ import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import { closeWaiting, holdAsked, ON_THEIR_CARD, waitingSchedule } from "../widgets/askedCard.ts";
 import { everyText } from "../dayText.ts";
 import { holdUntilResumed, startHeld } from "../scheduled/controls.ts";
-import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
+import {
+  dropPersonalReminderSetup,
+  privateDirectChat,
+  recordPersonalSetup,
+} from "../scheduled/personal.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
@@ -134,7 +138,9 @@ const date = Schema.String.check(
   }),
 );
 const deferDue = date.check(
-  Schema.makeFilter((value) => /^20\d\d-/.test(value), { expected: "a date in 2000-2099" }),
+  Schema.makeFilter((value) => /^20\d\d-\d{2}-\d{2}T/.test(value), {
+    expected: "a timestamp in 2000-2099 with explicit offset",
+  }),
 );
 const itemId = AvalonMemoryItemId.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/));
 /**
@@ -2241,7 +2247,8 @@ const make = Effect.gen(function* () {
         ctx.agentId,
         Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
-          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, asked);
+          const setup = yield* scheduledSetup(scope, asked);
+          const { ctx, chatId, forChat, setter } = setup;
           const stamp = yield* outsideStamp(ctx).pipe(provideSql);
           // What its card shows is all of what it runs.
           const input =
@@ -2267,9 +2274,18 @@ const make = Effect.gen(function* () {
               `sch-${(yield* hash({ wakeup: ctx.wakeupId, input })).slice(0, 32)}`,
             );
           if (input.replaces === id) return yield* invalid("`replaces` names this same item.");
-          // The native task is the record; its prompt is the instruction, its row the authority.
-          // Said in its person's time: a teammate's own, else the agent owner's. The native task
-          // runs on the host's (`followOwnerZone`).
+          const replaced =
+            input.replaces === undefined
+              ? undefined
+              : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+          // A co-owner's own check-in uses the same clock and personal setup as a teammate's.
+          const personal =
+            (input.checkIn ?? replaced?.checkIn === 1) &&
+            !forChat &&
+            !ownsAgent(ctx, setter) &&
+            setup.member === undefined &&
+            (yield* ownTypedTurn(ctx).pipe(provideSql))?.chatId === chatId;
+          const member = personal ? setter : setup.member;
           const anchor = yield* AvalonSchedules.anchorZone(ctx.orgId, {
             agentId: ctx.agentId,
             personId: member,
@@ -2318,7 +2334,7 @@ const make = Effect.gen(function* () {
                   },
                   around,
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
-                  ...(secret === null ? {} : { privateTo: secret }),
+                  privateTo: kept?.privateTo ?? secret ?? undefined,
                   now,
                 }),
               ),
@@ -2340,11 +2356,13 @@ const make = Effect.gen(function* () {
           });
           const replacedPrior =
             input.replaces === undefined ? undefined : yield* markedItem(ctx, input.replaces);
-          const replaced =
-            input.replaces === undefined
-              ? undefined
-              : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
           const scheduleOutside = yield* scheduledStamp(ctx, input, replacedPrior);
+          if (
+            replaced?.privateTo != null &&
+            ([replaced.saidBy, replaced.privateTo, secret ?? setter].some((id) => id !== setter) ||
+              !(yield* privateDirectChat(sql, ctx.orgId, chatId, setter, ctx.agentId)))
+          )
+            return yield* invalid(SHARED_REFUSAL);
           // One still waiting for its card's tap starts by itself only on its person's own words.
           const draft =
             replaced === undefined || replaced.deletedAt !== null

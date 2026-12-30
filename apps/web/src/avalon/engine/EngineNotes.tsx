@@ -134,7 +134,7 @@ export function EngineNoteBox(props: {
       setBody("");
       setCaret(0);
       setDismissedMention(null);
-      attachments.clear();
+      attachments.clear(settled.taken);
     }
   };
 

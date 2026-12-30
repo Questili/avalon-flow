@@ -13,8 +13,9 @@ import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AvalonPushSender, type AvalonPushNotification } from "../push/AvalonPushSender.ts";
 import type { AvalonPushSettled } from "../push/AvalonPushTopics.ts";
+import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { readBell, tell, type News } from "./bell.ts";
+import { readBell, tell, unreadBell, type News } from "./bell.ts";
 import * as AvalonBell from "./AvalonBell.ts";
 
 const orgId = AvalonOrgId.make("org_01");
@@ -257,6 +258,7 @@ describe("AvalonBell", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(MORNING);
       const { bell, say } = yield* company;
+      yield* ensureNotesSchema();
       const store = yield* spaceStore();
       yield* store.publish(orgId, {
         sources: [{ space: "jobs", version: 1, body: JOBS }],
@@ -295,6 +297,107 @@ describe("AvalonBell", () => {
       yield* bell.opened(orgId, zoya, id);
       assert.deepStrictEqual(yield* rows, [[false, "Rhea named you · Rhea finished it"]]);
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
+  it.effect(
+    "drops removed comment mentions from the bell and replaces narrowed batch totals with a count-free title",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(MORNING);
+        const { sql, bell, say, moved, settled } = yield* company;
+        const store = yield* spaceStore();
+        yield* store.publish(orgId, {
+          sources: [{ space: "jobs", version: 1, body: JOBS }],
+          over: 0,
+          checkId: "check-1",
+          by: rhea,
+        });
+        yield* store.setRoles(orgId, { space: "jobs", person: zoya, roles: ["crew"], by: rhea });
+        const who = yield* store.who(orgId, { id: rhea, owner: true });
+        const act = (requestId: string, commands: Parameters<typeof store.act>[2]["commands"]) =>
+          Effect.gen(function* () {
+            const out = yield* store.act(orgId, who, { requestId, via: "test", commands });
+            return "ok" in out ? out.wrote[0]!.id : assert.fail(JSON.stringify(out));
+          });
+        const first = yield* act("add-1", [
+          { do: "add", kind: "jobs", with: { item: "Job 1", holder: zoya } },
+        ]);
+        const second = yield* act("add-2", [
+          { do: "add", kind: "jobs", with: { item: "Job 2", holder: zoya } },
+        ]);
+        yield* ensureNotesSchema();
+        yield* sql`INSERT INTO avalon_engine_record_notes
+            (org_id, note_id, record_id, seq, author_kind, author_id, body, request_hash, created_at)
+          VALUES (${orgId}, 'enote_live', ${first}, 1, 'person', ${rhea}, 'Check @zoya', 'h1', 1),
+            (${orgId}, 'enote_gone', ${second}, 1, 'person', ${rhea}, 'Removed @zoya', 'h2', 2)`;
+        yield* say(
+          {
+            id: "comment:enote_live",
+            about: `${first}:comment`,
+            title: "Job",
+            line: "Rhea named you in a comment",
+            records: [first],
+          },
+          {
+            id: "comment:enote_gone",
+            about: `${second}:comment`,
+            title: "Job",
+            line: "Rhea named you in a comment",
+            records: [second],
+          },
+          {
+            id: "space-trig:batch:1",
+            about: "batch:1",
+            title: "Rhea gave you 2 jobs",
+            line: "Jobs",
+            records: [first, second],
+            to: { _tag: "space", space: "jobs" },
+          },
+        );
+        yield* bell.tick;
+        moved.length = 0;
+        settled.length = 0;
+
+        // While all records and comments are live, the batch keeps its stored count title.
+        const initial = yield* readBell(orgId, zoya);
+        assert.strictEqual(initial.unread, 3);
+        assert.strictEqual(
+          initial.items.find((item) => item.to?._tag === "space")?.title,
+          "Rhea gave you 2 jobs",
+        );
+
+        // Removing one comment drops only that mention from list, unread count, and push unread,
+        // and the bell loop notifies open screens and settles pushes.
+        yield* sql`UPDATE avalon_engine_record_notes SET removed_at = 10
+          WHERE org_id = ${orgId} AND note_id = 'enote_gone'`;
+        const afterNoteRemoved = yield* readBell(orgId, zoya);
+        assert.strictEqual(afterNoteRemoved.unread, 2);
+        assert.deepStrictEqual(
+          afterNoteRemoved.items.map((item) => item.title),
+          ["Rhea gave you 2 jobs", "Job 1"],
+        );
+        assert.lengthOf(yield* unreadBell(orgId, zoya), 2);
+        yield* TestClock.adjust("1 minute");
+        yield* bell.tick;
+        assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
+
+        // Narrowing one record of the batch replaces the stale count title while keeping line and target.
+        yield* act("narrow-2", [{ do: "edit", id: second, with: { holder: rhea } }]);
+        const narrowed = yield* readBell(orgId, zoya);
+        const batch = narrowed.items.find((item) => item.to?._tag === "space");
+        assert.deepInclude(batch, {
+          title: "Space updates",
+          line: "Jobs",
+          to: { _tag: "space", space: "jobs" },
+        });
+
+        // Narrowing the last record hides the batch completely.
+        yield* act("narrow-1", [{ do: "edit", id: first, with: { holder: rhea } }]);
+        const empty = yield* readBell(orgId, zoya);
+        assert.deepStrictEqual(empty.items, []);
+        assert.strictEqual(empty.unread, 0);
+        assert.deepStrictEqual(yield* unreadBell(orgId, zoya), []);
+      }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 
   it.effect("K323 hides the lines the bell took over, and leaves what a chat keeps", () =>

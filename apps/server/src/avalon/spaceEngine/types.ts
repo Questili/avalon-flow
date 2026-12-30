@@ -9,10 +9,17 @@ import type { C } from "./lang.ts";
 
 /** Who asks. An owner sees and does everything; anyone else has what their roles give them. */
 export type Who = {
+  /** Whose "me" it is. */
   readonly id: string;
   readonly owner: boolean;
   readonly roles: ReadonlyArray<string>;
+  /** The owner who confirmed what `id` asked for: theirs are the rights, and the name in History. */
+  readonly by?: string;
 };
+
+/** Whoever says yes, to what `asker` asked for. */
+export const confirming = (who: Who, asker: string): Who =>
+  who.id === asker ? who : { ...who, id: asker, by: who.id };
 
 /** What a person or an agent asks the engine to do. One request may hold several, across Spaces. */
 export type Cmd =
@@ -29,6 +36,7 @@ export type Cmd =
       readonly id: string;
       readonly rev?: number;
       readonly with: Readonly<Record<string, unknown>>;
+      readonly anchorDay?: number | null;
     }
   | {
       readonly do: "move";
@@ -37,6 +45,7 @@ export type Cmd =
       readonly by: string;
       readonly as?: string;
       readonly with?: Readonly<Record<string, unknown>>;
+      readonly anchorDay?: number | null;
     }
   | { readonly do: "reverse"; readonly id: string };
 
@@ -92,6 +101,8 @@ export type AddedRecord = {
   readonly rev: number;
   /** As on `Written`. */
   readonly unseen?: true;
+  /** The kind its import was of: one of another kind came in beside a record of this one. */
+  readonly of?: string;
 };
 /** A record that stays when others are taken back, and why. */
 export type Stayed = {
@@ -137,6 +148,8 @@ export type RawRow = {
   readonly currency: string | null;
   /** Every field and value the asker may read, shown on a list or not. One they may not read is absent. */
   readonly cells: Readonly<Record<string, Raw>>;
+  /** Resolved currency code for each linked-currency money column, even when its cell is blank. */
+  readonly currencies?: Readonly<Record<string, string>>;
   /** Which of the asker's grants open this record to them, by where a role says it, so the page offers only what those allow. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
   /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
@@ -202,6 +215,7 @@ export type Change = {
   readonly rev: number;
   readonly was: Readonly<Record<string, Raw>>;
   readonly became: Readonly<Record<string, Raw>>;
+  readonly wasAnchorDay?: number | null;
 };
 
 /** What the checker is given and gives back. It runs in its own process; its answer is the only way to a publish card. */

@@ -24,7 +24,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
-import { newCompanyProfileJson, setProfile } from "../../work/companyProfile.ts";
+import { newCompanyProfileJson, readProfile, setProfile } from "../../work/companyProfile.ts";
+import { factsOfProfile } from "./companyFacts.ts";
 import budget from "../../avalonWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -32,7 +33,9 @@ import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
 import { inTurn } from "../store/readTurns.ts";
+import { fullCheck } from "../checker/full.ts";
 import { compileSources } from "../company.ts";
+import { throughKey } from "../keyRole.ts";
 import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
@@ -2181,6 +2184,45 @@ it.effect("saves no amount before a new company's country is chosen, and everyth
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("adding a VAT number restores the configured rate on new invoices", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const save = (patch: Parameters<typeof setProfile>[2]) =>
+      setProfile(orgId, { _tag: "person", personId: "rhea" }, patch, undefined);
+    const taxNumber = "GB123456789";
+    yield* save({
+      country: "GB",
+      taxRegistered: false,
+      tax: { name: "VAT", rate: "20", pricesInclude: false },
+    });
+    const saved = yield* save({ taxNumber });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "bill", with: { what: "Design", client } },
+    ]);
+    const store = yield* SpaceRecords.SpaceRecords;
+    const row = yield* store.record(
+      orgId,
+      { id: "rhea", owner: true, roles: [] },
+      idOf(made, "bill"),
+    );
+    const cleared = yield* save({ taxRegistered: false });
+    assert.deepEqual(
+      [saved.taxRegistered, row?.cells.tax_percent, cleared.taxNumber],
+      [undefined, 20, null],
+    );
+    const both = yield* save({ taxNumber, taxRegistered: false });
+    assert.deepEqual([both.taxNumber, both.taxRegistered], [taxNumber, undefined]);
+    const gstin = "29AAACQ1234F1Z5";
+    const indian = yield* save({ country: "IN", gstin, taxRegistered: false });
+    assert.deepEqual([indian.gstin, indian.taxRegistered], [gstin, undefined]);
+    yield* save({ country: "GB", taxRegistered: false });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_company_profile SET profile_json = json_set(profile_json, '$.taxNumber', ${taxNumber}) WHERE org_id = ${orgId}`;
+    assert.include(yield* save({ tradeName: "Orbit" }), { taxNumber, taxRegistered: false });
+    assert.include(yield* save({ taxRegistered: null }), { taxNumber });
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it("folds a usual answer away, but never one an amount, a day or a rule goes by", () => {
   const { c, problems } = compileSources([
     {
@@ -2419,6 +2461,72 @@ it.effect("a client's days to pay follow terms that say them, and never days som
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("Bank bookkeepers see balances on the account and both pages, not the alerts", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const made = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "accounts",
+        as: "main",
+        with: { name: "Current", opened_on: "2026-12-01" },
+      },
+      {
+        do: "add",
+        kind: "bank_alerts",
+        as: "mail",
+        with: {
+          account: "$main",
+          at: "2026-12-21T10:00",
+          balance: { currency: "INR", minor: 23750000 },
+        },
+      },
+    ]);
+    const account = idOf(made, "main");
+    const alert = idOf(made, "mail");
+    yield* store.setRoles(orgId, {
+      space: "bank",
+      person: "nita",
+      roles: ["bookkeeper"],
+      by: "rhea",
+    });
+    const figures = (who: string, space: string) =>
+      Effect.map(page(who, space), (view) =>
+        view.blocks.flatMap((block) =>
+          block._tag === "figures"
+            ? block.items.filter(
+                (item) => item.label === "In the bank" || item.label === "On cards",
+              )
+            : [],
+        ),
+      );
+    for (const space of ["bank", "overview"]) {
+      const totals = yield* figures("rhea", space);
+      assert.isNotEmpty(totals);
+      assert.deepEqual(yield* figures("nita", space), totals);
+    }
+    const cells = (who: string) =>
+      Effect.map(
+        page(who, "bank", account),
+        (view) => view.blocks.find((block) => block._tag === "record")?.row.cells,
+      );
+    const owner = yield* cells("rhea");
+    const bookkeeper = yield* cells("nita");
+    for (const field of ["balance", "as_of", "stale"]) {
+      assert.isDefined(owner?.[field]);
+      assert.deepEqual(bookkeeper?.[field], owner?.[field]);
+    }
+    assert.notInclude(JSON.stringify(yield* page("nita", "bank")), alert);
+    const viewer = yield* store.who(orgId, { id: "nita", owner: false });
+    assert.isUndefined(yield* store.record(orgId, viewer, alert));
+    yield* store.setRoles(orgId, { space: "bank", person: "nita", roles: [], by: "rhea" });
+    assert.isUndefined(
+      yield* store.record(orgId, yield* store.who(orgId, { id: "nita", owner: false }), account),
+    );
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it.effect("something said to be paid is saved with its payment, or not at all", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -2489,4 +2597,797 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
     const lamp = yield* store.record(orgId, owner, idOf(both, "lamp"));
     assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
   }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("taking back a payment takes its bank matches along, or changes nothing", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    for (const [person, space, role] of [
+      ["dev", "bank", "bookkeeper"],
+      ["dev", "invoices", "bookkeeper"],
+      ["nita", "spending", "spending_keeper"],
+    ] as const)
+      yield* store.setRoles(orgId, { space, person, roles: [role], by: "rhea" });
+    const day = "2026-12-10";
+    const line = (name: string, direction: string) => ({
+      do: "add" as const,
+      kind: "bank_lines",
+      as: name,
+      with: { statement: "$dec", day, what: name, direction, amount: 50_000 },
+    });
+    const received = (name: string) => ({
+      do: "add" as const,
+      kind: "payments",
+      as: name,
+      with: { invoice: "$inv", how: "money received", amount: 100_000, paid_on: day },
+      notSameAs: [],
+    });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "accounts", as: "main", with: { name: "Main", opened_on: "2026-12-01" } },
+      {
+        do: "add",
+        kind: "statements",
+        as: "dec",
+        with: { account: "$main", starts: "2026-12-01", ends: TODAY, opening: 0, closing: 0 },
+      },
+      line("first", "in"),
+      line("second", "in"),
+      line("third", "in"),
+      line("rent", "out"),
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Menu", client, typed_total: 300_000, tax_percent: 0 },
+      },
+      { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+      received("paid"),
+      { do: "add", kind: "expenses", as: "studio", with: { what: "Rent", amount: 50_000 } },
+      {
+        do: "add",
+        kind: "money_out",
+        as: "rented",
+        with: { expense: "$studio", amount: 50_000, paid_on: day },
+      },
+    ]);
+    const at = (name: string) => idOf(made, name);
+    const match = (name: string, to: Readonly<Record<string, string>>) => ({
+      do: "add" as const,
+      kind: "explanations",
+      with: { line: at(name), ...to },
+    });
+    const answers = (...names: ReadonlyArray<string>) =>
+      Effect.forEach(names, (name) =>
+        Effect.map(store.record(orgId, owner, at(name)), (row) => row?.cells.answer),
+      );
+    const also = "Also removed the bank match.";
+
+    // Both lines it came in on are free again, and a second try after a lost answer says the same.
+    yield* act("rhea", [
+      match("first", { money_in: at("paid") }),
+      match("second", { money_in: at("paid") }),
+      match("rent", { money_out: at("rented") }),
+    ]);
+    const reverse = [{ do: "reverse" as const, id: at("paid") }];
+    const gone = yield* act("dev", reverse, "take-back");
+    assert.include(gone, { _tag: "done", also });
+    assert.deepEqual(yield* act("dev", reverse, "take-back"), gone);
+    assert.deepEqual(yield* answers("first", "second", "rent"), [
+      "unexplained",
+      "unexplained",
+      "explained",
+    ]);
+    assert.isUndefined(yield* store.record(orgId, owner, at("paid")));
+
+    // Someone who can't open the bank changes nothing in it, and isn't told of it.
+    const kept = yield* act("nita", [{ do: "reverse", id: at("rented") }]);
+    assert.include(kept, { _tag: "refused", say: "A rule in this Space doesn't allow this." });
+    assert.deepEqual(yield* answers("rent"), ["explained"]);
+
+    // Undo on the payment's own page does the same. What else holds the payment holds its match too.
+    const again = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "payments",
+        as: "late",
+        with: { invoice: at("inv"), how: "money received", amount: 50_000, paid_on: day },
+      },
+    ]);
+    const late = idOf(again, "late");
+    yield* act("rhea", [match("third", { money_in: late })]);
+    const refund = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "payments",
+        as: "refund",
+        with: { invoice: at("inv"), how: "refund", amount: 20_000, paid_on: day },
+      },
+    ]);
+    const held = yield* act("rhea", [{ do: "reverse", id: late }]);
+    assert.strictEqual(held._tag, "refused");
+    assert.deepEqual(yield* answers("third"), ["explained"]);
+    yield* act("rhea", [{ do: "reverse", id: idOf(refund, "refund") }]);
+    const { undo } = yield* engine.history(as("rhea"), { orgId, record: late });
+    assert.isTrue(undo?.allowed);
+    const undone = yield* engine.undo(as("rhea"), {
+      orgId,
+      requestId: "undo-late",
+      record: late,
+    });
+    assert.include(undone, { _tag: "undone", say: `Undid adding this payment. ${also}` });
+    assert.deepEqual(yield* answers("third"), ["unexplained"]);
+    assert.isUndefined(yield* store.record(orgId, owner, late));
+
+    // The match taken back by itself is only that.
+    const [left] = (yield* store.list(orgId, owner, { kind: "explanations" }))!.rows;
+    assert.notProperty(yield* act("rhea", [{ do: "reverse", id: left!.id }]), "also");
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("Money's Payments in only lists and totals money received", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    yield* act("rhea", [
+      {
+        do: "add",
+        kind: "advances",
+        as: "adv",
+        with: { client, amount: 20_000, paid_on: "2026-12-01" },
+      },
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Menu", client, typed_total: 150_000, tax_percent: 0 },
+      },
+      { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "money received", amount: 100_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "tax withheld", amount: 10_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: {
+          invoice: "$inv",
+          how: "from advance",
+          advance: "$adv",
+          amount: 20_000,
+          paid_on: "2026-12-11",
+        },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "refund", amount: 5_000, paid_on: "2026-12-12" },
+      },
+    ]);
+    const list = yield* engine.list(as("rhea"), {
+      orgId,
+      space: "overview",
+      screen: "home",
+      block: "home.recent_in",
+    });
+    assert.strictEqual(list.count, 1);
+    assert.deepEqual(list.total, {
+      _tag: "money",
+      amounts: [{ minor: 100_000, currency: "INR" }],
+    });
+    assert.deepEqual(
+      list.rows.map((row) => row.cells.how),
+      ["money received"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "sent invoices drop amount and tax edits while offering void and telling when payments block it",
+  () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "unpaid",
+          with: { what: "Unpaid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$unpaid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "paid",
+          with: { what: "Paid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$paid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: "$paid", how: "money received", amount: 40_000, paid_on: TODAY },
+        },
+      ]);
+      assert.strictEqual(made._tag, "done", JSON.stringify(made));
+      if (made._tag !== "done") return;
+      const unpaidId = made.wrote.find((w) => w.as === "unpaid")!.id;
+      const paidId = made.wrote.find((w) => w.as === "paid")!.id;
+
+      const offeredOn = (record: string) =>
+        engine
+          .page(as("rhea"), { orgId, space: "invoices", record })
+          .pipe(Effect.map((page) => page.about?.can.map((one) => one.id) ?? []));
+
+      const unpaidCan = yield* offeredOn(unpaidId);
+      assert.notInclude(unpaidCan, "correct");
+      assert.notInclude(unpaidCan, "correct_tax");
+      assert.include(unpaidCan, "void");
+
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct", with: { typed_total: 90_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct_tax", with: { typed_tax: 10_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "move", id: unpaidId, by: "void" }]))._tag,
+        "done",
+      );
+
+      assert.include(yield* act("rhea", [{ do: "move", id: paidId, by: "void" }]), {
+        _tag: "refused",
+        say: "Take the payments back or give the money back first.",
+      });
+    }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("a hidden project keeps its subscriptions from its lead, not its shared tasks", () =>
+  Effect.gen(function* () {
+    const { app, client, api } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, {
+      space: "spending",
+      person: "dev",
+      roles: ["project_lead"],
+      by: "rhea",
+    });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "tasks", as: "pay", with: { what: "Review pay", project: app } },
+      {
+        do: "add",
+        kind: "subscriptions",
+        as: "plan",
+        with: {
+          what: "Design plan",
+          project: app,
+          amount: { minor: 4500, currency: "INR" },
+          cycle: "monthly",
+          renews: "2027-01-05",
+        },
+      },
+    ]);
+    const pay = idOf(made, "pay");
+    const ids = [app, pay, idOf(made, "plan"), api];
+    const dev = yield* store.who(orgId, { id: "dev", owner: false });
+    const access = (who: Who) =>
+      Effect.forEach(ids, (id) => Effect.map(store.record(orgId, who, id), Boolean));
+    assert.deepEqual(yield* access(dev), [true, true, true, true]);
+    for (const id of [client, app]) {
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "edit", id, with: { private: "yes" } }]))._tag,
+        "done",
+      );
+      assert.deepEqual(yield* access(dev), [false, true, false, true]);
+      assert.deepEqual(yield* access({ id: "rhea", owner: true, roles: [] }), [
+        true,
+        true,
+        true,
+        true,
+      ]);
+      yield* act("rhea", [{ do: "edit", id, with: { private: "no" } }]);
+      assert.deepEqual(yield* access(dev), [true, true, true, true]);
+    }
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("refuses unknown figure periods on new Spaces and bounds this_week on pages", () =>
+  Effect.gen(function* () {
+    const body = (figures: ReadonlyArray<string>) =>
+      JSON.stringify({
+        space: "shop",
+        name: "Shop",
+        kinds: {
+          sales: {
+            title: "item",
+            fields: {
+              item: { type: "text", need: true },
+              on: { type: "date", need: true },
+              amount: { type: "money", need: true },
+            },
+          },
+        },
+        figures: { sold: "sum(sales.amount on on)" },
+        screens: { home: { now: { figures }, all: { list: "sales" } } },
+      });
+    // New text refuses an unknown period and names those that fit.
+    const bad = compileSources([{ space: "shop", body: body(["sold in this_quarter"]) }], false);
+    assert.isAbove(bad.problems.length, 0);
+    assert.include(bad.problems[0]!.message, "this_quarter");
+    assert.include(bad.problems[0]!.fits, "this_week");
+    // An unchanged published Space (or rollback) with an unknown period does not block unrelated drafts.
+    const liveBody = body([
+      "sold in this_week",
+      "sold in last_week",
+      "sold in this_month",
+      "sold in this_quarter",
+    ]);
+    const otherBody = JSON.stringify({
+      space: "notes",
+      name: "Notes",
+      kinds: { notes: { title: "title", fields: { title: { type: "text", need: true } } } },
+      screens: { home: { all: { list: "notes" } } },
+    });
+    const keptBeside = compileSources(
+      [
+        { space: "shop", body: liveBody },
+        { space: "notes", body: otherBody },
+      ],
+      false,
+      [{ space: "shop", body: liveBody }],
+    );
+    assert.deepEqual(keptBeside.problems, []);
+    // The full check still plays the unrelated one through instead of stopping at the old period.
+    const kept = { space: "shop", version: 1, body: liveBody };
+    const looked = fullCheck({
+      sources: [kept, { space: "notes", version: 1, body: otherBody }],
+      before: [kept],
+      depth: "full",
+    });
+    assert.isAbove(looked.states, 0);
+    // A Space already in use still compiles and keeps its list, but its page leaves out the unknown period.
+    const live = compileSources([{ space: "shop", body: liveBody }], true);
+    assert.deepEqual(live.problems, []);
+    const sql = yield* SqlClient.SqlClient;
+    yield* TestClock.setTime(Date.parse(`${TODAY}T08:00:00.000Z`));
+    yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Shop', ${`${TODAY}T00:00:00.000Z`})`;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${`${TODAY}T00:00:00.000Z`}, 'owner')`;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [
+        {
+          space: "shop",
+          version: 1,
+          body: body(["sold in this_week", "sold in last_week", "sold in this_month"]),
+        },
+      ],
+      over: 0,
+      checkId: "periods-test",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    yield* act("rhea", [
+      { do: "add", kind: "sales", with: { item: "Old", on: "2024-05-01", amount: 900_000 } },
+      { do: "add", kind: "sales", with: { item: "Month", on: "2026-12-05", amount: 2_000 } },
+      { do: "add", kind: "sales", with: { item: "SevenBack", on: "2026-12-15", amount: 400 } },
+      { do: "add", kind: "sales", with: { item: "SixBack", on: "2026-12-16", amount: 500 } },
+      { do: "add", kind: "sales", with: { item: "Recent", on: TODAY, amount: 1_000 } },
+    ]);
+    // Inject an already-live Space version with an unknown period to verify readFigure omits it instead of showing all-time.
+    yield* sql`INSERT INTO avalon_engine_versions (org_id, space, version, body, check_id, by_id, why, at, columns)
+      SELECT org_id, space, 2, ${liveBody}, check_id, by_id, why, at, columns
+      FROM avalon_engine_versions WHERE org_id = ${orgId} AND space = 'shop' AND version = 1`;
+    yield* sql`UPDATE avalon_engine_spaces SET live = 2 WHERE org_id = ${orgId} AND space = 'shop'`;
+    yield* sql`UPDATE avalon_engine_companies SET definition = definition + 1 WHERE org_id = ${orgId}`;
+    // Publishing an unrelated Space succeeds beside the unchanged live Space with an unknown period.
+    const besidePub = yield* store.publish(orgId, {
+      sources: [
+        { space: "shop", version: 2, body: liveBody },
+        { space: "notes", version: 1, body: otherBody },
+      ],
+      over: 2,
+      checkId: "periods-beside",
+      by: "rhea",
+    });
+    assert.isTrue(besidePub.ok, JSON.stringify(besidePub));
+    const view = yield* page("rhea", "shop");
+    const items = view.blocks.flatMap((block) => (block._tag === "figures" ? block.items : []));
+    const byName = new Map(items.map((one) => [one.name, one]));
+    assert.deepEqual(byName.get("sold in this_week")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 1_500, currency: "INR" }],
+    });
+    assert.strictEqual(byName.get("sold in this_week")?.period, "Last 7 days");
+    assert.deepEqual(byName.get("sold in last_week")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 900, currency: "INR" }],
+    });
+    assert.strictEqual(byName.get("sold in last_week")?.period, "7 days ending yesterday");
+    assert.deepEqual(byName.get("sold in this_month")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 3_900, currency: "INR" }],
+    });
+    assert.isUndefined(byName.get("sold in this_quarter"));
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("reversing a home-currency payment unlocks changing the company's home currency", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+    yield* setProfile(orgId, writer, { country: "IN", homeCurrency: "INR" }, undefined);
+    const made = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "expenses",
+        as: "exp",
+        with: { what: "Desk", amount: 10_000, bought: TODAY },
+      },
+      {
+        do: "add",
+        kind: "money_out",
+        as: "pay",
+        with: { expense: "$exp", amount: 10_000, left_bank: 10_000, paid_on: TODAY },
+      },
+    ]);
+    if (made._tag !== "done") throw new Error(JSON.stringify(made));
+    const paid = idOf(made, "pay");
+    // Live home-currency payment locks homeCurrency.
+    const locked = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    ).pipe(Effect.flip);
+    assert.include(locked, { _tag: "AvalonChatError", reason: "invalid_state" });
+
+    // Reversing the payment releases the lock so homeCurrency can be corrected.
+    assert.strictEqual((yield* act("rhea", [{ do: "reverse", id: paid }]))._tag, "done");
+    const moved = yield* setProfile(
+      orgId,
+      writer,
+      { country: "GB", homeCurrency: "GBP" },
+      undefined,
+    );
+    assert.strictEqual(moved.homeCurrency, "GBP");
+
+    // A kind with two home-money columns (OR clause) must also ignore reversed rows on the second column.
+    const { definition: current } = yield* store.company(orgId);
+    const twoHome = `space: petty
+name: Petty
+kinds:
+  entries:
+    words: { one: Entry, many: Entries, add: New entry }
+    fields:
+      title: { words: Title, type: text, need: true }
+      first_home: { words: First, type: money, currency: home }
+      second_home: { words: Second, type: money, currency: home }
+screens:
+  home:
+    list: { list: entries, show: [title, first_home, second_home] }
+`;
+    const pub = yield* store.publish(orgId, {
+      sources: [...sources, { space: "petty", version: 1, body: twoHome }],
+      over: current,
+      checkId: "petty-home",
+      by: "rhea",
+    });
+    assert.isTrue(pub.ok);
+    const second = yield* act("rhea", [
+      { do: "add", kind: "entries", with: { title: "Coffee", second_home: 500 } },
+    ]);
+    if (second._tag !== "done") throw new Error(JSON.stringify(second));
+    assert.strictEqual(
+      (yield* act("rhea", [{ do: "reverse", id: second.wrote[0]!.id }]))._tag,
+      "done",
+    );
+    const toUs = yield* setProfile(
+      orgId,
+      writer,
+      { country: "US", homeCurrency: "USD" },
+      undefined,
+    );
+    assert.strictEqual(toUs.homeCurrency, "USD");
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect(
+  "switching country away from India hides Indian tax fields while keeping them for switching back and issued invoices",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner: Who = { id: "rhea", owner: true, roles: [] };
+      const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+      const indian = {
+        gstin: "29ABCDE1234F1Z5",
+        pan: "ABCDE1234F",
+        placeOfSupply: "Karnataka",
+        sac: "998314",
+        lutNumber: "AD290426000123A",
+        lutDate: "2026-04-01",
+      };
+      yield* setProfile(
+        orgId,
+        writer,
+        { country: "IN", homeCurrency: "INR", ...indian },
+        undefined,
+      );
+      const invInMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "in_inv", with: { what: "India work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "in_ln",
+          with: { invoice: "$in_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+        { do: "move", id: "$in_inv", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      const inInvId = idOf(invInMade, "in_inv");
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // Switching to a known non-state-tax country reads the six Indian fields as empty.
+      const gb = yield* setProfile(orgId, writer, { country: "GB" }, undefined);
+      assert.include(gb, {
+        country: "GB",
+        gstin: null,
+        pan: null,
+        placeOfSupply: null,
+        sac: null,
+        lutNumber: null,
+        lutDate: null,
+      });
+      assert.include(factsOfProfile(gb), {
+        state: null,
+        tax_code: null,
+        export_undertaking: null,
+      });
+      // New UK invoice and line do not inherit the stale Indian SAC code; the issued Indian invoice keeps it.
+      const invGbMade = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "gb_inv", with: { what: "UK work" } },
+        {
+          do: "add",
+          kind: "lines",
+          as: "gb_ln",
+          with: { invoice: "$gb_inv", what: "Work", qty: 1, rate: 100_000 },
+        },
+      ]);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_inv")))?.cells.code);
+      assert.isNull((yield* store.record(orgId, owner, idOf(invGbMade, "gb_ln")))?.cells.code);
+      assert.strictEqual((yield* store.record(orgId, owner, inInvId))?.cells.code, "998314");
+
+      // An unknown country keeps today's behaviour.
+      const unknown = yield* setProfile(orgId, writer, { country: "ZZ" }, undefined);
+      assert.include(unknown, indian);
+
+      // A country whose own tax rules aren't known here hides them too.
+      assert.include(yield* setProfile(orgId, writer, { country: "KE" }, undefined), {
+        gstin: null,
+        sac: null,
+      });
+
+      // Changing back to India brings the stored values back.
+      yield* setProfile(orgId, writer, { country: "IN" }, undefined);
+      assert.include(yield* readProfile(orgId), indian);
+    }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("a draft invoice's edit form says which answers came from its client", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "inv", with: { what: "Menu", client } },
+    ]);
+    const page = yield* engine.page(as("rhea"), {
+      orgId,
+      space: "invoices",
+      record: idOf(made, "inv"),
+    });
+    const edit = page.about!.can.find(({ id }) => id === "edit")!;
+    assert.deepEqual(
+      edit.asks.filter(({ from }) => from === "client").map(({ name }) => name),
+      ["days_to_pay", "tax_percent"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("adding a record in one step never lets a role edit or move someone else's", () =>
+  Effect.gen(function* () {
+    const { app } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    yield* store.setRoles(orgId, { space: "clients", person: "dev", roles: ["sales"], by: "rhea" });
+    yield* store.setRoles(orgId, { space: "deals", person: "dev", roles: ["sales"], by: "rhea" });
+    yield* store.setRoles(orgId, {
+      space: "invoices",
+      person: "dev",
+      roles: ["project_lead"],
+      by: "rhea",
+    });
+    const openClient = idOf(
+      yield* act("rhea", [{ do: "add", kind: "clients", as: "c", with: { name: "Tidewell" } }]),
+      "c",
+    );
+
+    // A sales rep can add a deal for a teammate, but not edit its hidden value or mark it won.
+    const sneakyDeal = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Nita deal", client: openClient, keeper: "nita" },
+      },
+      { do: "edit", id: "$d", with: { value: 500_000 } },
+    ]);
+    assert.include(sneakyDeal, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    const sneakyWin = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Nita win", client: openClient, keeper: "nita" },
+      },
+      { do: "move", id: "$d", by: "win", with: { closed_on: TODAY } },
+    ]);
+    assert.include(sneakyWin, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    // Same for clients: sales adds for another keeper, but client_keeper edits only their own.
+    const sneakyClient = yield* act("dev", [
+      {
+        do: "add",
+        kind: "clients",
+        as: "c",
+        with: { name: "Other client", prospect: "yes", looks_after: "nita" },
+      },
+      { do: "edit", id: "$c", with: { notes: "Not mine" } },
+    ]);
+    assert.include(sneakyClient, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    // Their own deal can still be added, edited and won in one step.
+    const ownDeal = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Dev deal", client: openClient, keeper: "dev" },
+      },
+      { do: "edit", id: "$d", with: { value: 200_000 } },
+      { do: "move", id: "$d", by: "win", with: { closed_on: TODAY } },
+    ]);
+    assert.strictEqual(ownDeal._tag, "done");
+    const ownSaved = yield* store.record(orgId, owner, idOf(ownDeal, "d"));
+    assert.include(ownSaved?.cells, { value: 200_000, stage: "won" });
+
+    // Adding a record with its parts in one step still works in every ready-made Space with parts.
+    const dealWithConcern = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Shared deal", client: openClient, keeper: "nita" },
+      },
+      { do: "add", kind: "concerns", as: "c", with: { deal: "$d", about: "Timeline" } },
+    ]);
+    assert.strictEqual(dealWithConcern._tag, "done");
+
+    yield* store.setRoles(orgId, {
+      space: "clients",
+      person: "nita",
+      roles: ["sales"],
+      by: "rhea",
+    });
+    yield* store.setRoles(orgId, {
+      space: "deals",
+      person: "nita",
+      roles: ["sales_lead"],
+      by: "rhea",
+    });
+    const leadDealWithConcern = yield* act("nita", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Lead deal", client: openClient, keeper: "dev", value: 120_000 },
+      },
+      { do: "add", kind: "concerns", as: "c", with: { deal: "$d", about: "Budget" } },
+    ]);
+    assert.strictEqual(leadDealWithConcern._tag, "done");
+
+    const taskWithParts = yield* act("dev", [
+      { do: "add", kind: "tasks", as: "t", with: { what: "Ship build", owner: "dev" } },
+      { do: "add", kind: "steps", as: "s", with: { task: "$t", what: "Run checks" } },
+      { do: "add", kind: "task_links", as: "m", with: { task: "$t", record: app } },
+    ]);
+    assert.strictEqual(taskWithParts._tag, "done");
+
+    const invoiceWithLine = yield* act("dev", [
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Milestone 1", client: openClient, project: app },
+      },
+      {
+        do: "add",
+        kind: "lines",
+        as: "l",
+        with: { invoice: "$inv", what: "Design", qty: 1, rate: 100_000 },
+      },
+    ]);
+    assert.strictEqual(invoiceWithLine._tag, "done");
+
+    const quoteWithLine = yield* act("dev", [
+      {
+        do: "add",
+        kind: "quotes",
+        as: "q",
+        with: { what: "Phase 2", client: openClient, project: app },
+      },
+      {
+        do: "add",
+        kind: "quote_lines",
+        as: "ql",
+        with: { quote: "$q", what: "Build", qty: 2, rate: 50_000 },
+      },
+    ]);
+    assert.strictEqual(quoteWithLine._tag, "done");
+  }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect(
+  "an owner's coding agent keeps seeing invoice totals after a company detail changes",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const by = { _tag: "person", personId: AvalonPersonId.make("rhea") } as const;
+      yield* setProfile(orgId, by, { country: "IN" }, undefined);
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "c", with: { name: "Tidewell" } },
+        { do: "add", kind: "invoices", as: "inv", with: { what: "Website", client: "$c" } },
+        {
+          do: "add",
+          kind: "lines",
+          with: { invoice: "$inv", what: "Build", qty: 1, rate: 100_000 },
+        },
+        { do: "move", id: "$inv", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "secret",
+          with: { what: "Private", client: "$c", private: "yes" },
+        },
+      ]);
+      const invoice = idOf(made, "inv");
+      const secret = idOf(made, "secret");
+      const keyWho = throughKey("rhea");
+
+      const before = yield* store.record(orgId, keyWho, invoice);
+      assert.include(before?.cells, { net: 100_000, total: 100_000, owed: 100_000 });
+      assert.isUndefined(yield* store.record(orgId, keyWho, secret));
+
+      yield* setProfile(orgId, by, { country: "GB" }, undefined);
+
+      const after = yield* store.record(orgId, keyWho, invoice);
+      assert.include(after?.cells, { net: 100_000, total: 100_000, owed: 100_000 });
+      assert.isUndefined(yield* store.record(orgId, keyWho, secret));
+    }).pipe(Effect.scoped, Effect.provide(onDisk)),
 );

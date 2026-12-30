@@ -20,14 +20,25 @@ export const overtaken = Effect.fn("SpaceHistory.overtaken")(function* (input: {
   const row = yield* store.record(orgId, who, edit.id);
   const names = Object.keys(edit.with);
   if (row === undefined || names.some((name) => !(name in row.cells))) return undefined;
-  const later = ((yield* store.history(orgId, who, edit.id)) ?? []).filter((one) => one.rev > rev);
+  // With an owner's eyes: a change made while it was private counts too, and `names` are all theirs.
+  const all = yield* store.history(orgId, { ...who, owner: true }, edit.id);
+  const later = (all ?? []).filter((one) => one.rev > rev);
   const saved = (name: string) => later.findLast(({ became }) => name in became);
   const fields = names.filter((name) => saved(name) !== undefined);
-  const by = fields.length === 0 ? undefined : saved(fields[0]!)?.by;
-  const people = yield* peopleNames(orgId, by === undefined ? [] : [by]);
+  const last = fields.length === 0 ? undefined : saved(fields[0]!);
+  const people = yield* peopleNames(orgId, last === undefined ? [] : [last.by]);
+  const named =
+    last === undefined ||
+    who.owner ||
+    ((yield* store.history(orgId, who, edit.id)) ?? []).some((one) => one.seq === last.seq);
   return {
     rev: row.rev,
     fields,
-    by: by === undefined || by === who.id ? null : (people.get(by) ?? null),
+    by:
+      last === undefined || last.by === who.id
+        ? null
+        : named
+          ? (people.get(last.by) ?? null)
+          : "Someone",
   };
 });

@@ -426,6 +426,30 @@ describe("chases", () => {
     ),
   );
 
+  it.effect(
+    "does not chase a bare-date promise before its day ends in the company's time zone",
+    () =>
+      run([item("tuesday", { owner: "alice", title: "Send report", due: "2026-11-10" })], () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT OR REPLACE INTO avalon_trigger_settings VALUES (${orgId}, 'America/New_York', '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"21:00","to":"08:00"}')`;
+          const service = yield* build;
+          // 2026-11-09 19:30 EST (already 2026-11-10 00:30 UTC): still the evening before in New York.
+          yield* TestClock.setTime(Date.parse("2026-11-10T00:30:00Z"));
+          yield* service.run("promise_overdue", orgId);
+          assert.deepEqual(yield* pingsFor, []);
+          // 2026-11-10 18:00 EST: still Tuesday in New York.
+          yield* TestClock.setTime(Date.parse("2026-11-10T23:00:00Z"));
+          yield* service.run("promise_overdue", orgId);
+          assert.deepEqual(yield* pingsFor, []);
+          // 2026-11-11 00:01 EST (05:01 UTC): Tuesday is over -> now overdue.
+          yield* TestClock.setTime(Date.parse("2026-11-11T05:01:00Z"));
+          yield* service.run("promise_overdue", orgId);
+          assert.deepEqual(yield* pingsFor, [{ person: "alice", itemId: "tuesday" }]);
+        }),
+      ),
+  );
+
   it.effect("stale_review chases a reviewer requested over 24 hours ago", () =>
     run([item("review-me", { links: ["https://github.com/owner/repo/pull/5"] })], () =>
       Effect.gen(function* () {

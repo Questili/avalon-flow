@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { sentFileSource } from "../chat/sharing.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { isKeyRequest, KEY_SENT_STORED } from "../chat/keySent.ts";
 import { keepVisualPageLoad } from "../chat/visualOutside.ts";
@@ -19,6 +20,7 @@ import { isOrgOwner } from "../lead/orgState.ts";
 import { ChartInput, chartCardState } from "../widgets/chartCard.ts";
 import { visualPage } from "../widgets/visualCard.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
+import { docFileGone } from "./docRules.ts";
 import type { Writer } from "./writer.ts";
 
 /**
@@ -95,11 +97,9 @@ export const keepDocFiles = Effect.fn("AvalonDocFiles.keep")(function* (
       writer.chatId === undefined
         ? []
         : yield* sql<FileRow>`SELECT a.attachment_id AS "attachmentId",
-            (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(m.attachments_json, '[]')) j
+            (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
               WHERE json_extract(j.value, '$.id') = a.attachment_id) AS "mimeType"
-          FROM avalon_message_attachments a
-          JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
-          WHERE a.org_id = ${orgId} AND a.chat_id = ${writer.chatId} AND m.status <> 'deleted'
+          ${sentFileSource(sql, orgId, writer.chatId, writer.view !== undefined)}
             AND a.attachment_id IN ${sql.in(missing)} ORDER BY a.attachment_id`;
     // Only files a doc of this org shows, and only to a writer who may read that doc.
     const fromDocs = !(yield* readsDocs(orgId, writer))
@@ -108,11 +108,13 @@ export const keepDocFiles = Effect.fn("AvalonDocFiles.keep")(function* (
           FROM avalon_doc_files f JOIN avalon_docs r ON r.org_id = f.org_id
             AND r.record_id = f.record_id
           WHERE f.org_id = ${orgId} AND f.attachment_id IN ${sql.in(missing)}
+            AND NOT ${docFileGone(sql)}
         UNION SELECT v.file_attachment_id, json_extract(v.file_json, '$.mimeType')
           FROM avalon_doc_versions v JOIN avalon_docs r ON r.org_id = v.org_id
             AND r.record_id = v.record_id
           WHERE v.org_id = ${orgId} AND v.file_attachment_id IN ${sql.in(missing)}
             AND json_extract(v.file_json, '$.source.kind') IS NOT 'mail'
+            AND NOT ${docFileGone(sql)}
         ORDER BY 1`;
     for (const id of missing) {
       const found = [...fromChat, ...fromDocs].find((row) => row.attachmentId === id);
@@ -211,9 +213,11 @@ export const docPageSources = Effect.fn("AvalonDocFiles.pageSources")(function* 
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [owner] = yield* sql<{ orgId: AvalonOrgId; recordId: string }>`
-    SELECT org_id AS "orgId", record_id AS "recordId" FROM avalon_doc_files
-    WHERE attachment_id = ${attachmentId} AND page_sha256 IS NOT NULL
-    ORDER BY org_id, record_id LIMIT 1`;
+    SELECT f.org_id AS "orgId", f.record_id AS "recordId" FROM avalon_doc_files f
+    JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
+    WHERE f.attachment_id = ${attachmentId} AND f.page_sha256 IS NOT NULL
+      AND NOT ${docFileGone(sql)}
+    ORDER BY f.org_id, f.record_id LIMIT 1`;
   if (owner === undefined) return Option.none();
   const files = yield* sql<FileRow>`SELECT attachment_id AS "attachmentId", mime_type AS "mimeType"
     FROM avalon_doc_files WHERE org_id = ${owner.orgId} AND record_id = ${owner.recordId}

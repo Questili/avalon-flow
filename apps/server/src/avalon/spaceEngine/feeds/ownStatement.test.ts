@@ -24,6 +24,7 @@ import {
   setUp,
 } from "./ownCharges.testkit.ts";
 import { callsFor, linesRequest } from "./readLines.ts";
+import { bankCsv, readStatementTable } from "./statementTable.ts";
 
 const { orgId, rhea, meera, zoya } = Asks;
 const place = { orgId, space: "spending" };
@@ -84,7 +85,12 @@ describe("a person's own statement", () => {
         ["2026-12-05", "PAYMENT RECEIVED THANK YOU", -5000],
         ["2026-12-09", "CLOUDLOFT REFUND", -250],
       ]);
-      const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data }));
+      // The payment takes this card from debt to a credit balance.
+      assert.deepStrictEqual(yield* feeds.ownLines([zoya], { ...place, data }), {
+        _tag: "way",
+        text: "FIGMA* 88213 SAN FRANCISCO, 1268.50",
+      });
+      const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data, way: "paid" }));
       // Paying off the card is no payment to anyone, which is said of it, and no model is asked.
       assert.deepStrictEqual(
         read.lines.map(({ shop, minor, own }) => [shop, minor, own]),
@@ -652,6 +658,37 @@ describe("a person's own statement", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("says that a file's balances don't agree, under What I paid and in an import", () =>
+    Effect.gen(function* () {
+      const { feeds } = yield* setUp;
+      lines.says = named;
+      const bytes = Buffer.from(
+        "Currency: INR\nOpening Balance: 100.00\nDate,Description,Debit,Credit,Balance\n2026-12-01,Opening Balance,,950.00,950.00\n2026-12-02,NOTELY,50.00,,900.00",
+      );
+      const read = linesIn(
+        yield* feeds.ownLines([rhea], { ...place, data: bytes.toString("base64") }),
+      );
+      assert.isTrue(read.balancesDiffer);
+      assert.deepStrictEqual(
+        read.lines.map((line) => line.minor),
+        [5_000],
+      );
+      const table = yield* readStatementTable(
+        bytes,
+        "INR",
+        undefined,
+        undefined,
+        () => Effect.undefined,
+      );
+      for (const one of [table, yield* bankCsv(bytes, "INR")]) {
+        if (one === undefined || !("said" in one)) return assert.fail(JSON.stringify(one));
+        assert.include(one.said, "balances in this statement don't agree");
+        // The opening balance is no payment.
+        assert.notInclude(one.csv, "Opening Balance");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("sends the AI names and no amounts, days, addresses or long numbers", () =>
     Effect.gen(function* () {
       const texts = [
@@ -662,6 +699,10 @@ describe("a person's own statement", () => {
         "45,- EUR NUAGE",
         "NUAGE 1 234,56 €",
         "NUAGE 45 руб",
+        "NUAGE US$50",
+        "NUAGE CA$ 15",
+        "NUAGE Fr.45",
+        "45zl NUAGE",
         "NUAGE 500원 12월 5일",
         "₹१२.५० NUAGE",
         "NUAGE BAL 950",
@@ -675,10 +716,15 @@ describe("a person's own statement", () => {
         "123-456-789 NUAGE",
         "NUAGE DE89 3704 0044 0532 0130 00",
         "NEFT-INVB0001234-NUAGE billing@nuage.example 4029357733",
+        "WIRE NUAGE billing@north-star.example",
+        "NUAGE 7-eleven@north-star.भारत",
+        "UPI-RAJ-raj@okbank-OKBK0001234-4029357733-NUAGE.COM",
       ];
       const sent = yield* linesRequest(texts.map((text) => ({ text, way: "out" as const }))).data;
       assert.isFalse(
-        /\p{Nd}|@|\p{Sc}|EUR|INR|руб|DEC|déc|gru|дек/iu.test(sent.replace(/"n":\d+/g, "")),
+        /\p{Nd}|@|\p{Sc}|EUR|INR|руб|DEC|déc|gru|дек|star|भारत/iu.test(
+          sent.replace(/"n":\d+/g, ""),
+        ),
         sent,
       );
       assert.lengthOf(sent.match(/NUAGE/g) ?? [], texts.length);

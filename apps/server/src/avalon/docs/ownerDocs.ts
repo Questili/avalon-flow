@@ -1,9 +1,7 @@
 import { KEY_SENT } from "../chat/keySent.ts";
 import { shortHash } from "../shortHash.ts";
 import {
-  AVALON_DOC_CARD,
   AvalonChatError,
-  AvalonDocCardState,
   type AvalonDocDetail,
   type AvalonDocDiffInput,
   type AvalonDocEditSectionInput,
@@ -16,7 +14,6 @@ import {
   type AvalonDocStartWhatWeSellInput,
   type AvalonDocRenderInput,
   type AvalonDocRenderResult,
-  type AvalonDocsListInput,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRecipeClearLabelResult,
@@ -30,16 +27,12 @@ import {
   type AvalonSearchInput,
   type AvalonSearchKind,
   type AvalonWorkLookedInput,
-  avalonSlimDocRow,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { linksInto } from "../access/recordLinks.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
@@ -49,29 +42,20 @@ import { changedSections, outlineOf, patchOf } from "./docBody.ts";
 import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
 import {
-  docClientMoneySeen,
   docFromOwnersChat,
   docHomeGone,
   docInheritedSensitive,
   docMoneyDocsOf,
   docOwnMoneyDraft,
-  docPictureOrigin,
-  docSeenBy,
   docsKeptByThemselves,
 } from "./access.ts";
-import { recordNamed, recordsOpen } from "./homes.ts";
+import { recordsOpen } from "./homes.ts";
 import { docLook, docLookedAt } from "./looks.ts";
-import {
-  docKindWords,
-  docSearchIndexed,
-  type DocSearchHit,
-  keysOfSearch,
-  searchDocs,
-} from "./search.ts";
-import { docLinkedFromOf, docLinksOf, docSeq, docsSeq, selectDocs, updateDoc } from "./store.ts";
+import { docSearchIndexed, type DocSearchHit, searchDocs } from "./search.ts";
+import { docLinkedFromOf, docLinksOf, docSeq, updateDoc } from "./store.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
-import { OFFERINGS_ORIGIN, startOfferings, withOfferings } from "../work/offerings.ts";
+import { startOfferings, withOfferings } from "../work/offerings.ts";
 import {
   asViewer,
   millis,
@@ -87,7 +71,6 @@ import {
   chatLinksFor,
   iso,
   notFound,
-  principalId,
   type RecordRow,
   unavailable,
   workFailure,
@@ -98,14 +81,10 @@ import { holds } from "../people/handoverRows.ts";
 import {
   AVALON_OWNER_LEVEL,
   MONEY_DOC_KINDS,
-  stableBinding,
   keyedViewer,
-  teamSeq,
   viewerOfPeople,
   type AvalonViewer,
 } from "../work/teamView.ts";
-
-const asJson = (value: unknown) => JSON.stringify(value);
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
@@ -113,10 +92,6 @@ const asJson = (value: unknown) => JSON.stringify(value);
  * project restores the versions they may read of its docs.
  */
 
-const noDocs = new AvalonChatError({
-  reason: "not_allowed",
-  message: "Only an owner can open Files for you.",
-});
 /** The caller, and who they are if not owner-level. */
 const readerOf = Effect.fn("AvalonDocs.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -127,35 +102,6 @@ const readerOf = Effect.fn("AvalonDocs.reader")(function* (
   if (!viewer.teammate) return { personId, team: undefined };
   return { personId, team: personId };
 });
-const decodeDocCard = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonDocCardState));
-/**
- * A long draft's or generated file's card lets a person in its chat read the version it holds
- * (Copy text, Open, Details): as a teammate, so only while they still see the doc.
- */
-const cardReader = Effect.fn("AvalonDocs.cardReader")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: {
-    readonly orgId: AvalonOrgId;
-    readonly key: string;
-    readonly version?: number | undefined;
-    readonly card: string;
-  },
-) {
-  const { viewer } = yield* placeRefusals(people, input.orgId);
-  const { personId } = viewer.person;
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ state: string }>`SELECT w.state_json AS state FROM avalon_widgets w
-    JOIN avalon_chat_members m ON m.org_id = w.org_id AND m.chat_id = w.chat_id
-      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    WHERE w.org_id = ${input.orgId} AND w.widget_id = ${input.card} AND w.type = ${AVALON_DOC_CARD}`;
-  const card = row === undefined ? undefined : Option.getOrUndefined(decodeDocCard(row.state));
-  const matchesDraft = card?.draft?.whole?.version === input.version;
-  const matchesFile = card?.file !== undefined && card.version === input.version;
-  if (card?.key !== input.key || (!matchesDraft && !matchesFile)) return yield* noDocs;
-  return { personId, team: personId };
-});
-const reader = (people: ReadonlyArray<PersonIdentity>, orgId: AvalonOrgId) =>
-  readerOf(people, orgId).pipe(Effect.map(({ team }) => team));
 
 /**
  * A row as people's Docs reads it: What we sell and an agent's character marked by their origin,
@@ -225,11 +171,6 @@ const badCursor = new AvalonChatError({
   reason: "invalid_state",
   message: "That page cursor is stale.",
 });
-const offsetOf = (cursor: string | undefined) => {
-  if (cursor === undefined) return Effect.succeed(0);
-  const found = /^o:(\d{1,9})$/.exec(cursor);
-  return found === null ? Effect.fail(badCursor) : Effect.succeed(Number.parseInt(found[1]!, 10));
-};
 
 /** A label its kind gave and no person did, and the teammate who still reads it as their draft. */
 const kindLabelOf = Effect.fn("AvalonDocs.kindLabel")(function* (
@@ -256,26 +197,6 @@ const kindLabelOf = Effect.fn("AvalonDocs.kindLabel")(function* (
             },
           },
   };
-});
-
-/** Each listed doc that is a teammate's draft ("Me and owners"), with whose: for owner-level lists. */
-const draftsOf = Effect.fn("AvalonDocs.drafts")(function* (
-  orgId: AvalonOrgId,
-  rows: ReadonlyArray<{ readonly recordId: string }>,
-) {
-  if (rows.length === 0) return new Map<string, string>();
-  const sql = yield* SqlClient.SqlClient;
-  const found = yield* sql<{ recordId: string; name: string }>`SELECT r.record_id AS "recordId",
-      p.display_name AS name FROM avalon_docs r
-    JOIN avalon_people p ON p.org_id = r.org_id AND p.removed_at IS NULL
-      AND p.person_id = json_extract(r.fields_json, '$.draftFor')
-    WHERE r.org_id = ${orgId}
-      AND r.record_id IN ${sql.in(rows.map((row) => row.recordId))}
-      AND r.sensitive = 1 AND r.marked_by_person_id = p.person_id
-      AND json_extract(r.fields_json, '$.home') IS NOT 'company'
-      AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
-    ORDER BY r.record_id`;
-  return new Map(found.map((one) => [one.recordId, one.name]));
 });
 
 /** The teammate a doc was drafted for, shown to owner-level readers. */
@@ -351,11 +272,15 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
   const { version, withLooks } = options;
   const row = yield* Docs.docRow(orgId, ref, viewer);
   const latest = yield* Docs.versionOf(orgId, row.recordId);
+  if (latest === undefined) return yield* unavailable;
   const found =
     version === undefined ? latest : yield* Docs.versionOf(orgId, row.recordId, version);
-  const seen = yield* Docs.versionsSeen(orgId, viewer, row);
-  const shown = found !== undefined && seen(found.version) ? found : undefined;
-  if (latest === undefined) return yield* unavailable;
+  const shown =
+    found &&
+    (found.version === latest.version ||
+      (yield* Docs.versionsSeen(orgId, viewer, row))(found.version))
+      ? found
+      : undefined;
   if (shown === undefined)
     return yield* new AvalonChatError({
       reason: "not_found",
@@ -414,137 +339,6 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
   } satisfies AvalonDocDetail;
 });
 
-/** Which docs `input` lists for `viewer`. */
-const listWhere = Effect.fn("AvalonDocs.listWhere")(function* (
-  viewer: AvalonViewer,
-  input: Omit<AvalonDocsListInput, "cursor" | "limit" | "acceptSlimLatest">,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const partyId =
-    input.party === undefined
-      ? undefined
-      : (yield* recordNamed(input.orgId, viewer, input.party)).recordId;
-  const projectId =
-    input.project === undefined
-      ? undefined
-      : (yield* recordNamed(input.orgId, viewer, input.project)).recordId;
-  const within = partyId === undefined ? [] : yield* linksInto(input.orgId, partyId);
-  const text = input.text?.trim().toLowerCase() ?? "";
-  const keys = keysOfSearch(text);
-  return sql.and([
-    sql`r.org_id = ${stableBinding(sql, input.orgId)}`,
-    docSeenBy(sql, viewer),
-    input.archived === true ? sql`r.state = 'dropped'` : sql`r.state != 'dropped'`,
-    ...(partyId === undefined
-      ? []
-      : [
-          // Its projects' docs are its own too.
-          sql`(r.party_id = ${partyId} OR r.project_id IN (
-            SELECT value FROM json_each(${asJson(within)})))`,
-        ]),
-    // A client's money docs reach a teammate only with the Money switch, or as her own draft.
-    ...(partyId === undefined || viewer._tag === "ownerLevel"
-      ? []
-      : viewer.people.map((person) => docClientMoneySeen(sql, person))),
-    ...(projectId === undefined ? [] : [sql`r.project_id = ${projectId}`]),
-    ...(input.owner === undefined
-      ? []
-      : [sql`r.owner_kind = ${input.owner._tag} AND r.owner_id = ${principalId(input.owner)}`]),
-    ...(input.kind === undefined
-      ? []
-      : input.kind === "other"
-        ? [sql`(r.category IS NULL OR r.category = 'other')`]
-        : [sql`r.category = ${input.kind}`]),
-    ...(input.home === undefined
-      ? []
-      : [
-          sql`r.party_id IS NULL AND r.project_id IS NULL`,
-          input.home === "company"
-            ? sql`json_extract(r.fields_json, '$.home') = 'company'`
-            : sql`json_extract(r.fields_json, '$.home') IS NOT 'company'`,
-        ]),
-    ...(input.files === undefined
-      ? []
-      : [
-          // Saved mail belongs on the Docs shelf, not under Made files. Pictures keep their existing shelf entry.
-          sql`(${input.files ? sql`` : sql`NOT `}EXISTS (SELECT 1 FROM avalon_doc_versions f
-              WHERE f.org_id = r.org_id AND f.record_id = r.record_id AND f.body_kind = 'file'
-                AND (CASE WHEN json_valid(f.file_json) THEN json_extract(f.file_json, '$.source.kind') END)
-                  IS NOT 'mail')
-            OR ${docPictureOrigin(sql)})`,
-        ]),
-    ...(text === ""
-      ? []
-      : [
-          sql`(instr(lower(r.title), ${text}) > 0 OR instr(${docKindWords(sql)}, ${text}) > 0
-            OR EXISTS (SELECT 1 FROM avalon_doc_versions v
-              WHERE v.org_id = r.org_id AND v.record_id = r.record_id
-                AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
-                  WHERE w.org_id = r.org_id AND w.record_id = r.record_id)
-                AND instr(lower(v.body), ${text}) > 0)
-            ${keys.length === 0 ? sql`` : sql`OR r.key IN ${sql.in(keys)}`})`,
-        ]),
-    ...(input.changedSince === undefined
-      ? []
-      : [sql`r.updated_at >= ${yield* millis(input.changedSince, "changedSince")}`]),
-    ...(input.whatWeSell === true ? [sql`r.origin_key = ${OFFERINGS_ORIGIN}`] : []),
-  ]);
-});
-
-export const list = Effect.fn("AvalonDocs.list")(
-  function* (
-    people: ReadonlyArray<PersonIdentity>,
-    input: AvalonDocsListInput,
-    /** A coding agent's key reads it: nothing a key never carries (`keyedViewer`). */
-    options: { readonly keyed?: boolean } = {},
-  ) {
-    const team = yield* reader(people, input.orgId);
-    const personId = team ?? (yield* viewerOf(people, input.orgId)).person.personId;
-    const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
-    const sql = yield* SqlClient.SqlClient;
-    const offset = yield* offsetOf(input.cursor);
-    const base = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
-    const viewer = options.keyed === true ? keyedViewer(base) : base;
-    const where = yield* listWhere(viewer, input);
-    const limit = input.limit ?? 50;
-    const [count] = yield* sql<{
-      total: number;
-    }>`SELECT COUNT(*) AS total FROM avalon_docs r WHERE ${where}`;
-    const rows = yield* sql<Parameters<typeof Docs.toDocRow>[0]>`${selectDocs(sql)} WHERE ${where}
-    ORDER BY r.updated_at DESC, r.key LIMIT ${stableBinding(sql, limit)} OFFSET ${offset}`;
-    const latest = yield* Docs.latestOf(
-      input.orgId,
-      rows.map((row) => row.recordId),
-    );
-    const now = yield* Clock.currentTimeMillis;
-    const next = offset + rows.length;
-    const hidden = yield* unseenClients(input.orgId, viewer, rows);
-    // Only Deleted's rows say who deleted them and offer Restore; the doc's page offers Delete.
-    const marks = input.archived === true ? yield* marksOf(input.orgId, viewer, rows) : undefined;
-    const filing =
-      input.archived === true || rows.length === 0
-        ? undefined
-        : yield* filingOf(input.orgId, viewer, rows);
-    const drafts =
-      viewer._tag === "ownerLevel" ? yield* draftsOf(input.orgId, rows) : new Map<string, string>();
-    return {
-      docs: rows.flatMap((row) => {
-        const version = latest.get(row.recordId);
-        if (version === undefined) return [];
-        const doc = docRowOf(row, version, now, { hidden, filing, marks, sourceViewer });
-        const draftOf = drafts.get(row.recordId);
-        const shown = input.acceptSlimLatest === true ? avalonSlimDocRow(doc) : doc;
-        return [draftOf === undefined ? shown : { ...shown, draftOf: { name: draftOf } }];
-      }),
-      total: count?.total ?? 0,
-      nextCursor: next < (count?.total ?? 0) ? `o:${next}` : null,
-      seq: team === undefined ? yield* docsSeq(input.orgId) : yield* teamSeq(input.orgId, team),
-      asOf: iso(now),
-    };
-  },
-  Effect.catchTags({ SqlError: () => unavailable }),
-);
-
 /** What changed since they looked starts after this. A coding agent's read never moves it. */
 export const looked = Effect.fn("AvalonOwnerDocs.looked")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -569,15 +363,7 @@ export const get = Effect.fn("AvalonDocs.get")(
     input: AvalonDocGetInput,
     options: { readonly keyed?: boolean } = {},
   ) {
-    const { personId, team } = yield* readerOf(people, input.orgId).pipe(
-      Effect.catchIf(
-        (error) => error === noDocs && "key" in input && input.card !== undefined,
-        () =>
-          "key" in input && input.card !== undefined
-            ? cardReader(people, { ...input, card: input.card })
-            : noDocs,
-      ),
-    );
+    const { personId, team } = yield* readerOf(people, input.orgId);
     const base = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
     return yield* detailOf(
       input.orgId,
@@ -603,30 +389,19 @@ export const history = Effect.fn("AvalonDocs.history")(
     const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const before = input.cursor === undefined ? undefined : /^v:(\d{1,9})$/.exec(input.cursor)?.[1];
     if (input.cursor !== undefined && before === undefined) return yield* badCursor;
-    const row = yield* Docs.docRow(
-      input.orgId,
-      { key: input.key },
-      team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-    );
+    const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
+    const row = yield* Docs.docRow(input.orgId, { key: input.key }, viewer);
     const limit = input.limit ?? 50;
-    const rows = yield* Docs.history(input.orgId, row.recordId, {
+    const fetched = yield* Docs.history(input.orgId, row.recordId, viewer, {
       ...(before === undefined ? {} : { before: Number.parseInt(before, 10) }),
-      limit,
+      limit: limit + 1,
     });
-    const seen = yield* Docs.versionsSeen(
-      input.orgId,
-      team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-      row,
-    );
+    const hasMore = fetched.length > limit;
+    const rows = hasMore ? fetched.slice(0, limit) : fetched;
     const last = rows.at(-1);
     return {
-      versions: rows
-        .filter((one) => seen(one.version))
-        .map((one) => Docs.toVersionFor(one, sourceViewer)),
-      nextCursor:
-        rows.length === limit && last !== undefined && last.version > 1
-          ? `v:${last.version}`
-          : null,
+      versions: rows.map((one) => Docs.toVersionFor(one, sourceViewer)),
+      nextCursor: hasMore && last !== undefined ? `v:${last.version}` : null,
       seq: yield* docSeq(input.orgId, row.recordId),
     };
   },
@@ -639,9 +414,13 @@ export const diff = Effect.fn("AvalonDocs.diff")(
     const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
     const row = yield* Docs.docRow(input.orgId, { key: input.key }, viewer);
+    const latest = yield* Docs.versionOf(input.orgId, row.recordId);
+    if (latest === undefined) return yield* unavailable;
     const seen = yield* Docs.versionsSeen(input.orgId, viewer, row);
     const seenOf = (version: Effect.Success<ReturnType<typeof Docs.versionOf>>) =>
-      version !== undefined && seen(version.version) ? version : undefined;
+      version !== undefined && (version.version === latest.version || seen(version.version))
+        ? version
+        : undefined;
     const to = seenOf(yield* Docs.versionOf(input.orgId, row.recordId, input.to));
     if (to === undefined)
       return yield* new AvalonChatError({
@@ -690,8 +469,6 @@ export const restore = Effect.fn("AvalonDocs.restore")(function* (
         if (latest === undefined) return yield* unavailable;
         const refused = yield* Docs.handRefusal(input.orgId, person.personId, false, row, latest);
         if (refused !== undefined) return yield* refused;
-        const seen = yield* Docs.versionsSeen(input.orgId, view, row);
-        if (!seen(input.version)) return yield* Docs.docNotFound(input.key);
       }
       yield* Docs.restore(
         input.orgId,
@@ -920,6 +697,7 @@ export const render = Effect.fn("AvalonDocs.render")(function* (
     requester: { _tag: "owner", personId: person.personId, writer: ownerWriter(person) },
     jobKey: `owner:${person.personId}:${input.clientRequestId}`,
     admit: ownerAtSave(person, owner),
+    viewer: Effect.succeed(AVALON_OWNER_LEVEL),
     preview: input.preview === true,
   });
   const previewBytes = made.files.reduce((sum, file) => sum + file.bytes.length, 0);
@@ -1054,9 +832,10 @@ export const setReaders = Effect.fn("AvalonDocs.setReaders")(function* (
     Effect.gen(function* () {
       const { person, row, draftFor } = yield* allowed;
       const team = to === "team";
-      const sensitive = to === "draft";
+      // An owner's own doc kept to owners stays private wherever it is filed next.
+      const sensitive = to === "draft" || (to === "owners" && draftFor === null);
       const sameLabel = sensitive
-        ? row.sensitive === 1 && row.markedBy === draftFor
+        ? row.sensitive === 1 && (draftFor === null || row.markedBy === draftFor)
         : row.sensitive === 0;
       if (sameLabel && team === (row.teamShared === 1)) return;
       // Only this transaction may bypass the generic teammate label/share restriction.

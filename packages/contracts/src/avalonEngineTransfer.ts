@@ -43,6 +43,10 @@ const Beside = Schema.optional(
   Schema.Array(Schema.Struct({ kind: Name, label: Words, count: NonNegativeInt })),
 );
 
+/** Zero-based columns containing native or normalized decimals, by CSV record including the header. */
+export const AvalonNumberColumns = Schema.Array(
+  Schema.Array(NonNegativeInt).check(Schema.isMaxLength(AVALON_IMPORT_MAX_COLUMNS)),
+).check(Schema.isMaxLength(AVALON_ENGINE_TRANSFER_MAX_ROWS + 1));
 export const AvalonEngineTransferSource = Schema.Union([
   Schema.TaggedStruct("file", {
     name: Text,
@@ -52,9 +56,11 @@ export const AvalonEngineTransferSource = Schema.Union([
   }),
   Schema.TaggedStruct("upload", {
     name: Text,
+    numberColumns: Schema.optional(AvalonNumberColumns),
     upload: AvalonImportUpload,
   }),
   Schema.TaggedStruct("paste", {
+    numberColumns: Schema.optional(AvalonNumberColumns),
     text: Schema.String.check(Schema.isMaxLength(AVALON_IMPORT_MAX_FILE_BYTES)),
     /** The file these rows were read from, when they were not pasted by hand. */
     name: Schema.optional(Text),

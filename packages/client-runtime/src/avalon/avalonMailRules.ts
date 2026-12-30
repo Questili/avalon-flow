@@ -1,15 +1,16 @@
 import {
-  EnvironmentAuthorizationError,
   formatAvalonWhen,
   AVALON_MAIL_RULE_CARD_ACTIONS,
-  AvalonChatError,
   AvalonMailRuleCardState,
+  avalonHandoverHeld,
   avalonMailGapText,
   AVALON_MAIL_RULE_CLASS_NAMES,
   avalonMailRuleHasRetiredClass,
   avalonMailRuleMatchLine,
   avalonMailRuleSenderWords,
+  avalonOwnerLevel,
   avalonWhenParts,
+  type AvalonAccessMeResult,
   type AvalonMailRule,
   type AvalonMailRuleHistory,
   type AvalonMailRuleHoldReason,
@@ -22,14 +23,14 @@ import {
   type AvalonWidget,
   type AvalonWidgetsActInput,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { AvalonPermission } from "./avalonAccess.ts";
-import { AVALON_CHECK_CONNECTION, avalonFailureText } from "./avalonAnswers.ts";
+import { AVALON_CHECK_CONNECTION, avalonFailure } from "./avalonAnswers.ts";
+import { avalonChoiceFailureNotice } from "./avalonChoicePresentation.ts";
 import { avalonListSend } from "./avalonLists.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { createAvalonCardActions, type AvalonCardStatus } from "./avalonDeferralPresentation.ts";
@@ -192,7 +193,7 @@ export const AVALON_MAIL_RULES = {
   previewFailed: "Couldn't check recent mail.",
   previewEmpty: "No mail in the last 30 days would have matched.",
   previewChecked: "Subject words checked on the latest 200.",
-  previewPartial: "Subject words checked on the latest 200, so older mail may be missing.",
+  previewPartial: "Subject words checked on the latest 200. Some mail may be missing.",
   wouldHave: {
     match: "Would have run",
     held_cap: "Would have waited: monthly limit",
@@ -576,6 +577,8 @@ export interface AvalonMailRulePermissions {
   readonly runNow: boolean;
   readonly setLimit: boolean;
   readonly update: boolean;
+  /** The viewer's level and handovers, so per-mailbox actions narrow to mailboxes they hold. */
+  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
 }
 
 /** What the guarded commands' permission atoms allow; the host stays the authority. */
@@ -590,6 +593,7 @@ export function avalonMailRulePermissions(input: {
   readonly runNow: boolean;
   readonly setLimit: boolean;
   readonly update: boolean;
+  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
 }): AvalonMailRulePermissions {
   const visible = input.list !== "refused";
   const ready = input.list === "granted";
@@ -605,6 +609,7 @@ export function avalonMailRulePermissions(input: {
     runNow: ready && input.runNow,
     setLimit: ready && input.setLimit,
     update: ready && input.update,
+    ...(input.viewer === undefined ? {} : { viewer: input.viewer }),
   };
 }
 
@@ -634,6 +639,11 @@ export function avalonMailRuleActions(
   const sound = !rule.wordingChanged && rule.match !== null;
   const retired = avalonMailRuleHasRetiredClass(rule.match);
   const canRun = sound && !retired;
+  const holdsMailbox =
+    can.viewer == null ||
+    avalonOwnerLevel(can.viewer.access) ||
+    avalonHandoverHeld(can.viewer.handovers, "mailbox", rule.connectionId);
+  const mailboxReady = rule.mailboxUnavailable !== true;
   const runnable =
     (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
     rule.state === "paused";
@@ -641,11 +651,11 @@ export function avalonMailRuleActions(
   return {
     open: can.ready,
     pause: can.pause && !retired && rule.state === "on",
-    resume: can.resume && canRun && rule.state === "paused",
+    resume: can.resume && holdsMailbox && mailboxReady && canRun && rule.state === "paused",
     remove: can.remove && !removed,
-    runNow: can.runNow && canRun && runnable,
-    preview: can.preview && canRun && !removed,
-    history: can.history && sound,
+    runNow: can.runNow && mailboxReady && canRun && runnable,
+    preview: can.preview && mailboxReady && canRun && !removed,
+    history: can.history && holdsMailbox && sound,
     setLimit:
       limitsOn && can.setLimit && canRun && (rule.state === "on" || rule.state === "paused"),
     update: can.update && sound && (rule.state === "on" || rule.state === "paused"),
@@ -665,7 +675,8 @@ export function avalonMailRuleRowNote(
   actions: Pick<AvalonMailRuleActions, "update" | "remove">,
 ): string | null {
   if (state.tone === "error") return actions.update || actions.remove ? state.detail : null;
-  return rule.state === "paused" && rule.pausedWhy !== "person" ? state.detail : null;
+  const said = rule.state === "paused" ? rule.pausedWhy === "person" : state.tone !== "attention";
+  return said ? null : state.detail;
 }
 
 export type AvalonMailRulesBlock =
@@ -681,9 +692,6 @@ export type AvalonMailRulesBlock =
       readonly limitsOn: boolean;
     };
 
-const isChatError = Schema.is(AvalonChatError);
-const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
-
 /** The Rules block from its permission and its list read. */
 export function avalonMailRulesRead(
   permission: AvalonPermission,
@@ -698,10 +706,8 @@ export function avalonMailRulesRead(
       ? { _tag: "empty" }
       : { _tag: "ready", rules: result.value.rules, limitsOn: avalonLimitsOn(result.value) };
   if (avalonHostLacksCall(result.cause)) return { _tag: "absent" };
-  const error = Cause.squash(result.cause);
-  if (isAuthorizationError(error) || (isChatError(error) && error.reason === "not_allowed"))
-    return { _tag: "absent" };
-  return { _tag: "failed", text: avalonFailureText(result.cause, AVALON_MAIL_RULES.loadFailed) };
+  const failure = avalonFailure(result, AVALON_MAIL_RULES.loadFailed);
+  return failure.kind === "refused" ? { _tag: "absent" } : { _tag: "failed", text: failure.text };
 }
 
 /** Shown with rules to list, or to a mailbox holder who could make one: never just an empty list. */
@@ -826,7 +832,7 @@ export function avalonMailRuleRunNowAnswer(result: AvalonMailRuleRunNow): {
 } {
   const status: string = result.status;
   const ran = status !== "no_match" && status !== "not_yet";
-  const said = "message" in result ? result.message.trim() : "";
+  const said = "message" in result ? (result.message ?? "").trim() : "";
   return {
     text: said !== "" ? said : ran ? AVALON_MAIL_RULES.runNowDone : AVALON_MAIL_RULES.runNowNothing,
     ran,
@@ -1129,10 +1135,7 @@ export function createAvalonMailRuleCardActions(options: {
       actionId,
       clientActionId,
     }),
-    failureNotice: (cause) => ({
-      kind: cause.reason === "widget_changed" ? "stale" : "error",
-      text: cause.message,
-    }),
+    failureNotice: avalonChoiceFailureNotice,
   });
   return async (
     card: Pick<AvalonMailRuleCardView, "widgetId" | "revision">,

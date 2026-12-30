@@ -40,7 +40,6 @@ import {
   IsoDateTime,
   AvalonAgentId,
   type AvalonAskId,
-  type AvalonCalendarSource,
   AvalonChatError,
   AvalonChatId,
   AvalonConnectionId,
@@ -74,8 +73,6 @@ import {
   type AvalonConnectionsInput,
   type AvalonConnectionsView,
   type AvalonConnectionToolMode,
-  type AvalonMineCalendarInput,
-  type AvalonMineCalendarResult,
   type AvalonMyMailbox,
   type AvalonMyMailboxRemoveInput,
   type AvalonMyMailboxSignInStartInput,
@@ -97,17 +94,13 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import { normalizeHostname } from "@t3tools/shared/hostClassification";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -147,6 +140,7 @@ import {
   turnHeldAskers,
 } from "../lead/Audience.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
+import { AGENTS_STOPPED, AGENTS_STOPPED_NOT_DONE, requireAgentsOn } from "../lead/orgState.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { personOfChat } from "../questions/openQuestions.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
@@ -235,7 +229,6 @@ import {
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
   SOLO_ALLOWED_CALENDAR_TOOLS,
-  type MailAgendaEvent,
   type MailArrival,
   type MailActivity,
   type Mailbox,
@@ -246,7 +239,14 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
+import {
+  guardMailFile,
+  guardMailText,
+  isMailFile,
+  looksLikeSignInMail,
+} from "./mailSecretGuard.ts";
+import { mailFileWords } from "./MailText.ts";
+import { answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
   attachmentPageBudget,
@@ -333,7 +333,6 @@ import { readCallArguments } from "./callArguments.ts";
 import { AvalonGitHubLogin } from "./GitHubLogin.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 import { secretAddressee, secretAsker } from "../lead/secretAddressee.ts";
@@ -491,11 +490,6 @@ const notOwner = fail("not_allowed", REFUSAL_WORDS.manageConnections);
 const isChatError = Schema.is(AvalonChatError);
 const isGatewayError = Schema.is(AvalonGatewayError);
 const unavailable = fail("unavailable", "Avalon Flow is unavailable.");
-const invalidCalendarWindow = fail(
-  "invalid_state",
-  "Choose a calendar range that ends after it starts.",
-);
-const calendarSignInExpired = fail("unavailable", "Calendar sign-in expired.");
 // Avalon's own refusals pass through; anything else is logged and answered in one plain line.
 const settle = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -742,7 +736,6 @@ export const KEY_FROM_TEAMMATE =
   "No connection here takes a key from this chat. The owner or a co-owner replaces the company's keys in Settings → Connections; a person adds a connection of their own there and replaces its key in their own chat with you. Tell them that; never ask for a key in chat.";
 
 type People = ReadonlyArray<PersonIdentity>;
-type SignInMode = "default" | "calendar";
 
 /** A credential read's own failure, carried past the vault's checks unchanged. */
 class ReadFailed<E> {
@@ -751,36 +744,6 @@ class ReadFailed<E> {
     this.error = error;
   }
 }
-
-class CalendarKey extends Data.Class<{
-  readonly orgId: AvalonOrgId;
-  readonly personId: AvalonPersonId;
-  readonly connectionId: string;
-  readonly signInGen: number;
-  readonly from: string;
-  readonly to: string;
-}> {}
-
-type CalendarRead = {
-  readonly status: AvalonCalendarSource["status"];
-  readonly events: ReadonlyArray<MailAgendaEvent>;
-  readonly availableAt?: number;
-};
-// Retry skips the cache, but a client retrying in a loop reaches the vendor at most this often.
-const CALENDAR_RETRY_FLOOR_MS = 5_000;
-const CALENDAR_READ_LIMIT = 12;
-const CALENDAR_READ_INTERVAL_MS = 60_000;
-const CALENDAR_FAILURE_TTL_MS = 15_000;
-
-const overlapsCalendarWindow = (event: MailAgendaEvent, from: number, to: number) => {
-  const start = Date.parse(event.start);
-  const end = event.end === null ? start + (event.allDay ? DAY_MS : 0) : Date.parse(event.end);
-  return start < to && (start >= from || end > from);
-};
-const calendarStatus = (status: Exclude<CalendarRead["status"], "ok">): CalendarRead => ({
-  status,
-  events: [],
-});
 
 /**
  * What changed at a connection since the last time it was marked seen, as metadata. Subjects,
@@ -1002,7 +965,9 @@ const ranOut = (label: string) =>
     message: `${label} didn't finish within a minute, so Avalon Flow stopped waiting; nothing was changed there. You can call it again.`,
   });
 const nothingSent = (why: string) =>
-  /nothing (?:was (?:sent|deleted)|ran)/i.test(why) ? why : `${why} Nothing was sent.`;
+  /nothing (?:was (?:sent|deleted)|ran)|this wasn't done/i.test(why)
+    ? why
+    : `${why} Nothing was sent.`;
 /** What an identical call is told about its ask, or undefined while its card still waits. */
 const askClosed = (ask: {
   readonly state: string;
@@ -1235,7 +1200,6 @@ export class AvalonConnections extends Context.Service<
     ) => Effect.Effect<AvalonConnectionsView, AvalonChatError>;
     /** The caller's own mailboxes: anyone's to connect, see and disconnect, nobody else's. */
     readonly mine: Owner<AvalonConnectionsInput, AvalonMyMailbox>;
-    readonly mineCalendar: Owner<AvalonMineCalendarInput, AvalonMineCalendarResult>;
     readonly mineSignInStart: Owner<AvalonMyMailboxSignInStartInput, AvalonConnectionSignInStart>;
     readonly mineSignInFinish: Owner<AvalonConnectionSignInFinishInput, AvalonMyMailbox>;
     readonly mineRemove: (
@@ -1615,6 +1579,17 @@ const make = Effect.gen(function* () {
     if (!(yield* allowed.pipe(provideSql))) return yield* notOwner;
   });
   const touched = (orgId: AvalonOrgId) => refresh.touch(orgId, "connections");
+  /** In the write that ends a shared mailbox: nobody keeps it, or the files saved from it. */
+  const endMailboxHandovers = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    connectionId: string,
+  ) {
+    const ended = yield* sql`DELETE FROM avalon_handovers
+      WHERE org_id = ${orgId} AND thing = 'mailbox' AND scope = ${connectionId} RETURNING 1`;
+    if (ended.length === 0) return;
+    yield* refresh.touch(orgId, "people");
+    yield* refresh.touch(orgId, "leads");
+  });
 
   const live = (orgId: AvalonOrgId, connectionId: string) =>
     connectionById(orgId, connectionId).pipe(
@@ -1763,20 +1738,15 @@ const make = Effect.gen(function* () {
   const markSignInExpired = Effect.fn("AvalonConnections.markSignInExpired")(function* (
     orgId: AvalonOrgId,
     row: ConnectionRow,
-    mode: SignInMode,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    // A late calendar answer cannot expire a replacement sign-in or a paused mailbox.
-    const current =
-      mode === "calendar"
-        ? sql`AND sign_in_gen = ${row.signInGen} AND paused_at IS NULL AND person_id IS ${row.personId ?? null}`
-        : sql``;
     yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in', updated_at = ${now}
-      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL ${current}`;
+      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL
+        AND state != 'needs_sign_in'`;
   });
   const needsSignIn = Effect.fn("AvalonConnections.needsSignIn")(
-    function* (orgId: AvalonOrgId, row: ConnectionRow, mode: SignInMode) {
-      yield* markSignInExpired(orgId, row, mode);
+    function* (orgId: AvalonOrgId, row: ConnectionRow) {
+      yield* markSignInExpired(orgId, row);
       yield* touched(orgId);
     },
     Effect.catchCause((cause) =>
@@ -1816,11 +1786,9 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     row: ConnectionRow,
     force: boolean,
-    mode: SignInMode = "default",
   ) {
-    const expired =
-      mode === "calendar" ? calendarSignInExpired : fail("unavailable", signedOut(row.label));
-    const onExpired = needsSignIn(orgId, row, mode).pipe(Effect.andThen(Effect.fail(expired)));
+    const expired = fail("unavailable", signedOut(row.label));
+    const onExpired = needsSignIn(orgId, row).pipe(Effect.andThen(Effect.fail(expired)));
     const stored = yield* secrets.getSignIn(row.connectionId);
     if (Option.isNone(stored)) return yield* onExpired;
     const seen = Redacted.value(stored.value);
@@ -1859,7 +1827,7 @@ const make = Effect.gen(function* () {
             )
               return { _tag: "moved" as const, stored };
             if (Option.isNone(tokens)) {
-              yield* markSignInExpired(orgId, row, mode);
+              yield* markSignInExpired(orgId, row);
               return { _tag: "expired" as const };
             }
             const next = withTokens(secret, tokens.value);
@@ -1946,16 +1914,13 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     row: ConnectionRow,
     use: (force: boolean) => Effect.Effect<A, E>,
-    mode: SignInMode = "default",
   ): Effect.Effect<A, E> =>
     use(false).pipe(
       Effect.catchIf(
         (error) => row.auth === "oauth" && isGatewayError(error) && signInRefused(error),
         () =>
           use(true).pipe(
-            Effect.tapError((error) =>
-              refusedKey(error) ? needsSignIn(orgId, row, mode) : Effect.void,
-            ),
+            Effect.tapError((error) => (refusedKey(error) ? needsSignIn(orgId, row) : Effect.void)),
           ),
       ),
     );
@@ -1973,101 +1938,6 @@ const make = Effect.gen(function* () {
   });
   const tokenOf = (orgId: AvalonOrgId, row: ConnectionRow, force: boolean) =>
     signInOf(orgId, row, force).pipe(Effect.map((secret) => secret.accessToken));
-  const calendarReads = new Map<string, number[]>();
-  let sweepCalendarReadsAt = Number.NEGATIVE_INFINITY;
-  const reserveCalendarRead = (orgId: AvalonOrgId, connectionId: string, now: number) => {
-    const since = now - CALENDAR_READ_INTERVAL_MS;
-    if (now >= sweepCalendarReadsAt) {
-      for (const [key, reads] of calendarReads)
-        if (reads[reads.length - 1]! <= since) calendarReads.delete(key);
-      sweepCalendarReadsAt = now + CALENDAR_READ_INTERVAL_MS;
-    }
-    const key = JSON.stringify([orgId, connectionId]);
-    const reads = calendarReads.get(key)?.filter((at) => at > since) ?? [];
-    const oldest = reads[0];
-    if (reads.length >= CALENDAR_READ_LIMIT && oldest !== undefined)
-      return oldest + CALENDAR_READ_INTERVAL_MS;
-    reads.push(now);
-    calendarReads.set(key, reads);
-  };
-
-  const readCalendar = Effect.fn("AvalonConnections.readCalendar")(
-    function* (key: CalendarKey): Effect.fn.Return<CalendarRead, unknown> {
-      const { orgId, connectionId, signInGen, from, to } = key;
-      const row = yield* connectionById(orgId, connectionId).pipe(
-        provideSql,
-        NodeSqliteClient.readOnly,
-      );
-      const provider = row === undefined ? undefined : mailProviderOf(row);
-      if (
-        row === undefined ||
-        provider === undefined ||
-        row.signInGen !== signInGen ||
-        row.pausedAt !== null ||
-        row.state === "needs_sign_in"
-      )
-        return calendarStatus("signed_out");
-
-      const saved = yield* secrets.getSignIn(connectionId);
-      if (Option.isSome(saved) && !provider.readsCalendar(Redacted.value(saved.value).scope))
-        return calendarStatus("no_calendar_permission");
-
-      return yield* withSignIn(
-        orgId,
-        row,
-        (force) =>
-          signInOf(orgId, row, force, "calendar").pipe(
-            Effect.flatMap((signIn) =>
-              Effect.gen(function* (): Effect.fn.Return<CalendarRead, AvalonGatewayError> {
-                if (!provider.readsCalendar(signIn.scope))
-                  return calendarStatus("no_calendar_permission");
-                const now = yield* Clock.currentTimeMillis;
-                const availableAt = reserveCalendarRead(orgId, connectionId, now);
-                if (availableAt !== undefined) return { ...calendarStatus("busy"), availableAt };
-                const events = yield* provider.agenda(http, signIn.accessToken, { from, to });
-                return { status: "ok", events };
-              }),
-            ),
-          ),
-        "calendar",
-      );
-    },
-    Effect.catch((error) =>
-      Effect.succeed(
-        calendarStatus(
-          error === calendarSignInExpired || refusedKey(error)
-            ? "signed_out"
-            : isGatewayError(error) && answeredWith(error, 429)
-              ? "busy"
-              : "unreachable",
-        ),
-      ),
-    ),
-    Effect.timeoutOption("8 seconds"),
-    Effect.map(Option.getOrElse(() => calendarStatus("unreachable"))),
-    Effect.zipWith(Clock.currentTimeMillis, (read, at) => ({ ...read, at })),
-  );
-
-  const calendarCache = yield* Cache.makeWith(readCalendar, {
-    capacity: 64,
-    timeToLive: (exit) => {
-      if (!Exit.isSuccess(exit)) return Duration.millis(CALENDAR_FAILURE_TTL_MS);
-      const { status, availableAt, at } = exit.value;
-      if (status === "ok") return "60 seconds";
-      const retryIn = availableAt === undefined ? CALENDAR_FAILURE_TTL_MS : availableAt - at;
-      return Duration.millis(Math.max(0, Math.min(CALENDAR_FAILURE_TTL_MS, retryIn)));
-    },
-  });
-  const invalidateCalendar = Effect.fn("AvalonConnections.invalidateCalendar")(function* (
-    connectionId: string,
-  ) {
-    const keys = Array.from(yield* Cache.keys(calendarCache));
-    yield* Effect.forEach(
-      keys.filter((key) => key.connectionId === connectionId),
-      (key) => Cache.invalidate(calendarCache, key),
-      { discard: true },
-    );
-  });
 
   const mailboxOf = (row: ConnectionRow): Mailbox => ({
     account: row.accountLabel,
@@ -2140,17 +2010,16 @@ const make = Effect.gen(function* () {
             attachmentId,
             from: file.from,
             date: file.date,
-            name: file.name,
-            type: file.mimeType,
+            ...guardMailFile({ name: file.name, type: file.mimeType }),
             ...(mail === undefined
               ? { text: read.text }
               : {
                   forwardedMail: {
                     from: mail.from,
-                    subject: mail.subject,
+                    subject: guardMailText(mail.subject, mail.text).subject,
                     date: mail.date,
                     text: read.text,
-                    attachments: mail.attachments,
+                    attachments: mail.attachments.map(guardMailFile),
                   },
                 }),
           }),
@@ -2221,8 +2090,12 @@ const make = Effect.gen(function* () {
     const removedHere =
       row.personId != null || (row.url === null && key === null)
         ? []
-        : yield* sql<{ connectionId: string; url: string | null }>`SELECT
-              connection_id AS "connectionId", url
+        : yield* sql<{
+            connectionId: string;
+            url: string | null;
+            teammatesAllowed: number;
+          }>`SELECT
+              connection_id AS "connectionId", url, teammates_allowed AS "teammatesAllowed"
             FROM avalon_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
               AND url_host = ${row.urlHost} AND COALESCE(account_key, '') = ${key ?? ""}
@@ -2232,6 +2105,10 @@ const make = Effect.gen(function* () {
       (removed) => (removed.url === null ? null : addressKey(removed.url)) === here,
     );
     const isReadd = priorRemoved !== undefined;
+    const teammatesAllowed =
+      priorRemoved !== undefined && row.kind === "remote"
+        ? priorRemoved.teammatesAllowed
+        : (row.teammatesAllowed ?? 1);
     // A second live connection to the same vendor (its host, preset or typed in) is its own:
     // nothing carries between the two, and its tools start not judged.
     const secondLive =
@@ -2258,14 +2135,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const now = row.createdAt;
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url,
-            url_host, auth, auth_header, reach, state, account_label, send_as_json, issuer,
-            resource, protocol_version, instructions_text, instructions_digest,
-            instructions_accepted_text, instructions_accepted_digest, created_at, updated_at,
-            listed_at, last_ok_at, person_id, account_key, inside_host)
+            url_host, auth, auth_header, reach, teammates_allowed, state, account_label,
+            send_as_json, issuer, resource, protocol_version, instructions_text,
+            instructions_digest, instructions_accepted_text, instructions_accepted_digest,
+            created_at, updated_at, listed_at, last_ok_at, person_id, account_key, inside_host)
           SELECT ${orgId}, ${row.connectionId}, ${row.preset}, ${row.label}, ${row.kind},
-            ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach}, 'active',
-            ${row.accountLabel}, ${row.sendAsJson}, ${signIn?.issuer ?? null},
-            ${signIn?.resource ?? null},
+            ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach},
+            ${teammatesAllowed}, 'active', ${row.accountLabel}, ${row.sendAsJson},
+            ${signIn?.issuer ?? null}, ${signIn?.resource ?? null},
             ${listed.protocolVersion}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${now}, ${now}, ${now}, ${now},
@@ -2307,6 +2184,7 @@ const make = Effect.gen(function* () {
                 readonly chosenBy: string | null;
               }
             | undefined;
+          let carriedOwnerOnlyAudience: string | null = null;
           if (priorRemoved !== undefined) {
             const [prevOwnerRow] = yield* sql<{
               connectionId: string;
@@ -2346,6 +2224,9 @@ const make = Effect.gen(function* () {
                 mode: choice.value.mode,
                 chosenBy: choice.value.setBy ?? null,
               };
+            } else if (prevOwnerRow !== undefined) {
+              // An owner_only audience also only holds; keep it even when no mode carried.
+              carriedOwnerOnlyAudience = clearOwnerModeMarks(prevOwnerRow.ownerMarksJson, false);
             }
           }
           const marks = marksByName.get(tool.name)!;
@@ -2357,7 +2238,8 @@ const make = Effect.gen(function* () {
             carried !== undefined && carried.pinDigest === digest && carried.marksJson !== null
               ? carried.marksJson
               : encodeStoredMarks(marks);
-          const storedOwnerMarksJson = carried === undefined ? null : carried.ownerMarksJson;
+          const storedOwnerMarksJson =
+            carried === undefined ? carriedOwnerOnlyAudience : carried.ownerMarksJson;
           yield* sql`INSERT INTO avalon_connection_tools (org_id, connection_id, tool_name,
               definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
               accepted_json, accepted_digest, accepted_at, marks_json, owner_marks_json)
@@ -3631,7 +3513,6 @@ const make = Effect.gen(function* () {
       (connectionId) =>
         gateway.invalidate(connectionId).pipe(
           Effect.andThen(secrets.remove(connectionId)),
-          Effect.ensuring(invalidateCalendar(connectionId)),
           Effect.catchCause((cause) =>
             Effect.logWarning("Avalon couldn't drop a removed mailbox's key", { cause }),
           ),
@@ -3668,6 +3549,12 @@ const make = Effect.gen(function* () {
                 inside_host = NULL
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
+            yield* endMailboxHandovers(input.orgId, input.connectionId);
+            const reason = mailProviderOf(row) === undefined ? OWN_CONNECTION_GONE : MAILBOX_GONE;
+            yield* close(
+              yield* staleAsksOn(input.orgId, [input.connectionId], reason, now).pipe(provideSql),
+              reason,
+            );
             yield* pauseMailRulesFor(
               input.orgId,
               { kind: "mailbox", id: input.connectionId },
@@ -3681,7 +3568,6 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-      yield* invalidateCalendar(input.connectionId);
       yield* touched(input.orgId);
       yield* gateway.invalidate(input.connectionId);
       yield* secrets.remove(input.connectionId);
@@ -3732,115 +3618,6 @@ const make = Effect.gen(function* () {
     input: AvalonConnectionsInput,
   ) {
     return yield* myMailbox(input.orgId, yield* self(people, input.orgId));
-  }, settle);
-  const calendarSources = Effect.fn("AvalonConnections.calendarSources")(
-    function* (orgId: AvalonOrgId, personId: AvalonPersonId) {
-      const [person] = yield* sql`SELECT 1 FROM avalon_people WHERE org_id = ${orgId}
-        AND person_id = ${personId} AND removed_at IS NULL`;
-      if (person === undefined) return yield* notFound;
-      const own = yield* personConnections(orgId, personId).pipe(provideSql);
-      // Every teammate's chat reads the company calendars (`turnMailboxes`), so Dates shows them too.
-      const company = yield* liveConnections(orgId).pipe(provideSql);
-      return [...own, ...company].flatMap((row) => {
-        const provider = mailProviderOf(row);
-        return provider !== undefined && row.pausedAt === null ? [{ row, provider }] : [];
-      });
-    },
-    sql.withTransaction,
-    NodeSqliteClient.readOnly,
-  );
-
-  const mineCalendar = Effect.fn("AvalonConnections.mineCalendar")(function* (
-    people: People,
-    input: AvalonMineCalendarInput,
-  ): Effect.fn.Return<AvalonMineCalendarResult, unknown> {
-    const { orgId } = input;
-    const personId = yield* self(people, orgId);
-    const askedFrom = agendaTime(input.from, false);
-    const askedTo = agendaTime(input.to, false);
-    if (askedFrom === null || askedTo === null) return yield* invalidCalendarWindow;
-    const start = Date.parse(askedFrom);
-    const end = Date.parse(askedTo);
-    const span = end - start;
-    if (span <= 0) return yield* invalidCalendarWindow;
-    const from = iso(Math.floor(start / DAY_MS) * DAY_MS);
-    const to = iso(Math.ceil(end / DAY_MS) * DAY_MS);
-
-    const visible = yield* calendarSources(orgId, personId);
-    const reads = yield* Effect.forEach(
-      visible,
-      (source) =>
-        Effect.gen(function* () {
-          const { row } = source;
-          if (row.state === "needs_sign_in")
-            return { ...source, read: calendarStatus("signed_out") };
-          const key = new CalendarKey({
-            orgId,
-            personId,
-            connectionId: row.connectionId,
-            signInGen: row.signInGen,
-            from,
-            to,
-          });
-          if (input.fresh) {
-            // Invalidate settled values only, so concurrent retries still join the active lookup.
-            const now = yield* Clock.currentTimeMillis;
-            const settled = Array.from(yield* Cache.entries(calendarCache));
-            if (
-              settled.some(
-                ([existing, read]) =>
-                  Equal.equals(key, existing) && now - read.at >= CALENDAR_RETRY_FLOOR_MS,
-              )
-            )
-              yield* Cache.invalidate(calendarCache, key);
-          }
-          return { ...source, read: yield* Cache.get(calendarCache, key) };
-        }),
-      { concurrency: 4 },
-    );
-
-    // A source can move, or a viewer can lose access, while the vendor answers.
-    const current = new Map(
-      (yield* calendarSources(orgId, personId)).map(({ row }) => [row.connectionId, row]),
-    );
-    const sources: Array<AvalonCalendarSource> = [];
-    const events: Array<AvalonMineCalendarResult["events"][number]> = [];
-    for (const { row, provider, read } of reads) {
-      const latest = current.get(row.connectionId);
-      if (
-        latest === undefined ||
-        latest.personId !== row.personId ||
-        latest.signInGen !== row.signInGen
-      )
-        continue;
-      const connectionId = AvalonConnectionId.make(row.connectionId);
-      const status = latest.state === "needs_sign_in" ? "signed_out" : read.status;
-      sources.push({
-        connectionId,
-        account: latest.accountLabel,
-        company: latest.personId == null,
-        service: provider.preset,
-        status,
-      });
-      if (status === "ok") {
-        for (const event of read.events) {
-          if (!overlapsCalendarWindow(event, start, end)) continue;
-          events.push({
-            ...event,
-            connectionId,
-            id: event.id.length <= 200 ? event.id : sha256Hex(event.id),
-            title: event.title == null ? null : capText(event.title, 300),
-          });
-        }
-      }
-    }
-    events.sort(agendaStartOrder);
-    return {
-      sources,
-      events,
-      // Every page is read; `more` stays for phone builds that still show a "more" note.
-      more: false,
-    };
   }, settle);
 
   /**
@@ -4056,11 +3833,13 @@ const make = Effect.gen(function* () {
                 AND removed_at IS NULL AND person_id IS ${row.personId ?? null}
               RETURNING connection_id`;
             if (ended.length === 0) return yield* notFound;
-            if (row.personId == null)
+            if (row.personId == null) {
+              yield* endMailboxHandovers(orgId, row.connectionId);
               yield* pauseMailRulesFor(orgId, { kind: "mailbox", id: row.connectionId }, now).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.provideService(AvalonRefreshObserver, refresh),
               );
+            }
             const made = yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset,
                 label, kind, url, url_host, auth, auth_header, reach, state, account_label,
                 sign_in_gen, note, send_as_json, issuer, resource, protocol_version,
@@ -4477,7 +4256,6 @@ const make = Effect.gen(function* () {
           "invalid_state",
           `That signed in as ${account}, but this connection is ${kept.label}. Nothing changed. To connect ${account}, add it as another account.`,
         );
-      if (provider !== undefined) yield* invalidateCalendar(row.connectionId);
       yield* gateway.invalidate(row.connectionId);
       yield* touched(input.orgId);
       yield* relist(input.orgId, { ...row, state: "active" }).pipe(Effect.ignore);
@@ -5519,6 +5297,20 @@ const make = Effect.gen(function* () {
         "invalid_state",
         "That attachment is a forwarded mail, not a file. Read it with mail_read_thread and save its own attachments, each by its attachmentId. Nothing was saved.",
       );
+    // What reading withholds, a copy in Files would hand over. A mail's file is named by its subject.
+    const listed = { name: file.name, type: file.mimeType };
+    if (
+      guardMailFile(listed).name !== file.name ||
+      file.within.some((mail) => looksLikeSignInMail(mail.subject, mail.text)) ||
+      (isMailFile(listed) &&
+        mailFileWords(file.bytes).some(
+          (mail) => guardMailText(mail.subject, mail.text).hidden !== undefined,
+        ))
+    )
+      return yield* fail(
+        "invalid_state",
+        "That attachment is, or came with, a mail that looks like a sign-in or code mail, so agents can't save it. Ask the person to save it from the mail app. Nothing was saved.",
+      );
     const fileSystem = yield* FileSystem.FileSystem.pipe(Effect.provide(files));
     const path = yield* Path.Path.pipe(Effect.provide(files));
     const config = yield* ServerConfig.pipe(Effect.provide(files));
@@ -5935,7 +5727,6 @@ const make = Effect.gen(function* () {
             : Effect.fail(isChatError(error) ? error : fail("not_allowed", error.message)),
         ),
       );
-    if (preparedCalendar !== undefined) yield* invalidateCalendar(row.connectionId);
     if (outcome.value.result.isError !== true)
       yield* rememberTextLinks(turn, resultShownTexts(outcome.value.result));
     yield* touched(turn.orgId);
@@ -6358,7 +6149,7 @@ const make = Effect.gen(function* () {
     if (ask === undefined || mail === undefined) return false;
     const later = yield* sql<{ payload: string; entry: string | null }>`SELECT
         payload_json AS payload, entry_record_id AS entry FROM avalon_connection_asks
-      WHERE org_id = ${orgId} AND rowid > ${ask.at}
+      WHERE org_id = ${orgId} AND rowid > ${ask.at} AND widget_id IS NOT NULL
         AND ${maybeSameMail({ entry: ask.entry, mail }, yield* mailboxOfAsk(orgId, askId))}`;
     return later.some((one) => sameMailAsks(ask, one));
   });
@@ -7442,6 +7233,7 @@ const make = Effect.gen(function* () {
         );
         return { _tag: "declined" as const, askId: row.askId };
       }
+      yield* requireAgentsOn(input.orgId);
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
       const connection = yield* connectionById(input.orgId, row.connectionId);
       // Refused before the tap counts, so the card stays open for after the sign-in.
@@ -7674,6 +7466,7 @@ const make = Effect.gen(function* () {
             : !askTakesTap(asked, now))
         )
           return yield* fail("invalid_state", "This question expired.");
+        yield* requireAgentsOn(input.orgId).pipe(provideSql);
         const signedOut = yield* connectionById(input.orgId, row.connectionId).pipe(provideSql);
         if (signedOut !== undefined && (yield* signInLapsed(signedOut)))
           return yield* fail(
@@ -8571,12 +8364,15 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    // A server stop cuts a send off only before it leaves: once leaving, it waits for the answer.
+    // A server stop or company pause cuts a send off only before it leaves: once leaving, it waits for the answer.
     let stopping = false;
-    const leaving = Effect.suspend(() => {
-      if (stopping) return Effect.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
+    const leaving = Effect.gen(function* () {
+      if (stopping) return yield* fail("unavailable", STOPPED_BEFORE_SENDING);
+      yield* requireAgentsOn(
+        orgId,
+        prepared._tag === "email" ? AGENTS_STOPPED : AGENTS_STOPPED_NOT_DONE,
+      ).pipe(provideSql);
       started = true;
-      return Effect.void;
     });
     // The card's account, as the vault checks it; a refusal reads as the card's own.
     const shown = { signInGen: row.signInGen, accountLabel: row.account };
@@ -8755,7 +8551,14 @@ const make = Effect.gen(function* () {
         : Result.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
     if (sent._tag === "Failure") {
       if (prepared._tag === "call" && prepared.mailboxPerson !== undefined)
-        return yield* finish(true, "failed", "The mailbox read was not allowed.", null);
+        return yield* finish(
+          true,
+          "failed",
+          isChatError(sent.failure) && sent.failure.reason === "unavailable"
+            ? sent.failure.message
+            : "The mailbox read was not allowed.",
+          null,
+        );
       const failure = answer === undefined ? sent.failure : answer.error;
       const ended = sendEnded(started || answer !== undefined, failure);
       // Never sent again on its own: the card says so, and a mail comes back only to Confirm anew.
@@ -9591,7 +9394,6 @@ const make = Effect.gen(function* () {
     setReach,
     remove,
     mine,
-    mineCalendar,
     mineSignInStart,
     mineSignInFinish,
     mineRemove,

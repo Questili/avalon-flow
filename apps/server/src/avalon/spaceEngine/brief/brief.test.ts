@@ -89,7 +89,7 @@ screens:
   home:
     now: { figures: [out_now, deposits_held, internal_only] }
   brief:
-    summary: { figures: [out_now, deposits_held, due_back in this_quarter] }
+    summary: { figures: [out_now, deposits_held, due_back in this_month] }
 examples: []
 `,
   },
@@ -285,11 +285,27 @@ describe("spaceEngine/brief", () => {
         assert.strictEqual(ownerMorning.figureGroups[0]!.space, "kit");
         assert.deepEqual(
           ownerMorning.figureGroups[0]!.figures.map((fig) => fig.name),
-          ["out_now", "deposits_held"],
+          ["out_now", "deposits_held", "due_back"],
         );
 
-        // A period it can't work out is left out, never shown as the total of all time.
-        assert.notInclude(JSON.stringify(ownerMorning.figureGroups), "quarter");
+        // An already-live Space with a period it can't work out is left out, never shown as all-time.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_engine_versions (org_id, space, version, body, check_id, by_id, why, at, columns)
+          SELECT org_id, space, 2, replace(body, 'due_back in this_month', 'due_back in this_quarter'),
+            check_id, by_id, why, at, columns
+          FROM avalon_engine_versions WHERE org_id = ${orgId} AND space = 'kit' AND version = 1`;
+        yield* sql`UPDATE avalon_engine_spaces SET live = 2 WHERE org_id = ${orgId} AND space = 'kit'`;
+        yield* sql`UPDATE avalon_engine_companies SET definition = definition + 1 WHERE org_id = ${orgId}`;
+        const liveUnknown = yield* buildPersonMorning({
+          orgId,
+          personId: OWNER,
+          owner: true,
+          at: MORNING_AT,
+          zone: "UTC",
+        });
+        assert.notInclude(JSON.stringify(liveUnknown.figureGroups), "quarter");
+        yield* sql`UPDATE avalon_engine_spaces SET live = 1 WHERE org_id = ${orgId} AND space = 'kit'`;
+        yield* sql`UPDATE avalon_engine_companies SET definition = definition + 1 WHERE org_id = ${orgId}`;
 
         // 2. Teammate morning brief sees ONLY visible waits, never hidden records or owner figures.
         const devMorning = yield* buildPersonMorning({
@@ -696,6 +712,72 @@ examples: []
         });
         assert.strictEqual(groupCheckIn._tag, "queued");
         if (groupCheckIn._tag === "queued") assert.strictEqual(groupCheckIn.outside, 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "evaluates a co-owner's morning brief Space figures on the company's calendar day",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBase;
+        const sql = yield* SqlClient.SqlClient;
+        const coOwner = AvalonPersonId.make("co-owner");
+        // Company is in Los Angeles (still Dec 31 at 2027-01-01T02:30Z); co-owner is in Kolkata (Jan 1).
+        const at = Date.parse("2027-01-01T02:30:00.000Z");
+        yield* TestClock.setTime(at);
+        yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/Los_Angeles' WHERE org_id = ${orgId}`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
+          VALUES (${coOwner}, ${orgId}, 'meera', 'Meera', '2026-12-01T00:00:00.000Z', 'co_owner', 'Asia/Kolkata')`;
+        const store = yield* publishSpaces([
+          {
+            space: "sales",
+            version: 1,
+            body: `
+space: sales
+name: Sales
+kinds:
+  orders:
+    title: item
+    fields:
+      item: { type: text, need: true }
+      paid_on: { type: date, need: true }
+      amount: { type: money, need: true }
+figures:
+  sold: "sum(orders.amount on paid_on)"
+roles: {}
+screens:
+  home:
+    now: { figures: [sold in this_month] }
+examples: []
+`,
+          },
+        ]);
+        const added = yield* store.act(
+          orgId,
+          { id: OWNER, owner: true, roles: [] },
+          {
+            requestId: "dec-sale",
+            via: "test",
+            commands: [
+              {
+                do: "add",
+                kind: "orders",
+                with: { item: "Retainer", paid_on: "2026-12-20", amount: 60_000 },
+              },
+            ],
+          },
+        );
+        assert.isTrue("ok" in added);
+        const morning = yield* buildPersonMorning({
+          orgId,
+          personId: coOwner,
+          owner: true,
+          at,
+          zone: "Asia/Kolkata",
+        });
+        assert.strictEqual(morning.figureGroups.length, 1);
+        assert.strictEqual(morning.figureGroups[0]!.figures[0]!.name, "sold");
+        assert.strictEqual(morning.figureGroups[0]!.figures[0]!.period, "this month");
       }).pipe(Effect.provide(layer)),
   );
 });

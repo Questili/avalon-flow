@@ -17,7 +17,6 @@ import {
   avalonCountryCardRegion,
   avalonCountryName,
 } from "./avalonCompanyProfile.ts";
-import { avalonDatesMonth, avalonMonthWeekdays, avalonWeekStartsOn } from "./avalonDates.ts";
 import {
   AVALON_WORKDAYS,
   avalonHolidaysRead,
@@ -37,39 +36,6 @@ describe("the Money summary", () => {
     expect(avalonMoneyAgent(leads)?.name).toBe("Ledger");
     expect(avalonMoneyAgent(leads.slice(0, 2))?.name).toBe("Chief of staff");
   });
-});
-
-describe("dates", () => {
-  it.each([
-    ["en-GB", "Mon", [26, 27, 28, 29, 30, 31, 1], 6, 3],
-    ["en-US", "Sun", [1, 2, 3, 4, 5, 6, 7], 5, 4],
-  ] as const)(
-    "lays a month out in whole weeks from %s's first day",
-    (locale, head, first, count, at) => {
-      const names = { people: new Map(), agents: new Map(), me: null, zone: "Asia/Kolkata" };
-      const { weeks } = avalonDatesMonth(
-        "2026-11",
-        [],
-        names,
-        // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
-        new Date("2026-11-12T06:00:00.000Z"),
-        undefined,
-        avalonWeekStartsOn(locale),
-      );
-      expect(weeks).toHaveLength(count);
-      expect(avalonMonthWeekdays(weeks)[0]).toBe(head);
-      expect(weeks[0]!.map((cell) => cell.number)).toEqual(first);
-      // Thursday 12 November sits under Thursday either way.
-      expect(weeks.flat().findIndex((cell) => cell.day === "2026-11-12") % 7).toBe(at);
-      expect(avalonMonthWeekdays(weeks)[at]).toBe("Thu");
-      expect(
-        weeks
-          .flat()
-          .filter((cell) => cell.today)
-          .map((cell) => cell.day),
-      ).toEqual(["2026-11-12"]);
-    },
-  );
 });
 
 describe("working days", () => {
@@ -135,6 +101,24 @@ describe("working days", () => {
       input: { orgId: "org", rev: 4, holidays: [] },
     });
     expect(input({ from: "08:30" })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, openHours: { from: "08:30", to: "17:00" } },
+    });
+    const parenProfile = {
+      ...(profile as object),
+      holidays: [
+        { day: "2026-05-25", name: "Memorial Day (Monday)" },
+        { day: "2026-07-03", name: "Independence Day (Observed)" },
+      ],
+    } as typeof profile;
+    expect(
+      avalonWorkdaysInput(
+        "org" as never,
+        parenProfile,
+        { ...avalonWorkdaysDraftOf(parenProfile), from: "08:30" },
+        mSource,
+      ),
+    ).toEqual({
       ok: true,
       input: { orgId: "org", rev: 4, openHours: { from: "08:30", to: "17:00" } },
     });
@@ -369,8 +353,8 @@ describe("company details", () => {
     expect(avalonCompanyInput("org" as never, uk, { ...ukDraft, taxName: "" })).toMatchObject({
       input: { tax: { name: "VAT", rate: "20" } },
     });
-    // A company that never saved its details is offered this device's country, and only it.
-    const unsaved = { ...(uk as object), rev: 0 } as never;
+    // A company that never saved its details (with no country set) is offered this device's country, and only it.
+    const unsaved = { ...(uk as object), country: null, rev: 0 } as never;
     expect(avalonCompanyDraftOf(unsaved, "US").country).toBe("United States");
     expect(avalonCompanyDraftOf(uk, "US").country).toBe("United Kingdom");
     expect(
@@ -458,6 +442,25 @@ describe("company details", () => {
     expect(
       avalonCompanyCountrySuggestion(avalonCompanyDraftOf(unsaved, "IN"), "IN", false),
     ).toBeNull();
+    // A legacy rev-0 profile that already has a stored country never adopts the device region.
+    const legacy = { ...(unsaved as object), country: "IN" } as typeof profile;
+    const legacyDraft = avalonCompanyDraftOf(legacy, "US", false);
+    expect(legacyDraft.country).toBe("India");
+    expect(
+      avalonCompanyInput("org" as never, legacy, { ...legacyDraft, legalName: "Firm" }),
+    ).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 0, legalName: "Firm" },
+    });
+    // Fields hidden for the form's current country are dropped rather than sent or blocking Save.
+    const de = { ...(profile as object), country: "DE", rev: 5 } as typeof profile;
+    expect(
+      avalonCompanyInput("org" as never, de, {
+        ...avalonCompanyDraftOf(de),
+        bankCode: "02",
+        secondTaxName: "QST",
+      }),
+    ).toEqual({ ok: true, input: null });
   });
 
   it("reads on the phone as one screen: the country in words, the company's own tax", () => {
@@ -495,5 +498,99 @@ describe("company details", () => {
     const tax = glance(nz).find((section) => section.title === "Tax")?.rows;
     expect(tax).toEqual(["Country: New Zealand", "Tax charged: Invented levy at 15%"]);
     expect(JSON.stringify(glance(nz))).not.toMatch(/GST|IFSC/);
+  });
+  it("preserves hyphens in unrestricted tax numbers and accepts single decimal-comma tax rates", () => {
+    const at = (country: string, extra: Record<string, unknown> = {}) =>
+      ({
+        ...(profile as object),
+        country,
+        taxNumber: null,
+        tax: null,
+        secondTax: null,
+        ...extra,
+      }) as never;
+
+    // BR CNPJ and US EIN keep official hyphens (and unrelated edits do not rewrite them).
+    const br = at("BR");
+    expect(
+      avalonCompanyInput("org" as never, br, {
+        ...avalonCompanyDraftOf(br),
+        taxNumber: "12.345.678/0001-95 ",
+        taxName: "ISS",
+        taxRate: "2,5",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        taxNumber: "12.345.678/0001-95",
+        tax: { name: "ISS", rate: "2.5", pricesInclude: null },
+      },
+    });
+    const brSaved = at("BR", { taxNumber: "12.345.678/0001-95" });
+    expect(
+      avalonCompanyInput("org" as never, brSaved, {
+        ...avalonCompanyDraftOf(brSaved),
+        legalName: "Studio Ltda",
+      }),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, legalName: "Studio Ltda" } });
+
+    const us = at("US");
+    expect(
+      avalonCompanyInput("org" as never, us, {
+        ...avalonCompanyDraftOf(us),
+        taxNumber: "12-3456789",
+      }),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, taxNumber: "12-3456789" } });
+
+    // Strict primary patterns (DE, JP) and bank codes still normalize compactly.
+    const de = at("DE");
+    expect(
+      avalonCompanyInput("org" as never, de, {
+        ...avalonCompanyDraftOf(de),
+        taxNumber: "de 123-456-789",
+        taxName: "VAT",
+        taxRate: "19,5",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        taxNumber: "DE123456789",
+        tax: { name: "VAT", rate: "19.5", pricesInclude: null },
+      },
+    });
+
+    // CA second tax keeps hyphens in secondTaxNumber and accepts comma decimals in secondTaxRate.
+    const ca = at("CA");
+    expect(
+      avalonCompanyInput("org" as never, ca, {
+        ...avalonCompanyDraftOf(ca),
+        secondTaxName: "QST",
+        secondTaxRate: "9,975",
+        secondTaxNumber: "99-123",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        secondTax: { name: "QST", rate: "9.975", number: "99-123" },
+      },
+    });
+
+    // Mixed or repeated decimal separators are rejected.
+    for (const bad of ["1,2.3", "1.2,3", "1,2,3"]) {
+      expect(
+        avalonCompanyInput("org" as never, de, {
+          ...avalonCompanyDraftOf(de),
+          taxName: "VAT",
+          taxRate: bad,
+        }).ok,
+        bad,
+      ).toBe(false);
+    }
   });
 });

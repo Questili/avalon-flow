@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { runRoute } from "../lead/routeCard.ts";
 import { runQuiet } from "../lead/quietRunCard.ts";
 import { runRuleHeld } from "../arrivals/ruleHeldCard.ts";
 import { runCharacterCard } from "../lead/characterCard.ts";
@@ -109,7 +108,6 @@ const runPlan = Effect.fn("AvalonCardActions.runPlan")(function* (
   plan: CardPlan,
   deps: RunDeps,
 ) {
-  if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
   if (plan.kind === "filing") return yield* notAllowed("Answer on the Files card.");
   if (plan.kind === "agent_create") return yield* notAllowed("Answer on the new agent card.");
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");

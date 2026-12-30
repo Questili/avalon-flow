@@ -43,15 +43,26 @@ export interface AvalonShownPart {
   readonly mark: boolean;
 }
 
+// Hindi, Malayalam, Persian and family emoji are spelled with a joiner after one of these. Written
+// as alternatives: V8 misses an emoji pair when they are one class.
+const JOINS =
+  /(?!\p{Script=Latin})(?:\p{L}|(?<!\p{Script=Latin})\p{M}|\p{Emoji_Modifier}|\p{Extended_Pictographic})[\u200C\u200D]$/u;
+
 /**
  * A value sent as is, shown so nothing in it hides or reorders: each invisible character
- * (except a line break or tab) becomes a named mark, so a person sees it is there.
+ * (except a line break, a tab or a joiner that spells a word or an emoji) becomes a named mark,
+ * so a person sees it is there.
  */
 export function avalonMarkedParts(value: string): ReadonlyArray<AvalonShownPart> {
   const parts: Array<AvalonShownPart> = [];
   let text = "";
   for (const character of value) {
-    if (character === "\n" || character === "\t" || !HIDDEN.test(character)) {
+    if (
+      character === "\n" ||
+      character === "\t" ||
+      !HIDDEN.test(character) ||
+      JOINS.test(text.slice(-2) + character)
+    ) {
       text += character;
       continue;
     }

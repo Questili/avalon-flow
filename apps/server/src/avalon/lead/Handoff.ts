@@ -14,9 +14,7 @@ import {
   AvalonPersonId,
   AvalonWakeupId,
   TrimmedNonEmptyString,
-  formatAvalonWhen,
   AvalonAttachment,
-  type AvalonWidgetId,
   type AvalonOrgId,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -36,7 +34,7 @@ import { textLocale } from "../work/companyProfile.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine } from "../text.ts";
 import { personReads } from "../chat/sharing.ts";
-import { ownerZone, recordName } from "../work/recordRows.ts";
+import { recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -79,7 +77,8 @@ import { personMiss, personNamed } from "../people/personNamed.ts";
 import { signedIn } from "../people/signedIn.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
-import { relayPrefix, type RelayAttempt } from "../reply/promises.ts";
+import { cutText } from "../text.ts";
+import { answerMessage, relayPrefix, type RelayAttempt } from "../reply/promises.ts";
 import { arrivalNoteId } from "../chat/arrivalNotes.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
@@ -639,57 +638,17 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const person = ask.personName;
     const agent = dest.name;
-    const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
-      WHERE org_id = ${ctx.orgId} AND person_id = ${self.ownerPersonId} ORDER BY person_id`;
-    const owner = ownerRow?.name ?? "the owner";
     // Read now, at this call: what they may do is told as it stands, not as it was asked.
     const mayNow = target !== undefined;
     const directly = `${person} may message ${agent} now, so they can ask it directly.`;
     const cannot = `${person} and ${agent} can't message each other here now.`;
-    const confirm = `Anything that would leave the company, such as a mail or a payment, still needs ${owner}'s own Confirm.`;
     const alreadyShown = `Avalon Flow has posted a line in this chat telling ${person} it went to ${agent}, who answers them in their chat with it, so don't say that again. If you have nothing to add, end with avalon_skip.${mayNow ? "" : ` ${person} may not message ${agent} now.`}`;
-    const asksOnCard = `The card asks ${owner} to let this request reach ${agent} and to let ${person} message ${agent} from then on. ${confirm} When a yes or a not this time takes effect, Avalon Flow posts it in this chat.`;
-    const waits = {
-      passed: false as const,
-      note: mayNow
-        ? `${owner} was asked on a card whether to let ${person} message ${agent} and hasn't answered yet, so this request has not gone to ${agent}. ${directly}`
-        : `${person} may not message ${agent}, so ${owner} has been asked on a card whether to let them and hasn't answered yet; nothing has gone to ${agent}. ${asksOnCard} Tell ${person} it is with ${owner}, and promise nothing more.`,
-    };
-    const alreadyAsked = {
-      passed: false as const,
-      note: mayNow
-        ? `${owner} was asked on a card about an earlier request of ${person}'s for ${agent} and hasn't answered yet; this message was not passed on. ${directly}`
-        : `${owner} has already been asked on a card about an earlier request of ${person}'s for ${agent} and hasn't answered yet, so this message was not passed on. That card asks ${owner} to let that earlier request reach ${agent} and to let ${person} message ${agent} from then on. ${confirm} Tell ${person} so, and promise nothing more.`,
-    };
-    /** Who answered the card, by name, and when, on the owner's clock; nothing when not stored. */
-    const decision = Effect.fnUntraced(function* (widgetId: AvalonWidgetId) {
-      const [tap] = yield* sql<{ name: string | null; at: string }>`SELECT
-          p.display_name AS name, m.created_at AS at
-        FROM avalon_card_plans c
-        JOIN avalon_messages m ON m.org_id = c.org_id AND m.message_id = c.ran_message_id
-        LEFT JOIN avalon_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
-        WHERE c.org_id = ${ctx.orgId} AND c.widget_id = ${widgetId} AND c.ran_message_id IS NOT NULL
-        ORDER BY m.seq LIMIT 1`;
-      if (tap?.name == null) return undefined;
-      const clock = {
-        zone: yield* ownerZone(ctx.orgId).pipe(access),
-        locale: yield* textLocale(ctx.orgId).pipe(access),
-      };
-      return {
-        by: tap.name,
-        on: formatAvalonWhen(Date.parse(tap.at), "dayTime", clock).replace(/,/g, ""),
-      };
-    });
-    /**
-     * Where this message already went: there again is what came of it as it stands now, from
-     * the card it was asked on or waited on, elsewhere refused.
-     */
+    /** Where this message already went: there again is what came of it now, elsewhere refused. */
     const recorded = Effect.fnUntraced(function* () {
       const [record] = yield* sql<{
         toAgentId: AvalonAgentId;
         state: string | null;
-        widgetId: AvalonWidgetId | null;
-      }>`SELECT to_agent_id AS "toAgentId", route_state AS state, route_widget_id AS "widgetId"
+      }>`SELECT to_agent_id AS "toAgentId", route_state AS state
         FROM avalon_handoffs WHERE org_id = ${ctx.orgId} AND message_id = ${messageId}
         ORDER BY message_id`;
       if (record === undefined) return undefined;
@@ -697,80 +656,9 @@ const make = Effect.gen(function* () {
         return yield* refuse(
           "This request is already recorded for another agent, and a request goes to one agent only.",
         );
-      const letThem = (tap: { by: string; on: string } | undefined) =>
-        tap === undefined
-          ? `On the card, the answer was to let ${person} message ${agent}`
-          : `${tap.by} let ${person} message ${agent} on ${tap.on}`;
-      if (record.state === "passed") {
-        if (record.widgetId === null)
-          return { to: agent, passed: true as const, note: alreadyShown };
-        return {
-          to: agent,
-          passed: true as const,
-          note: `${letThem(yield* decision(record.widgetId))}, and this request was put in ${person}'s chat with ${agent} for ${agent} to answer. ${alreadyShown}`,
-        };
-      }
-      // The card's own request: this message, or the earlier one this message waited on.
-      const [card] =
-        record.widgetId === null || (record.state !== "pending" && record.state !== "waited")
-          ? []
-          : yield* sql<{ state: string; chatId: string | null; fromAgentId: AvalonAgentId }>`SELECT
-                h.route_state AS state, m.chat_id AS "chatId", h.from_agent_id AS "fromAgentId"
-              FROM avalon_handoffs h LEFT JOIN avalon_messages m ON m.org_id = h.org_id
-                AND m.message_id = h.message_id
-              WHERE h.org_id = ${ctx.orgId} AND h.route_widget_id = ${record.widgetId}
-                AND h.route_state <> 'waited'
-              ORDER BY h.message_id LIMIT 1`;
-      const state = card?.state ?? record.state;
-      const waited = record.state === "waited";
-      const earlier = waited ? "an earlier request" : "this request";
+      if (record.state === "passed")
+        return { to: agent, passed: true as const, note: alreadyShown };
       const again = mayNow ? directly : cannot;
-      const notPassed = waited
-        ? "so it was not passed on, and neither was this message, which waited on it"
-        : "so nothing was passed on";
-      if (state === "pending" && record.widgetId !== null) {
-        const widget = yield* repo.getWidget({ orgId: ctx.orgId, widgetId: record.widgetId });
-        if (Option.isSome(widget) && widget.value.closedAt === null) {
-          if (!choiceExpired(widget.value, now)) return waited ? alreadyAsked : waits;
-          return {
-            passed: false as const,
-            note: `The card asking ${owner} about ${earlier} of ${person}'s for ${agent} expired unanswered, ${notPassed}. Tell ${person} so; ${again}`,
-          };
-        }
-        // Avalon doesn't keep who cleared a chat; a closed card that ran nothing was never answered.
-        const ended = Option.isNone(widget)
-          ? "was cleared from the chat before anyone answered it"
-          : "was closed before anyone answered it";
-        return {
-          passed: false as const,
-          note: `The card asking ${owner} about ${earlier} of ${person}'s for ${agent} ${ended}, ${notPassed}. Tell ${person} so; ${again}`,
-        };
-      }
-      if (state === "declined" && record.widgetId !== null) {
-        const tap = yield* decision(record.widgetId);
-        const said =
-          tap === undefined
-            ? `The card about ${earlier} of ${person}'s for ${agent} was answered not this time`
-            : `${tap.by} said not this time on ${tap.on} to ${earlier} of ${person}'s for ${agent}`;
-        // The decline is posted where the card's own request was asked.
-        const from = all.find((entry) => entry.agentId === card?.fromAgentId)?.name;
-        const where =
-          !waited || card?.chatId === ask.message.chatId
-            ? "in this chat"
-            : from === undefined
-              ? "in the chat that request was asked in"
-              : `in ${person}'s chat with ${from}`;
-        return {
-          passed: false as const,
-          note: `${said}, ${notPassed}. Avalon Flow posted that answer ${where}. Tell ${person} it was declined; ${mayNow ? directly : cannot}`,
-        };
-      }
-      if (state === "passed" && record.widgetId !== null) {
-        return {
-          passed: false as const,
-          note: `${letThem(yield* decision(record.widgetId))}, and their earlier request went there; this message was not passed on. ${mayNow ? `Tell ${person} they can message ${agent} directly now.` : `${person} may not message ${agent} now, so tell them this message wasn't passed on.`}`,
-        };
-      }
       // Avalon's copy is in the other chat; only the turn's cancelling is known, not what was read.
       const [copied] =
         record.state === "stale"
@@ -782,11 +670,6 @@ const make = Effect.gen(function* () {
         return {
           passed: false as const,
           note: `This request is in ${person}'s chat with ${agent}, but the turn that would have answered it was cancelled. ${mayNow ? `${person} can ask ${agent} about it there.` : `${person} may not message ${agent} now.`} Tell ${person} so, and promise nothing more.`,
-        };
-      if (waited)
-        return {
-          passed: false as const,
-          note: `${card === undefined ? `What came of the earlier request of ${person}'s for ${agent} is no longer recorded` : `An earlier request of ${person}'s for ${agent} was cancelled without an answer from ${agent}`}, and this message, which waited on it, was not passed on. Tell ${person} so; ${again}`,
         };
       return {
         passed: false as const,
@@ -2131,7 +2014,11 @@ const make = Effect.gen(function* () {
       readonly agentId: AvalonAgentId;
       readonly wakeupId: string;
     },
-    handoff: { readonly toChatId: AvalonChatId; readonly noticeSeq: number },
+    handoff: {
+      readonly toChatId: AvalonChatId;
+      readonly noticeSeq: number;
+      readonly leadName: string | null;
+    },
   ) {
     const cards = yield* sql<{ type: string; state: string; updatedAt: string }>`SELECT w.type,
         w.state_json AS state, w.updated_at AS "updatedAt"
@@ -2147,10 +2034,9 @@ const make = Effect.gen(function* () {
         card.type !== "choice" ||
         !choiceExpired({ updatedAt: card.updatedAt, state: JSON.parse(card.state) }, now),
     );
-    if (!open) return "";
-    const [named] = yield* sql<{ name: string }>`SELECT name FROM avalon_leads
-      WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY agent_id`;
-    return named === undefined ? "" : `\n\nAnswer on the card in your chat with ${named.name}.`;
+    return !open || handoff.leadName === null
+      ? ""
+      : `\n\nAnswer on the card in your chat with ${handoff.leadName}.`;
   });
 
   const reportBack = Effect.fn("AvalonHandoff.reportBack")(
@@ -2165,13 +2051,20 @@ const make = Effect.gen(function* () {
         failed.length === 0 ? sql`0` : sql`e.event_id IN ${sql.in(failed)} AND e.state = 'failed'`;
       const owed = yield* sql<{
         failed: number;
+        completed: number;
+        leadName: string | null;
         messageId: string;
         fromAgentId: AvalonAgentId;
         toChatId: AvalonChatId;
         noticeSeq: number;
         wantsAnswer: number | null;
         askedChatId: AvalonChatId | null;
-      }>`SELECT e.state = 'failed' AS failed, h.message_id AS "messageId", h.from_agent_id AS "fromAgentId",
+      }>`SELECT e.state = 'failed' AS failed,
+          e.state = 'done' AND EXISTS (SELECT 1 FROM avalon_wakeups w
+            WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id AND w.status = 'completed'
+              AND w.ending IS NOT 'skipped') AS completed,
+          (SELECT name FROM avalon_leads WHERE org_id = h.org_id AND agent_id = h.to_agent_id) AS "leadName",
+          h.message_id AS "messageId", h.from_agent_id AS "fromAgentId",
           h.to_chat_id AS "toChatId", h.wants_answer AS "wantsAnswer",
           (SELECT c.chat_id FROM avalon_chats c JOIN avalon_chat_members m ON m.org_id = c.org_id
               AND m.chat_id = c.chat_id AND m.agent_id = h.from_agent_id AND m.left_at IS NULL
@@ -2185,18 +2078,28 @@ const make = Effect.gen(function* () {
           AND h.to_chat_id IS NOT NULL
         ORDER BY h.created_at`;
       for (const handoff of owed) {
-        // Its last word there in this wake-up: the reply grows in place, so the finished one.
-        const [reply] = yield* sql<{
+        const answers = yield* sql<{
           messageId: AvalonMessageId;
-        }>`SELECT m.message_id AS "messageId"
-          FROM avalon_messages m
-          WHERE m.org_id = ${input.orgId} AND m.chat_id = ${handoff.toChatId}
-            AND m.posting_wakeup_id = ${input.wakeupId}
-            AND m.author_kind = 'agent' AND m.author_agent_id = ${input.agentId}
-            AND m.status = 'posted' AND m.kind = 'text' AND m.seq > ${handoff.noticeSeq}
-          ORDER BY m.seq DESC LIMIT 1`;
-        if (reply === undefined) {
-          if (handoff.failed && handoff.wantsAnswer !== 0 && handoff.askedChatId !== null) {
+          body: string;
+        }>`SELECT a.message_id AS "messageId", a.body FROM avalon_messages a
+          WHERE a.org_id = ${input.orgId} AND a.chat_id = ${handoff.toChatId}
+            AND a.posting_wakeup_id = ${input.wakeupId}
+            AND a.author_kind = 'agent' AND a.author_agent_id = ${input.agentId}
+            AND a.status = 'posted' AND a.kind = 'text' AND a.seq > ${handoff.noticeSeq}
+            AND ${answerMessage(sql, input.wakeupId)}
+          ORDER BY a.seq`;
+        const reply = answers.at(-1);
+        const body = answers
+          .map((row) => row.body)
+          .filter((text) => text.trim())
+          .join("\n\n");
+        const where = reply === undefined ? "" : yield* cardElsewhere(input, handoff);
+        if (reply === undefined || (!body && !where)) {
+          if (
+            (handoff.failed || handoff.completed) &&
+            handoff.wantsAnswer !== 0 &&
+            handoff.askedChatId !== null
+          ) {
             const id = AvalonMessageId.make(
               `${STORED_ID.handoffFailed}${shortHash(handoff.messageId, 32)}`,
             );
@@ -2211,7 +2114,9 @@ const make = Effect.gen(function* () {
                   chatId: handoff.askedChatId!,
                   audience: "owner",
                   messageId: id,
-                  body: "The agent couldn’t finish this request. Please try again.",
+                  body: handoff.failed
+                    ? "The agent couldn’t finish this request. Please try again."
+                    : "No answer came back from the agent.",
                 });
               }),
             );
@@ -2238,7 +2143,6 @@ const make = Effect.gen(function* () {
             if (asker === undefined) return;
             // Back where it was asked: the owner's or a co-owner's own chat with the asking lead.
             const backChat = handoff.askedChatId ?? asker.ownerChatId;
-            const where = yield* cardElsewhere(input, handoff);
             // Keyed by the answer, not the hand-off: one reply to several hand-offs is one relay.
             const key = `handoff-back:${reply.messageId}:${backChat}`;
             const id = shortHash(key, 32);
@@ -2263,7 +2167,10 @@ const make = Effect.gen(function* () {
               chatId: backChat,
               audience: "owner",
               messageId: AvalonMessageId.make(`${STORED_ID.handoffBack}${id}`),
-              body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
+              body:
+                cutText(body, messageBodyLimit - where.length, {
+                  mark: `… See the full answer in your chat with ${handoff.leadName ?? "the other agent"}.`,
+                }) + where,
               relay: { kind: "reply_from", agentId: input.agentId, ...afterReading },
               composedIn: { agentId: input.agentId, wakeupId: input.wakeupId },
               silent: true,

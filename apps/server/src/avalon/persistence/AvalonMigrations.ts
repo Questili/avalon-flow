@@ -298,6 +298,8 @@ import ContactEmailIndexes from "./migrations/K286_ContactEmailIndexes.ts";
 import VisualSeal from "./migrations/K287_VisualSeal.ts";
 import AskMailKeys from "./migrations/K288_AskMailKeys.ts";
 import KeptFiles from "./migrations/K290_KeptFiles.ts";
+import SharedHistory from "./migrations/K336_SharedHistory.ts";
+import ScheduleResumedAt from "./migrations/K337_ScheduleResumedAt.ts";
 
 const table = "avalon_sql_migrations";
 const run = Migrator.make({});
@@ -595,6 +597,8 @@ const migrations = {
   "333_RepeatSource": RepeatSource,
   "334_HotEngineIndexes": HotEngineIndexes,
   "335_MessageDeletedAt": MessageDeletedAt,
+  "336_SharedHistory": SharedHistory,
+  "337_ScheduleResumedAt": ScheduleResumedAt,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -126,7 +126,7 @@ vi.mock(import("./AvalonComposerAttachments"), async (importOriginal) => ({
     blockReason: null,
     canAttach: false,
     add: async () => false,
-    settle: async () => ({ _tag: "ready", attachments: [], images: [] }),
+    settle: async () => ({ _tag: "ready", attachments: [], images: [], taken: [] }),
     clear: () => {},
   })) as never,
 }));
@@ -1186,6 +1186,15 @@ describe("a chat the main view covers", () => {
       line.element().compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 2, covered: false }]));
+    // Another device marked the same message unread while this chat was covered.
+    await view.rerender(covered(true));
+    await view.rerender(covered(false));
+    await vi.waitFor(() =>
+      expect(host.reads).toEqual([
+        { seq: 2, covered: false },
+        { seq: 2, covered: false },
+      ]),
+    );
   });
 });
 
@@ -1244,8 +1253,11 @@ describe("marking a chat read", () => {
     await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
     expect(host.reads).toEqual([]);
 
-    await scrollToBottom(scroller());
-    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 30, covered: false }]));
+    // Landing on the message takes a few frames and can undo a scroll made meanwhile.
+    await vi.waitFor(async () => {
+      await scrollToBottom(scroller());
+      expect(host.reads).toEqual([{ seq: 30, covered: false }]);
+    });
   });
 
   it("does not mark read when opened at the New divider above more than a screen of unread messages, then marks read at the bottom", async () => {

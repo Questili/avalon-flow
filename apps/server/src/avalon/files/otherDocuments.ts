@@ -63,20 +63,58 @@ const ODF_TAGS: Record<string, string> = {
   "draw:page": "section",
 };
 
+/** The most cells one repeated cell stands for: a longer run only fills a sheet's empty edge. */
+const REPEATS = 64;
+/**
+ * Each cell closed by a bar, so a blank one keeps its place, and written as often as it stands for.
+ * What repeats adds is capped like the markup itself.
+ */
+const cellsApart = (xml: string) => {
+  const cell = /<(\/?)table:(?:covered-)?table-cell\b([^<>]*)>/g;
+  let out = "";
+  let at = 0;
+  let left = MARKUP_CHARS;
+  let open: { readonly from: number; readonly times: number } | undefined;
+  for (const tag of xml.matchAll(cell)) {
+    const [whole, close, rest = ""] = tag;
+    if (close === "/" && open === undefined) continue;
+    if (close !== "/") {
+      out += xml.slice(at, tag.index);
+      const times = Number(attribute(whole, "table:number-columns-repeated") ?? 1);
+      open = { from: tag.index + whole.length, times: times <= REPEATS ? times : 1 };
+      at = open.from;
+    }
+    if (close !== "/" && !rest.endsWith("/")) continue;
+    // A cell holds a paragraph: its line ends with the row, not with it.
+    const inside = xml.slice(open!.from, tag.index).replace(/<\/text:p>\s*$/, "");
+    // Blank ones share a cell, so a long sheet with wide gaps stays within what repeats may add.
+    const isBlank = inside.trim() === "";
+    const one = isBlank ? " |" : `<table:table-cell>${inside} |</table:table-cell>`;
+    const extra = Math.max(0, Math.min(open!.times - 1, Math.floor(left / one.length)));
+    left -= extra * one.length;
+    const all = one.repeat(1 + extra);
+    out += isBlank ? `<table:table-cell>${all}</table:table-cell>` : all;
+    at = tag.index + whole.length;
+    open = undefined;
+  }
+  return out + xml.slice(at);
+};
+
 const openDocumentText = async (bytes: Uint8Array) => {
   const parts = openParts(bytes);
-  const xml = (await parts.read("content.xml"))
+  const xml = cellsApart(await parts.read("content.xml"))
     // Line ends in the markup are only spaces; the document's own are elements.
     .replaceAll(/\s+/g, " ")
-    // A sheet's cell is a paragraph inside a cell: its line ends with the row, not with it.
-    .replaceAll(/<\/text:p>\s*(?=<\/table:table-cell>)/g, "")
-    .replaceAll(/<text:(?:s|tab)\b[^<>]*>/g, " ");
+    .replaceAll(/<text:(?:s|tab)\b[^<>]*>/g, " ")
+    .replaceAll(/<office:annotation\b[^<>]*>/g, " [Comment: ")
+    .replaceAll(/<\/dc:(?:creator|date)>/g, " ")
+    .replaceAll(/(?:<\/text:p>)?<\/office:annotation>/g, "] ");
   const html = closeEmpty(xml).replace(
     /<(\/?)([a-z]+:[\w-]+)/g,
     (whole, slash: string, name: string) =>
       ODF_TAGS[name] === undefined ? whole : `<${slash}${ODF_TAGS[name]}`,
   );
-  return htmlToText(html) + (parts.full() ? TRUNCATED : "");
+  return htmlToText(html).replaceAll(/(?<![ |])(?: ?\|)+$/gm, "") + (parts.full() ? TRUNCATED : "");
 };
 
 const attribute = (tag: string, name: string) =>

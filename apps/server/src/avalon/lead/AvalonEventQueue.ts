@@ -5,6 +5,7 @@ import {
   AvalonEventId,
   AvalonAgentId,
   AvalonChatId,
+  type AvalonMailRuleHoldReason,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
@@ -30,11 +31,13 @@ import {
   PersistenceSqlError,
   toPersistenceSqlError,
 } from "../../persistence/Errors.ts";
+import { holdUnstartedRuleEvents } from "../arrivals/ruleLifecycle.ts";
 import { linkRuleWake, settleRuleWakes } from "../arrivals/ruleRunStore.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonChatRepository, latestOwnTextAtSql } from "../chat/AvalonChatRepository.ts";
 import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
+import { sendClientMessageId } from "../reply/turnVoice.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { ownerInChatSql } from "../people/AvalonAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
@@ -77,7 +80,7 @@ const ReleaseInput = Schema.Union([
   Schema.Struct({
     ...ReleaseFields,
     countAttempt: Schema.Literal(true),
-    attemptLimit: Schema.optional(Schema.Literals(["run", "read"])),
+    attemptLimit: Schema.optional(Schema.Literal("run")),
     notBefore: Schema.optional(NonNegativeInt),
   }),
 ]);
@@ -98,6 +101,7 @@ const FinishInput = Schema.Struct({
 });
 
 const SteerInput = Schema.Struct({
+  n: Schema.optional(NonNegativeInt),
   orgId: AvalonOrgId,
   agentId: AvalonAgentId,
   wakeupId: AvalonWakeupId,
@@ -436,6 +440,32 @@ const DID_VISIBLE_WORK = `(
   OR EXISTS (SELECT 1 FROM avalon_lead_tool_calls c WHERE c.org_id = w.org_id
     AND c.wakeup_id = w.wakeup_id AND c.call_key != 'end'))`;
 
+// A skip carries the last answer ordinal to retain (-1 for silence) on the events it covers.
+// It is not a tool write, a posted reply, or evidence of a non-repeatable action.
+const terminalReply = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, wakeupId: AvalonWakeupId) =>
+  sql`(EXISTS (SELECT 1 FROM avalon_events r WHERE r.org_id = ${orgId}
+    AND r.wakeup_id = ${wakeupId} AND json_extract(r.json, '$._reply.skip') IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM avalon_lead_tool_calls c WHERE c.org_id = ${orgId}
+      AND c.wakeup_id = ${wakeupId} AND c.call_key GLOB ${`${sendClientMessageId(wakeupId)}:*`}))`;
+
+export const hasTerminalReplyReceipt = Effect.fnUntraced(function* ({ orgId, wakeupId }: Wake) {
+  const sql = yield* SqlClient.SqlClient;
+  return (yield* sql`SELECT 1 WHERE ${terminalReply(sql, orgId, wakeupId)}`).length > 0;
+});
+
+// The bridge supplies the confirmed steer numbers when it records the ending. With no
+// transcript, only a saved answer, refusal or skip can establish delivery.
+export const returnUnheard = (sql: SqlClient.SqlClient, wake: Wake, heard: number[] = []) =>
+  sql`UPDATE avalon_events SET state = CASE WHEN tag = 'chat.message' AND NOT EXISTS (
+      SELECT 1 FROM avalon_messages m WHERE m.org_id = avalon_events.org_id
+        AND m.message_id = json_extract(avalon_events.json, '$.messageId') AND m.status = 'posted'
+    ) THEN 'expired' ELSE 'queued' END, wakeup_id = NULL, not_before = NULL,
+      json = json_set(json_remove(json, '$._orgPaused', '$._reply'), '$._retryAlone', 1)
+    WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} AND state = 'claimed'
+      AND json_extract(json, '$._reply.steer') NOT IN ${sql.in([-1, ...heard])}
+      AND replied_at IS NULL AND json_extract(json, '$._reply.refusal') IS NULL
+      AND json_extract(json, '$._reply.skip') IS NULL AND json_extract(json, '$._personStopped') IS NOT 1`;
+
 // What `alias` (a run's task or item) belongs to turn `w`: its own run, or one it adopted since.
 const ofTurn = (alias: string, startedAt: string) => `(${alias}.run_id = w.run_id
   OR ${startedAt} >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch'))`;
@@ -531,7 +561,7 @@ export const giveWay = Effect.fn("AvalonEventQueue.giveWay")(function* (wake: Wa
   return yield* requeueOnce(
     wake,
     "_gaveWay",
-    sql`w.settled_at IS NULL
+    sql`w.settled_at IS NULL AND NOT ${terminalReply(sql, wake.orgId, wake.wakeupId)}
       AND NOT EXISTS (SELECT 1 FROM avalon_events y WHERE y.org_id = w.org_id
         AND y.wakeup_id = w.wakeup_id AND ${sql.literal(waitedOn("y"))})
       AND EXISTS (SELECT 1 FROM avalon_events q WHERE q.org_id = w.org_id AND q.agent_id = w.agent_id
@@ -588,19 +618,21 @@ export const handleEditedMessageWakeups = Effect.fn("AvalonEventQueue.handleEdit
     const steer: Array<AvalonWakeupId> = [];
     for (const { wakeupId, agentId } of running) {
       const wake = { orgId: input.orgId, wakeupId };
-      if (yield* didVisibleWork(wake)) {
-        steer.push(wakeupId);
-        continue;
-      }
+      const visible = yield* didVisibleWork(wake);
       const removed = input.retainedAgentIds !== undefined && !input.retainedAgentIds.has(agentId);
       if (removed) {
         yield* sql`UPDATE avalon_events
           SET state = 'expired', json = json_set(json, '$._messageEditedRemoved', 1)
           WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+            AND (NOT ${visible} OR json_extract(json, '$._reply.steer') IS NOT NULL)
             AND tag = 'chat.message'
             AND json_extract(json, '$.chatId') = ${input.chatId}
             AND json_extract(json, '$.messageId') = ${input.messageId}`;
         cancelledAgents.add(agentId);
+      }
+      if (visible) {
+        if (!(yield* hasTerminalReplyReceipt(wake))) steer.push(wakeupId);
+        continue;
       }
       const marked = yield* sql`UPDATE avalon_wakeups
         SET aborted_at = ${now}
@@ -610,7 +642,7 @@ export const handleEditedMessageWakeups = Effect.fn("AvalonEventQueue.handleEdit
       if (marked.length > 0) {
         if (!removed) {
           yield* sql`UPDATE avalon_events
-            SET json = json_set(json, '$._messageEdited', 1)
+            SET json = json_set(json_remove(json, '$._reply'), '$._messageEdited', 1)
             WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
               AND tag = 'chat.message'
               AND json_extract(json, '$.chatId') = ${input.chatId}
@@ -657,16 +689,18 @@ export const handleDeletedMessageWakeups = Effect.fn(
   const steer: Array<AvalonWakeupId> = [];
   for (const { wakeupId } of running) {
     const wake = { orgId: input.orgId, wakeupId };
-    if (yield* didVisibleWork(wake)) {
-      steer.push(wakeupId);
-      continue;
-    }
+    const visible = yield* didVisibleWork(wake);
     yield* sql`UPDATE avalon_events
       SET state = 'expired', json = json_set(json, '$._messageDeleted', 1)
       WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+          AND (NOT ${visible} OR json_extract(json, '$._reply.steer') IS NOT NULL)
         AND tag = 'chat.message'
         AND json_extract(json, '$.chatId') = ${input.chatId}
         AND json_extract(json, '$.messageId') = ${input.messageId}`;
+    if (visible) {
+      if (!(yield* hasTerminalReplyReceipt(wake))) steer.push(wakeupId);
+      continue;
+    }
     const marked = yield* sql`UPDATE avalon_wakeups
       SET aborted_at = ${now}
       WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId}
@@ -801,6 +835,23 @@ export const tellStaleRoutes = Effect.fn("AvalonEventQueue.tellStaleRoutes")(fun
   }
 });
 
+export const settleEndedEvents = Effect.fn("AvalonEventQueue.settleEnded")(function* (
+  deps: {
+    readonly repo: Option.Option<AvalonChatRepository["Service"]>;
+    readonly hub: Option.Option<AvalonChatHub["Service"]>;
+  },
+  orgId: AvalonOrgId,
+  eventIds: ReadonlyArray<string>,
+  holdReason?: AvalonMailRuleHoldReason,
+) {
+  if (eventIds.length === 0) return;
+  if (holdReason !== undefined)
+    yield* holdUnstartedRuleEvents(orgId, eventIds, holdReason, yield* Clock.currentTimeMillis);
+  yield* settleReviews(deps, orgId, eventIds);
+  yield* settleTriage(deps, orgId, eventIds);
+  yield* settleRuleWakes(orgId, eventIds);
+});
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const maxActive = yield* AvalonTurnOverlap;
@@ -808,10 +859,12 @@ const make = Effect.gen(function* () {
   const hub = yield* Effect.serviceOption(AvalonChatHub);
   // A mail rule's run starting or ending shows in Settings; a caller's context has only the no-op.
   const refresh = yield* AvalonRefreshObserver;
-  const settled = (orgId: AvalonOrgId, eventIds: ReadonlyArray<string>) =>
-    settleReviews({ repo, hub }, orgId, eventIds).pipe(
-      Effect.andThen(settleTriage({ repo, hub }, orgId, eventIds)),
-      Effect.andThen(settleRuleWakes(orgId, eventIds)),
+  const settled = (
+    orgId: AvalonOrgId,
+    eventIds: ReadonlyArray<string>,
+    holdReason?: AvalonMailRuleHoldReason,
+  ) =>
+    settleEndedEvents({ repo, hub }, orgId, eventIds, holdReason).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(AvalonRefreshObserver, refresh),
     );
@@ -1118,15 +1171,27 @@ const make = Effect.gen(function* () {
     Effect.uninterruptible,
   );
 
+  const movedAccount = (event: string) => {
+    const e = sql.literal(event);
+    return sql`${e}.held_by IS NOT NULL AND ${e}.budget_deferred = 0 AND EXISTS (
+      SELECT 1 FROM avalon_trouble_agents ta
+      JOIN avalon_troubles t ON t.org_id = ta.org_id AND t.trouble_id = ta.trouble_id AND t.cause <> 'space'
+      JOIN avalon_leads l ON l.org_id = ta.org_id AND l.agent_id = ta.agent_id
+      WHERE ta.org_id = ${e}.org_id AND ta.trouble_id = ${e}.held_by AND ta.agent_id = ${e}.agent_id
+        AND ta.instance_id IS NOT NULL
+        AND COALESCE(json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider')) <> ta.instance_id
+    )`;
+  };
+
   // `not_before` also moves for quiet hours and retries. The original conversation cap does not.
   const dueEvents = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
     { limited, includeRelease }: { readonly limited: boolean; readonly includeRelease: boolean },
   ) => {
-    const original = limited
-      ? sql`COALESCE(e.not_before, e.queued_at)`
-      : sql`CASE WHEN e.budget_deferred = 1 THEN e.queued_at ELSE COALESCE(e.not_before, e.queued_at) END`;
+    const original = sql`CASE WHEN ${movedAccount("e")} THEN e.queued_at
+      WHEN ${limited ? 1 : 0} = 0 AND e.budget_deferred = 1 THEN e.queued_at
+      ELSE COALESCE(e.not_before, e.queued_at) END`;
     const until = sql`json_extract(e.json, '$._checkInPause.until')`;
     const dayEnd = sql`COALESCE(json_extract(e.json, '$._checkInPause.dayEndsAt'), ${Number.MAX_SAFE_INTEGER})`;
     const quietAt = (since: string | Statement.Fragment) => {
@@ -1471,7 +1536,8 @@ const make = Effect.gen(function* () {
                       event_id: string;
                     }>`
                 UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0,
-                  json = json_remove(json, '$._noRoom')
+                  held_by = CASE WHEN ${movedAccount("avalon_events")} THEN NULL ELSE held_by END,
+                  json = json_remove(json, '$._noRoom', '$._reply')
                 WHERE org_id = ${input.orgId} AND state = 'queued'
                   AND event_id IN ${sql.in(chosen.map((row) => row.event_id))}
                 RETURNING json, priority, received_at, queued_at, event_id`;
@@ -1581,6 +1647,7 @@ const make = Effect.gen(function* () {
             WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
               AND w.wakeup_id = ${input.wakeupId} AND w.status = 'running' AND w.run_id IS NOT NULL
               AND w.aborted_at IS NULL AND NOT ${personStopExists(sql, input)}
+              AND w.ending IS NULL AND NOT ${terminalReply(sql, input.orgId, input.wakeupId)}
               AND EXISTS (SELECT 1 FROM avalon_agents a WHERE a.org_id = w.org_id
                 AND a.agent_id = w.agent_id AND a.retired_at IS NULL AND a.paused_at IS NULL)
               AND NOT EXISTS (SELECT 1 FROM avalon_org_state s WHERE s.org_id = w.org_id
@@ -1616,7 +1683,8 @@ const make = Effect.gen(function* () {
               AND (e.not_before IS NULL OR e.not_before <= ${now})
               AND ${authorOf} IS NOT NULL
           )
-          UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
+          UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0,
+            json = ${input.n === undefined ? sql`json` : sql`json_set(json, '$._reply', json_object('steer', ${input.n}))`}
           WHERE org_id = ${input.orgId} AND event_id IN (
             SELECT next.event_id FROM pending next
             -- A steer cannot pass someone else already waiting for the next turn.
@@ -1646,6 +1714,14 @@ const make = Effect.gen(function* () {
     Effect.uninterruptible,
   );
 
+  const settleSkips = Effect.fnUntraced(function* ({ orgId, wakeupId }: Wake) {
+    const ended = yield* sql<{ event_id: string }>`UPDATE avalon_events SET state = 'done'
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+        AND json_extract(json, '$._reply.skip') = -1 RETURNING event_id`;
+    const ids = ended.map((row) => row.event_id);
+    if (ids.length) yield* settled(orgId, ids);
+  });
+
   const release = Effect.fn("AvalonEventQueue.release")(
     function* (input: typeof ReleaseInput.Type) {
       yield* decodeReleaseInput(input);
@@ -1653,22 +1729,17 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const notBefore = input.notBefore ?? now + 300_000;
+          if (input.eventIds === undefined) yield* settleSkips(input);
           const attempts = input.countAttempt ? 1 : 0;
           const attemptLimit =
             input.countAttempt && input.attemptLimit === "run" ? RUN_ATTEMPTS : 3;
-          const readRetry = input.countAttempt && input.attemptLimit === "read";
-          const exhausted = readRetry
-            ? sql`json_extract(json, '$._readRetried') IS 1`
-            : sql`attempts + ${attempts} >= ${attemptLimit}`;
           const ids =
             input.eventIds === undefined ? undefined : yield* encodeEventIds(input.eventIds);
           const rows = yield* sql<{ event_id: string; state: string }>`
           UPDATE avalon_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
-              WHEN ${exhausted} THEN 'failed' ELSE 'queued' END,
-            json = CASE WHEN ${readRetry}
-              THEN json_set(json_remove(json, '$._orgPaused'), '$._readRetried', 1)
-              ELSE json_remove(json, '$._orgPaused') END,
+              WHEN ${attempts} = 1 AND attempts + ${attempts} >= ${attemptLimit} THEN 'failed' ELSE 'queued' END,
+            json = json_remove(json, '$._orgPaused', '$._reply'),
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
@@ -1676,6 +1747,11 @@ const make = Effect.gen(function* () {
             AND EXISTS (SELECT 1 FROM avalon_wakeups WHERE org_id = ${input.orgId}
               AND wakeup_id = ${input.wakeupId} AND status = 'running')
           RETURNING event_id, state`;
+          if (ids !== undefined)
+            yield* sql`UPDATE avalon_wakeups SET event_ids = (
+            SELECT json_group_array(value) FROM json_each(event_ids)
+            WHERE value NOT IN (SELECT value FROM json_each(${ids})))
+            WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'`;
           yield* settled(
             input.orgId,
             rows.filter((row) => row.state !== "queued").map((row) => row.event_id),
@@ -1708,6 +1784,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const none = { failedEventIds: [], stranded: 0, replied: 0, retried: 0, retryInMs: 0 };
+          yield* settleSkips(input);
           // Aborted for its audience (`abortChatTurns`): a replied message is done.
           // A fresh wake-up answers the rest without spending an attempt or telling anyone.
           const acted = yield* actedAlready(input).pipe(
@@ -1754,8 +1831,9 @@ const make = Effect.gen(function* () {
               input.orgId,
               ended.map((row) => row.event_id),
             );
+          if (!acted && closed.ending === null) yield* returnUnheard(sql, input);
           // Recovery can find a provider run interrupted before Avalon could handle its claim.
-          if (input.retryInterruptedMessages === true) {
+          if (input.retryInterruptedMessages === true && !acted) {
             const recovered = yield* sql<{ event_id: string; state: string }>`
               UPDATE avalon_events AS e
               SET state = CASE WHEN replied_at IS NULL THEN 'queued' ELSE 'done' END,
@@ -1882,6 +1960,7 @@ const make = Effect.gen(function* () {
         RETURNING wakeup_id
       `;
           if (unfinished.length === 0) return 0;
+          yield* settleSkips({ orgId, wakeupId });
           // A message whose reply already posted is done: it is never answered twice.
           yield* settled(
             orgId,
@@ -1890,7 +1969,7 @@ const make = Effect.gen(function* () {
           AND replied_at IS NOT NULL RETURNING event_id`).map((row) => row.event_id),
           );
           const rows = yield* sql`
-        UPDATE avalon_events SET state = 'queued', wakeup_id = NULL
+        UPDATE avalon_events SET state = 'queued', wakeup_id = NULL, json = json_remove(json, '$._reply')
         WHERE wakeup_id = ${wakeupId} AND org_id = ${orgId} AND state = 'claimed'
         RETURNING event_id
       `;
@@ -1915,7 +1994,16 @@ const make = Effect.gen(function* () {
             yield* sql`SELECT 1 FROM avalon_leads WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
           if (leads.length === 0)
             return yield* new AvalonEventQueueUnknownAgent({ orgId, agentId });
-          yield* sql`UPDATE avalon_events SET state = 'expired' WHERE org_id = ${orgId} AND agent_id = ${agentId} AND state = 'queued'`;
+          const expired = yield* sql<{
+            event_id: string;
+          }>`UPDATE avalon_events SET state = 'expired'
+            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND state = 'queued'
+            RETURNING event_id`;
+          yield* settled(
+            orgId,
+            expired.map((row) => row.event_id),
+            "destination_unavailable",
+          );
         }),
       );
       yield* notify(orgId);

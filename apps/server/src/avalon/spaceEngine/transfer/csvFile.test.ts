@@ -7,13 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { parseAmount } from "../../work/money.ts";
-import {
-  detectDateFormats,
-  namesNoCurrency,
-  parseDateTimeCell,
-  parseMoneyValue,
-  parseYesNoCell,
-} from "./csv.ts";
+import { detectDateFormats, parseDateTimeCell, parseMoneyValue, parseYesNoCell } from "./csv.ts";
 import * as ImportFile from "./csvFile.ts";
 import { tableOf } from "./table.ts";
 
@@ -199,37 +193,61 @@ describe("reading a CSV", () => {
 
 describe("reading a cell", () => {
   it("reads amounts with their currency and days in the chosen format", () => {
-    const money: ReadonlyArray<readonly [string, ReturnType<typeof ImportFile.parseMoneyCell>]> = [
-      ["Rs 1,250", { amount: "1250", currency: "INR" }],
-      ["Rs. 300/-", { amount: "300", currency: "INR" }],
-      ["300 rs", { amount: "300", currency: "INR" }],
-      ["40/-", { amount: "40", currency: undefined }],
-      ["Rs 40 USD", undefined],
-      ["18000", { amount: "18000", currency: undefined }],
-      ["€18.000,50", { amount: "18000.50", currency: "EUR" }],
-      ["18 000 NOK", { amount: "18000", currency: "NOK" }],
-      ["USD 1,200.5", { amount: "1200.5", currency: "USD" }],
-      ["1,234", { amount: "1234", currency: undefined }],
-      ["12,5", { amount: "12.5", currency: undefined }],
-      ["$900", { amount: "900", currency: undefined }],
-      ["USD 1,000", { amount: "1000", currency: "USD" }],
-      ["USD 12,500", { amount: "12500", currency: "USD" }],
-      ["INR 50,000", { amount: "50000", currency: "INR" }],
-      ["JPY 1,000", { amount: "1000", currency: "JPY" }],
-      ["KWD 12.500", { amount: "12.500", currency: "KWD" }],
-      ["about ten", undefined],
+    const money: ReadonlyArray<
+      readonly [
+        string,
+        string,
+        { readonly minor: number; readonly currency: string } | "refuse" | "ask",
+      ]
+    > = [
+      ["Rs 1,250", "INR", { minor: 125_000, currency: "INR" }],
+      ["Rs. 300/-", "INR", { minor: 30_000, currency: "INR" }],
+      ["300 rs", "INR", { minor: 30_000, currency: "INR" }],
+      ["40/-", "INR", { minor: 4_000, currency: "INR" }],
+      ["Rs 40 USD", "INR", "refuse"],
+      ["18000", "INR", { minor: 1_800_000, currency: "INR" }],
+      ["€18.000,50", "INR", { minor: 1_800_050, currency: "EUR" }],
+      ["18 000 NOK", "INR", { minor: 1_800_000, currency: "NOK" }],
+      ["USD 1,200.5", "INR", { minor: 120_050, currency: "USD" }],
+      ["1,234", "INR", { minor: 123_400, currency: "INR" }],
+      ["12,5", "INR", { minor: 1_250, currency: "INR" }],
+      ["£50", "INR", { minor: 5000, currency: "GBP" }],
+      ["500元", "INR", { minor: 50000, currency: "CNY" }],
+      ["Rs. 150", "USD", { minor: 15000, currency: "INR" }],
+      ["$900", "INR", "ask"],
+      ["$900", "USD", { minor: 90_000, currency: "USD" }],
+      ["¥1500", "INR", "ask"],
+      ["¥1500", "JPY", { minor: 1_500, currency: "JPY" }],
+      ["USD 1,000", "INR", { minor: 100_000, currency: "USD" }],
+      ["USD 12,500", "INR", { minor: 1_250_000, currency: "USD" }],
+      ["INR 50,000", "INR", { minor: 5_000_000, currency: "INR" }],
+      ["JPY 1,000", "INR", { minor: 1_000, currency: "JPY" }],
+      ["KWD 12.500", "INR", { minor: 12_500, currency: "KWD" }],
+      ["about ten", "INR", "refuse"],
     ];
-    for (const [cell, read] of money)
-      assert.deepStrictEqual(ImportFile.parseMoneyCell(cell), read, cell);
+    for (const [cell, fallbackCurrency, want] of money) {
+      const read = parseMoneyValue(cell, { fallbackCurrency });
+      if (want === "refuse") assert.isFalse(read.ok && true, cell);
+      else if (want === "ask") {
+        assert.isFalse(read.ok, cell);
+        if (!read.ok) assert.isDefined(read.ask, cell);
+      } else {
+        assert.isTrue(read.ok, cell);
+        if (read.ok)
+          assert.deepStrictEqual({ minor: read.minor, currency: read.currency }, want, cell);
+      }
+    }
+    assert.deepInclude(parseMoneyValue("1.5", { fallbackCurrency: "INR", decimalMark: "," }), {
+      ok: true,
+      minor: 150,
+    });
     // Told which mark starts the decimals, a third one is too many for the currency, never thousands.
-    for (const [decimalMark, amount] of [
-      [".", "246.915"],
-      [",", "246915"],
-    ] as const)
-      assert.deepStrictEqual(
-        ImportFile.parseMoneyCell("246.915", { currency: "INR", decimalMark }),
-        { amount, currency: "INR" },
-      );
+    assert.isFalse(parseMoneyValue("246.915", { fallbackCurrency: "INR", decimalMark: "." }).ok);
+    assert.deepInclude(parseMoneyValue("246.915", { fallbackCurrency: "INR", decimalMark: "," }), {
+      ok: true,
+      minor: 24_691_500,
+      currency: "INR",
+    });
     for (const currency of AVALON_CURRENCY_CODES) {
       for (const minor of [1, 500, 12_500, 123_456_789_012]) {
         const formatted = formatAvalonMoney(minor, currency, { cents: "always" });
@@ -238,18 +256,25 @@ describe("reading a cell", () => {
             decimalMark === "."
               ? formatted
               : formatted.replace(/[.,]/g, (mark) => (mark === "." ? "," : "."));
-          const value = ImportFile.parseMoneyCell(cell, { currency, decimalMark });
-          assert.isDefined(value, cell);
-          assert.deepStrictEqual(
-            parseAmount(value!.amount, value!.currency!, false, { decimalMark: "." }),
-            { money: { minor, currency } },
-            cell,
-          );
-          assert.deepStrictEqual(
-            parseMoneyValue(cell, { fallbackCurrency: currency, decimalMark }),
-            { ok: true, minor, currency },
-            cell,
-          );
+          const read = parseMoneyValue(cell, { fallbackCurrency: currency, decimalMark });
+          assert.isTrue(read.ok, cell);
+          if (read.ok) {
+            assert.deepStrictEqual(
+              { minor: read.minor, currency: read.currency },
+              { minor, currency },
+              cell,
+            );
+            assert.deepStrictEqual(
+              parseAmount(
+                formatAvalonMoney(read.minor, read.currency, { bare: true, cents: "always" }),
+                read.currency,
+                false,
+                { decimalMark: "." },
+              ),
+              { money: { minor, currency } },
+              cell,
+            );
+          }
         }
       }
     }
@@ -283,7 +308,10 @@ describe("reading a cell", () => {
     assert.include(money("12,500.00 Cr"), "crore or credit");
     assert.strictEqual(money("50 SEK"), 5_000);
     assert.deepStrictEqual(
-      ["$ 40", "500", "1.5L", "Rs 500", "US$ 40", "40 USD"].map(namesNoCurrency),
+      ["$ 40", "500", "1.5L", "Rs 500", "US$ 40", "40 USD"].map((raw) => {
+        const read = parseMoneyValue(raw, { fallbackCurrency: "INR" });
+        return read.ok ? read.inferredCurrency : read.ask === "currency";
+      }),
       [true, true, true, false, false, false],
     );
 
@@ -318,6 +346,7 @@ it("resolves three-digit fractions and timestamp offsets with the chosen setting
           ok: true,
           currency,
           minor: mark === decimalMark ? 1234 : 1234000,
+          inferredCurrency: true,
         });
     }
   }

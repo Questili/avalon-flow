@@ -4,7 +4,6 @@ import {
   type AvalonReaction,
   type AvalonChat,
   type AvalonChatId,
-  type AvalonChatStreamEvent,
   type AvalonPresence,
   type AvalonMemberId,
   type AvalonChatMember,
@@ -13,7 +12,6 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWaitingItem,
-  type AvalonWakeupId,
   type AvalonWidget,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -39,6 +37,7 @@ import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
+type Mentions = ReadonlySet<string>;
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: AvalonChat }
   | {
@@ -47,9 +46,7 @@ type ChatEvent =
       // Server only: true when the send transaction already queued agent wake-ups atomically.
       readonly queued?: true;
     }
-  // A message already delivered reads differently now, such as its receipt after an Undo; nothing
-  // new was said, so nothing rings or wakes on it.
-  | { readonly type: "message.changed"; readonly message: AvalonMessage }
+  | { readonly type: "message.changed"; readonly message: AvalonMessage; readonly added?: Mentions }
   | { readonly type: "widget.updated"; readonly widget: AvalonWidget }
   | { readonly type: "waiting.updated"; readonly item: AvalonWaitingItem }
   | { readonly type: "member.removed"; readonly member: AvalonChatMember }
@@ -91,15 +88,6 @@ type ChatEvent =
       readonly memberId: AvalonMemberId;
       readonly personId: AvalonPersonId;
       readonly typing: boolean;
-    }
-  | {
-      readonly type: "draft.updated";
-      readonly chatId: AvalonChatId;
-      readonly draft: Omit<Extract<AvalonChatStreamEvent, { _tag: "draft" }>, "_tag">;
-      // Server only. Text goes nowhere once its wake-up is aborted, checked as each viewer
-      // takes it; `personId` limits a withheld draft's end to the one person who saw it.
-      readonly wakeupId?: AvalonWakeupId;
-      readonly personId?: AvalonPersonId;
     };
 export type AvalonChatHubEvent = ChatEvent & { readonly orgId: AvalonOrgId };
 
@@ -257,7 +245,6 @@ const make = Effect.gen(function* () {
           batch: ReadonlyArray<AvalonChatHubEvent>,
         ) {
           const members = new Map<AvalonChatId, Option.Option<AvalonChatMember>>();
-          const aborted = new Map<AvalonWakeupId, boolean>();
           const reads = new Map<string, boolean>();
           const messages = new Map<AvalonMessageId, Option.Option<AvalonMessage>>();
           const memberIn = Effect.fn("AvalonChatHub.memberIn")(function* (chatId: AvalonChatId) {
@@ -303,25 +290,6 @@ const make = Effect.gen(function* () {
             )
               return false;
             if (event.type === "waiting.updated" && event.item.resolvedAt !== null) return true;
-            if (event.type === "draft.updated") {
-              if (
-                event.personId !== undefined &&
-                (identity._tag !== "person" || identity.personId !== event.personId)
-              )
-                return false;
-              // Read after the viewer's join committed, and the join aborts in the same commit.
-              if (event.wakeupId !== undefined && event.draft.text !== "") {
-                const wakeupId = event.wakeupId;
-                const stopped =
-                  aborted.get(wakeupId) ??
-                  (yield* sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${event.orgId}
-                  AND wakeup_id = ${wakeupId} AND aborted_at IS NOT NULL LIMIT 1`.pipe(
-                    Effect.orElseSucceed(() => [undefined]),
-                  )).length > 0;
-                aborted.set(wakeupId, stopped);
-                if (stopped) return false;
-              }
-            }
             if (
               identity._tag === "person" &&
               (event.type === "message.posted" || event.type === "message.changed") &&

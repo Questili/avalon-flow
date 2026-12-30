@@ -97,7 +97,7 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
       agentId: AvalonAgentId.make("lead"),
       wakeupId: AvalonWakeupId.make("wake"),
     }),
-    match: /wakeup_id = \?\s+AND tag IN/,
+    match: /FROM avalon_events e\s+WHERE org_id = \?/,
     alias: "e",
     index: "idx_avalon_events_org_wakeup",
   },

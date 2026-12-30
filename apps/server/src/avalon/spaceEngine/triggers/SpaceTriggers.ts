@@ -25,7 +25,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
-import { tell } from "../../bell/bell.ts";
+import { tell, tellOwners, type News } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonEventQueue } from "../../lead/AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
@@ -731,13 +731,9 @@ const make = Effect.gen(function* () {
     const [here] = yield* sql`SELECT 1 FROM avalon_people
       WHERE org_id = ${orgId} AND person_id = ${trigger.madeBy} AND removed_at IS NULL`;
     const other = "Another owner can switch it on again as themselves.";
-    if (here === undefined)
-      return { here: false, why: `The person who switched this on has left. ${other}` };
+    if (here === undefined) return `The person who switched this on has left. ${other}`;
     if (yield* ownerLevel(orgId, trigger.madeBy)) return undefined;
-    return {
-      here: true,
-      why: `${trigger.madeByName} switched this on and is no longer an owner. ${other}`,
-    };
+    return `${trigger.madeByName} switched this on and is no longer an owner. ${other}`;
   });
 
   const pause = Effect.fn("SpaceTriggers.pause")(
@@ -832,12 +828,12 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  /** Turns a trigger off by itself, and says why where its maker will see it. */
+  /** Turns a trigger off by itself and tells its maker why, or each owner when the maker can't act. */
   const stop = Effect.fn("SpaceTriggers.stop")(function* (
     orgId: AvalonOrgId,
     trigger: DecodedTrigger,
     why: string,
-    tellMaker = true,
+    makerGone = false,
   ) {
     const at = yield* Clock.currentTimeMillis;
     yield* sql.withTransaction(
@@ -857,20 +853,16 @@ const make = Effect.gen(function* () {
           chain: emptyChain,
           at,
         });
-        if (!tellMaker) return;
-        yield* tell({
-          orgId,
-          personId: trigger.madeBy,
-          news: [
-            {
-              id: `space-trig-stop:${trigger.triggerId}:${at}`,
-              about: `${trigger.triggerId}:stop`,
-              title: trigger.name,
-              line: `Switched off. ${why}`,
-              to: { _tag: "space", space: trigger.space },
-            },
-          ],
-        });
+        const news: News = {
+          id: `space-trig-stop:${trigger.triggerId}:${at}`,
+          about: `${trigger.triggerId}:stop`,
+          title: trigger.name,
+          line: `Switched off. ${why}`,
+          to: { _tag: "space", space: trigger.space },
+        };
+        yield* makerGone
+          ? tellOwners({ orgId, news, coOwners: true })
+          : tell({ orgId, personId: trigger.madeBy, news: [news] });
       }),
     );
   });
@@ -883,6 +875,10 @@ const make = Effect.gen(function* () {
     for (const some of together(candidates)) {
       const result = yield* deliverFire(deps, orgId, company, trigger, spaceName, some, now);
       if (result === "done") continue;
+      if (typeof result === "object") {
+        yield* stop(orgId, trigger, result.gone);
+        return true;
+      }
       const at = yield* Clock.currentTimeMillis;
       yield* recordFire({
         orgId,
@@ -1252,7 +1248,7 @@ const make = Effect.gen(function* () {
   ) {
     const { triggerId, space, when } = trigger;
     const gone = yield* makerGone(orgId, trigger);
-    if (gone !== undefined) return yield* stop(orgId, trigger, gone.why, gone.here);
+    if (gone !== undefined) return yield* stop(orgId, trigger, gone, true);
     const outline = outlinesFor(company).find((one) => one.space === space);
     const missing = (yield* readNeeds(orgId, trigger.madeBy, trigger.needs)).some(
       (need) => !need.ready,

@@ -50,6 +50,18 @@ export const avalonWorkdaysDraftOf = (profile: AvalonCompanyProfile): AvalonWork
   ...(profile.openHours ?? USUAL_HOURS),
 });
 
+/** What two people's changes are kept or taken as one: opening and closing go together. */
+export const avalonWorkdaysGroups = () =>
+  ["daysOff", "holidays", ["from", "to"]] as const satisfies ReadonlyArray<
+    keyof AvalonWorkdaysDraft | ReadonlyArray<keyof AvalonWorkdaysDraft>
+  >;
+export const avalonWorkdaysLabels = (m: M) => ({
+  daysOff: m(AVALON_WORKDAYS.off),
+  holidays: m(AVALON_WORKDAYS.holidays),
+  from: m(AVALON_WORKDAYS.opens),
+  to: m(AVALON_WORKDAYS.closes),
+});
+
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 const dayText = (year: number, month: number, day: number): string | null => {
@@ -158,14 +170,17 @@ export function avalonWorkdaysInput(
   const openHours = { from: draft.from, to: draft.to };
   if (openHours.from >= openHours.to || openHours.from === "")
     return { ok: false, problem: m(AVALON_WORKDAYS.backwards) };
-  const read = avalonHolidaysRead(draft.holidays, m);
-  if (!read.ok) return read;
+  const current = avalonWorkdaysDraftOf(profile);
+  let holidays: ReadonlyArray<AvalonHoliday> | undefined;
+  if (draft.holidays !== current.holidays) {
+    const read = avalonHolidaysRead(draft.holidays, m);
+    if (!read.ok) return read;
+    if (!same(read.holidays, profile.holidays ?? [])) holidays = read.holidays;
+  }
   const change = {
     ...(same(openHours, profile.openHours ?? USUAL_HOURS) ? {} : { openHours }),
-    ...(same(draft.daysOff, avalonWorkdaysDraftOf(profile).daysOff)
-      ? {}
-      : { daysOff: draft.daysOff }),
-    ...(same(read.holidays, profile.holidays ?? []) ? {} : { holidays: read.holidays }),
+    ...(same(draft.daysOff, current.daysOff) ? {} : { daysOff: draft.daysOff }),
+    ...(holidays === undefined ? {} : { holidays }),
   };
   return {
     ok: true,

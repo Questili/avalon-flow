@@ -1,17 +1,12 @@
-import {
-  AvalonChatError,
-  AvalonPersonId,
-  AvalonRecordKey,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonRecordKey, TrimmedNonEmptyString } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { isOrgPaused } from "../lead/orgState.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { shown } from "../docs/leadDocs.ts";
-import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
+import { docViewer, shown } from "../docs/leadDocs.ts";
+import { admitted, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { givenForKey, makeDocument, type Requester } from "./make.ts";
 import { recipeLabelled, undoRecipe as undoLabelled } from "./recipeLabels.ts";
 import { REFERENCE_CAPS } from "./references.ts";
@@ -162,14 +157,14 @@ export const recipes = leadTool(
 const denied = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 
-/** The agent as a requester: its turn, the chat it answers in and the owner's message there. */
+/** The agent as a requester: its turn, the chat it answers in and the message it answers. */
 export const requesterOf = Effect.fn("AvalonDocuments.requester")(function* (
   lead: Lead,
   sourceEventId: string,
 ) {
   const source = yield* sourceOf(lead, sourceEventId);
   const writer = yield* writerFor(lead);
-  const person = yield* askedBy(lead);
+  const person = writer.askedBy;
   return {
     _tag: "agent",
     agentId: lead.agentId,
@@ -177,9 +172,9 @@ export const requesterOf = Effect.fn("AvalonDocuments.requester")(function* (
     writer,
     chatId: writer.chatId ?? null,
     answered:
-      source === undefined || person === null || person === undefined
+      source === undefined || person === null
         ? null
-        : { messageId: source.messageId, personId: AvalonPersonId.make(person) },
+        : { messageId: source.messageId, personId: person },
   } satisfies Requester;
 });
 /** Re-checked in the transaction that files the result: the turn may still make it. */
@@ -211,6 +206,7 @@ export const make = leadTool("AvalonDocuments.make", (lead, input: DocumentInput
       requester: yield* requesterOf(lead, input.sourceEventId),
       jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}::${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
       admit: stillAdmitted(lead, "avalon_document", input),
+      viewer: docViewer(lead),
     });
     for (const one of made.written) yield* shown(lead, one, true);
     return {

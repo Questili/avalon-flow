@@ -57,6 +57,8 @@ export const TITLE_WORDS = [
   "item name",
   "particulars",
 ];
+/** What a sheet calls the firm a person is at, when the plain "Name" beside it is the person's. */
+export const FIRM = ["company", "company name", "organisation", "organization", "firm", "business"];
 const LONG_WORDS = [
   "notes",
   "note",
@@ -353,6 +355,8 @@ export const guessColumns = (
       if (!isMultiTarget(field) && taken.has(field.name)) return false;
       const asHint = kind?.fields[field.name]?.d.as;
       if (!asHint || !AS_ALIASES[asHint]) return false;
+      // An "Email address" or a "Website address" is no place.
+      if (asHint === "address" && / (?:e ?mail|web|website|url) /.test(padded)) return false;
       return AS_ALIASES[asHint]!.some((alias) => padded.includes(` ${alias} `));
     });
     if (byAs !== undefined) {
@@ -423,11 +427,13 @@ export const guessColumns = (
   const familyIn = (field: AvalonEngineTransferField) => {
     const written = field.kind === "text" || field.kind === "texts";
     const as = written ? kind?.fields[field.name]?.d.as : undefined;
-    return as === undefined || as === "phone" || fits(field, "x", "")
-      ? beside
-        ? undefined
-        : familyOf(field)
-      : as;
+    return as === "place"
+      ? undefined
+      : as === undefined || as === "phone" || fits(field, "x", "")
+        ? beside
+          ? undefined
+          : familyOf(field)
+        : as;
   };
   for (const [family, some] of Map.groupBy(left, familyIn)) {
     if (family === undefined) continue;
@@ -450,7 +456,7 @@ export const guessColumns = (
     }
   }
 
-  // A record that must have a name goes by the first column that gives every row its own words.
+  // A record that must have a name goes by its firm, else the first column of words of each row's own.
   const title = fields.find((field) => field.name === kind?.title[0]);
   const waits = fields.some(
     (field) => field.need && field.kind === "link" && !taken.has(field.name),
@@ -463,16 +469,17 @@ export const guessColumns = (
     !waits
   ) {
     const looked = Math.min(rows.length, LOOKED_AT);
-    const at = headers.findIndex((_, index) => {
+    const names = headers.flatMap((_, index) => {
       const cells = heldIn[index]!;
-      return (
-        targets[index] === "skip" &&
+      return targets[index] === "skip" &&
         cells.length === looked &&
         new Set(cells).size >= looked * FITS_ENOUGH &&
         cells.every((cell) => /\p{L}{2}/u.test(cell))
-      );
+        ? [index]
+        : [];
     });
-    if (at >= 0) {
+    const at = names.find((index) => FIRM.includes(fold(headers[index]!))) ?? names[0];
+    if (at !== undefined) {
       targets[at] = title.name;
       guessed[at] = true;
     }

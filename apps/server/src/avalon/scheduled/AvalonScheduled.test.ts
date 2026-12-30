@@ -42,6 +42,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import * as Lead from "../lead/LeadMemory.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
@@ -59,9 +61,11 @@ import { makeNativeTap } from "../triggers/nativeTap.ts";
 import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/AvalonTriggerScheduler.ts";
 import * as TriggerService from "../triggers/AvalonTriggerService.ts";
+import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
 import * as Native from "../triggers/avalonSchedules.ts";
+import { scheduleState } from "../triggers/scheduleLive.ts";
 import { nativeScheduler } from "../triggers/avalonSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
@@ -73,6 +77,7 @@ import * as Scheduled from "./AvalonScheduled.ts";
 import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
+import * as Retirement from "../lead/Retirement.ts";
 import { activeCheckIns, PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
@@ -145,16 +150,20 @@ const nativeId = scheduledId("native", "sch-native");
 const reminderId = scheduledId("once", reminder.id);
 const repeatId = scheduledId("memory", repeat.id);
 const key = (id: typeof nativeId) => ({ orgId, id });
-const bindNative = nativeScheduler(orgId, "lead-a", { launches: [], sends: [] }, new Map());
 const layersFor = (
   items: ReadonlyArray<MemoryItemHead>,
   sqlite?: NonNullable<Parameters<typeof fixture>[1]>["sqlite"],
+  workers = new Map<string, Effect.Effect<void>>(),
 ) =>
   Layer.mergeAll(Scheduled.layer, Handler.layer, TriggerService.layer).pipe(
     Layer.provideMerge(DeferralFlow.layer),
     Layer.provideMerge(LeadDelivery.layer),
     Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
-    Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
+    Layer.provideMerge(
+      Native.layer.pipe(
+        Layer.provideMerge(nativeScheduler(orgId, "lead-a", { launches: [], sends: [] }, workers)),
+      ),
+    ),
     Layer.provideMerge(fixture(items, sqlite === undefined ? {} : { sqlite })),
   );
 const seedItems = [reminder, repeat, decision, ...selfFollowUps];
@@ -230,6 +239,54 @@ it.effect("Run now refuses a paused task and keeps one active native run", () =>
         AND fire_id LIKE 'ns:%:tap:%:manual' ORDER BY fire_id`,
       1,
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a check-in a co-owner changed keeps running after they leave", () =>
+  Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const agentId = AvalonAgentId.make("lead-a");
+    const save = (by: PersonIdentity, scheduleId?: AvalonMemoryItemId) =>
+      CheckIns.save([by], {
+        orgId,
+        agentId,
+        ...(scheduleId === undefined ? {} : { scheduleId }),
+        title: "Studio check-in",
+        what: `Written by ${by.personId}.`,
+        at: "09:00",
+        days: [1, 2, 3],
+      }).pipe(Effect.provide(scheduleIdentity(agentId, ThreadId.make("settings"))));
+    const live = sql<{ live: number }>`SELECT live FROM (${scheduleState(sql)})
+      WHERE org_id = ${orgId} AND title = 'Studio check-in'`;
+    const [made] = (yield* save(owner)).checkIns;
+    yield* save(coOwner, made!.scheduleId);
+    yield* sql`UPDATE avalon_people SET removed_at = '2026-12-06' WHERE person_id = ${coOwner.personId}`;
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
+    // One whose setter is gone is taken over by whoever changes it next.
+    yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}`;
+    assert.deepStrictEqual(yield* live, [{ live: 0 }]);
+    yield* save(owner, made!.scheduleId);
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
+    // Settings shows it off, and turning it on takes it over too.
+    yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}`;
+    const shown = (all: { readonly checkIns: ReadonlyArray<{ title: string; on: boolean }> }) =>
+      all.checkIns.find((one) => one.title === "Studio check-in")?.on;
+    const settings = Effect.provide(scheduleIdentity(agentId, ThreadId.make("settings")));
+    assert.isFalse(shown(yield* CheckIns.list([owner], orgId).pipe(settings)));
+    const act = CheckIns.act([owner], {
+      orgId,
+      scheduleId: made!.scheduleId,
+      action: "turn_on",
+    });
+    assert.isTrue(shown(yield* act.pipe(settings)));
+    assert.deepStrictEqual(yield* live, [{ live: 1 }]);
+    // One written from the leaver's own mail stays off, whoever turns it on or edits it.
+    yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}, private_to = ${coOwner.personId}`;
+    const edit = save(owner, made!.scheduleId);
+    assert.include((yield* act.pipe(settings, Effect.flip)).message, "someone's own");
+    assert.include((yield* Effect.flip(edit)).message, "someone's own");
+    assert.deepStrictEqual(yield* live, [{ live: 0 }]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1000,6 +1057,9 @@ const scheduleIdentity = (agentId: AvalonAgentId, threadId: ThreadId) =>
   });
 
 it.effect.each([
+  "sends a New York co-owner their check-in once at 9",
+  "keeps a New York check-in personal but drops company notices after demotion",
+  "does not redirect a New York check-in when the chat closes",
   "runs both there",
   "pauses, resumes and finally cancels the schedule in chat",
   "stops both when their setup records are missing",
@@ -1010,8 +1070,14 @@ it.effect.each([
   "admits a reminder beyond the old item cap",
   "waits for a tap on what a mail may have shaped",
 ] as const)(
-  "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
+  "creates scheduled work for a person from their own direct chat with an agent and %s",
   (scenario) => {
+    const demoted =
+      scenario === "keeps a New York check-in personal but drops company notices after demotion";
+    const closed = scenario === "does not redirect a New York check-in when the chat closes";
+    const ownCheck =
+      demoted || closed || scenario === "sends a New York co-owner their check-in once at 9";
+    const workers = new Map<string, Effect.Effect<void>>();
     const limited = scenario !== "admits a reminder beyond the old item cap";
     const atCap =
       scenario === "replaces a reminder with work limits on, past the old item cap" || !limited;
@@ -1028,6 +1094,7 @@ it.effect.each([
     };
     const identity = scheduleIdentity(agentId, threadId);
     const staged: string[] = [];
+    const db = ownCheck ? makeMigratedSqliteLayer({ storage: "file" }) : undefined;
     const leadLayer = Lead.layer.pipe(
       Layer.provide(Lead.authority.pipe(Layer.provide(MemoryCache.layer))),
       Layer.provide(identity),
@@ -1044,7 +1111,7 @@ it.effect.each([
               : Effect.sync(() => void staged.push(change.content)),
         }),
       ),
-      Layer.provideMerge(NativeTasks.layer.pipe(Layer.provideMerge(layersFor(items)))),
+      Layer.provideMerge(NativeTasks.layer.pipe(Layer.provideMerge(layersFor(items, db, workers)))),
     );
     return Effect.gen(function* () {
       const service = yield* setup();
@@ -1063,7 +1130,7 @@ it.effect.each([
 
           yield* sql`UPDATE avalon_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
           yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
-      VALUES (${orgId}, ${wakeup}, ${agentId}, ${threadId}, ${JSON.stringify([source])}, 'fixture', 'running', ${at}, 'shared')`;
+      VALUES (${orgId}, ${wakeup}, ${agentId}, ${threadId}, ${JSON.stringify([source])}, 'fixture', 'running', ${at}, ${ownCheck ? "owner_only" : "shared"})`;
           yield* sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES (${orgId}, ${source}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
         _tag: "chat.message",
@@ -1077,12 +1144,18 @@ it.effect.each([
         messageId: message.messageId,
       })}, ${at}, ${at}, 'claimed', ${wakeup})`;
         });
+      if (ownCheck) {
+        yield* sql`UPDATE avalon_people SET access = 'co_owner', time_zone = 'America/New_York' WHERE person_id = ${member.personId}`;
+        yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${owner.personId}`;
+      }
       const source = "member-asks";
       const wakeup = "member-creation";
       yield* startTurn(
         source,
         wakeup,
-        "Every Monday at 9 list my open tasks, and remind me to file the brief.",
+        ownCheck
+          ? "Check in on my open tasks every Monday at 9."
+          : "Every Monday at 9 list my open tasks, and remind me to file the brief.",
       );
 
       const scheduleInput = {
@@ -1092,6 +1165,67 @@ it.effect.each([
         days: [1],
         what: "List my open tasks",
       } as const;
+      if (ownCheck) {
+        const made = yield* lead.schedule(invocation, { ...scheduleInput, checkIn: true });
+        const id = scheduledId("native", made.itemId);
+        const reconcile = (yield* NativeTasks.AvalonScheduledTasks).reconcile(orgId);
+        yield* reconcile;
+        const { item } = yield* service.get(member, key(id));
+        const due = "2026-12-07T14:00:00.000Z";
+        assert.include(item, { timeZone: "America/New_York", nextAt: due });
+        assert.isTrue(item.can.edit);
+        const redirected = yield* Effect.flip(
+          CheckIns.save([owner], {
+            orgId,
+            scheduleId: made.itemId,
+            agentId,
+            title: "Theirs",
+            what: "List my open tasks",
+            at: "10:00",
+            days: [1],
+          }).pipe(Effect.provide(identity)),
+        );
+        assert.include(redirected.message, "someone's own");
+        // Settings leaves it out, so its own setter's Edit is Scheduled's.
+        const { checkIns } = yield* CheckIns.list([member], orgId).pipe(Effect.provide(identity));
+        assert.notInclude(
+          checkIns.map((one) => one.scheduleId),
+          made.itemId,
+        );
+        yield* publishJobs(orgId, owner.personId, { [member.personId]: "hand" });
+        yield* addJob(orgId, owner.personId, {
+          what: "Review plan",
+          holder: member.personId,
+          due: "2026-12-01",
+        });
+        yield* sql`INSERT INTO avalon_bill_mail (org_id, connection_id, message_id, address, state, reason,
+            next_at, queued_at, done_at)
+          VALUES (${orgId}, 'company', 'bill-1', 'billing@example.org', 'skipped', 'unverified',
+            0, 0, ${at})`;
+        if (demoted)
+          yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${member.personId}`;
+        if (closed)
+          yield* sql`UPDATE avalon_chats SET archived_at = ${timestamp} WHERE chat_id = ${office}`;
+        yield* TestClock.setTime(Date.parse(due));
+        yield* workers.get("scheduled-tasks")!;
+        yield* reconcile;
+        yield* reconcile;
+        assert.deepEqual(
+          yield* sql`SELECT json_extract(json, '$.chatId') AS chat,
+          json_extract(json, '$.origin.personId') AS recipient,
+          COALESCE(not_before, received_at) AS due FROM avalon_events WHERE tag = 'pulse'`,
+          closed ? [] : [{ chat: office, recipient: member.personId, due: Date.parse(due) }],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT DISTINCT person_id FROM avalon_pulse_told`,
+          closed ? [] : [{ person_id: member.personId }],
+        );
+        assert.lengthOf(
+          yield* sql`SELECT fact_key FROM avalon_pulse_told WHERE fact_key LIKE 'bill_mail_skipped:%'`,
+          closed || demoted ? 0 : 1,
+        );
+        return;
+      }
       const schedule = yield* lead.schedule(invocation, scheduleInput);
       const scheduleId = scheduledId("native", schedule.itemId);
       if (scenario === "waits for a tap on what a mail may have shaped") {
@@ -2248,4 +2382,140 @@ it.effect("a schedule set in a private turn shows its words only to its person",
     assert.strictEqual(own.item.title, "Chase the Lumen refund from my inbox");
     assert.include(own.words, "Lumen refund");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "retiring an agent shows its held reminder, schedule, and check-in on hold and refuses resume, run now, and turn on",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const checkInId = AvalonMemoryItemId.make("checkin-custom");
+      yield* (yield* Native.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId: checkInId,
+        existing: false,
+        chatId: office,
+        sourceEvent: "set-event",
+        saidBy: owner.personId,
+        title: "Morning check",
+        prompt: "Check things",
+        every: hostTime(ownerTime),
+        ownerTime,
+        checkIn: true,
+        now: at,
+      });
+      const chat = yield* AvalonChatService;
+      const repo = yield* Repository.AvalonChatRepository;
+      yield* (yield* TriggerService.AvalonTriggerService).syncOrg(orgId, [reminder, repeat]);
+      const repeatCard = yield* standingCard(repeat.id);
+      const msg = yield* chat.notice({
+        orgId,
+        chatId: office,
+        messageId: AvalonMessageId.make("rem-card-msg"),
+        audience: "chat",
+        body: "Reminder",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: office,
+        audience: "chat",
+        messageId: msg.message.messageId,
+        widgetId: AvalonWidgetId.make(`deferral:${orgId}:${reminder.id}`),
+        widgetClass: "native",
+        type: "deferral",
+        state: {},
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: timestamp,
+      });
+      yield* sql`UPDATE avalon_agents SET retired_at = '2026-11-10T00:00:00.000Z'
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      yield* Retirement.retire(
+        {
+          orgId,
+          agentId: AvalonAgentId.make("lead-a"),
+          retiredAt: "2026-11-10T00:00:00.000Z",
+          now: at,
+        },
+        {
+          dismissArrival: () => Effect.void,
+          closeReplaced: () => Effect.succeed(undefined as never),
+          notice: () => Effect.succeed(undefined as never),
+        },
+      );
+
+      // Held one-time reminder is paused without nextAt and refuses Run now, while Delete stays allowed.
+      const rem = (yield* service.get(member, key(reminderId))).item;
+      assert.isNull(rem.nextAt);
+      assert.isNotNull(rem.pause);
+      assert.include(rem.pause?.note ?? "", "retired");
+      assert.deepInclude(rem.can, { pause: false, resume: false, runNow: false, delete: true });
+      assert.strictEqual(
+        (yield* service.runNow(member, key(reminderId)).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+
+      // Retired agent's native schedule shows retired hold and refuses Resume.
+      const nat = (yield* service.get(owner, key(nativeId))).item;
+      assert.isNull(nat.nextAt);
+      assert.include(nat.pause?.note ?? "", "retired");
+      assert.deepInclude(nat.can, { pause: false, resume: false, runNow: false, delete: true });
+      assert.strictEqual(
+        (yield* service.resume(owner, key(nativeId)).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+
+      // Stale chat card Run now tap on a retired agent is refused and never stages a run.
+      assert.strictEqual(
+        (yield* chat
+          .act(owner, {
+            widgetId: repeatCard.widget.widgetId,
+            revision: repeatCard.widget.revision,
+            actionId: "run_now",
+            value: repeatCard.card.itemId,
+            clientActionId: "stale-retired-run-now",
+          })
+          .pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT run_now_at AS "runNowAt" FROM avalon_scheduled_tasks
+          WHERE org_id = ${orgId} AND item_id = ${repeat.id}`,
+        [{ runNowAt: null }],
+      );
+
+      // Retired agent's check-in refuses turn_on and run_now.
+      assert.strictEqual(
+        (yield* CheckIns.act([owner], {
+          orgId,
+          scheduleId: checkInId,
+          action: "turn_on",
+        }).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+      assert.strictEqual(
+        (yield* CheckIns.act([owner], {
+          orgId,
+          scheduleId: checkInId,
+          action: "run_now",
+        }).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layer,
+          Layer.mock(AvalonIdentity)({
+            owner,
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+          }),
+        ),
+      ),
+    ),
 );

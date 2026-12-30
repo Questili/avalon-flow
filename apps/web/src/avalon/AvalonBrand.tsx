@@ -3,6 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_BRAND,
   AVALON_BRAND_FONTS,
+  AVALON_BRAND_LABELS,
   AVALON_BRAND_SETTINGS,
   avalonBrandDraftOf,
   avalonBrandInput,
@@ -20,7 +21,10 @@ import {
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonFormTyped,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 
 import {
   type EnvironmentId,
@@ -57,6 +61,7 @@ import { Skeleton } from "../components/ui/skeleton";
 
 import { Textarea } from "../components/ui/textarea";
 
+import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 
@@ -67,6 +72,7 @@ import {
   AvalonSettingsRow,
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
+import { useAvalonCompanySave } from "./useAvalonCompany";
 import { avalonHostConnected } from "./useAvalonHost";
 import { type AvalonWorkTarget } from "./useAvalonWork";
 
@@ -385,7 +391,10 @@ function BrandDialog(
 ) {
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
-  const [opened] = useState<AvalonBrandDraft>(() => avalonBrandDraftOf(profile.brand));
+  const m = useMessages();
+  const saveOver = useAvalonCompanySave(props);
+  const [base, setBase] = useState(profile);
+  const opened = avalonBrandDraftOf(base.brand);
   const [draft, setDraft] = useState(opened);
   const [problems, setProblems] = useState<Partial<Record<AvalonBrandField, string>>>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -403,12 +412,30 @@ function BrandDialog(
     if (!outcome.ok) return setProblem(outcome.changed ? AVALON_COMPANY.changed : outcome.problem);
     props.onClose();
   };
-  const save = () => {
-    const checked = avalonBrandInput(orgId, profile, draft);
-    if (!checked.ok) return setProblems(checked.problems);
+  const save = async () => {
+    if (!avalonFormTyped(opened, draft)) return props.onClose();
+    setProblem(null);
     setProblems({});
-    if (checked.input === null) return props.onClose();
-    void send(checked.input);
+    setSaving(true);
+    const done = await saveOver({
+      base,
+      draft,
+      live: profile,
+      draftOf: (one) => avalonBrandDraftOf(one.brand),
+      check: (latest, typed) => avalonBrandInput(orgId, latest, typed),
+      saved: (one) => ({ live: avalonBrandDraftOf(one.brand), labels: AVALON_BRAND_LABELS }),
+      m,
+    });
+    setSaving(false);
+    if (done._tag === "invalid") return setProblems(done.checked.problems);
+    props.onRefresh();
+    if (done._tag === "clash") {
+      setBase(done.base);
+      setDraft(done.draft);
+    }
+    if (done._tag !== "saved") return setProblem(done.problem);
+    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
+    props.onClose();
   };
   return (
     <>
@@ -430,7 +457,7 @@ function BrandDialog(
           )
         }
         typed={avalonFormTyped(opened, draft)}
-        onSubmit={save}
+        onSubmit={() => void save()}
         onClose={props.onClose}
       >
         <div className="grid gap-3 sm:grid-cols-2">

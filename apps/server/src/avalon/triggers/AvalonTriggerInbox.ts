@@ -216,9 +216,11 @@ const make = Effect.gen(function* () {
                 });
               }
             }
+            const dueAt = Date.parse(event.dueAt);
+            const retryAt = Number.isFinite(dueAt) && dueAt > at ? dueAt : null;
             const insert = sql`
-              INSERT INTO avalon_trigger_inbox (fire_id, org_id, payload_json, received_at)
-              VALUES (${event.fireId}, ${event.orgId}, ${payload}, ${at})
+              INSERT INTO avalon_trigger_inbox (fire_id, org_id, payload_json, received_at, retry_at)
+              VALUES (${event.fireId}, ${event.orgId}, ${payload}, ${at}, ${retryAt})
               ON CONFLICT (org_id, fire_id) DO NOTHING RETURNING fire_id
             `.pipe(Effect.map((rows) => rows.length === 1));
             // Native schedule fires need a matching authority row in this org.

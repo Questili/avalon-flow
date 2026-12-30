@@ -669,7 +669,7 @@ export const avalonCompanyDraftOf = (
       ]),
     ),
   ) as AvalonCompanyDraft;
-  return !waiting && profile.rev === 0 && region !== null
+  return !waiting && profile.rev === 0 && profile.country == null && region !== null
     ? { ...draft, country: avalonCountryName(region) }
     : draft;
 };
@@ -795,15 +795,70 @@ export const avalonCompanyFirstFields = (
   });
 };
 
+const TAX: ReadonlyArray<AvalonCompanyFieldId> = AVALON_COMPANY_SECTIONS.flatMap(({ fields }) =>
+  fields.flatMap(({ id }) =>
+    isBank(id) || ["legalName", "tradeName", "address", "financialYearStartMonth"].includes(id)
+      ? []
+      : [id],
+  ),
+);
+/**
+ * What two people's changes are kept or taken as one. A country decides the year, the tax and
+ * what the bank numbers are, so where the two name different countries all of that is one.
+ */
+export const avalonCompanyGroups = (mine: AvalonCompanyDraft, live: AvalonCompanyDraft) => [
+  "legalName" as const,
+  "tradeName" as const,
+  "address" as const,
+  ...(mine.country.trim() === live.country
+    ? ["financialYearStartMonth" as const, TAX, BANK]
+    : [["financialYearStartMonth" as const, ...TAX, ...BANK]]),
+];
+
+/** What someone else saved, as a clash names it: labels in their country's words. */
+export const avalonCompanyClash = (profile: AvalonCompanyProfile, m: M) => {
+  const saved = avalonCompanyDraftOf(profile);
+  const fields = [...AVALON_COMPANY_SECTIONS, ...avalonCompanySections(countryOf(profile))].flatMap(
+    (section) => section.fields,
+  );
+  const answer = (value: string) => (value === "" ? m(msg("No")) : m(msg("Yes")));
+  return {
+    live: {
+      ...saved,
+      pricesInclude: answer(saved.pricesInclude),
+      notRegistered: answer(saved.notRegistered),
+    },
+    labels: Object.fromEntries(fields.map(({ id, label }) => [id, label])) as Record<
+      AvalonCompanyFieldId,
+      string
+    >,
+  };
+};
+
 /** Nothing has been filled in yet. */
 export const avalonCompanyEmpty = (profile: AvalonCompanyProfile) =>
   Object.entries(avalonCompanyDraftOf(profile)).every(
     ([id, value]) => isMoneyField(id as AvalonCompanyFieldId) || value === "",
   );
 
-/** What was typed as the host keeps it: trimmed, ids in capitals without spaces, empty as none. */
-const cleaned = (field: FieldSpec, text: string): string | null => {
-  const value = field.code ? text.replace(/[\s-]/g, "").toUpperCase() : text.trim();
+/**
+ * What was typed as the host keeps it: trimmed, empty as none. Bank codes and countries with a
+ * strict own tax-number format strip spaces and hyphens; unrestricted tax numbers keep hyphens;
+ * percentage rates accept a single decimal comma (rejecting mixed or repeated separators).
+ */
+const cleaned = (field: FieldSpec, text: string, country: string | null): string | null => {
+  if (field.id === "taxRate" || field.id === "secondTaxRate") {
+    const trimmed = text.trim();
+    if (trimmed === "") return null;
+    const commas = trimmed.split(",").length - 1;
+    return commas === 1 && !trimmed.includes(".") ? trimmed.replace(",", ".") : trimmed;
+  }
+  const keepHyphens =
+    field.id === "secondTaxNumber" ||
+    (field.id === "taxNumber" && regionOf(country)?.ownTaxNumber === undefined);
+  const value = field.code
+    ? text.replace(keepHyphens ? /\s/g : /[\s-]/g, "").toUpperCase()
+    : text.trim();
   return value === "" ? null : value;
 };
 
@@ -826,13 +881,9 @@ export function avalonCompanyInput(
   const bank: Record<string, string | null> = {};
   const money: Partial<Record<(typeof MONEY_FIELDS)[number], string | null>> = {};
   const country = avalonCountryCodeOf(draft.country) ?? countryOf(profile);
-  const shown = new Map(
-    avalonCompanySections(country).flatMap((section) =>
-      section.fields.map((field) => [field.id, field] as const),
-    ),
-  );
-  for (const plain of AVALON_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
-    const field = shown.get(plain.id) ?? plain;
+  for (const field of avalonCompanyEditSections(profile, draft).flatMap(
+    (section) => section.fields,
+  )) {
     let value: string | null;
     if (field.id === "country") {
       const raw = draft.country.trim();
@@ -850,7 +901,7 @@ export function avalonCompanyInput(
         }
       }
     } else {
-      value = cleaned(field, draft[field.id]);
+      value = cleaned(field, draft[field.id], country);
     }
     if (value === stored(profile, field.id)) continue;
     if (!valid[field.id](value, country)) {

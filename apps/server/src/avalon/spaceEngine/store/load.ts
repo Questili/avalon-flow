@@ -15,6 +15,7 @@ import {
   eachSteps,
   type Rec,
 } from "../engine.ts";
+import { throughKey } from "../keyRole.ts";
 import {
   ANY,
   type C,
@@ -330,8 +331,9 @@ export class Loader {
         now = yield* this.#up(now, at.part.field);
         at = this.c.kinds[at.part.to];
       }
-      if (!at || this.who.owner) continue;
-      for (const grant of grantsOf(this.c, this.who, at.name))
+      if (!at) continue;
+      const reader = this.who.owner ? throughKey(this.who.id) : this.who;
+      for (const grant of grantsOf(this.c, reader, at.name))
         yield* this.#formula(now, grant.see, at.name);
     }
   }
@@ -752,7 +754,12 @@ export class Loader {
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
       for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
-          if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
+          if (
+            c.kinds[check.kind]!.d.posted &&
+            check.kind !== k.name &&
+            !(cmd.do === "reverse" && k.d.posted)
+          )
+            continue;
           yield* this.#rest(ids.size);
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
         }

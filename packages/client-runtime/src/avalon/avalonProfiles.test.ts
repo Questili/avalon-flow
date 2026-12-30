@@ -61,6 +61,18 @@ describe("avalonProfiles", () => {
     });
     expect(avalonProfileChanges(profile, { ...draft, displayName: " " }).ok).toBe(false);
     expect(avalonProfileChanges(profile, { ...draft, start: "9am" }).ok).toBe(false);
+    // Untouched tags and reordered saved workdays are never rewritten on an unrelated edit.
+    const raw = {
+      ...profile,
+      roleTags: ["product--lead"],
+      workHours: { days: [2, 1], start: "09:00", end: "18:00" },
+    };
+    const rawDraft = avalonProfileDraft(raw);
+    expect(rawDraft.days).toEqual([1, 2]);
+    expect(avalonProfileChanges(raw, { ...rawDraft, skills: "Review" })).toEqual({
+      ok: true,
+      changes: { skills: "Review" },
+    });
     // Quiet hours go only from their own form, and only when they change.
     const company = {
       companyQuiet: { from: "21:00", to: "08:00" },
@@ -185,12 +197,17 @@ describe("a GitHub username", () => {
       });
   });
 
-  it("says a refusal is someone else's username and anything unanswered is a failed save", () => {
+  it("distinguishes a username clash from losing permission to change it", () => {
     const refused = new AvalonChatError({
       reason: "not_allowed",
-      message: "That GitHub login is already linked to someone.",
+      message: "That GitHub username is already linked to someone.",
     });
-    expect(avalonGithubLoginFailure(refused)).toBe(AVALON_GITHUB_LOGIN.taken);
+    expect(avalonGithubLoginFailure(refused)).toBe(refused.message);
+    const denied = new AvalonChatError({
+      reason: "not_allowed",
+      message: "Only an owner can do that.",
+    });
+    expect(avalonGithubLoginFailure(denied)).toBe(denied.message);
     expect(avalonGithubLoginFailure(new Error("socket closed"))).toBe(
       `${AVALON_GITHUB_LOGIN.failed} Check your connection to the server and try again.`,
     );

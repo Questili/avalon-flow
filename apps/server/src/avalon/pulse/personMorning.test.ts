@@ -17,6 +17,7 @@ import {
 } from "../spaceEngine/waits/jobs.testkit.ts";
 import { sweepOrg } from "../spaceEngine/waits/sweep.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import * as CheckIns from "./checkIns.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { morningDue, morningOf } from "./personMorning.ts";
@@ -454,5 +455,64 @@ describe("a teammate's morning message", () => {
       assert.deepStrictEqual(yield* toldDays(zoya), ["2026-11-03"]);
       assert.lengthOf(yield* pagesTo(zoya), 1);
     }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect(
+    "toggling a teammate's morning page or editing only its time keeps live company and personal day defaults",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // Toggle off and back on with changed: ["on"] -> must not freeze Mon-Fri or 08:00.
+        yield* setPage(zoya, MONDAY, {
+          at: "08:00",
+          days: [1, 2, 3, 4, 5],
+          on: false,
+          changed: ["on"],
+        });
+        yield* setPage(zoya, MONDAY, {
+          at: "08:00",
+          days: [1, 2, 3, 4, 5],
+          on: true,
+          changed: ["on"],
+        });
+        // Company changes working week to Sun-Thu (daysOff [5, 6]).
+        const baseProfile = yield* newCompanyProfileJson;
+        yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at, updated_by_kind, updated_by_id)
+          VALUES (${orgId}, json_set(${baseProfile}, '$.daysOff', json('[5,6]')), 1, ${MONDAY}, 'person', ${rhea})
+          ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json, rev = rev + 1`;
+        const afterCompany = (yield* pageOf(zoya)).briefs[0]!;
+        assert.deepStrictEqual(afterCompany.days, [0, 1, 2, 3, 4]);
+        // Personal working hours also stay live after a toggle-only save.
+        yield* sql`UPDATE avalon_people SET work_hours_json = ${JSON.stringify({
+          days: [1, 2, 3],
+          start: "09:00",
+          end: "17:00",
+        })} WHERE org_id = ${orgId} AND person_id = ${zoya}`;
+        const afterHours = (yield* pageOf(zoya)).briefs[0]!;
+        assert.strictEqual(afterHours.at, "09:00");
+        assert.deepStrictEqual(afterHours.days, [1, 2, 3]);
+        // Time-only edit keeps live working days and delivers at that explicit minute even before work hours start.
+        yield* setPage(zoya, MONDAY, {
+          at: "07:30",
+          days: [1, 2, 3],
+          on: true,
+          changed: ["at"],
+        });
+        yield* sql`UPDATE avalon_people SET work_hours_json = ${JSON.stringify({
+          days: [1, 3, 4],
+          start: "09:00",
+          end: "17:00",
+        })} WHERE org_id = ${orgId} AND person_id = ${zoya}`;
+        const afterTime = (yield* pageOf(zoya)).briefs[0]!;
+        assert.strictEqual(afterTime.at, "07:30");
+        assert.deepStrictEqual(afterTime.days, [1, 3, 4]);
+        yield* job("Fennick quote");
+        const wednesday = MONDAY + 2 * DAY;
+        assert.strictEqual(
+          yield* passes(new Map(), wednesday - 40 * MINUTE, wednesday - 20 * MINUTE),
+          wednesday - 30 * MINUTE,
+        );
+      }).pipe(Effect.provide(chatLayer)),
   );
 });

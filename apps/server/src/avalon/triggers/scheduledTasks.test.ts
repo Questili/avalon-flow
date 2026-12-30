@@ -1,3 +1,5 @@
+import { makeNativeTask } from "../handler/kinds/nativeTask.ts";
+import { nativeFire } from "./nativeFire.ts";
 import * as NodeUtil from "node:util";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as Handler from "../handler/AvalonHandler.ts";
@@ -12,6 +14,7 @@ import {
   ProviderInstanceId,
   AvalonMessageId,
   AvalonPersonId,
+  AvalonScheduledId,
   AvalonScheduledTaskCard,
   AvalonTriggerFireId,
   AvalonTriggerId,
@@ -23,17 +26,21 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Chat from "../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
+import * as AvalonScheduled from "../scheduled/AvalonScheduled.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AFTER_OUTSIDE, holdUntilResumed } from "../scheduled/controls.ts";
 import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
@@ -56,6 +63,7 @@ import { dayIn } from "../work/money.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { addLead, fixture, item, orgId, seed } from "./routines.testkit.ts";
 import * as ScheduledTasks from "./scheduledTasks.ts";
+import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import * as AvalonSchedules from "./avalonSchedules.ts";
 import { nativeScheduler } from "./avalonSchedules.testkit.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -95,6 +103,7 @@ const harness = (
     | Layer.Layer<AvalonHostCare>
     | Layer.Layer<RoutineContent.AvalonRoutineContent | AvalonConnections> = Layer.empty,
   inboxFields?: Parameters<typeof nativeScheduler>[5],
+  sqlite?: NonNullable<Parameters<typeof fixture>[1]>["sqlite"],
 ) => {
   const recorded = {
     launches: [] as ThreadLaunchService.ThreadLaunchInput[],
@@ -111,6 +120,7 @@ const harness = (
     Layer.provideMerge(nativeScheduler(orgId, "lead-a", recorded, workers, projects, inboxFields)),
     Layer.provideMerge(
       fixture([task], {
+        ...(sqlite === undefined ? {} : { sqlite }),
         register: Effect.fn("test.registerTick")(function* <E, R>(
           name: string,
           work: Effect.Effect<void, E, R>,
@@ -868,6 +878,81 @@ it.effect.each([
   }).pipe(Effect.provide(layer));
 });
 
+it.effect.each(["open", "archived"] as const)(
+  "a co-owner's private check-in fails or skips in their own chat only (%s)",
+  (state) => {
+    const { layer } = harness(
+      undefined,
+      undefined,
+      undefined,
+      makeMigratedSqliteLayer({ storage: "file" }),
+    );
+    return Effect.gen(function* () {
+      yield* nativeSetup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('co', ${orgId}, 'co', 'Partner', 'co_owner', 0)`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('co-direct', ${orgId}, 'direct', 'co:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('co-member', ${orgId}, 'co-direct', 'person', 'co', 'member', '2026-11-07T00:00:00.000Z')`;
+      const id = AvalonMemoryItemId.make("private-tax");
+      yield* (yield* AvalonSchedules.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId: id,
+        existing: false,
+        chatId: AvalonChatId.make("co-direct"),
+        sourceEvent: "set-event",
+        saidBy: "co",
+        privateTo: "co",
+        checkIn: true,
+        title: "Private tax refund",
+        prompt,
+        every: { at: "09:00", days: [1, 2, 3, 4, 5] },
+        now: start,
+      });
+      const task = yield* makeNativeTask();
+      const row = (yield* AvalonSchedules.readSchedule(sql, orgId, id))!;
+      if (state === "archived")
+        yield* sql`UPDATE avalon_chats SET archived_at=1 WHERE chat_id='co-direct'`;
+      yield* task.giveUp(yield* nativeFire(row, "1:scheduled", start, start), start, true);
+      yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by) VALUES (${orgId}, 1, 0, 'owner-a')`;
+      const act = yield* task.prepare(yield* nativeFire(row, "2:scheduled", start, start), start);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const result = yield* act!;
+          assert.equal(result?.outcome, "skipped");
+        }),
+      );
+      const scheduled = yield* AvalonScheduled.AvalonScheduled;
+      const detail = yield* scheduled.get(owner, {
+        orgId,
+        id: AvalonScheduledId.make(`native:${id}`),
+      });
+      assert.equal(detail.item.title, PRIVATE_SCHEDULE_TITLE);
+      assert.equal(detail.words, "");
+      const lines =
+        yield* sql`SELECT chat_id, body FROM avalon_messages WHERE kind='system' AND body LIKE '%Private tax refund%' ORDER BY seq`;
+      assert.deepStrictEqual(
+        lines,
+        state === "archived"
+          ? []
+          : [
+              {
+                chat_id: "co-direct",
+                body: `Lead couldn't finish "Private tax refund" this time.`,
+              },
+              {
+                chat_id: "co-direct",
+                body: 'Skipped "Private tax refund": Avalon Flow is paused.',
+              },
+            ],
+      );
+    }).pipe(Effect.provide(AvalonScheduled.layer.pipe(Layer.provideMerge(layer))));
+  },
+);
+
 it.effect("a native run skips while Avalon is paused, as Avalon's own schedules did", () => {
   const { layer } = harness();
   return Effect.gen(function* () {
@@ -991,6 +1076,14 @@ it.effect("a routine set for a room of owner-level people runs in that room", ()
     const sql = yield* SqlClient.SqlClient;
     yield* TestClock.setTime(start);
     yield* nativeSetupInGroup("owner_only", true);
+    const days = [1, 2, 3, 4, 5];
+    yield* sql`UPDATE avalon_schedules SET owner_time_json = ${JSON.stringify({
+      at: "09:00",
+      days,
+      zone: "America/New_York",
+      host: { at: "09:00", days },
+    })} WHERE schedule_id = ${scheduleId}`;
+    yield* followOwnerZone(orgId, yield* AvalonSchedules.AvalonSchedules);
     // A co-owner joined, so the room was shared; the owner and she set it for the room.
     yield* sql`UPDATE avalon_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
     yield* runNow();
@@ -1852,6 +1945,10 @@ it.effect(
       const act = (action: "run_now" | "turn_off" | "turn_on" | "remove") =>
         CheckIns.act(people, { orgId, scheduleId: made!.scheduleId, action });
       assert.include((yield* act("turn_off")).checkIns[0], { on: false });
+      // An edit before the pause is applied keeps it.
+      yield* move;
+      const edited = (yield* tasks.list()).tasks.find((row) => row.title === "Morning check-in");
+      assert.isFalse(edited!.enabled);
       assert.include((yield* Effect.flip(act("run_now"))).message, "paused");
       yield* drain;
       assert.include((yield* Effect.flip(act("run_now"))).message, "turn it on");
@@ -2405,6 +2502,54 @@ it.effect("startup and reseeding leave an existing company's enabled check-ins u
 });
 
 it.effect(
+  "untouched seeded check-ins follow country and later working-day changes immediately",
+  () => {
+    const projects = new Set<string>();
+    const { layer, avalonTicks } = harness(projects);
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const tick = avalonTicks.get("avalon-scheduled-tasks")!;
+      yield* sql`UPDATE avalon_leads SET models_json = ${MODELS}, domain = 'chief-of-staff'
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      // Seed defaults on Monday 2026-11-09 16:08Z (19:08 Asia/Kuwait) before country is set.
+      yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'Asia/Kuwait' WHERE org_id = ${orgId}`;
+      const mondayEvening = Date.parse("2026-11-09T16:08:00Z");
+      yield* TestClock.setTime(mondayEvening);
+      yield* tick;
+      // Set country to Kuwait (Sun-Thu, daysOff [5,6]) and advance 5 minutes (same day).
+      const baseProfile = yield* newCompanyProfileJson;
+      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at, updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(${baseProfile}, '$.country', 'KW'), 1, ${mondayEvening}, 'person', ${owner.personId})
+        ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json,
+          rev = rev + 1, updated_at = excluded.updated_at`;
+      yield* TestClock.setTime(mondayEvening + 5 * MINUTE_MS);
+      yield* tick;
+      const afterKw = (yield* CheckIns.list([owner], orgId)).checkIns;
+      assert.deepStrictEqual(afterKw.find((one) => one.scheduleId === "checkin-weekly")?.days, [0]);
+      assert.deepStrictEqual(
+        afterKw.find((one) => one.scheduleId === "checkin-afternoon")?.days,
+        [0, 1, 2, 3, 4],
+      );
+      // Change working days again to daysOff=[5] (Sat-Thu): untouched defaults still follow.
+      yield* sql`UPDATE avalon_company_profile SET profile_json = json_set(${baseProfile}, '$.country', 'KW', '$.daysOff', json('[5]')),
+        rev = rev + 1 WHERE org_id = ${orgId}`;
+      yield* TestClock.setTime(mondayEvening + 10 * MINUTE_MS);
+      yield* tick;
+      const afterFri = (yield* CheckIns.list([owner], orgId)).checkIns;
+      assert.deepStrictEqual(
+        afterFri.find((one) => one.scheduleId === "checkin-weekly")?.days,
+        [6],
+      );
+      assert.deepStrictEqual(
+        afterFri.find((one) => one.scheduleId === "checkin-afternoon")?.days,
+        [0, 1, 2, 3, 4, 6],
+      );
+    }).pipe(Effect.provide(Layer.merge(layer, identity)));
+  },
+);
+
+it.effect(
   "briefs are their receiver's own: Settings and the chat move one schedule, and days and off reach it",
   () => {
     let evening: string | null = null;
@@ -2685,5 +2830,280 @@ it.effect(
         [{ notBefore: null }],
       );
     }).pipe(Effect.provide(Layer.merge(layer, identity)));
+  },
+);
+
+it.effect(
+  "one due moment runs once across edits, zone changes, pause/resume, and crash recovery",
+  () => {
+    const fileHarness = () => {
+      const h = harness(
+        undefined,
+        Layer.empty,
+        undefined,
+        makeMigratedSqliteLayer({ storage: "file" }),
+      );
+      return {
+        ...h,
+        layer: AvalonScheduled.layer.pipe(Layer.provideMerge(h.layer), Layer.merge(identity)),
+      };
+    };
+    const host = AvalonSchedules.hostTimeZone();
+    const two = (value: number) => String(value).padStart(2, "0");
+    const hostTime = (at: string) => {
+      const { hour, minute } = DateTime.toParts(
+        DateTime.makeZonedUnsafe(Date.parse(at), { timeZone: host }),
+      );
+      return `${two(hour)}:${two(minute)}`;
+    };
+    const days = [0, 1, 2, 3, 4, 5, 6];
+    const saveDaily = Effect.fn("test.saveDaily")(function* (
+      now: string,
+      ownAt: string,
+      zone: string,
+      hostInstant: string,
+      existing = true,
+    ) {
+      yield* TestClock.setTime(Date.parse(now));
+      yield* (yield* AvalonSchedules.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId,
+        existing,
+        chatId: AvalonChatId.make("chat-a"),
+        sourceEvent: "set-event",
+        saidBy: "owner-a",
+        title: "Stuck PRs",
+        prompt,
+        every: { at: hostTime(hostInstant), days },
+        ownerTime: { at: ownAt, days, zone },
+        now: Date.parse(now),
+      });
+    });
+
+    const runDue = Effect.fn("test.runDue")(function* (workers: Map<string, Effect.Effect<void>>) {
+      const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+      const before = (yield* tasks.list()).tasks[0]?.runCount ?? 0;
+      const done = yield* tasks.subscribeList().pipe(
+        Stream.filter(
+          (list) =>
+            (list.tasks[0]?.runCount ?? 0) > before && list.tasks[0]?.lastRunStatus !== "running",
+        ),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* workers.get("scheduled-tasks")!;
+      yield* Fiber.join(done);
+    });
+
+    return Effect.gen(function* () {
+      // 1a. Parked fall-back fire moved earlier runs once at the new time, not twice.
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+          yield* saveDaily(
+            "2027-11-06T13:30:00Z",
+            "09:00",
+            "America/New_York",
+            "2027-11-06T13:00:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:00:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 0);
+          // Edit to 08:30 EST (13:30Z) while 14:00Z is parked.
+          yield* saveDaily(
+            "2027-11-07T13:15:00Z",
+            "08:30",
+            "America/New_York",
+            "2027-11-07T13:30:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:30:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+          yield* sql`UPDATE avalon_lead_deliveries SET status = 'delivered' WHERE status = 'pending'`;
+          yield* TestClock.setTime(Date.parse("2027-11-07T14:00:01Z"));
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+        }).pipe(Effect.provide(layer));
+      }
+
+      // 1b. Parked fall-back fire moved later (zone change to Chicago 15:00Z) drops parked 14:00Z.
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+          yield* saveDaily(
+            "2027-11-06T13:30:00Z",
+            "09:00",
+            "America/New_York",
+            "2027-11-06T13:00:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:00:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/Chicago' WHERE org_id = ${orgId}`;
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:15:00Z"));
+          yield* followOwnerZone(orgId, yield* AvalonSchedules.AvalonSchedules);
+          yield* TestClock.setTime(Date.parse("2027-11-07T14:00:01Z"));
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 0);
+          yield* TestClock.setTime(Date.parse("2027-11-07T15:00:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+        }).pipe(Effect.provide(layer));
+      }
+
+      // 1c. Editing a parked owner check-in drops its old slot and runs at the new time.
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          yield* lateJob();
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+          yield* sql`UPDATE avalon_leads SET models_json = ${MODELS} WHERE org_id = ${orgId}`;
+          yield* TestClock.setTime(Date.parse("2027-11-06T13:30:00Z"));
+          const saved = yield* CheckIns.save([owner], {
+            orgId,
+            agentId: AvalonAgentId.make("lead-a"),
+            title: "Morning check",
+            what: "Check open items.",
+            at: "09:00",
+            days: [0, 1, 2, 3, 4, 5, 6],
+          });
+          const checkInId = saved.checkIns[0]!.scheduleId;
+          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-11-07T13:00:00.000Z'
+            WHERE task_id = (SELECT task_id FROM avalon_schedules WHERE org_id = ${orgId} AND schedule_id = ${checkInId})`;
+          const pulses = () =>
+            sql`SELECT event_id FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
+              AND json_extract(json, '$.checkIn.scheduleId') = ${checkInId}`;
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:00:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* pulses(), 0);
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:15:00Z"));
+          yield* CheckIns.save([owner], {
+            orgId,
+            scheduleId: checkInId,
+            agentId: AvalonAgentId.make("lead-a"),
+            title: "Morning check",
+            what: "Check open items.",
+            at: "10:00",
+            days: [0, 1, 2, 3, 4, 5, 6],
+          });
+          yield* TestClock.setTime(Date.parse("2027-11-07T14:00:01Z"));
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* pulses(), 0);
+          yield* TestClock.setTime(Date.parse("2027-11-07T15:00:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* pulses(), 1);
+        }).pipe(Effect.provide(Layer.merge(layer, identity)));
+      }
+
+      // 2a. Pausing across a parked slot and resuming after it drops the skipped slot.
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          const scheduled = yield* AvalonScheduled.AvalonScheduled;
+          const id = AvalonScheduledId.make(`native:${scheduleId}`);
+          yield* saveDaily(
+            "2027-11-06T13:30:00Z",
+            "09:00",
+            "America/New_York",
+            "2027-11-06T13:00:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:00:01Z"));
+          yield* runDue(workers);
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:30:00Z"));
+          yield* scheduled.pause(owner, { orgId, id });
+          yield* TestClock.setTime(Date.parse("2027-11-07T14:15:00Z"));
+          yield* scheduled.resume(owner, { orgId, id });
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 0);
+        }).pipe(Effect.provide(layer));
+      }
+
+      // 2b. Resuming before a parked slot still runs it; pausing across an ordinary due slot drops it.
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          const scheduled = yield* AvalonScheduled.AvalonScheduled;
+          const id = AvalonScheduledId.make(`native:${scheduleId}`);
+          yield* saveDaily(
+            "2027-11-06T13:30:00Z",
+            "09:00",
+            "America/New_York",
+            "2027-11-06T13:00:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:00:01Z"));
+          yield* runDue(workers);
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:30:00Z"));
+          yield* scheduled.pause(owner, { orgId, id });
+          yield* TestClock.setTime(Date.parse("2027-11-07T13:45:00Z"));
+          yield* scheduled.resume(owner, { orgId, id });
+          yield* TestClock.setTime(Date.parse("2027-11-07T14:00:01Z"));
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+          // Next day: pause before 14:00Z, timer fires at 14:00:01Z, resume at 14:00:03Z, drain at :06Z.
+          yield* (yield* SqlClient.SqlClient)`UPDATE avalon_lead_deliveries SET status = 'delivered' WHERE status = 'pending'`;
+          yield* saveDaily(
+            "2027-11-08T13:50:00Z",
+            "09:00",
+            "America/New_York",
+            "2027-11-08T14:00:00Z",
+          );
+          yield* TestClock.setTime(Date.parse("2027-11-08T13:59:00Z"));
+          yield* scheduled.pause(owner, { orgId, id });
+          yield* TestClock.setTime(Date.parse("2027-11-08T14:00:01Z"));
+          yield* runDue(workers);
+          yield* TestClock.setTime(Date.parse("2027-11-08T14:00:03Z"));
+          yield* scheduled.resume(owner, { orgId, id });
+          yield* TestClock.setTime(Date.parse("2027-11-08T14:00:06Z"));
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+        }).pipe(Effect.provide(layer));
+      }
+
+      // 3. Recovery retry of the same fixed-time slot reuses the slot fireId (no duplicate run, no overlap).
+      {
+        const { layer, workers } = fileHarness();
+        yield* Effect.gen(function* () {
+          yield* nativeSetup();
+          const sql = yield* SqlClient.SqlClient;
+          yield* saveDaily("2027-06-14T04:00:00Z", "09:00", "Asia/Kolkata", "2027-06-14T03:30:00Z");
+          yield* TestClock.setTime(Date.parse("2027-06-15T03:30:01Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+          // Retry while first delivery is still pending -> no false overlap.
+          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-06-15T03:30:00.000Z',
+            last_run_status = 'failed' WHERE task_id = ${taskId}`;
+          yield* TestClock.setTime(Date.parse("2027-06-15T03:30:10Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+          assert.isUndefined((yield* nativeCard()).state.overlapSkipped);
+          // Retry after first delivery settled -> still 1 run.
+          yield* sql`UPDATE avalon_lead_deliveries SET status = 'delivered' WHERE status = 'pending'`;
+          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-06-15T03:30:00.000Z',
+            last_run_status = 'failed' WHERE task_id = ${taskId}`;
+          yield* TestClock.setTime(Date.parse("2027-06-15T03:30:20Z"));
+          yield* runDue(workers);
+          yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+          assert.lengthOf(yield* nativeRuns(), 1);
+        }).pipe(Effect.provide(layer));
+      }
+    });
   },
 );

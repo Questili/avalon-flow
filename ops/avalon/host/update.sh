@@ -484,6 +484,9 @@ restore_db() {
   fi
   MIGRATED="$kept"
   say "restored the database from $BACKUP; the one $sha migrated is kept as $kept."
+  if [ -z "${2:-}" ]; then
+    say "WARNING: Changes made after the switch are missing from the app. Save $kept and any -wal and -shm files elsewhere before cleanup. Compare both copies before retrying."
+  fi
 }
 
 # put_back <kept> <ext...>: moves the migrated database's files back to $DB. Sets MIGRATED.

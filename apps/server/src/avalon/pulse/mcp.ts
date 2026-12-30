@@ -54,6 +54,7 @@ import { markShown } from "../spaceEngine/build/outside.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { outsideStamp, plainWords } from "../lead/OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { quoteLine } from "../text.ts";
 import { holdAsked, ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { asideLine, holdRecord, subjectText, titlesFor, wordOf } from "./holds.ts";
@@ -207,7 +208,8 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
     ORDER BY ${sql.literal(accessSql("p"))} = 'owner' DESC, p.person_id LIMIT 1`;
   // The owner hears only what waits on a co-owner; a co-owner also hears that nothing does.
   if (theirs.length === 0 && (access === "owner" || named === undefined)) return undefined;
-  const person = theirs[0]?.waitsFor?.name ?? named?.name ?? "the other owners";
+  const names = [...new Set(theirs.flatMap((item) => item.waitsFor?.name ?? []))];
+  const person = names.join(" and ") || (named?.name ?? "the other owners");
   const [me] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
     WHERE org_id = ${lead.orgId} AND person_id = ${asker}`;
   const asking = me?.name ?? "the co-owner";
@@ -216,11 +218,12 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
     note:
       theirs.length === 0
         ? `Nothing waits for ${person} alone now.`
-        : `These wait for ${person}, not for ${asking}: only ${person} answers, approves or sends these. Say they wait for ${person}; never say nothing is waiting, and don't offer to answer, approve or send these for ${asking}. What waits for ${asking}, and ${asking}'s own work, is unaffected.`,
+        : `These wait for ${person}, not for ${asking}: only ${person} answers, approves or sends these. Say they wait for ${person}; never say nothing is waiting, and don't offer to answer, approve or send these for ${asking}. What waits for ${asking}, and ${asking}'s own work, is unaffected.${names.length > 1 ? " Each item starts with the one person it waits for." : ""}`,
     items: theirs.slice(0, 20).map((item) => {
       const kind = WAITS_KIND[item.card ?? item.reason] ?? "Question";
       const from = item.ask === undefined ? "" : ` from ${item.ask.agent}`;
-      return item.question == null ? `${kind}${from}` : `${kind}${from}: ${item.question}`;
+      const whose = names.length > 1 ? `${item.waitsFor?.name}: ` : "";
+      return `${whose}${kind}${from}${item.question == null ? "" : `: ${item.question}`}`;
     }),
   };
 });
@@ -523,6 +526,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
   const names = asked.map((one) => one.name);
   const askedBy =
     names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const mine = yield* privateTo(lead);
   const sent = yield* nudge({
     orgId: lead.orgId,
     agentId: lead.agentId,
@@ -530,6 +534,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     person: input.person,
     factKey: input.factKey,
     text: input.text,
+    ...(mine === null ? {} : { privateTo: mine }),
     ...(viewer._tag === "people" ? { alsoSeenBy: viewer.people } : {}),
     chatFor: (personId) =>
       chat

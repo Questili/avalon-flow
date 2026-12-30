@@ -7,6 +7,9 @@ import {
   AvalonDocCardState,
   AvalonEngineActInput,
   type AvalonEngineCommand,
+  formatAvalonMoney,
+  localeOf,
+  numberLocaleOf,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -44,7 +47,7 @@ import {
   arjun,
   askTurn,
   groupId,
-  layer as asksLayer,
+  asksLayer,
   meera,
   orgId,
   rhea,
@@ -79,7 +82,7 @@ import { planFor } from "../../widgets/cardPlans.ts";
 import { CodingAgentTap } from "../../work/keyCall.ts";
 import { formatPrintValue } from "./format.ts";
 import { invoiceContactAsk } from "./invoiceContact.ts";
-import type { PrintDocumentData } from "./layout.ts";
+import { buildPrintDocument, type PrintDocumentData } from "./layout.ts";
 import { contrast, lookRefusal, type PrintLook, styleOf } from "./look.ts";
 import { changeLook, takeLook } from "./offerLook.ts";
 import * as SpacePrints from "./SpacePrints.ts";
@@ -149,9 +152,9 @@ const mockRenderer = (wait: Effect.Effect<void>) =>
     }),
   );
 
-const makeFullLayer = (wait = Effect.void) => {
+const makeFullLayer = (wait = Effect.void, db: "memory" | "file" = "memory") => {
   const config = ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-prints-" });
-  const base = asksLayer.pipe(
+  const base = asksLayer(db).pipe(
     Layer.provideMerge(mockRenderer(wait)),
     Layer.provideMerge(config),
     Layer.provideMerge(NodeServices.layer),
@@ -842,6 +845,50 @@ describe("SpacePrints", () => {
       ),
     );
   });
+
+  it.effect("prints only supported tax claims on invoices and drafts", () =>
+    Effect.gen(function* () {
+      const { clientId, invoiceId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const issue = Effect.fnUntraced(function* (patch: ProfilePatch, own: "yes" | "no") {
+        yield* setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
+        const { wrote } = yield* act(rhea, [
+          { do: "edit", id: clientId, with: { accounts_for_tax: own, tax_number: "T-77" } },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "bill",
+            with: {
+              what: "Design",
+              client: clientId,
+              bill_to_place: "Japan",
+              typed_total: 10000,
+              tax_percent: 0,
+            },
+          },
+          { do: "move", id: "$bill", by: "issue", with: { issued: "2026-11-27" } },
+        ]);
+        const record = wrote.find((one) => one.as === "bill")!.id;
+        yield* prints.print([rhea], { orgId, space: "invoices", record });
+        const { notes, party } = lastSheet!.data;
+        return { notes: notes.map((one) => one.value), lines: party?.lines };
+      });
+      const without = yield* issue({ placeOfSupply: "Kerala" }, "no");
+      const withLetter = yield* issue({ lutNumber: "AD290426000001" }, "no");
+      const missing = yield* issue({ gstin: null }, "yes");
+      const unregistered = yield* issue({ taxRegistered: false }, "yes");
+      assert.deepEqual(
+        [without.notes, missing.notes, unregistered.notes],
+        [[], [], ["GST not charged: the supplier is not registered under GST."]],
+      );
+      assert.notInclude(unregistered.lines!.join(" "), "T-77");
+      assert.include(withLetter.lines!.join(" "), "T-77");
+      assert.include(withLetter.notes, "AD290426000001");
+      yield* prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
+      assert.isTrue(lastSheet!.data.totals.some((one) => one.label.includes("18%")));
+      assert.isEmpty(lastSheet!.data.notes);
+    }).pipe(Effect.provide(makeFullLayer(Effect.void, "file"))),
+  );
 
   it.effect("prints one set of tax lines for each rate, and a state with its code", () =>
     Effect.gen(function* () {
@@ -1905,6 +1952,120 @@ describe("SpacePrints", () => {
       formatPrintValue(c.kinds.visits!, "at", at, null, lookup, "en-IN", "Asia/Kolkata");
     assert.include(says("2026-12-24T10:00"), "10:00");
     assert.include(says("2026-12-24T10:00:00Z"), "3:30");
+  });
+
+  it("prints regional decimal and grouping marks for Brazil and comma-decimal EU countries while keeping English dates", () => {
+    const { c } = compileSources([
+      {
+        space: "quotes",
+        body: `space: quotes
+name: Quotes
+kinds:
+  quotes:
+    title: name
+    fields:
+      name: {type: text}
+      issued: {type: date}
+      qty: {type: number, places: 1}
+      total: {type: money}
+`,
+      },
+    ]);
+    const lookup = { titles: new Map(), people: new Map(), files: new Map(), home: "BRL" };
+    const rights = rightsOf(c, { id: "owner", roles: ["owner"], owner: true });
+    const doc = buildPrintDocument({
+      c,
+      outlines: [],
+      rights,
+      row: {
+        id: "q1",
+        kind: "quotes",
+        rev: 1,
+        stage: null,
+        currency: "BRL",
+        cells: { name: "Website", issued: "2026-12-28", qty: 1234.5, total: 400000 },
+      },
+      variant: { id: "quote", label: "Quote" },
+      lists: [],
+      linkedRows: new Map(),
+      lookup,
+      company: {
+        name: "Sertao Studio",
+        profile: { country: "BR", bank: {}, brand: {} } as never,
+        details: {
+          country: "BR",
+          state: null,
+          tax_registered: "no",
+          tax_rate: null,
+          prices_include_tax: "no",
+        } as never,
+        logoFileName: null,
+      },
+      today: "2026-12-28",
+      locale: localeOf("BR")!,
+      zone: "America/Sao_Paulo",
+      whole: false,
+    });
+    const values = [...doc.data.dates, ...doc.data.facts, ...doc.data.totals].map(
+      (item) => item.value,
+    );
+    assert.include(values, "28 Dec 2026");
+    assert.include(values, "R$4.000,00");
+    assert.include(values, "1.234,5");
+    // Whole-amount print look still uses Brazil's thousands separator so R$1.250 is not misread as 1.25.
+    const wholeDoc = buildPrintDocument({
+      c,
+      outlines: [],
+      rights,
+      row: {
+        id: "q2",
+        kind: "quotes",
+        rev: 1,
+        stage: null,
+        currency: "BRL",
+        cells: { name: "Website", issued: "2026-12-28", qty: 1234.5, total: 125000 },
+      },
+      variant: { id: "quote", label: "Quote" },
+      lists: [],
+      linkedRows: new Map(),
+      lookup,
+      company: {
+        name: "Sertao Studio",
+        profile: { country: "BR", bank: {}, brand: {} } as never,
+        details: {
+          country: "BR",
+          state: null,
+          tax_registered: "no",
+          tax_rate: null,
+          prices_include_tax: "no",
+        } as never,
+        logoFileName: null,
+      },
+      today: "2026-12-28",
+      locale: localeOf("BR")!,
+      zone: "America/Sao_Paulo",
+      whole: true,
+    });
+    assert.include(
+      [...wholeDoc.data.facts, ...wholeDoc.data.totals].map((item) => item.value),
+      "R$1.250",
+    );
+    // Comma-decimal EU countries, Switzerland apostrophe, and Latin digits for Arabic-script countries.
+    for (const country of ["BR", "BG", "GR", "HR", "LU", "CY"]) {
+      assert.include(
+        formatAvalonMoney(123456, "EUR", { cents: "always", locale: numberLocaleOf(country)! }),
+        ",56",
+        country,
+      );
+    }
+    assert.strictEqual(
+      formatAvalonMoney(1234550, "CHF", { cents: "always", locale: numberLocaleOf("CH")! }),
+      "CHF\u00a012'345.50",
+    );
+    assert.strictEqual(
+      formatAvalonMoney(1234500, "KWD", { cents: "always", locale: numberLocaleOf("KW")! }),
+      "KWD\u00a01,234.500",
+    );
   });
 
   it("checks what a print says it holds", () => {

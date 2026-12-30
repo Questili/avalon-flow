@@ -541,7 +541,7 @@ it.effect.each(["cancel", "steer"] as const)(
           getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         }),
       );
-      const database = makeMigratedSqliteLayer();
+      const database = makeMigratedSqliteLayer({ storage: "file" });
       const runtime = ProviderReplayHarness.layerWithRegistry(
         { name: "avalon-task-card" },
         ProviderAdapterRegistry.layerSingle(
@@ -687,7 +687,7 @@ it.effect.each(["cancel", "steer"] as const)(
         );
         assert.include(
           yield* Effect.flip(service.controlTaskCard(person, { ...control, text: "Retry" })),
-          { reason: "invalid_state" },
+          { reason: "invalid_state", message: "This task is no longer active." },
         );
       }).pipe(
         Effect.provide(

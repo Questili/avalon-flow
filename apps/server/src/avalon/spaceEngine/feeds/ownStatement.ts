@@ -41,6 +41,7 @@ import {
   ownTargetIn,
   shopsSaid,
   shopKey,
+  syncOwnFeedItems,
 } from "./ownCharges.ts";
 import {
   callsFor,
@@ -80,7 +81,6 @@ const problemIn = (
       return stopped(outcome.reason);
     case "scanned":
       return stopped(`This file is a scan, so its lines can't be read. ${ELSE}`);
-    case "pages":
     case "sheet":
       return stopped(`No list of payments was found in this file. ${ELSE}`);
     case "read": {
@@ -213,7 +213,7 @@ export const makeOwnStatement = (deps: {
     const problem = problemIn(outcome);
     if (problem !== undefined || outcome._tag !== "read")
       return problem ?? stopped(`This file can't be read. ${ELSE}`);
-    const { currency, left } = outcome.statement;
+    const { balancesDiffer, currency, left } = outcome.statement;
     const rows = outcome.statement.rows.filter((row) => row.amountMinor > 0);
     const texts = rows.map((row) => lineText(row, outcome.statement));
     const calls = callsFor(texts);
@@ -241,6 +241,7 @@ export const makeOwnStatement = (deps: {
       };
     });
     const person = asker.person.personId;
+    yield* syncOwnFeedItems(orgId, person);
     const { held, counted, facts, maybe, out, near } = yield* countedLines(
       orgId,
       target,
@@ -257,6 +258,7 @@ export const makeOwnStatement = (deps: {
       currency,
       ...(read.rough ? { rough: true as const } : {}),
       ...(left === undefined ? {} : { left }),
+      ...(balancesDiffer === undefined ? {} : { balancesDiffer }),
       seen: near.map((record) => tokenOf(asker, record)),
       lines: theirs.map((line, at) => {
         const record = counted.get(at) ?? maybe.get(at);
@@ -320,6 +322,7 @@ export const makeOwnStatement = (deps: {
     // is looked at in here: another device can be adding the same lines.
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        yield* syncOwnFeedItems(orgId, person);
         // The answer was lost and the same is asked again.
         const had = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
           WHERE org_id = ${orgId} AND feed_id = ${feedId}

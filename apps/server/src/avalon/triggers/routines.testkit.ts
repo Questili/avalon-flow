@@ -21,7 +21,6 @@ import * as TriggerStore from "./AvalonTriggerStore.ts";
 import * as TriggerInbox from "./AvalonTriggerInbox.ts";
 import * as TriggerScheduler from "./AvalonTriggerScheduler.ts";
 import * as Routines from "./routines.ts";
-import * as OwnerCheck from "./ownerCheck.ts";
 
 export const orgId = AvalonOrgId.make("a");
 export const otherOrg = AvalonOrgId.make("b");
@@ -136,9 +135,8 @@ export function fixture<E = never>(
       Layer.succeed(Scheduler.Scheduler, { register: options.register ?? (() => Effect.void) }),
     ),
   );
-  const owner = OwnerCheck.layer.pipe(Layer.provideMerge(dependencies));
   return Routines.layer.pipe(
-    Layer.provideMerge(owner),
+    Layer.provideMerge(dependencies),
     Layer.provideMerge(
       Layer.succeed(Scheduler.Scheduler, { register: options.register ?? (() => Effect.void) }),
     ),

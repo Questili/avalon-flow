@@ -1,5 +1,4 @@
 import {
-  formatAvalonMoney,
   avalonDayName,
   type AvalonAskBlock,
   AvalonChatError,
@@ -30,14 +29,20 @@ import type { C, CKind } from "../lang.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
-import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
+import { formatMoneyValue, ownTitle, shownAuto, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { toldOf } from "../service/told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
-import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
+import {
+  type Cmd,
+  confirming,
+  type Raw,
+  type RawRow,
+  type SpaceStore,
+  type Who,
+} from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
 import { addWord, capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
@@ -131,14 +136,12 @@ const fieldLabel = (held: CKind, name: string): string => {
 /** Another record may take the number before the tap. */
 const numberSays = (number: string) => `${number}, or the next free one`;
 /** What the app keeps by itself and nobody asked for, or a "no" that is as if it weren't there. */
-const isUnasked = (
-  { name, d, ty }: CKind["fields"][string],
-  value: Raw | undefined,
-  typed: object,
-) =>
-  !Object.hasOwn(typed, name) &&
-  ((d.auto === true && (ty.t === "choice" || ty.t === "num" || ty.t === "text")) ||
-    (ty.t === "choice" && value === "no"));
+const isUnasked = (c: C, field: CKind["fields"][string], value: Raw | undefined, typed: object) =>
+  !Object.hasOwn(typed, field.name) &&
+  ((field.d.auto === true &&
+    !shownAuto(c, field) &&
+    (field.ty.t === "choice" || field.ty.t === "num" || field.ty.t === "text")) ||
+    (field.ty.t === "choice" && value === "no"));
 
 /** The amounts a record's own page leads with: what a step on it is really about. */
 const leadAmounts = (c: C, kind: string): ReadonlyArray<string> =>
@@ -178,11 +181,7 @@ export const formatValue = (
   const each = (say: (id: string) => string) => idsIn(value).map(say).join(", ");
   switch (ty?.t) {
     case "money":
-      return typeof value === "number"
-        ? formatAvalonMoney(value, currency ?? home)
-        : Object.entries(treeOf(value))
-            .map(([code, minor]) => formatAvalonMoney(Number(minor), code))
-            .join(" + ");
+      return formatMoneyValue(ty, value, currency, home);
     case "num":
       return ty.unit ? `${String(value)} ${ty.unit}` : String(value);
     case "choice":
@@ -631,12 +630,12 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       const prior = before?.cells[name];
       const label = fieldLabel(held, name);
       if (one.reversed || before === undefined) {
-        if (isBlank(next) || isUnasked(field, next, typed)) continue;
+        if (isBlank(next) || isUnasked(c, field, next, typed)) continue;
         if (field.d.type === "serial" && before === undefined)
           lines.push({ label, value: numberSays(value(name, next)) });
         else lines.push({ label, value: value(name, next) });
       } else if (!sameRaw(prior, next)) {
-        if (isUnasked(field, next, typed)) continue;
+        if (isUnasked(c, field, next, typed)) continue;
         if (field.d.type === "serial") lines.push({ label, value: numberSays(value(name, next)) });
         else if (isBlank(prior)) lines.push({ label, value: value(name, next, "Cleared") });
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
@@ -909,6 +908,16 @@ const saidOn = Effect.fnUntraced(function* (orgId: AvalonOrgId, plan: SpaceActPl
 const offered = (why: string, then = "Ask again if you still want this.") =>
   ({ ok: false, why, text: `${why}, so nothing was done. ${then}` }) as const;
 
+/** Whoever taps: the person the card was made for, or an owner saying yes to what they asked. */
+const tapperOf = Effect.fnUntraced(function* (
+  store: SpaceStore,
+  tap: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId; readonly owner: boolean },
+  { people, askers }: SpaceActPlan["draw"],
+) {
+  const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
+  return confirming(who, people.includes(who.id) ? who.id : (askers[0] ?? people[0] ?? who.id));
+});
+
 /**
  * Whether the card still says what a tap would do. It is for the person it was made for, or an
  * owner; anyone else is refused before a word about the record, and the card stays open.
@@ -921,7 +930,10 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   if (!tap.owner && !plan.draw.people.includes(tap.personId))
     return yield* notAllowed("This card was made for someone else. Ask me yourself.");
   const store = yield* resolveSpaceStore;
-  const who = yield* store.who(orgId, { id: tap.personId, owner: tap.owner });
+  const who = yield* tapperOf(store, tap, plan.draw);
+  // What this says stays on the asker's card, so it is read as they read it, whoever taps.
+  const eyes =
+    plan.draw.ceiling === "owner" ? who : yield* store.who(orgId, { id: who.id, owner: false });
   const company = yield* store.company(orgId);
 
   // 1. Every sealed record is still one they may open.
@@ -929,11 +941,11 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   const whole = takenWhole(plan.commands);
   const added: Array<{ readonly to: string; readonly kind: string }> = [];
   for (const one of plan.revs.toSorted((a, b) => Number(b.target) - Number(a.target))) {
-    const row = now.get(one.id) ?? (yield* store.record(orgId, who, one.id));
+    const row = now.get(one.id) ?? (yield* store.record(orgId, eyes, one.id));
     if (row === undefined) return offered(`${one.title} is no longer available as shown`);
     now.set(one.id, row);
     if (!whole.has(one.id)) continue;
-    for (const [id, rest] of yield* restOf(store, orgId, who, company.c, row)) {
+    for (const [id, rest] of yield* restOf(store, orgId, eyes, company.c, row)) {
       now.set(id, rest);
       if (
         company.c.kinds[rest.kind]?.part !== undefined &&
@@ -945,9 +957,9 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
 
   // 2. Every Space these records live under is as it was, and running.
   const outlines = new Map(outlinesFor(company).map((one) => [one.space, one] as const));
-  const rights = rightsOf(company.c, who);
+  const rights = rightsOf(company.c, eyes);
   const nameOf = (one: { readonly space: string; readonly name: string }) =>
-    tap.owner || outlines.get(one.space)?.kinds.some(rights.opens)
+    eyes.owner || outlines.get(one.space)?.kinds.some(rights.opens)
       ? one.name
       : "A Space these records depend on";
   const updated = "Ask again to confirm with the updated Space.";
@@ -989,7 +1001,7 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
     const diffs = yield* describeRecordDiff(
       store,
       orgId,
-      who,
+      eyes,
       company.c,
       sealed,
       live,
@@ -1037,7 +1049,7 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
   plan: SpaceActPlan,
 ) {
   const store = yield* resolveSpaceStore;
-  const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
+  const who = yield* tapperOf(store, tap, plan.draw);
   const { c } = yield* store.company(tap.orgId);
   const now = new Map<string, RawRow>();
   for (const id of rewordedIn(c, plan.commands).keys()) {
@@ -1059,7 +1071,6 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
           who,
           turn: { agentId, wakeupId },
           files: fromChat(plan.files),
-          tapped: true,
         });
   if ("ok" in outcome) {
     const count = toldOf(outcome.wrote).length;

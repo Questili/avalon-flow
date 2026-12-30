@@ -28,7 +28,6 @@ export const AvalonWhyKind = Schema.Literals([
   "mail_rule",
   "push",
   "held_post",
-  "handoff",
   "ask",
   "connection_ask",
   "profile_change",
@@ -58,7 +57,6 @@ export const AvalonWhyCode = Schema.Union([
     "person_turn_limit",
     "agent_retired",
     "expired",
-    "section_off",
     "record_set_aside",
     "nothing_new",
     "folded",
@@ -90,7 +88,6 @@ export const AvalonWhyCode = Schema.Union([
     "off_hours",
     "away",
     "card_silent",
-    "ring_rationed",
     "not_configured",
     "no_device",
     "token_dead",
@@ -103,32 +100,11 @@ export const AvalonWhyCode = Schema.Union([
     "covered_by_message",
     "badge_update",
     "post_held",
-    "route_approval",
     "awaiting_answer",
     "next_check_in",
-    "allowance",
-    "no_allowance_limit",
-    "hidden_model",
-    "plan_weekly",
-    "plan_monthly",
-    "migration_applied",
-    "memory_configured",
-    "health_unconfigured",
-    "guard_ready",
-    "guard_unavailable",
-    "background_error_count",
-    "mail_sender_checks_unreadable",
   ]),
 ]);
 export type AvalonWhyCode = typeof AvalonWhyCode.Type;
-/** Codes for a message that started no turn; across the company one comes as its expired event. */
-export const AVALON_WHY_NO_TURN_CODES = [
-  "no_turn",
-  "reach_restricted",
-  "person_turn_limit",
-  "agent_retired",
-  "expired",
-] as const satisfies ReadonlyArray<AvalonWhyCode>;
 export const AvalonWhyCursor = Schema.Struct({
   at: NonNegativeInt,
   kind: AvalonWhyKind,
@@ -190,15 +166,8 @@ export const AvalonWhyPage = Schema.Struct({
 const Filter = {
   orgId: AvalonOrgId,
   chatId: Schema.optionalKey(AvalonChatId),
-  before: Schema.optionalKey(AvalonWhyCursor),
 };
-export const AvalonWhyTurnsInput = Schema.Struct({
-  ...Filter,
-  messageId: Schema.optionalKey(AvalonMessageId),
-  wakeupId: Schema.optionalKey(AvalonWakeupId),
-  // Only messages that started no turn, so busy turns don't push them past a page.
-  noTurn: Schema.optionalKey(Schema.Boolean),
-});
+export const AvalonWhyTurnsInput = Schema.Struct(Filter);
 export type AvalonWhyTurnsInput = typeof AvalonWhyTurnsInput.Type;
 export const AvalonWhyTriggersInput = Schema.Struct(Filter);
 export type AvalonWhyTriggersInput = typeof AvalonWhyTriggersInput.Type;

@@ -13,7 +13,7 @@ import { load } from "../../files/readContents.ts";
 import { filesForTurn } from "../../files/turnFiles.ts";
 import { chatFiles, readStoredFile } from "../../gendocs/brand.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { turnChat } from "../../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../../lead/Audience.ts";
 import { markOutside } from "../../lead/OutsideContent.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import type { Lead } from "../../work/leadWork.ts";
@@ -60,7 +60,12 @@ const bytesOf = Effect.fn("SpaceImport.bytes")(function* (
     return { name: stored.name, bytes, from: { id: file, hash: sha256Hex(bytes) } };
   }
   const chat = yield* turnChat(lead);
-  const [found] = yield* chatFiles(orgId, chat?.chatId, [file]);
+  const [found] = yield* chatFiles(
+    orgId,
+    chat?.chatId,
+    [file],
+    (yield* effectiveAudience(lead)) !== "owner_only",
+  );
   if (found === undefined)
     return yield* invalid(
       `There is no file “${file}” in this chat. Name one sent here, or give the id of one in Files.`,
@@ -93,10 +98,15 @@ export const readImportFile = Effect.fn("SpaceImport.file")(function* (
   if (table._tag === "password")
     return yield* invalid("This file has a password. Ask for a copy without one.");
   return {
-    source: { _tag: "paste", text: table.csv, name } satisfies ImportInput["source"],
+    source: {
+      _tag: "paste",
+      text: table.csv,
+      numberColumns: table.numberColumns,
+      name,
+    } satisfies ImportInput["source"],
     from,
     ...("sheet" in table && table.sheet ? { sheet: table.sheet } : {}),
-    ...("currency" in table && table.currency ? { normalized: true } : {}),
+    ...("said" in table ? { said: table.said } : {}),
     ...("sheets" in table && table.sheets !== undefined ? { sheets: table.sheets } : {}),
   };
 });

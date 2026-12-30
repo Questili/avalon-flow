@@ -55,6 +55,7 @@ const FIELD: Shape = {
     need: "flag",
     need_at: "names",
     auto: "flag",
+    tell: "flag",
     who_set: "text",
     start: "formula",
     suggest: "formula",

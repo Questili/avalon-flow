@@ -36,16 +36,18 @@ export const ruleMaker = Effect.fn("AvalonMailRules.maker")(function* (
     : { name: row.name, owner: row.owner === 1, reads: row.reads === 1 };
 });
 
+export const companyRuleMailboxReady = (sql: SqlClient.SqlClient) =>
+  sql`c.person_id IS NULL AND c.kind = 'builtin' AND c.preset IN ${sql.in(MAIL_PRESETS)}
+    AND c.removed_at IS NULL AND c.paused_at IS NULL AND c.state = 'active'`;
+
 export const companyRuleMailbox = Effect.fn("AvalonMailRules.companyMailbox")(function* (
   orgId: AvalonOrgId,
   connectionId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ label: string; account: string | null }>`SELECT label,
-      account_label AS account FROM avalon_connections WHERE org_id = ${orgId}
-      AND connection_id = ${connectionId} AND person_id IS NULL AND kind = 'builtin'
-      AND preset IN ${sql.in(MAIL_PRESETS)} AND removed_at IS NULL AND paused_at IS NULL
-      AND state = 'active'`;
+  const [row] = yield* sql<{ label: string; account: string | null }>`SELECT c.label,
+      c.account_label AS account FROM avalon_connections c WHERE c.org_id = ${orgId}
+      AND c.connection_id = ${connectionId} AND ${companyRuleMailboxReady(sql)}`;
   return row;
 });
 
@@ -59,7 +61,7 @@ export const directRuleLead = Effect.fn("AvalonMailRules.directLead")(function* 
   const [lead] = yield* sql<{
     name: string;
     ownerPersonId: AvalonPersonId;
-    threadId: string | null;
+    threadId: string;
   }>`
     SELECT l.name, a.owner_person_id AS "ownerPersonId",
       ${turnThreadSql(sql, "l", sql`${chatId}`)} AS "threadId"

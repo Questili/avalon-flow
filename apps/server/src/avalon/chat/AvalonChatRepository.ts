@@ -30,7 +30,6 @@ import {
   AvalonMessageFileRef,
   AvalonMessageRef,
   type AvalonMessageRefInput,
-  AVALON_MESSAGE_REFS_CAP,
   AvalonMessageId,
   AvalonWidget,
   AvalonWidgetId,
@@ -61,7 +60,7 @@ import type { StoredChat } from "./recordChat.ts";
 import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { docSensitiveNow } from "../docs/docRules.ts";
+import { docFilePurged, docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { docVersionVisible } from "../docs/access.ts";
 import { linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
@@ -150,10 +149,8 @@ type InsertMessage = Omit<AvalonMessage, "seq" | "authorRole" | "clientMessageId
   readonly wakeupId?: AvalonWakeupId | undefined;
   readonly placeReplyFigures?: true | "named" | undefined;
   readonly recordWakeup?: true | undefined;
-  /** Pictures Avalon drew for this agent: each doc version is read here, in the write's transaction. */
-  readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Avalon itself (worker task cards, a failed send's mail again) posts outside a wake-up.
-  readonly serverPosted?: true | "mail_rule";
+  readonly serverPosted?: true;
   /** What Avalon's own line quotes of an agent's words (`quoting`). */
   readonly names?: ReadonlyArray<NamedKey> | undefined;
   /** Who wrote a notice's words (`OutsideMediaComposer`), when Avalon posts them for an agent. */
@@ -292,21 +289,6 @@ const StoredFigure = Schema.Struct({
   attachmentId: Schema.NullOr(Schema.String),
 });
 const decodeFigures = Schema.decodeUnknownEffect(Schema.Array(StoredFigure));
-/** A picture staged for a reply: its chat image and the doc version it was filed as. */
-export const StagedPicture = Schema.Struct({
-  attachment: AvalonAttachment,
-  doc: Schema.Struct({ key: Schema.String, version: Schema.Number }),
-});
-export type PictureDoc = typeof StagedPicture.Type.doc;
-const decodePictures = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      picture: Schema.fromJsonString(StagedPicture),
-      attachmentId: Schema.NullOr(Schema.String),
-    }),
-  ),
-);
 type ReplyScope = ChatScope & {
   readonly agentId: AvalonAgentId;
   readonly threadId: ThreadId;
@@ -594,14 +576,7 @@ const waitingColumns = `${waitingBaseColumns},
  (SELECT CASE WHEN json_extract(g.state_json, '$.send.action') IN ('email', 'reply') THEN 'mail'
     WHEN EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = g.org_id AND q.draft_json IS NOT NULL
       AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)) THEN 'draft' END
-  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id) AS "card",
- (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
-    'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
-  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
-    AND json_extract(g.state_json, '$.send') IS NULL
-    -- A short access grant is shown in full beside its button on Home. Don't repeat it above.
-    AND NOT (json_extract(g.state_json, '$.blocks.buttons[0].does.action') IS 'space.open'
-      AND json_extract(g.state_json, '$.blocks.buttons[0].line') IS NOT NULL)) AS "about"`;
+  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id) AS "card"`;
 /**
  * `waitingColumns` with what only a reader of the asking message may see: its words, and whom a
  * mail goes to and about what. An owner-level ask's mail opens for every owner-level person.
@@ -611,6 +586,18 @@ const waitingColumnsFor = (sql: SqlClient.SqlClient, viewer: Statement.Fragment)
     AND avalon_messages.message_id = avalon_waiting.message_id
     AND avalon_messages.status <> 'deleted' AND ${personReads(sql, viewer)}`;
   return sql`${sql.literal(waitingColumns)},
+ (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
+    'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
+  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
+    AND json_extract(g.state_json, '$.send') IS NULL
+    AND (EXISTS (SELECT 1 FROM avalon_messages WHERE ${asking})
+      OR EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = g.org_id AND a.widget_id = g.widget_id
+        AND a.recipient = 'owner_level')
+      OR EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = g.org_id AND q.draft_json IS NOT NULL
+        AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)))
+    -- A short access grant is shown in full beside its button on Home. Don't repeat it above.
+    AND NOT (json_extract(g.state_json, '$.blocks.buttons[0].does.action') IS 'space.open'
+      AND json_extract(g.state_json, '$.blocks.buttons[0].line') IS NOT NULL)) AS "about",
  (SELECT substr(avalon_messages.body, 1, ${ASKED_BODY_CHARS}) FROM avalon_messages WHERE ${asking}) AS "asked",
  (SELECT json_object('to', json(json_extract(g.state_json, '$.send.to')),
     'subject', json_extract(g.state_json, '$.send.subject'))
@@ -864,9 +851,6 @@ export class AvalonChatRepository extends Context.Service<
     readonly listMembersByPerson: (
       input: Scope & { readonly personId: AvalonPersonId },
     ) => Effect.Effect<ReadonlyArray<AvalonChatMember>, RepositoryError>;
-    readonly listMembersByAgent: (
-      input: Scope & { readonly agentId: AvalonAgentId },
-    ) => Effect.Effect<ReadonlyArray<AvalonChatMember>, RepositoryError>;
     readonly activeMember: (
       input: ChatScope & { readonly principal: AvalonChatMember["principal"] },
     ) => Effect.Effect<Option.Option<AvalonChatMember>, RepositoryError>;
@@ -945,9 +929,6 @@ export class AvalonChatRepository extends Context.Service<
     readonly leaveChat: (
       input: MemberScope & { readonly leftAt: IsoDateTime },
     ) => Effect.Effect<ReadonlyArray<AvalonWaitingItem>, RepositoryError>;
-    readonly addApprovalWaiting: (
-      input: AvalonWaitingItem & { readonly reason: "approval"; readonly widgetId: AvalonWidgetId },
-    ) => Effect.Effect<boolean, RepositoryError>;
     readonly addWaiting: (input: AvalonWaitingItem) => Effect.Effect<boolean, RepositoryError>;
     readonly registerAgentThread: (
       input: AvalonAgentThread & { readonly chatId?: string | undefined },
@@ -1189,12 +1170,14 @@ const make = Effect.gen(function* () {
       : sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
           VALUES (${orgId}, ${messageId}, ${json})
           ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
-  // A doc of the org shows the file, by `kin-file:` or as a generated version; docs are archived,
-  // never deleted, so any doc row keeps it.
+  // A doc of the org shows the file, by `kin-file:` or as a generated version; keep it while the
+  // doc is live or in Trash so Restore brings everything back, and drop it once purged for good.
   const docUses = (orgId: AvalonOrgId) =>
-    sql`(attachment_id IN (SELECT attachment_id FROM avalon_doc_files WHERE org_id = ${orgId})
-      OR attachment_id IN (SELECT file_attachment_id FROM avalon_doc_versions
-        WHERE org_id = ${orgId} AND file_attachment_id IS NOT NULL))`;
+    sql`(attachment_id IN (SELECT r.attachment_id FROM avalon_doc_files r
+        WHERE r.org_id = ${orgId} AND NOT ${docFilePurged(sql)})
+      OR attachment_id IN (SELECT r.file_attachment_id FROM avalon_doc_versions r
+        WHERE r.org_id = ${orgId} AND r.file_attachment_id IS NOT NULL
+          AND NOT ${docFilePurged(sql)}))`;
   /**
    * The subjects a message points at, checked in the write's transaction: a person's own
    * message, docs of this org at a version they have that everyone in the chat reads (any doc for
@@ -1427,6 +1410,8 @@ const make = Effect.gen(function* () {
               WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND c.teammates_allowed = 1
                 AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'
                 AND json_extract(t.owner_marks_json, '$.audience') IS NOT 'owner_only'))))
+        AND NOT EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = avalon_waiting.org_id
+          AND p.widget_id = avalon_waiting.widget_id AND json_extract(p.plan_json, '$.kind') IN ('private_send', 'private_keep'))
         AND NOT EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
           AND a.widget_id = avalon_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM avalon_people o WHERE o.org_id = avalon_waiting.org_id
@@ -1535,16 +1520,6 @@ const make = Effect.gen(function* () {
         AND kind <> 'picture'
       ORDER BY created_at, rowid`,
     );
-    const pictures =
-      input.namedOnly === true
-        ? []
-        : yield* decodePictures(
-            yield* sql`SELECT figure_id AS id, embed_json AS picture, attachment_id AS "attachmentId"
-      FROM avalon_turn_figures WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
-        AND agent_id = ${input.agentId} AND chat_id = ${input.chatId} AND message_id IS NULL
-        AND kind = 'picture'
-      ORDER BY created_at, rowid`,
-          );
     const pageNames = yield* namesOf(
       input.orgId,
       figures.flatMap(({ embed }) => (embed._tag === "visual" ? [embed.attachmentId] : [])),
@@ -1599,73 +1574,9 @@ const make = Effect.gen(function* () {
     return {
       body,
       embeds: [...existing, ...ordered.map((figure) => figure.embed)],
-      figures: [...ordered, ...pictures],
-      pictures: pictures.map((one) => one.picture),
+      figures: ordered,
     };
   });
-  /** Each picture's doc version as the reply's chip, titled as stored; one that isn't there is none. */
-  const pictureRefsOf = Effect.fn("AvalonChatRepository.pictureRefsOf")(function* (
-    orgId: AvalonOrgId,
-    docs: ReadonlyArray<PictureDoc>,
-  ) {
-    const refs: Array<AvalonMessageRef> = [];
-    for (const doc of docs) {
-      const [row] = yield* sql<{ title: string }>`SELECT v.title FROM avalon_docs r
-        JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-          AND v.version = ${doc.version}
-        WHERE r.org_id = ${orgId} AND r.key = ${doc.key}
-        ORDER BY r.record_id`;
-      if (row === undefined)
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: "Avalon Flow record not found.",
-        });
-      refs.push({
-        _tag: "doc",
-        key: doc.key,
-        version: doc.version,
-        section: null,
-        title: row.title,
-        sectionTitle: null,
-      });
-    }
-    return refs;
-  });
-  /** The pictures placed on a message: their images and their docs' versions. */
-  const drawnOn = Effect.fn("AvalonChatRepository.drawnOn")(function* (
-    orgId: AvalonOrgId,
-    messageId: AvalonMessageId,
-  ) {
-    const rows = yield* decodePictures(
-      yield* sql`SELECT figure_id AS id, embed_json AS picture, attachment_id AS "attachmentId"
-        FROM avalon_turn_figures WHERE org_id = ${orgId} AND message_id = ${messageId}
-          AND kind = 'picture' ORDER BY created_at, rowid`,
-    );
-    return {
-      attachments: new Set(rows.map((row) => row.picture.attachment.id)),
-      refs: new Set(rows.map((row) => `${row.picture.doc.key}@${row.picture.doc.version}`)),
-    };
-  });
-  /** A message's chips with these added once each, up to the cap. */
-  const withRefs = (
-    existing: ReadonlyArray<AvalonMessageRef>,
-    added: ReadonlyArray<AvalonMessageRef>,
-  ) =>
-    [
-      ...existing,
-      ...added.filter(
-        (ref) =>
-          !existing.some((one) => {
-            if (one._tag !== ref._tag) return false;
-            if (one._tag === "doc" && ref._tag === "doc")
-              return one.key === ref.key && one.version === ref.version;
-            if (one._tag === "record" && ref._tag === "record") return one.key === ref.key;
-            if (one._tag === "space" && ref._tag === "space")
-              return one.space === ref.space && (one.page ?? null) === (ref.page ?? null);
-            return false;
-          }),
-      ),
-    ].slice(0, AVALON_MESSAGE_REFS_CAP);
   const keepFigures = Effect.fn("AvalonChatRepository.keepFigures")(function* (
     input: ChatScope & { readonly messageId: AvalonMessageId },
     figures: ReadonlyArray<{ readonly id: string; readonly attachmentId: string | null }>,
@@ -1715,7 +1626,7 @@ const make = Effect.gen(function* () {
     },
   );
   const addWaiting = Effect.fn("AvalonChatRepository.addWaiting")(
-    function* (input: AvalonWaitingItem, approval: boolean) {
+    function* (input: AvalonWaitingItem) {
       if (input.resolvedAt !== null || input.resolution !== null)
         return yield* new AvalonChatError({
           reason: "invalid_state",
@@ -1755,14 +1666,7 @@ const make = Effect.gen(function* () {
           }
           const approvalWidgets =
             yield* sql`SELECT widget_id FROM avalon_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND type = 'approval' AND (widget_id = ${input.widgetId} OR message_id = ${input.messageId} OR message_id IN (SELECT message_id FROM avalon_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND widget_id = ${input.widgetId})) ORDER BY widget_id`;
-          if (
-            approval
-              ? input.reason !== "approval" ||
-                input.widgetId === null ||
-                (yield* requireRecord(widgetOne({ orgId: input.orgId, widgetId: input.widgetId })))
-                  .type !== "approval"
-              : input.reason === "approval" || approvalWidgets.length > 0
-          )
+          if (input.reason === "approval" || approvalWidgets.length > 0)
             return yield* new AvalonChatError({
               reason: "not_allowed",
               message: "Chat operation not allowed.",
@@ -2220,17 +2124,6 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toRepositoryError("AvalonChatRepository.listMembersByPerson")),
     ),
-    listMembersByAgent: Effect.fn("AvalonChatRepository.listMembersByAgent")(
-      function* (input) {
-        return yield* SqlSchema.findAll({
-          Request: Schema.Unknown,
-          Result: MemberRow,
-          execute: () =>
-            sql`SELECT ${sql.literal(memberColumns)} FROM avalon_chat_members WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY joined_at, member_id`,
-        })(input).pipe(NodeSqliteClient.readOnly);
-      },
-      Effect.mapError(toRepositoryError("AvalonChatRepository.listMembersByAgent")),
-    ),
     activeMember: Effect.fn("AvalonChatRepository.activeMember")(
       function (input) {
         return SqlSchema.findOneOption({
@@ -2596,10 +2489,7 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toRepositoryError("AvalonChatRepository.leaveChat")),
     ),
-    addWaiting: Effect.fn("AvalonChatRepository.addWaiting")((input) => addWaiting(input, false)),
-    addApprovalWaiting: Effect.fn("AvalonChatRepository.addApprovalWaiting")((input) =>
-      addWaiting(input, true),
-    ),
+    addWaiting,
     registerAgentThread: Effect.fn("AvalonChatRepository.registerAgentThread")(
       function* (input) {
         if (input.endedAt !== null)
@@ -2762,22 +2652,6 @@ const make = Effect.gen(function* () {
             yield* sql`UPDATE avalon_messages SET body = ${named.body},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
-            if (placed.pictures.length > 0) {
-              const attachments = [
-                ...(message.attachments ?? []),
-                ...placed.pictures.map((picture) => picture.attachment),
-              ];
-              const refs = withRefs(
-                message.refs ?? [],
-                yield* pictureRefsOf(
-                  input.orgId,
-                  placed.pictures.map((picture) => picture.doc),
-                ),
-              );
-              yield* sql`UPDATE avalon_messages SET attachments_json = ${yield* encodeAttachments(attachments)},
-                refs_json = ${refs.length === 0 ? null : yield* encodeRefs(refs)}
-                WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
-            }
             yield* keepFigures(input, placed.figures);
             yield* keepNames(input.orgId, input.messageId, named.json);
             yield* recordMessageOutsideMedia({
@@ -2838,14 +2712,8 @@ const make = Effect.gen(function* () {
  AND chat_id = ${input.chatId} AND author_member_id = ${memberId} AND client_message_id = ${clientId}`,
               })(input);
               if (Option.isSome(existing)) {
-                // Pictures placed on a reply since are Avalon's, not the retry's to repeat.
-                const drawn = yield* drawnOn(input.orgId, existing.value.messageId);
-                const sent = (existing.value.attachments ?? []).filter(
-                  (attachment) => !drawn.attachments.has(attachment.id),
-                );
-                const pointed = (existing.value.refs ?? []).filter(
-                  (ref) => ref._tag !== "doc" || !drawn.refs.has(`${ref.key}@${ref.version}`),
-                );
+                const sent = existing.value.attachments ?? [];
+                const pointed = existing.value.refs ?? [];
                 if (
                   author._tag === "agent" &&
                   (existing.value.author._tag !== "agent" ||
@@ -2890,8 +2758,8 @@ const make = Effect.gen(function* () {
                   reason: "not_found",
                   message: "Avalon Flow record not found.",
                 });
-              // Avalon may post a mail rule proposal before its destination lead has run a turn.
-              if (input.serverPosted !== "mail_rule") {
+              // Avalon's own post is no turn's: the lead may have had none, or its last thread ended.
+              if (input.serverPosted === undefined) {
                 const thread = yield* requireRecord(
                   agentThreadOne({ orgId: input.orgId, threadId: author.threadId }),
                 );
@@ -2991,21 +2859,10 @@ const make = Effect.gen(function* () {
                     threadId: author.threadId,
                     wakeupId: input.wakeupId,
                   })
-                : { body: input.body, embeds: input.embeds ?? [], figures: [], pictures: [] };
-            // A picture rides on the reply as an image of its own, with its doc's chip.
-            const drawn = author._tag === "agent" ? (input.pictureRefs ?? []) : [];
-            const stored = [
-              ...attachments,
-              ...placed.pictures.map((picture) => picture.attachment),
-            ];
+                : { body: input.body, embeds: input.embeds ?? [], figures: [] };
+            const stored = attachments;
             const attachmentsJson = stored.length === 0 ? null : yield* encodeAttachments(stored);
-            const refs = withRefs(
-              asked,
-              yield* pictureRefsOf(input.orgId, [
-                ...drawn,
-                ...placed.pictures.map((picture) => picture.doc),
-              ]),
-            );
+            const refs = asked;
             // People read an entry by its name, not Avalon's key for it.
             const named =
               author._tag === "agent" && input.kind === "text"

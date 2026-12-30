@@ -27,8 +27,6 @@ import {
   type AvalonChatsSubscribeInput,
   type AvalonChatSummary,
   type AvalonMessage,
-  type AvalonPulseEvent,
-  type AvalonPulseSubscribeInput,
   type AvalonWaitingItem,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -44,11 +42,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
-import { buildAvalonFeedRows } from "./avalonChatFeed.ts";
 import { AvalonChatState, AvalonInboxState } from "./avalonInboxModel.ts";
 import { createAvalonSessionEnds } from "./avalonSessionEnd.ts";
 import {
-  applyAvalonClearUpdatesSave,
   isAvalonRetryable,
   AVALON_CHAT_LABEL,
   AVALON_INBOX_LABEL,
@@ -162,16 +158,12 @@ function fakeSession(streams: {
   readonly inbox:
     | Stream.Stream<AvalonChatListEvent, AvalonChatError>
     | ((input: AvalonChatsSubscribeInput) => Stream.Stream<AvalonChatListEvent, AvalonChatError>);
-  readonly pulse?: (
-    input: AvalonPulseSubscribeInput,
-  ) => Stream.Stream<AvalonPulseEvent, AvalonChatError>;
 }): RpcSession {
   return {
     client: {
       [AVALON_CHAT_WS_METHODS.chatSubscribe]: streams.chat,
       [AVALON_CHAT_WS_METHODS.chatsSubscribe]:
         typeof streams.inbox === "function" ? streams.inbox : () => streams.inbox,
-      "avalon.pulse.subscribe": streams.pulse ?? (() => Stream.never),
     },
     initialConfig: Effect.never,
     subscribeServerConfig: () => Stream.never,
@@ -393,7 +385,6 @@ describe("Avalon streams", () => {
             reads: {},
             readSeq: null,
             memberChanges: 0,
-            drafts: [],
             presence: [],
             needsHistoryReload: false,
             clearedSeq: 0,
@@ -1111,7 +1102,6 @@ describe("Avalon streams", () => {
             reactions: [],
             contiguousSeq: 2,
             changeSeq: 7,
-            drafts: [],
             presence: [],
             reads: {},
             readSeq: null,
@@ -1545,7 +1535,6 @@ describe("Avalon streams", () => {
               reactions: [],
               contiguousSeq: 1,
               changeSeq: 4,
-              drafts: [],
               presence: [],
               reads: {},
               readSeq: null,
@@ -1638,239 +1627,4 @@ describe("Avalon streams", () => {
       expect(rereads).toEqual([["org"], ["org"]]);
     }),
   );
-
-  describe("local clearUpdates flip", () => {
-    const viewer = {
-      personId: "rhea" as AvalonPersonId,
-      agentNames: new Map([["chief", "Chief of staff"]]),
-    };
-    const turn1 = "turn-1" as AvalonWakeupId;
-    const turn2 = "turn-2" as AvalonWakeupId;
-    const humanAsk = (seq: number, body: string): AvalonMessage =>
-      ({
-        ...message(seq, body),
-        author: { _tag: "human", personId: "rhea", memberId: "m-rhea" },
-      }) as unknown as AvalonMessage;
-    const agentLine = (
-      seq: number,
-      body: string,
-      sourceWakeupId: AvalonWakeupId,
-      progress?: true,
-    ): AvalonMessage =>
-      ({
-        ...message(seq, body),
-        author: {
-          _tag: "agent",
-          agentId: "chief",
-          memberId: "m-chief",
-          ownerPersonId: "rhea",
-          threadId: "t1",
-        },
-        authorRole: "member",
-        sourceWakeupId,
-        ...(progress === true ? { progress: true as const } : {}),
-      }) as unknown as AvalonMessage;
-    const visibleKeys = (state: AvalonChatState) =>
-      buildAvalonFeedRows(state.messages, viewer, undefined, [], state.clearUpdates)
-        .filter((row) => row.type === "message")
-        .map((row) => row.key);
-
-    const ask1 = humanAsk(1, "Go through every unpaid invoice.");
-    const update1 = agentLine(2, "Reading the unpaid invoices now.", turn1, true);
-    const reply1 = agentLine(3, "Two invoices are unpaid.", turn1);
-    const ask2 = humanAsk(4, "Now check open tasks.");
-    const update2 = agentLine(5, "Reading the open tasks now.", turn2, true);
-    const reply2 = agentLine(6, "Three tasks are late.", turn2);
-
-    it.effect.each([
-      {
-        name: "flip on with a finished turn's updates showing",
-        initialClearUpdates: false,
-        initialMessages: [ask1, update1, reply1],
-        flipTo: true,
-        saveOk: true,
-        expectedBefore: ["m1", "m2", "m3"],
-        expectedAfterFlip: ["m1", "m3"],
-        laterMessages: [] as ReadonlyArray<AvalonMessage>,
-        expectedAfterLater: ["m1", "m3"],
-        expectedClearUpdates: true,
-      },
-      {
-        name: "flip on mid-turn",
-        initialClearUpdates: false,
-        initialMessages: [ask1, update1],
-        flipTo: true,
-        saveOk: true,
-        expectedBefore: ["m1", "m2"],
-        expectedAfterFlip: ["m1", "m2"],
-        laterMessages: [reply1],
-        expectedAfterLater: ["m1", "m3"],
-        expectedClearUpdates: true,
-      },
-      {
-        name: "flip off",
-        initialClearUpdates: true,
-        initialMessages: [ask1, update1, reply1],
-        flipTo: false,
-        saveOk: true,
-        expectedBefore: ["m1", "m3"],
-        expectedAfterFlip: ["m1", "m2", "m3"],
-        laterMessages: [ask2, update2, reply2],
-        expectedAfterLater: ["m1", "m2", "m3", "m4", "m5", "m6"],
-        expectedClearUpdates: false,
-      },
-      {
-        name: "save fails",
-        initialClearUpdates: false,
-        initialMessages: [ask1, update1, reply1],
-        flipTo: true,
-        saveOk: false,
-        expectedBefore: ["m1", "m2", "m3"],
-        expectedAfterFlip: null,
-        laterMessages: [ask2, update2, reply2],
-        expectedAfterLater: ["m1", "m2", "m3", "m4", "m5", "m6"],
-        expectedClearUpdates: false,
-      },
-    ])(
-      "$name",
-      ({
-        initialClearUpdates,
-        initialMessages,
-        flipTo,
-        saveOk,
-        expectedBefore,
-        expectedAfterFlip,
-        laterMessages,
-        expectedAfterLater,
-        expectedClearUpdates,
-      }) =>
-        Effect.gen(function* () {
-          const events = yield* Queue.unbounded<AvalonChatStreamEvent>();
-          const views = yield* Queue.unbounded<AvalonSynced<AvalonChatState>>();
-          const rows = new Map<string, string>();
-          const provide = yield* provider(
-            yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-              Option.some(
-                fakeSession({ chat: () => Stream.fromQueue(events), inbox: Stream.never }),
-              ),
-            ),
-            rows,
-          );
-          const fiber = yield* makeAvalonChatStream(() => Effect.never)({ chatId }).pipe(
-            Stream.runForEach((view) => Queue.offer(views, view)),
-            provide,
-            Effect.forkChild,
-          );
-          yield* Queue.offer(events, {
-            _tag: "backlog",
-            messages: initialMessages,
-            widgets: [],
-            lastSeq: initialMessages.at(-1)?.seq ?? 0,
-            lastChangeSeq: initialMessages.at(-1)?.seq ?? 0,
-            clearUpdates: initialClearUpdates,
-          } as unknown as AvalonChatStreamEvent);
-          const opened = (yield* Queue.take(views)).value;
-          expect(visibleKeys(opened)).toEqual(expectedBefore);
-
-          const saved = yield* Effect.promise(() =>
-            applyAvalonClearUpdatesSave(environmentId, flipTo, () => Promise.resolve(saveOk)),
-          );
-          expect(saved).toBe(saveOk);
-
-          let latest = opened;
-          if (expectedAfterFlip !== null) {
-            latest = (yield* Queue.take(views)).value;
-            expect(latest.clearUpdates).toBe(expectedClearUpdates);
-            expect(visibleKeys(latest)).toEqual(expectedAfterFlip);
-          } else {
-            expect(yield* Queue.size(views)).toBe(0);
-          }
-
-          for (const incoming of laterMessages) {
-            yield* Queue.offer(events, { _tag: "message", message: incoming });
-            latest = (yield* Queue.take(views)).value;
-          }
-          expect(latest.clearUpdates).toBe(expectedClearUpdates);
-          expect(visibleKeys(latest)).toEqual(expectedAfterLater);
-
-          yield* Fiber.interrupt(fiber);
-          if (saveOk) {
-            expect(decodeCachedChat(rows.get(chatRowKey) ?? "").chat.clearUpdates).toBe(
-              expectedClearUpdates,
-            );
-          }
-        }),
-    );
-
-    it.effect("applies a saved flip to every open chat on that host only", () =>
-      Effect.gen(function* () {
-        const secondChatId = "c2" as AvalonChatId;
-        const events1 = yield* Queue.unbounded<AvalonChatStreamEvent>();
-        const events2 = yield* Queue.unbounded<AvalonChatStreamEvent>();
-        const views1 = yield* Queue.unbounded<AvalonSynced<AvalonChatState>>();
-        const views2 = yield* Queue.unbounded<AvalonSynced<AvalonChatState>>();
-        const provide = yield* provider(
-          yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-            Option.some(
-              fakeSession({
-                chat: (input) => Stream.fromQueue(input.chatId === chatId ? events1 : events2),
-                inbox: Stream.never,
-              }),
-            ),
-          ),
-          new Map(),
-        );
-        const f1 = yield* makeAvalonChatStream(() => Effect.never)({ chatId }).pipe(
-          Stream.runForEach((view) => Queue.offer(views1, view)),
-          provide,
-          Effect.forkChild,
-        );
-        const f2 = yield* makeAvalonChatStream(() => Effect.never)({ chatId: secondChatId }).pipe(
-          Stream.runForEach((view) => Queue.offer(views2, view)),
-          provide,
-          Effect.forkChild,
-        );
-        const init: AvalonChatStreamEvent = {
-          _tag: "backlog",
-          messages: [ask1, update1, reply1],
-          widgets: [],
-          lastSeq: 3,
-          lastChangeSeq: 3,
-          clearUpdates: false,
-        } as unknown as AvalonChatStreamEvent;
-        yield* Queue.offer(events1, init);
-        yield* Queue.offer(events2, init);
-        expect((yield* Queue.take(views1)).value.clearUpdates).toBe(false);
-        expect((yield* Queue.take(views2)).value.clearUpdates).toBe(false);
-
-        // A flip on another host changes neither open chat.
-        yield* Effect.promise(() =>
-          applyAvalonClearUpdatesSave(EnvironmentId.make("other-host"), true, () =>
-            Promise.resolve(true),
-          ),
-        );
-        expect([yield* Queue.size(views1), yield* Queue.size(views2)]).toEqual([0, 0]);
-
-        // A flip on this host updates both open chats at once.
-        yield* Effect.promise(() =>
-          applyAvalonClearUpdatesSave(environmentId, true, () => Promise.resolve(true)),
-        );
-        expect((yield* Queue.take(views1)).value.clearUpdates).toBe(true);
-        expect((yield* Queue.take(views2)).value.clearUpdates).toBe(true);
-
-        // A flip saved in another tab of this browser reaches the open chat too, for its host only.
-        const otherTab = new BroadcastChannel("avalon-clear-updates");
-        for (const host of ["other-host", environmentId]) {
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
-          otherTab.postMessage({ environmentId: host, clearUpdates: false });
-        }
-        otherTab.close();
-        expect((yield* Queue.take(views1)).value.clearUpdates).toBe(false);
-        expect((yield* Queue.take(views2)).value.clearUpdates).toBe(false);
-        expect([yield* Queue.size(views1), yield* Queue.size(views2)]).toEqual([0, 0]);
-        yield* Fiber.interrupt(f1);
-        yield* Fiber.interrupt(f2);
-      }),
-    );
-  });
 });

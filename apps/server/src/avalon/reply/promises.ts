@@ -1,4 +1,6 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { AVALON_DOC_CARD, STORED_ID } from "@t3tools/contracts";
+import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
+import { STORED_UPDATE_PREFIX } from "./turnVoice.ts";
 import type { AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -7,6 +9,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 export const relayPrefix = (wakeupId: string) => `${STORED_ID.relay}${wakeupId}:`;
 /** The message id prefix of a pulse nudge (`pulse/nudge.ts`). */
 export const NUDGE_PREFIX = "pulse-nudge:";
+
+/** Cards that show a chart, visual or file but say nothing: the turn still owes a line. */
+export const SHOWS_ONLY = ["chart", AVALON_VISUAL_CARD_TYPE, AVALON_DOC_CARD];
+
+/** An agent message `a` that answers the asker, not progress or someone else's words. */
+export function answerMessage(sql: SqlClient.SqlClient, wakeupId: string) {
+  const relay = `send:${relayPrefix(wakeupId)}`;
+  const nudge = `send:${NUDGE_PREFIX}`;
+  return sql`substr(COALESCE(client_message_id, ''), 1, ${relay.length}) <> ${relay}
+    AND substr(COALESCE(client_message_id, ''), 1, ${nudge.length}) <> ${nudge}
+    AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
+    AND NOT EXISTS (SELECT 1 FROM avalon_widgets w WHERE w.org_id = a.org_id
+      AND w.message_id = a.message_id AND w.type IN ${sql.in(SHOWS_ONLY)})`;
+}
 
 export interface RelayAttempt {
   readonly orgId: AvalonOrgId;

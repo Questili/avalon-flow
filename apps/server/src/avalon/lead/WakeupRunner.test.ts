@@ -40,7 +40,6 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
-import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
@@ -424,7 +423,6 @@ describe("WakeupRunner", () => {
           deleteDreamBranch: () => Effect.die("unused"),
           reconcileSharing: () => Effect.void,
           stripQuotes: () => Effect.void,
-          undoChange: () => Effect.die("unused"),
           relabel: () => Effect.die("unused"),
           retire: () => Effect.die("unused"),
           restore: () => Effect.die("unused"),
@@ -1007,35 +1005,6 @@ describe("WakeupRunner", () => {
       provideDeterministicTestRuntime,
     );
   });
-
-  it.effect("handles the owner check in code without starting a provider turn", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(event("owner-check"));
-      yield* Fiber.join(yield* run());
-      assert.deepEqual(
-        yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
-        [{ state: "done" }],
-      );
-      assert.deepEqual(
-        yield* sql`SELECT thread_id, status FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY wakeup_id`,
-        [{ thread_id: null, status: "completed" }],
-      );
-      assert.lengthOf(
-        yield* sql`SELECT thread_id FROM avalon_agent_threads WHERE org_id = ${orgId} ORDER BY thread_id`,
-        0,
-      );
-    }).pipe(
-      Effect.provide(
-        harness().pipe(
-          Layer.provide(Layer.mock(OwnerCheck.OwnerCheck)({ post: () => Effect.succeed([]) })),
-        ),
-      ),
-      provideDeterministicTestRuntime,
-    ),
-  );
 
   it.effect.each([
     ["a scheduled task gone from memory", "gone", 0],
@@ -1631,7 +1600,6 @@ describe("WakeupRunner", () => {
           deleteDreamBranch: () => Effect.die("unused"),
           reconcileSharing: () => Effect.void,
           stripQuotes: () => Effect.void,
-          undoChange: () => Effect.die("unused"),
           relabel: () => Effect.die("unused"),
           retire: () => Effect.die("unused"),
           restore: () => Effect.die("unused"),
@@ -1911,7 +1879,6 @@ describe("WakeupRunner", () => {
                   deleteDreamBranch: () => Effect.die("unused"),
                   reconcileSharing: () => Effect.void,
                   stripQuotes: () => Effect.void,
-                  undoChange: () => Effect.die("unused"),
                   relabel: () => Effect.die("unused"),
                   retire: () => Effect.die("unused"),
                   restore: () => Effect.die("unused"),
@@ -2208,8 +2175,6 @@ describe("WakeupRunner", () => {
           { begin: (input) => Effect.sync(() => void begun.push(input.quietMorning)) },
         );
         const content = Layer.succeed(RoutineContent.AvalonRoutineContent, {
-          prepare: () => Effect.succeed(null),
-          post: () => Effect.succeed(null),
           morningFacts: () => Effect.succeed({ body: "{}", quiet: facts === "quiet" }),
           eveningFacts: () => Effect.succeed(null),
         });
@@ -3706,60 +3671,91 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("interrupts mid-wake-up without counting an attempt and admits the next claim", () =>
-    Effect.gen(function* () {
-      const entered = yield* Deferred.make<void>();
-      // What the agent staged before the server stopped lands; it is never dropped.
-      const memory: Array<string> = [];
-      let staged = true;
-      const writer = Layer.mock(Writer.MemoryWriter)({
-        appendJournal: () => Effect.void,
-        staged: () => Effect.sync(() => staged),
-        commitWakeup: (_org, _wakeup, outcome) =>
-          Effect.sync(() => {
-            staged = false;
-            memory.push(`commit ${outcome}`);
-            return { commit: "landed" };
-          }),
-        discard: () => Effect.sync(() => void memory.push("discard")),
-      });
-      yield* Effect.gen(function* () {
-        yield* seed;
-        const queue = yield* AvalonEventQueue.AvalonEventQueue;
-        const runner = yield* WakeupRunner.WakeupRunner;
-        const sql = yield* SqlClient.SqlClient;
-        yield* queue.enqueue(event("interrupt"));
-        const fiber = yield* run();
-        yield* Deferred.await(entered);
-        yield* Fiber.interrupt(fiber);
-        assert.deepStrictEqual(
-          yield* sql`SELECT status, memory_commit FROM avalon_wakeups ORDER BY wakeup_id`,
-          [{ status: "interrupted", memory_commit: "landed" }],
+  it.effect.each(["interrupt", "reconcile"] as const)(
+    "saves staged memory on %s during a running turn",
+    (order) =>
+      Effect.gen(function* () {
+        const holdRunning = yield* Deferred.make<void>();
+        // What the agent staged before the server stopped lands; it is never dropped.
+        const memory: Array<string> = [];
+        let staged = true;
+        const writer = Layer.mock(Writer.MemoryWriter)({
+          appendJournal: () => Effect.void,
+          staged: () => Effect.sync(() => staged),
+          commitWakeup: (_org, _wakeup, outcome) =>
+            Effect.sync(() => {
+              staged = false;
+              memory.push(`commit ${outcome}`);
+              return { commit: "landed" };
+            }),
+          discard: () =>
+            Effect.sync(() => {
+              staged = false;
+              memory.push("discard");
+            }),
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          const sql = yield* SqlClient.SqlClient;
+          yield* queue.enqueue(event("interrupt"));
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const running = yield* threads.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider-turn.updated" && event.payload.status === "running",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          const fiber = yield* run();
+          yield* Fiber.join(running);
+          if (order === "reconcile") {
+            const runtime = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+            yield* runtime.prepareForShutdown;
+            yield* runtime.reconcile("shutdown");
+            yield* Fiber.join(fiber);
+            assert.deepStrictEqual(memory, ["commit completed", "discard"]);
+            assert.deepStrictEqual(yield* sql`SELECT memory_commit FROM avalon_wakeups`, [
+              { memory_commit: "landed" },
+            ]);
+            return;
+          }
+          yield* Fiber.interrupt(fiber);
+          assert.deepStrictEqual(
+            yield* sql`SELECT status, memory_commit FROM avalon_wakeups ORDER BY wakeup_id`,
+            [{ status: "interrupted", memory_commit: "landed" }],
+          );
+          assert.deepStrictEqual(memory, ["commit completed", "discard"]);
+          assert.deepStrictEqual(yield* sql`SELECT state, attempts FROM avalon_events`, [
+            { state: "queued", attempts: 0 },
+          ]);
+          yield* queue.enqueue(event("next"));
+          yield* TestClock.adjust("20 seconds");
+          const events = yield* Effect.scoped(
+            queue.claim({ orgId, agentId, wakeupId: AvalonWakeupId.make("next"), model: "test" }),
+          );
+          assert.deepStrictEqual(
+            events.map((item) => item.eventId),
+            [event("interrupt").eventId, event("next").eventId],
+          );
+          yield* queue.finish({
+            orgId,
+            wakeupId: AvalonWakeupId.make("next"),
+            status: "completed",
+          });
+          assert.isDefined(runner);
+        }).pipe(
+          Effect.provide(
+            harness({
+              writer,
+              holdRunning,
+            }),
+          ),
         );
-        assert.deepStrictEqual(memory, ["commit completed", "discard"]);
-        assert.deepStrictEqual(yield* sql`SELECT state, attempts FROM avalon_events`, [
-          { state: "queued", attempts: 0 },
-        ]);
-        yield* queue.enqueue(event("next"));
-        yield* TestClock.adjust("20 seconds");
-        const events = yield* Effect.scoped(
-          queue.claim({ orgId, agentId, wakeupId: AvalonWakeupId.make("next"), model: "test" }),
-        );
-        assert.deepStrictEqual(
-          events.map((item) => item.eventId),
-          [event("interrupt").eventId, event("next").eventId],
-        );
-        yield* queue.finish({ orgId, wakeupId: AvalonWakeupId.make("next"), status: "completed" });
-        assert.isDefined(runner);
-      }).pipe(
-        Effect.provide(
-          harness({
-            writer,
-            prepare: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-          }),
-        ),
-      );
-    }).pipe(provideDeterministicTestRuntime),
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each([
@@ -4970,6 +4966,7 @@ describe("WakeupRunner", () => {
           steered: Effect.fn("test.steered")(function* (_orgId, _wakeupId, steer) {
             for (const id of steer?.eventIds ?? []) steered.add(id);
             if (steered.size === ids.length - 1) yield* Deferred.succeed(allSteered, undefined);
+            return true;
           }),
           end: (input) => Effect.sync(() => void ended.push(input.wakeupId)),
           failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)),

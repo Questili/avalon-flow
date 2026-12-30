@@ -1,6 +1,6 @@
 import { compileSources } from "../company.ts";
 import type { C, Def, Problem } from "../lang.ts";
-import type { Source } from "../types.ts";
+import type { KeptSpace, Source } from "../types.ts";
 import { problem, readBody, treeOf, type ProblemLine, type ReadBody } from "./body.ts";
 import { lastRead } from "./lastRead.ts";
 import { newlyRetired } from "./retired.ts";
@@ -36,6 +36,12 @@ export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def>
       return def === undefined ? [] : [[source.space, def] as const];
     }),
   );
+
+export const archivedKind = (kept: ReadonlyArray<KeptSpace>, kind: string) => {
+  const away = defsOf(kept.filter((one) => !one.live || one.asleep));
+  const home = [...away.values()].find((def) => def.kinds[kind]);
+  return home && `${home.name} is archived. Bring it back first.`;
+};
 
 const drafted = lastRead<Source>();
 /** The same source each time a draft is the same, as a live Space's is, so what was read of it holds. */

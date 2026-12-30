@@ -1,10 +1,8 @@
 import {
   AvalonChatId,
   type AvalonAgentId,
-  type AvalonDraft,
   type AvalonOrgId,
   type AvalonPresence as Presence,
-  type AvalonWakeupId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
@@ -15,32 +13,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as Hub from "../chat/AvalonChatHub.ts";
-import { destination } from "../lead/Audience.ts";
 import { AvalonTurnOverlap, turnRoomSql } from "../lead/AvalonEventQueue.ts";
 import { PHASE_LABELS } from "./classify.ts";
 import { stopStarter } from "./replyLane.ts";
 
-/** Draft deltas go out at most this often per chat. */
-const DRAFT_THROTTLE_MS = 250;
-
-type DraftState = {
-  readonly agentId: AvalonAgentId;
-  readonly wakeupId: AvalonWakeupId;
-  full: string;
-  sent: number;
-  lastSentAt: number;
-  flushing: boolean;
-  // Its turn may no longer write to the chat: nothing more of it is sent, ever.
-  refused: boolean;
-};
-type DraftInput = AvalonDraft & { readonly wakeupId: AvalonWakeupId };
 type Line = {
   readonly presence: Map<AvalonAgentId, Presence>;
-  readonly drafts: Map<string, DraftState>;
 };
 
 /**
- * The live part of a chat: each agent's status line and its streaming drafts. In memory only;
+ * The live part of a chat: each agent's status line. In memory only;
  * a restart loses that live state.
  */
 export class AvalonPresence extends Context.Service<
@@ -73,22 +55,12 @@ export class AvalonPresence extends Context.Service<
       agentId: AvalonAgentId,
       keep: ReadonlySet<AvalonChatId>,
     ) => Effect.Effect<void>;
-    /**
-     * `text` is the whole draft so far; only its new tail is sent, and only while its wake-up may
-     * write to the chat (`destination`), as a post must.
-     */
-    readonly draft: (
-      orgId: AvalonOrgId,
-      chatId: AvalonChatId,
-      draft: DraftInput,
-    ) => Effect.Effect<void>;
-    /** For a current member of the chat: its lines, and the drafts their wake-ups may show. */
+    /** For a current member of the chat: its status lines. */
     readonly snapshot: (
       orgId: AvalonOrgId,
       chatId: AvalonChatId,
     ) => Effect.Effect<{
       readonly presence: ReadonlyArray<Presence>;
-      readonly drafts: ReadonlyArray<AvalonDraft>;
     }>;
     /** The chat's status lines, which carry no text of the lead's. */
     readonly lines: (orgId: AvalonOrgId, chatId: AvalonChatId) => ReadonlyArray<Presence>;
@@ -108,31 +80,13 @@ const same = (a: Presence | undefined, b: Presence) =>
 const make = Effect.gen(function* () {
   const hub = yield* Hub.AvalonChatHub;
   const sql = yield* SqlClient.SqlClient;
-  const scope = yield* Effect.scope;
-  // Per throttled send, not per delta: whether the draft's wake-up may still write to the chat.
-  const allowed = Effect.fnUntraced(
-    function* (orgId: AvalonOrgId, chatId: AvalonChatId, state: DraftState) {
-      if (state.refused) return false;
-      const where = yield* destination(
-        { orgId, agentId: state.agentId, wakeupId: state.wakeupId },
-        chatId,
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      if (where !== "allowed") state.refused = true;
-      return where === "allowed";
-    },
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Avalon draft check failed; withholding it", { cause }).pipe(
-        Effect.as(false),
-      ),
-    ),
-  );
   const lines = new Map<string, Line>();
   const keyOf = (orgId: AvalonOrgId, chatId: AvalonChatId) => `${orgId}\u0000${chatId}`;
   const line = (orgId: AvalonOrgId, chatId: AvalonChatId) => {
     const key = keyOf(orgId, chatId);
     let found = lines.get(key);
     if (found === undefined) {
-      found = { presence: new Map(), drafts: new Map() };
+      found = { presence: new Map() };
       lines.set(key, found);
     }
     return found;
@@ -140,34 +94,8 @@ const make = Effect.gen(function* () {
   const prune = (orgId: AvalonOrgId, chatId: AvalonChatId) => {
     const key = keyOf(orgId, chatId);
     const found = lines.get(key);
-    if (found !== undefined && found.presence.size === 0 && found.drafts.size === 0)
-      lines.delete(key);
+    if (found !== undefined && found.presence.size === 0) lines.delete(key);
   };
-  const send = Effect.fnUntraced(function* (
-    orgId: AvalonOrgId,
-    chatId: AvalonChatId,
-    draftId: string,
-    state: DraftState,
-  ) {
-    const text = state.full.slice(state.sent);
-    if (text === "" || !(yield* allowed(orgId, chatId, state))) return;
-    const offset = state.sent;
-    state.sent = state.full.length;
-    state.lastSentAt = yield* Clock.currentTimeMillis;
-    yield* hub.publish({
-      type: "draft.updated",
-      orgId,
-      chatId,
-      wakeupId: state.wakeupId,
-      draft: {
-        draftId,
-        agentId: state.agentId,
-        sourceWakeupId: state.wakeupId,
-        offset,
-        text,
-      },
-    });
-  });
   const set = Effect.fn("AvalonPresence.set")(function* (
     orgId: AvalonOrgId,
     chatId: AvalonChatId,
@@ -235,61 +163,13 @@ const make = Effect.gen(function* () {
       if (had)
         yield* hub.publish({ type: "presence.updated", orgId, chatId, agentId, presence: null });
     }),
-    // Per-delta work; a span per provider chunk would swamp tracing.
-    draft: Effect.fnUntraced(function* (orgId, chatId, draft) {
-      const current = line(orgId, chatId);
-      let state = current.drafts.get(draft.draftId);
-      if (state === undefined) {
-        state = {
-          agentId: draft.agentId,
-          wakeupId: draft.wakeupId,
-          full: "",
-          sent: 0,
-          lastSentAt: 0,
-          flushing: false,
-          refused: false,
-        };
-        current.drafts.set(draft.draftId, state);
-      }
-      if (state.refused) return;
-      // Assistant text only grows; anything else waits for the durable message.
-      if (!draft.text.startsWith(state.full)) return;
-      state.full = draft.text;
-      const now = yield* Clock.currentTimeMillis;
-      if (now - state.lastSentAt >= DRAFT_THROTTLE_MS)
-        return yield* send(orgId, chatId, draft.draftId, state);
-      if (state.flushing) return;
-      state.flushing = true;
-      const held = state;
-      yield* Effect.sleep(DRAFT_THROTTLE_MS - (now - state.lastSentAt)).pipe(
-        Effect.andThen(
-          Effect.suspend(() => {
-            held.flushing = false;
-            return current.drafts.get(draft.draftId) === held
-              ? send(orgId, chatId, draft.draftId, held)
-              : Effect.void;
-          }),
-        ),
-        Effect.forkIn(scope),
-      );
-    }),
     lines: (orgId, chatId) => [...(lines.get(keyOf(orgId, chatId))?.presence.values() ?? [])],
-    snapshot: Effect.fn("AvalonPresence.snapshot")(function* (orgId, chatId) {
-      const current = lines.get(keyOf(orgId, chatId));
-      if (current === undefined) return { presence: [], drafts: [] };
-      const drafts: Array<AvalonDraft> = [];
-      for (const [draftId, state] of current.drafts) {
-        if (state.sent === 0 || !(yield* allowed(orgId, chatId, state))) continue;
-        // What was already sent, so the next delta's offset lines up.
-        drafts.push({
-          draftId,
-          agentId: state.agentId,
-          sourceWakeupId: state.wakeupId,
-          text: state.full.slice(0, state.sent),
-        });
-      }
-      return { presence: [...current.presence.values()], drafts };
-    }),
+    snapshot: Effect.fn("AvalonPresence.snapshot")((orgId, chatId) =>
+      Effect.sync(() => {
+        const current = lines.get(keyOf(orgId, chatId));
+        return { presence: current === undefined ? [] : [...current.presence.values()] };
+      }),
+    ),
   });
 });
 

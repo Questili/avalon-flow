@@ -26,11 +26,7 @@ import * as EnvironmentSupervisor from "../../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../rpc/protocol.ts";
 import type * as RpcSession from "../../rpc/session.ts";
 import { awaitAtomResult } from "../../state/runtime.ts";
-import {
-  avalonEngineSightLossWarning,
-  avalonEngineSightSummary,
-  makeAvalonEngineLivePages,
-} from "./live.ts";
+import { makeAvalonEngineLivePages } from "./live.ts";
 import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
@@ -273,43 +269,4 @@ describe("Space live client (E4, E13, E14)", () => {
       }),
     ),
   );
-
-  it("formats plain-English sight summary and sight-loss warnings", () => {
-    expect(
-      avalonEngineSightSummary([
-        { id: "rhea", name: "Rhea", self: true, owner: true, why: "Owner" },
-      ]),
-    ).toBe("Only you");
-    expect(
-      avalonEngineSightSummary([
-        { id: "rhea", name: "Rhea", self: true, owner: true, why: "Owner" },
-        { id: "dev", name: "Dev", self: false, owner: false, why: "Named as Owner" },
-      ]),
-    ).toBe("You and Dev");
-
-    expect(avalonEngineSightLossWarning([])).toBeNull();
-    expect(
-      avalonEngineSightLossWarning([
-        {
-          personId: "dev",
-          name: "Dev",
-          self: false,
-          recordId: "tasks:1",
-          recordTitle: "Build the API",
-          kind: "tasks",
-          why: "Named as Owner",
-        },
-        {
-          personId: "nita",
-          name: "Nita",
-          self: false,
-          recordId: "tasks:1",
-          recordTitle: "Build the API",
-          kind: "tasks",
-          why: "On its Project",
-          alsoCount: 2,
-        },
-      ]),
-    ).toBe("Dev and Nita will no longer see Build the API and 2 linked records.");
-  });
 });

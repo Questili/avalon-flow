@@ -156,13 +156,7 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
           ),
         ),
       ).pipe(Stream.mapError(asAvalonError)),
-    "avalon.files.chips": (input) =>
-      call(input.orgId, (files, actor) =>
-        files.chips(input.orgId, actor, input.ids).pipe(Effect.map((chips) => ({ chips }))),
-      ),
     "avalon.files.reach": (input) =>
       call(input.orgId, (files, actor) => files.reach(input.orgId, actor, input.chatId, input.ids)),
-    "avalon.files.check": (input) =>
-      call(input.orgId, (files, actor) => files.check(input.orgId, actor)),
   });
 });

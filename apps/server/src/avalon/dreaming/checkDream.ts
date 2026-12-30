@@ -48,7 +48,7 @@ export type DreamJson = typeof DreamJson.Type;
 const decodeDream = Schema.decodeUnknownEffect(Schema.fromJsonString(DreamJson));
 const EDIT_QUOTE = "an item from an edit quotes only what the person typed in it";
 const EDIT_BODY = "an item from an edit uses only its quote as the body";
-export const DREAM_LEFT_OUT_PREFIX = "Left out ";
+const DREAM_LEFT_OUT_PREFIX = "Left out ";
 /** Content-free stub placed at each held-back path in a dream checkout. */
 export const HELD_BACK_STUB = "held back, do not edit\n";
 const rank = (trust: MemoryTrust) => ["external", "agent", "member", "owner"].indexOf(trust);

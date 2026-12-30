@@ -1,7 +1,9 @@
 import { expect, it } from "vite-plus/test";
-import { avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
+import { avalonAmountTyped, avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
 import {
   avalonCellCommand,
+  avalonFormCommand,
+  avalonFormStart,
   avalonUndo,
   avalonDraftValue,
   avalonLocalDraft,
@@ -42,10 +44,21 @@ it("keeps fractional quantities and refuses broken grouping", () => {
   expect(avalonFieldSent(money, draft.amount, { locale: "de-DE" })).toMatchObject({
     value: { minor: 1234, currency: "KWD" },
   });
+  expect(avalonFieldSent(money, "2 cr")).toMatchObject({
+    value: { minor: 20_000_000_000, currency: "KWD" },
+  });
   expect(avalonFieldSent(money, "1,234")).toMatchObject({
     ok: false,
     problem: expect.stringContaining("two ways"),
   });
+  for (const typed of ["1.250", "1,250"]) {
+    expect(
+      avalonFieldSent({ ...money, currency: "INR" }, typed, { locale: "en-IN" }),
+    ).toMatchObject({ value: { minor: 125_000, currency: "INR" } });
+    expect(avalonAmountTyped(typed, "INR", "en-IN")).toBe("₹1,250");
+    expect(avalonAmountTyped("-" + typed, "INR", "en-IN")).toBe("-₹1,250");
+  }
+  expect(avalonAmountTyped("1250.50", "INR", "en-IN")).toBeNull();
   expect(avalonFieldSent(qty, "1,234").ok).toBe(false);
   expect(avalonFieldSent(qty, "1,234", { locale: "de-DE" })).toMatchObject({ value: 1.234 });
   expect(avalonFieldSent(qty, "1,234", { locale: "en-US" })).toMatchObject({ value: 1234 });
@@ -91,4 +104,53 @@ it("parses locale-formatted record number fields in avalonSpaceEdit", () => {
   expect(avalonSpaceEdit(numberField, "1,234", undefined, "de-DE")).toEqual({ qty: 1.234 });
   expect(avalonSpaceEdit(numberField, "1.200", undefined, "de-DE")).toEqual({ qty: 1200 });
   expect(avalonSpaceEdit(numberField, "not-a-number", undefined, "de-DE")).toBeNull();
+});
+
+it("sends null for an explicitly cleared optional Add field while omitting untouched blanks", () => {
+  const doable = {
+    id: "add",
+    kind: "clients",
+    label: "Add client",
+    confirm: false,
+    asks: [
+      { name: "name", label: "Name", type: { _tag: "text" as const }, need: true, start: null },
+      {
+        name: "looks_after",
+        label: "Looks after",
+        type: { _tag: "person" as const, many: false },
+        need: false,
+        start: { _tag: "people" as const, who: [{ id: "p-me", name: "Rhea" }] },
+      },
+      {
+        name: "valid_until",
+        label: "Valid until",
+        type: { _tag: "date" as const, time: false },
+        need: false,
+        start: "2026-12-31",
+      },
+      { name: "notes", label: "Notes", type: { _tag: "text" as const }, need: false, start: null },
+    ],
+  };
+  const start = avalonFormStart(doable);
+  const typed = { name: "Orbit", looks_after: [], valid_until: "" };
+  const draft = { ...start, ...typed };
+  expect(avalonFormCommand(doable, draft, undefined, { typed })).toEqual({
+    ok: true,
+    uploads: [],
+    command: {
+      do: "add",
+      kind: "clients",
+      with: { name: "Orbit", looks_after: null, valid_until: null },
+    },
+  });
+  // Without explicit `typed` overrides (quick actions / picks), blank fields stay omitted.
+  expect(avalonFormCommand(doable, { ...start, name: "Orbit", looks_after: [] })).toEqual({
+    ok: true,
+    uploads: [],
+    command: {
+      do: "add",
+      kind: "clients",
+      with: { name: "Orbit", valid_until: "2026-12-31" },
+    },
+  });
 });

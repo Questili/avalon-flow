@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
-import { extractSpaceRecordIds } from "../spaceEngine/service/chatRefs.ts";
+import { extractSerialTokens, extractSpaceRecordIds } from "../spaceEngine/service/chatRefs.ts";
 import type { TextClock } from "../work/companyProfile.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -488,13 +488,9 @@ export const hex = (value: string) =>
   );
 
 export function deferralRecordReferences(title: string, links: ReadonlyArray<string> = []) {
-  const mentioned =
-    title.match(
-      /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[a-z][a-z0-9_]*:[1-9]\d*|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi,
-    ) ?? [];
   return new Set([
     ...links.map((value) => value.trim()).filter((value) => /^[^\s:]+(?::[1-9]\d*)?$/.test(value)),
-    ...mentioned,
+    ...extractSerialTokens(title),
     ...extractSpaceRecordIds(title),
   ]);
 }

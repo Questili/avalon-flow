@@ -246,15 +246,8 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       "avalon.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({
-      "avalon.pulse.read": Effect.fn("AvalonPulse.rpc.read")(function* (input) {
-        return yield* call((people) => Pulse.read(people, input));
-      }),
-      "avalon.pulse.subscribe": (input) => stream((people) => Pulse.subscribe(people, input)),
       "avalon.pulse.handle": Effect.fn("AvalonPulse.rpc.handle")(function* (input) {
         return yield* call((people) => Pulse.handle(people, input));
-      }),
-      "avalon.pulse.aside": Effect.fn("AvalonPulse.rpc.aside")(function* (input) {
-        return yield* call((people) => Pulse.aside(people, input));
       }),
       "avalon.checkIns.list": Effect.fn("AvalonCheckIns.rpc.list")(function* (input) {
         return yield* call((people) => CheckIns.list(people, input.orgId));

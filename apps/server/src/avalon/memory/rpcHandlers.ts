@@ -29,12 +29,6 @@ export const makeAvalonMemoryHandlers = Effect.fn("makeAvalonMemoryHandlers")(fu
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   return group.of({
-    "avalon.memory.undo": Effect.fn("AvalonMemory.rpc.undo")(function* (input) {
-      if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;
-      const services = avalon.value.services.value;
-      const people = yield* Context.get(services, AvalonIdentity).resolve(session);
-      return yield* Context.get(services, AvalonMemoryChanges).undo(people, input);
-    }, Effect.catchDefect(defect)),
     "avalon.memory.list": Effect.fn("AvalonMemory.rpc.list")(function* (input) {
       if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;
       const services = avalon.value.services.value;

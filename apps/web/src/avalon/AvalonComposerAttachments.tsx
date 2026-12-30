@@ -76,6 +76,8 @@ export type AvalonDraftAttachments =
       readonly attachments: ReadonlyArray<AvalonAttachment>;
       /** The images' own bytes, in order, which show until the posted message's copies load. */
       readonly images: ReadonlyArray<Blob>;
+      /** Draft ids taken by this send, so `clear` drops only those and leaves later work alone. */
+      readonly taken: ReadonlyArray<string>;
     }
   | { readonly _tag: "blocked"; readonly reason: string };
 
@@ -374,7 +376,7 @@ export function useAvalonComposerAttachments(input: {
       ...(current?.images ?? []),
       ...(current?.files ?? []),
     ];
-    if (waiting.length === 0) return { _tag: "ready", attachments: [], images: [] };
+    if (waiting.length === 0) return { _tag: "ready", attachments: [], images: [], taken: [] };
     for (const attachment of waiting) {
       const upload =
         readAttachmentUpload(attachment.id)?.status === "failed"
@@ -388,6 +390,7 @@ export function useAvalonComposerAttachments(input: {
       return { _tag: "blocked", reason: "An attachment did not upload. Retry it or remove it." };
     return {
       _tag: "ready",
+      taken: waiting.map((attachment) => attachment.id),
       images: waiting.flatMap((attachment, index) =>
         attachment.type === "image" && uploaded[index] !== undefined ? [attachment.file] : [],
       ),
@@ -409,10 +412,24 @@ export function useAvalonComposerAttachments(input: {
     };
   };
 
-  /** Empties the draft once its message is queued. The uploads stay: the message owns them now. */
-  const clear = () => {
+  /** Drops only the files `settle` took once its message is queued; newer words and files stay. */
+  const clear = (taken: ReadonlyArray<string>) => {
     setError(null);
-    store().clearComposerContent(target);
+    if (taken.length === 0) return;
+    const ids = new Set(taken);
+    const removed =
+      store()
+        .getComposerDraft(target)
+        ?.images.filter((image) => ids.has(image.id)) ?? [];
+    store().removeMovedAttachments(target, ids);
+    const still = new Set(
+      store()
+        .getComposerDraft(target)
+        ?.images.map((image) => image.previewUrl),
+    );
+    for (const image of removed)
+      if (image.previewUrl.startsWith("blob:") && !still.has(image.previewUrl))
+        URL.revokeObjectURL(image.previewUrl);
   };
 
   return {

@@ -2,64 +2,12 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError, AuthAvalonChatScope } from "./auth.ts";
-import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import {
-  AvalonAgentId,
-  AvalonChatError,
-  AvalonChatId,
-  AvalonMessageId,
-  AvalonOrgId,
-  AvalonWidgetId,
-} from "./avalonChat.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
+import { AvalonChatError, AvalonChatId, AvalonMessageId, AvalonOrgId } from "./avalonChat.ts";
 import { AvalonMemoryItemId, MemoryItemKind, MemoryTrust } from "./avalonLead.ts";
 
 /** The widget `type` of the memory change cards earlier versions posted after a wake-up. */
 export const AVALON_MEMORY_CHANGES_CARD = "memory_changes";
-const AVALON_MEMORY_CHANGES_MAX = 20;
-const AVALON_MEMORY_CHANGE_TITLE_MAX = 120;
-
-export const AvalonMemoryChangeKind = Schema.Literals([
-  "created",
-  "updated",
-  "superseded",
-  "invalidated",
-]);
-export type AvalonMemoryChangeKind = typeof AvalonMemoryChangeKind.Type;
-
-/**
- * Native `memory_changes` card, server-drawn in the owner's direct chat once per wake-up that
- * changed memory items. Undo goes to `avalon.memory.undo`, never `avalon.widgets.act`. Clients show
- * `title` as plain text; `path`, `branch`, `base` and `commit` are for the server.
- */
-export const AvalonMemoryChangeCard = Schema.Struct({
-  agentId: AvalonAgentId,
-  wakeupId: TrimmedNonEmptyString,
-  branch: TrimmedNonEmptyString,
-  base: TrimmedNonEmptyString,
-  commit: TrimmedNonEmptyString,
-  items: Schema.Array(
-    Schema.Struct({
-      itemId: AvalonMemoryItemId,
-      path: TrimmedNonEmptyString,
-      title: TrimmedNonEmptyString.check(Schema.isMaxLength(AVALON_MEMORY_CHANGE_TITLE_MAX)),
-      change: AvalonMemoryChangeKind,
-      /** `stale`: the item changed again after this wake-up, so Undo was refused. */
-      undo: Schema.NullOr(Schema.Literals(["undone", "stale"])),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(AVALON_MEMORY_CHANGES_MAX)),
-  /** Changed items past the cap, which the card counts but can't undo. */
-  more: NonNegativeInt,
-});
-export type AvalonMemoryChangeCard = typeof AvalonMemoryChangeCard.Type;
-
-export const AvalonMemoryUndoInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  widgetId: AvalonWidgetId,
-  itemId: AvalonMemoryItemId,
-});
-export type AvalonMemoryUndoInput = typeof AvalonMemoryUndoInput.Type;
-export const AvalonMemoryUndoResult = Schema.Struct({ card: AvalonMemoryChangeCard });
-export type AvalonMemoryUndoResult = typeof AvalonMemoryUndoResult.Type;
 
 export const AvalonMemoryListInput = Schema.Struct({
   inspect: Schema.optional(Schema.Struct({ itemId: AvalonMemoryItemId, version: Schema.String })),
@@ -210,7 +158,6 @@ export class AvalonMemoryRulesTooLarge extends Schema.TaggedError<AvalonMemoryRu
 ) {}
 
 const AVALON_MEMORY_WS_METHODS = {
-  undo: "avalon.memory.undo",
   list: "avalon.memory.list",
   setVisibility: "avalon.memory.setVisibility",
   forget: "avalon.memory.forget",
@@ -222,11 +169,6 @@ const AVALON_MEMORY_WS_METHODS = {
 
 // Owner of the lead only, on the server; the scope gates the client's button.
 export const AvalonMemoryRpcs = [
-  Rpc.make(AVALON_MEMORY_WS_METHODS.undo, {
-    payload: AvalonMemoryUndoInput,
-    success: AvalonMemoryUndoResult,
-    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
-  }),
   Rpc.make(AVALON_MEMORY_WS_METHODS.list, {
     payload: AvalonMemoryListInput,
     success: AvalonMemoryListResult,
@@ -276,7 +218,6 @@ export const AvalonMemoryRpcs = [
 ] as const;
 
 export const AVALON_MEMORY_RPC_SCOPES = {
-  [AVALON_MEMORY_WS_METHODS.undo]: AuthAvalonChatScope,
   // What the leads remember is the owner's, and who may know it is an owner setting.
   [AVALON_MEMORY_WS_METHODS.list]: AuthAvalonChatScope,
   [AVALON_MEMORY_WS_METHODS.setVisibility]: AuthAvalonChatScope,

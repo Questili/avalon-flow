@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { archivedKind } from "../build/whole.ts";
 import { knows } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -298,7 +299,10 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
   }
   const kind = company.c.kinds[batch.kind];
   if (kind === undefined)
-    return yield* invalid("This Space changed and no longer has what was imported.");
+    return yield* invalid(
+      archivedKind(yield* asker.store.kept(asker.org), batch.kind) ??
+        "This Space changed and no longer has what was imported.",
+    );
   const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
@@ -306,7 +310,7 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
     ? batch.records
     : toldOf(batch.records);
   return {
-    batch: { ...batch, records },
+    batch: { ...batch, records: records.map((one) => ({ ...one, of: batch.kind })) },
     kind,
     /** It also wrote what whoever asked was never told of, which nothing here takes back. */
     untold: records.length < batch.records.length,
@@ -364,7 +368,7 @@ const withOwnChanges = Effect.fn("SpaceTransfer.withOwnChanges")(function* (
     HAVING SUM(c.by_id IS NOT ${asker.person.personId}
       OR json_type(c.became, '$.stage') IS NOT NULL) = 0`;
   const own = new Map(rows.map((row) => [row.id, row.rev]));
-  return { own, records: records.map(({ id, rev }) => ({ id, rev: own.get(id) ?? rev })) };
+  return { own, records: records.map((one) => ({ ...one, rev: own.get(one.id) ?? one.rev })) };
 });
 
 /** What taking these imports back, with records added beside them, would remove and leave now. Changes nothing. */

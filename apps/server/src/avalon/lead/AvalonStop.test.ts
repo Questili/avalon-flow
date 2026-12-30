@@ -321,6 +321,16 @@ describe("AvalonStop", () => {
             yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
             [{ state: "queued" }, { state: "queued" }],
           );
+
+          // Resume still recognizes and updates a pause notice saved with the previous wording.
+          yield* sql`UPDATE avalon_messages
+            SET body = 'Avalon Flow is paused. Nothing runs until you resume.'
+            WHERE org_id = ${orgId} AND author_kind = 'system'`;
+          yield* stop.resume(owner, { orgId });
+          assert.deepStrictEqual(
+            yield* sql`SELECT body FROM avalon_messages WHERE org_id = ${orgId} ORDER BY seq`,
+            [{ body: "Avalon Flow resumed." }],
+          );
         }).pipe(Effect.provide(harness({ entered, untilInterrupted: true })));
       }).pipe(provideDeterministicTestRuntime),
   );
@@ -3008,6 +3018,262 @@ describe("AvalonStop", () => {
           yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${e2}`,
           [{ state: "done" }],
         );
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "stopAll, long-pause resume, and retirement settle expired mail-rule runs and GitHub PR review asks while keeping started counts",
+    () =>
+      Effect.gen(function* () {
+        const stop = yield* AvalonStop.AvalonStop;
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed;
+        const now = yield* Clock.currentTimeMillis;
+        const ownerChat = AvalonChatId.make("owner-chat");
+        const ownerPerson = AvalonPersonId.make("owner");
+        yield* sql`INSERT OR IGNORE INTO avalon_chat_members
+          (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('owner-member', ${orgId}, ${ownerChat}, 'person', ${ownerPerson}, 'owner',
+            ${DateTime.formatIso(DateTime.makeUnsafe(now))})`;
+        yield* sql`INSERT OR IGNORE INTO avalon_chat_members
+          (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('agent-member', ${orgId}, ${ownerChat}, 'agent', ${agentId}, 'member',
+            ${DateTime.formatIso(DateTime.makeUnsafe(now))})`;
+        yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = ${`${ownerPerson}:${agentId}`}
+          WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+        yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief,
+            evening_summary, dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '{}')
+          ON CONFLICT (org_id) DO NOTHING`;
+        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host, auth,
+            reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'mb-1', 'google', 'Mail', 'builtin', 'gmail.googleapis.com', 'oauth',
+            'closed', 'active', ${now}, ${now}, NULL)`;
+        const month = DateTime.formatIsoDate(DateTime.makeUnsafe(now)).slice(0, 7);
+        yield* sql`INSERT INTO avalon_mail_rules (org_id, rule_id, connection_id, match_json, what,
+            agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap, month, fired,
+            created_at, updated_at)
+          VALUES (${orgId}, 'rule-1', 'mb-1', '{}', 'Check mail', ${agentId}, ${ownerChat},
+            ${ownerPerson}, 'tap-1', 'sha-1', 'on', 30, ${month}, 4, ${now}, ${now})`;
+
+        const addRuleWake = (id: string, arrivalId: string, eventId: string, queuedAt = now) =>
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+                received_at, queued_at, state, not_before, budget_deferred)
+              VALUES (${eventId}, ${orgId}, ${agentId}, 'pulse', 'P1',
+                ${JSON.stringify({ _tag: "pulse", orgId, agentId, chatId: ownerChat, rule: { ruleId: "rule-1", manual: false } })},
+                ${queuedAt}, ${queuedAt}, 'queued', ${queuedAt}, 0)`;
+            yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id,
+                received_at, noticed_at, class, state, rule_id, rule_state, event_id, agent_id)
+              VALUES (${orgId}, ${arrivalId}, 'mb-1', ${id}, ${queuedAt}, ${queuedAt}, 'other', 'looking',
+                'rule-1', 'woke', ${eventId}, ${agentId})`;
+            yield* sql`INSERT INTO avalon_mail_rule_runs (org_id, event_id, arrival_id, rule_id, state, manual)
+              VALUES (${orgId}, ${eventId}, ${arrivalId}, 'rule-1', 'woke', 0)`;
+          });
+
+        // 1. stopAll: unstarted mail-rule wake refunds fired; interrupted or launched-then-released
+        //    wakes settle without refund; person-asked GitHub PR review marks unfinished and posts notice.
+        yield* addRuleWake("m-unstarted", "arr-unstarted", "ev-rule-unstarted");
+        yield* addRuleWake("m-started", "arr-started", "ev-rule-started");
+        yield* addRuleWake("m-launched", "arr-launched", "ev-rule-launched");
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
+          VALUES ('w-int', ${orgId}, ${agentId}, 'test', ${now - 1000}, ${now - 500}, 'interrupted', '["ev-rule-started"]')`;
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, run_id, model, started_at, launched_at, ended_at, status, event_ids)
+          VALUES ('w-rel-started', ${orgId}, ${agentId}, 'run-launched', 'test', ${now - 1000}, ${now - 800}, ${now - 500}, 'released', '["ev-rule-launched"]')`;
+        yield* sql`UPDATE avalon_mail_rule_runs SET wakeup_id = 'w-int'
+          WHERE org_id = ${orgId} AND event_id = 'ev-rule-started'`;
+        yield* sql`UPDATE avalon_mail_rule_runs SET wakeup_id = 'w-rel-started'
+          WHERE org_id = ${orgId} AND event_id = 'ev-rule-launched'`;
+
+        const prKey = "review_ask:acme/app#42:deadbeef";
+        yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+          VALUES (${orgId}, ${prKey}, 'acme/app', 42, ${agentId}, 'woke', ${now})`;
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, not_before, budget_deferred)
+          VALUES ('ev-gh-stop', ${orgId}, ${agentId}, 'github', 'P1',
+            ${JSON.stringify({
+              _tag: "github",
+              orgId,
+              agentId,
+              chatId: ownerChat,
+              repo: "acme/app",
+              askedBy: ownerPerson,
+              trigger: {
+                key: prKey,
+                item: "pull",
+                kind: "review_request",
+                number: 42,
+                inside: true,
+                title: "Fix thing",
+                author: "dev",
+                url: "https://github.com/acme/app/pull/42",
+                pull: { headSha: "deadbeef" },
+              },
+            })},
+            ${now}, ${now}, 'queued', ${now}, 0)`;
+
+        yield* stop.stopAll(owner, { chatId: ownerChat });
+
+        const [unstartedRun] = yield* sql<{
+          outcome: string | null;
+          holdReason: string | null;
+          settledAt: number | null;
+        }>`SELECT outcome, hold_reason AS "holdReason", settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-unstarted'`;
+        assert.strictEqual(unstartedRun?.outcome, "held");
+        assert.strictEqual(unstartedRun?.holdReason, "paused");
+        assert.isNotNull(unstartedRun?.settledAt);
+        const [unstartedArr] = yield* sql<{ ruleState: string | null; holdReason: string | null }>`
+          SELECT rule_state AS "ruleState", rule_hold_reason AS "holdReason"
+          FROM avalon_arrivals WHERE org_id = ${orgId} AND arrival_id = 'arr-unstarted'`;
+        assert.strictEqual(unstartedArr?.ruleState, "held_paused");
+        assert.strictEqual(unstartedArr?.holdReason, "paused");
+
+        const [startedRun] = yield* sql<{ outcome: string | null; settledAt: number | null }>`
+          SELECT outcome, settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-started'`;
+        assert.strictEqual(startedRun?.outcome, "nothing");
+        assert.isNotNull(startedRun?.settledAt);
+        const [launchedRun] = yield* sql<{ outcome: string | null; settledAt: number | null }>`
+          SELECT outcome, settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-launched'`;
+        assert.strictEqual(launchedRun?.outcome, "nothing");
+        assert.isNotNull(launchedRun?.settledAt);
+        // Only the unstarted wake refunded (4 -> 3).
+        const [ruleAfterStop] = yield* sql<{ fired: number }>`SELECT fired FROM avalon_mail_rules
+          WHERE org_id = ${orgId} AND rule_id = 'rule-1'`;
+        assert.strictEqual(ruleAfterStop?.fired, 3);
+
+        const [ghStop] = yield* sql<{ outcome: string }>`SELECT outcome FROM avalon_github_handled
+          WHERE org_id = ${orgId} AND trigger_key = ${prKey}`;
+        assert.strictEqual(ghStop?.outcome, "unfinished");
+        const stopNotices = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+          WHERE org_id = ${orgId} AND chat_id = ${ownerChat} AND body LIKE '%acme/app#42%'`;
+        assert.lengthOf(stopNotices, 1);
+
+        // 2. Long-pause resume (>24h): expires unstarted mail-rule wake (refunds fired), settles a
+        //    launched-then-released wake without refunding, and notifies on outsider PR review.
+        yield* addRuleWake("m-resume", "arr-resume", "ev-rule-resume", now);
+        yield* addRuleWake("m-resume-started", "arr-resume-started", "ev-rule-resume-started", now);
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, run_id, model, started_at, launched_at, ended_at, status, event_ids)
+          VALUES ('w-resume-started', ${orgId}, ${agentId}, 'run-resume-started', 'test', ${now - 1000}, ${now - 800}, ${now - 500}, 'released', '["ev-rule-resume-started"]')`;
+        yield* sql`UPDATE avalon_mail_rule_runs SET wakeup_id = 'w-resume-started'
+          WHERE org_id = ${orgId} AND event_id = 'ev-rule-resume-started'`;
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, not_before, budget_deferred)
+          VALUES ('ev-gh-resume', ${orgId}, ${agentId}, 'github', 'P1',
+            ${JSON.stringify({
+              _tag: "github",
+              orgId,
+              agentId,
+              repo: "acme/app",
+              trigger: {
+                key: "pr:acme/app#99:abc1234",
+                item: "pull",
+                kind: "review",
+                number: 99,
+                inside: false,
+                title: "Outside PR",
+                author: "outsider",
+                url: "https://github.com/acme/app/pull/99",
+                pull: { headSha: "abc1234" },
+              },
+            })},
+            ${now}, ${now}, 'queued', ${now}, 0)`;
+        yield* stop.pause(owner, { orgId });
+        yield* TestClock.adjust("25 hours");
+        yield* stop.resume(owner, { orgId });
+
+        const [resumeRun] = yield* sql<{
+          outcome: string | null;
+          holdReason: string | null;
+          settledAt: number | null;
+        }>`SELECT outcome, hold_reason AS "holdReason", settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-resume'`;
+        assert.strictEqual(resumeRun?.outcome, "held");
+        assert.strictEqual(resumeRun?.holdReason, "paused");
+        assert.isNotNull(resumeRun?.settledAt);
+        const [resumeStartedRun] = yield* sql<{
+          outcome: string | null;
+          settledAt: number | null;
+        }>`SELECT outcome, settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-resume-started'`;
+        assert.strictEqual(resumeStartedRun?.outcome, "nothing");
+        assert.isNotNull(resumeStartedRun?.settledAt);
+        const [ruleAfterResume] = yield* sql<{ fired: number }>`SELECT fired FROM avalon_mail_rules
+          WHERE org_id = ${orgId} AND rule_id = 'rule-1'`;
+        assert.strictEqual(ruleAfterResume?.fired, 2);
+        const resumeNotices = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+          WHERE org_id = ${orgId} AND chat_id = ${ownerChat} AND body LIKE '%acme/app#99%'`;
+        assert.lengthOf(resumeNotices, 1);
+
+        // 3. Retirement.retire settles expired GitHub asks & keeps destination_unavailable for unstarted mail rules
+        //    without refunding a started mail-rule wake.
+        const retNow = yield* Clock.currentTimeMillis;
+        yield* addRuleWake("m-ret-u", "arr-ret-u", "ev-rule-ret-u", retNow);
+        yield* addRuleWake("m-ret-s", "arr-ret-s", "ev-rule-ret-s", retNow);
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
+          VALUES ('w-ret-s', ${orgId}, ${agentId}, 'test', ${retNow - 1000}, ${retNow - 500}, 'interrupted', '["ev-rule-ret-s"]')`;
+        yield* sql`UPDATE avalon_mail_rule_runs SET wakeup_id = 'w-ret-s'
+          WHERE org_id = ${orgId} AND event_id = 'ev-rule-ret-s'`;
+        const retPrKey = "review_ask:acme/app#77:cafebabe";
+        yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+          VALUES (${orgId}, ${retPrKey}, 'acme/app', 77, ${agentId}, 'woke', ${retNow})`;
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, not_before, budget_deferred)
+          VALUES ('ev-gh-ret', ${orgId}, ${agentId}, 'github', 'P1',
+            ${JSON.stringify({
+              _tag: "github",
+              orgId,
+              agentId,
+              chatId: ownerChat,
+              repo: "acme/app",
+              askedBy: ownerPerson,
+              trigger: {
+                key: retPrKey,
+                item: "pull",
+                kind: "review_request",
+                number: 77,
+                inside: true,
+                title: "Retire PR",
+                author: "dev",
+                url: "https://github.com/acme/app/pull/77",
+                pull: { headSha: "cafebabe" },
+              },
+            })},
+            ${retNow}, ${retNow}, 'queued', ${retNow}, 0)`;
+        yield* Retirement.retire(
+          {
+            orgId,
+            agentId,
+            retiredAt: DateTime.formatIso(DateTime.makeUnsafe(retNow)),
+            now: retNow,
+          },
+          {
+            dismissArrival: () => Effect.void,
+            closeReplaced: () => Effect.succeed(undefined as never),
+            notice: () => Effect.succeed(undefined as never),
+          },
+        );
+        const [retUnstarted] = yield* sql<{ holdReason: string | null; settledAt: number | null }>`
+          SELECT hold_reason AS "holdReason", settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-ret-u'`;
+        assert.strictEqual(retUnstarted?.holdReason, "destination_unavailable");
+        assert.isNotNull(retUnstarted?.settledAt);
+        const [retStarted] = yield* sql<{ outcome: string | null; settledAt: number | null }>`
+          SELECT outcome, settled_at AS "settledAt"
+          FROM avalon_mail_rule_runs WHERE org_id = ${orgId} AND event_id = 'ev-rule-ret-s'`;
+        assert.strictEqual(retStarted?.outcome, "nothing");
+        assert.isNotNull(retStarted?.settledAt);
+        const [ruleAfterRet] = yield* sql<{ fired: number }>`SELECT fired FROM avalon_mail_rules
+          WHERE org_id = ${orgId} AND rule_id = 'rule-1'`;
+        assert.strictEqual(ruleAfterRet?.fired, 1);
+        const [ghRet] = yield* sql<{ outcome: string }>`SELECT outcome FROM avalon_github_handled
+          WHERE org_id = ${orgId} AND trigger_key = ${retPrKey}`;
+        assert.strictEqual(ghRet?.outcome, "unfinished");
+        // expireAgent on a queued event also settles.
+        yield* queue.expireAgent(orgId, agentId);
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 });

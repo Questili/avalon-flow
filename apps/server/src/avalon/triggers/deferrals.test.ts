@@ -18,6 +18,7 @@ import {
   AvalonWidgetId,
   avalonReminderWidgetId,
   AVALON_ASKER_ONLY_REFUSAL,
+  ThreadId,
   type MemoryItemHead,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -68,7 +69,6 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as Deferrals from "./deferrals.ts";
 import * as TriggerScheduler from "./AvalonTriggerScheduler.ts";
 import * as TriggerService from "./AvalonTriggerService.ts";
-import * as OwnerCheck from "./ownerCheck.ts";
 import * as Watchdogs from "./watchdogs.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import { addLead, fixture, item, orgId, otherOrg, seed } from "./routines.testkit.ts";
@@ -916,22 +916,6 @@ it.effect("once only: the owner starts it, and a due fire or stale tap cannot st
   }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
-it.effect("the owner check leaves out a deferral a tap cancelled", () => {
-  const reviewed = makeDeferral("def-1", { on_due: "ask", review_by: "2026-11-01" });
-  return Effect.gen(function* () {
-    yield* setup();
-    yield* (yield* TriggerService.AvalonTriggerService).syncItem(reviewed);
-    yield* tick(dueAt);
-    const check = yield* OwnerCheck.OwnerCheck;
-    assert.deepStrictEqual(
-      (yield* check.select(orgId)).map((selection) => selection.itemId),
-      ["def-1"],
-    );
-    assert.equal(outcome(yield* tap("cancel")), "ok");
-    assert.deepStrictEqual(yield* check.select(orgId), []);
-  }).pipe(Effect.provide(layerFor([reviewed])));
-});
-
 it.effect("Monday twice moves once; Cancel then Start now starts nothing", () => {
   const items = [askDeferral, makeDeferral("def-2", { on_due: "ask" })];
   return Effect.gen(function* () {
@@ -998,16 +982,54 @@ it.effect("a cancelled run stays cancelled while its item is away and when it co
   }).pipe(Effect.provide(layerFor(items)));
 });
 
+const askOpenQuestion = Effect.fn("test.askOpenQuestion")(function* (
+  body: string,
+  clientMessageId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const chat = yield* Chat.AvalonChatService;
+  const agentId = AvalonAgentId.make(`lead-${orgId}`);
+  const threadId = ThreadId.make(`thread-${orgId}`);
+  yield* sql`INSERT OR IGNORE INTO avalon_agent_threads (org_id, thread_id, agent_id, started_at, ended_at, chat_id)
+    VALUES (${orgId}, ${threadId}, ${agentId}, '2026-11-07T00:00:00.000Z', NULL, NULL)`;
+  return yield* chat.send(
+    {
+      _tag: "agent",
+      orgId,
+      agentId,
+      ownerPersonId: owner.personId,
+      threadId,
+      hostPosted: true,
+    },
+    {
+      chatId: AvalonChatId.make("chat-a"),
+      body,
+      intent: "question",
+      forChat: true,
+      clientMessageId,
+    },
+  );
+});
+
 it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change is refused", () =>
   Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.AvalonTriggerService;
+    const chat = yield* Chat.AvalonChatService;
+    const repo = yield* Repository.AvalonChatRepository;
     yield* service.syncItem(askDeferral);
     yield* tick(dueAt);
+    const question = yield* askOpenQuestion(
+      "Which bank account should I use?",
+      "undo-open-question",
+    );
     const asked = yield* cardOf("def-1");
     assert.equal(outcome(yield* tap("monday")), "ok");
+    assert.deepStrictEqual(
+      (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+      [question.messageId],
+    );
     // The screen still shows the asked card: its taps say the card changed.
-    const chat = yield* Chat.AvalonChatService;
     const stale = yield* chat
       .act(
         { _tag: "person", orgId, personId: AvalonPersonId.make(`owner-${orgId}`) },
@@ -1021,7 +1043,14 @@ it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change i
       )
       .pipe(Effect.result);
     assert.equal(outcome(stale), "widget_changed");
-    assert.equal(outcome(yield* tap("undo")), "ok");
+    const undone = yield* tap("undo");
+    assert.equal(outcome(undone), "ok");
+    // Undo wakes the lead (not handled) without resolving unrelated open text questions.
+    if (undone._tag === "Success") assert.isUndefined(JSON.parse(undone.success.body).handled);
+    assert.deepStrictEqual(
+      (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+      [question.messageId],
+    );
     assert.deepInclude(yield* cardOf("def-1"), { closed: "undone" });
     assert.equal((yield* runOf("def-1"))?.state, "undone");
     assert.equal(yield* service.syncItem(askDeferral), "unchanged");
@@ -1732,14 +1761,33 @@ it.effect(
         [messageId],
       );
 
+      const chat = yield* Chat.AvalonChatService;
+      const repo = yield* Repository.AvalonChatRepository;
+      const question = yield* askOpenQuestion(
+        "Should I send the March report to Priya?",
+        "reminder-open-question",
+      );
+      // Change still wakes the lead (not handled).
+      const changed = yield* chat.act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "change",
+        value: "def-r",
+        clientActionId: "change-def-r",
+      });
+      assert.isUndefined(JSON.parse(changed.body).handled);
       const tappedAt = yield* Clock.currentTimeMillis;
-      yield* (yield* Chat.AvalonChatService).act(owner, {
+      yield* chat.act(owner, {
         widgetId: card.widgetId,
         revision: card.revision,
         actionId: "snooze_10m",
         value: "def-r",
         clientActionId: "snooze-def-r",
       });
+      assert.deepStrictEqual(
+        (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+        [question.messageId],
+      );
       assert.equal((yield* runOf("def-r"))?.state, "snoozed");
       assert.deepInclude((yield* reminderCard("def-r", dueAt)).state, { status: "snoozed" });
       yield* tick(tappedAt + 5 * 60_000);
@@ -1748,7 +1796,6 @@ it.effect(
       assert.lengthOf(yield* handedReminders(), 2);
       assert.equal((yield* runOf("def-r"))?.state, "reminded");
 
-      const chat = yield* Chat.AvalonChatService;
       const snoozed = yield* reminderCard("def-r", dueAt);
       const done = {
         widgetId: snoozed.widgetId,
@@ -1758,8 +1805,12 @@ it.effect(
         clientActionId: "done-def-r",
       };
       const tapped = yield* chat.act(owner, done);
-      // The server finished Done, so ChatWake raises no widget.action for the lead.
+      // The server finished Done, so ChatWake raises no widget.action for the lead and open questions stay open.
       assert.deepInclude(JSON.parse(tapped.body), { actionId: "done", handled: true });
+      assert.deepStrictEqual(
+        (yield* repo.listOpenWaiting({ orgId, personId: owner.personId })).map((w) => w.messageId),
+        [question.messageId],
+      );
       assert.equal((yield* runOf("def-r"))?.state, "done");
       const finished = yield* reminderCard("def-r", dueAt);
       assert.deepInclude(finished.state, { status: "done" });
@@ -2233,7 +2284,6 @@ it.effect.each([
   "cancel during reconcile",
   "cancel while reconcile holds the lock",
   "sync lost after commit",
-  "undo cancel",
   "owner restore",
   "legacy schedule",
 ] as const)("committed memory arms or disarms immediately: %s", (scenario) =>
@@ -2326,7 +2376,7 @@ it.effect.each([
       const writer = yield* Writer.MemoryWriter;
       const memory = yield* Memory.Memory;
       const watchdog = yield* Watchdogs.AvalonWatchdogs;
-      const { head: base } = yield* memory.prepareWakeup(orgId);
+      yield* memory.prepareWakeup(orgId);
       const stage = (path: string, content: string) =>
         writer.stage(orgId, "wake-write", { path, content, sourceEventId: "owner" });
       const commit = writer.commitWakeup(orgId, "wake-write", "completed");
@@ -2510,26 +2560,7 @@ it.effect.each([
         assert.equal((yield* runOf("def-written"))?.state, "disarmed");
         return;
       }
-      const { commit: written } = yield* commit;
-      if (scenario === "undo cancel") {
-        yield* watchdog.run("trigger_reconcile", orgId);
-        assert.equal((yield* runOf("def-written"))?.state, "disarmed");
-        const result = yield* writer.undoChange(orgId, {
-          agentId: AvalonAgentId.make("lead-a"),
-          branch: "main",
-          path,
-          itemId: AvalonMemoryItemId.make("def-written"),
-          base,
-          commit: written,
-        });
-        assert.equal(result._tag, "undone");
-        assert.deepStrictEqual(yield* trigger(dueTrigger("def-written")), {
-          enabled: 1,
-          nextRunAt: dueAt,
-        });
-        assert.deepStrictEqual(yield* runOf("def-written"), { state: "armed", dueAt });
-        return;
-      }
+      yield* commit;
 
       if (scenario === "move") {
         assert.deepStrictEqual(
@@ -3005,6 +3036,86 @@ it.effect("hidden sidebar sections do not block due reminders or deferred starts
   }).pipe(Effect.provide(layerFor([reminder, start])));
 });
 
+const personalStart = Effect.fn("test.personalStart")(function* (access: "member" | "co_owner") {
+  const lead = `lead-${orgId}`;
+  yield* setup();
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${access}, 0)`;
+  yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('teammate-direct', ${orgId}, 'direct', ${`teammate:${lead}`}, 0, '1970-01-01T00:00:00.000Z')`;
+  yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('m-teammate', ${orgId}, 'teammate-direct', 'person', 'teammate', 'member', '1970-01-01T00:00:00.000Z')`;
+  yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status)
+      VALUES ('w-member-set', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed')`;
+  yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES ('teammate-said', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "teammate-said",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: "teammate", memberId: "m-teammate" },
+        chatId: "teammate-direct",
+        messageId: "m-teammate-1",
+      })}, 0, 0, 'done', 'w-member-set')`;
+  if (access === "member")
+    yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+      VALUES (${orgId}, 'w-member-set', 'personal-deferral:def-member-start:teammate-said', 'teammate')`;
+});
+
+it.effect.each(["co_owner", "member", "archived"] as const)(
+  "failed private reminders and decisions tell only the setter once: %s",
+  (lane) => {
+    const kinds = lane === "member" ? (["start"] as const) : (["remind", "ask"] as const);
+    const items = kinds.map((on_due) =>
+      makeDeferral(on_due === "start" ? "def-member-start" : `def-private-${on_due}`, {
+        trust: lane === "member" ? "member" : "owner",
+        title: `Renewal 9911 ${on_due}`,
+        on_due,
+        said_by: "teammate",
+        chat: AvalonChatId.make("teammate-direct"),
+        source_event: AvalonEventId.make("teammate-said"),
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* personalStart(lane === "member" ? "member" : "co_owner");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_people SET time_zone='Europe/London' WHERE person_id='teammate'`;
+      if (lane !== "member")
+        yield* sql`INSERT INTO avalon_private_turns (org_id, wakeup_id, person_id, marked_at)
+          VALUES (${orgId}, 'w-member-set', 'teammate', 0)`;
+      const service = yield* TriggerService.AvalonTriggerService;
+      for (const entry of items) yield* service.syncItem(entry);
+      yield* sql`CREATE TEMP TRIGGER fail_private BEFORE UPDATE OF state ON avalon_deferral_runs
+          WHEN NEW.state IN ('asked', 'reminded', 'started')
+          BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`;
+      yield* tick(dueAt);
+      if (lane === "archived")
+        yield* sql`UPDATE avalon_chats SET archived_at=1 WHERE chat_id='teammate-direct'`;
+      yield* tick(dueAt + 24 * 60 * 60_000 + 1);
+      yield* tick(dueAt + 25 * 60 * 60_000);
+      const lines = yield* sql`SELECT chat_id, body FROM avalon_messages
+          WHERE org_id = ${orgId} AND body LIKE '%Renewal 9911%' AND kind = 'system' ORDER BY body`;
+      assert.deepStrictEqual(
+        lines,
+        lane === "archived"
+          ? []
+          : [...kinds].sort().map((kind) => ({
+              chat_id: "teammate-direct",
+              body:
+                kind === "remind"
+                  ? 'Reminder "Renewal 9911 remind" did not run.'
+                  : `I couldn't handle the deferral Renewal 9911 ${kind} due Fri, 13 Nov, 3:30 am.`,
+            })),
+      );
+    }).pipe(
+      Effect.provide(layerFor(items, { sqlite: makeMigratedSqliteLayer({ storage: "file" }) })),
+    );
+  },
+);
+
 it.effect(
   "a member's deferred start runs in a shared turn and cannot use owner-level tools",
   () => {
@@ -3017,31 +3128,7 @@ it.effect(
       on_due: "start",
     });
     return Effect.gen(function* () {
-      yield* setup();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
-      VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', 'member', 0)`;
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-      VALUES ('teammate-direct', ${orgId}, 'direct', ${`teammate:${lead}`}, 0, '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('m-teammate', ${orgId}, 'teammate-direct', 'person', 'teammate', 'member', '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-      VALUES ('teammate-said', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
-        _tag: "chat.message",
-        orgId,
-        agentId: lead,
-        eventId: "teammate-said",
-        receivedAt: "1970-01-01T00:00:00.000Z",
-        dedupeKey: null,
-        provenance: { _tag: "human", personId: "teammate", memberId: "m-teammate" },
-        chatId: "teammate-direct",
-        messageId: "m-teammate-1",
-      })}, 0, 0, 'done', NULL)`;
-      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status)
-      VALUES ('w-member-set', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed')`;
-      yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
-      VALUES (${orgId}, 'w-member-set', 'personal-deferral:def-member-start:teammate-said', 'teammate')`;
-
+      yield* personalStart("member");
       yield* (yield* TriggerService.AvalonTriggerService).syncItem(memberStart);
       yield* tick(dueAt);
       assert.equal((yield* runOf("def-member-start"))?.state, "started");

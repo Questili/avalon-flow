@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { AvalonChatId, AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
+import { AvalonPersonId } from "./avalonChat.ts";
 import { AvalonRecordId } from "./avalonWork.ts";
 
 /**
@@ -108,23 +108,3 @@ export const AvalonScopeSummary = Schema.Struct({
   refId: Schema.NullOr(Schema.String),
 });
 export type AvalonScopeSummary = typeof AvalonScopeSummary.Type;
-
-/**
- * A person moves a chat to another scope, with their own tap: who reads what is said there, and
- * so what an agent may read to answer in it. An entry moves by what it is (shared, labelled, its
- * project or client), which Work's own screens change, so only a chat is moved this way.
- */
-export const AvalonScopeTransferInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  chatId: AvalonChatId,
-  scopeId: AvalonScopeId,
-});
-export type AvalonScopeTransferInput = typeof AvalonScopeTransferInput.Type;
-
-export const AvalonScopeTransferResult = Schema.Struct({
-  previousScopeId: AvalonScopeId,
-  scopeId: AvalonScopeId,
-  /** Someone who could not read it before can now, or could as the people in the two change. */
-  widened: Schema.Boolean,
-});
-export type AvalonScopeTransferResult = typeof AvalonScopeTransferResult.Type;

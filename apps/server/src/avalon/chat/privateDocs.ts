@@ -199,6 +199,23 @@ export const viewportRefs = Effect.fn("AvalonPrivateDocs.viewportRefs")(function
   return result;
 });
 
+/** Stored doc versions marked owner-only (`"key@version"`), excluding a person's own priced draft. */
+export const ownerOnlyDocVersions = Effect.fn("AvalonPrivateDocs.ownerOnlyVersions")(function* (
+  orgId: AvalonOrgId,
+  refs: ReadonlyArray<{ readonly key: string; readonly version: number }>,
+  personId?: AvalonPersonId,
+) {
+  if (refs.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT r.key || '@' || v.version AS id
+    FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...new Set(refs.map((one) => one.key))])}
+      AND v.owner_only = 1
+      AND (r.key || '@' || v.version) IN (SELECT value FROM json_each(${encodeIds(refs.map((one) => `${one.key}@${one.version}`))}))
+      ${personId === undefined ? sql`` : sql`AND NOT ${docOwnMoneyDraft(sql, personId)}`}`;
+  return new Set(rows.map((r) => r.id));
+});
+
 /** A reference to a now-sensitive doc as others see it: no title, no section. */
 const privateRef = (ref: AvalonMessageRef): AvalonMessageRef =>
   ref._tag === "doc"
@@ -234,20 +251,20 @@ export const docsForViewer = Effect.fn("AvalonPrivateDocs.forViewer")(function* 
     readonly widgets: ReadonlyArray<AvalonWidget>;
   },
 ) {
-  const keys = [
-    ...page.messages.flatMap((message) =>
-      (message.refs ?? []).flatMap((ref) => (ref._tag === "doc" ? [ref.key] : [])),
-    ),
-    ...page.widgets.flatMap((widget) => {
-      const card = cardOf(widget);
-      return card === undefined ? [] : [card.key];
+  const docRefs = [
+    ...page.messages.flatMap((m) => (m.refs ?? []).filter((r) => r._tag === "doc")),
+    ...page.widgets.flatMap((w) => {
+      const c = cardOf(w);
+      return c ? (c.previousVersion ? [c, { key: c.key, version: c.previousVersion }] : [c]) : [];
     }),
   ];
-  const hidden =
-    keys.length === 0 ||
-    ("personId" in viewer ? yield* isOrgOwner(orgId, viewer.personId) : !viewer.sharedTurn)
-      ? new Set<string>()
-      : yield* sensitiveDocs(orgId, keys, "personId" in viewer ? viewer.personId : undefined);
+  const personId = "personId" in viewer ? viewer.personId : undefined;
+  const skip =
+    !docRefs.length ||
+    ("personId" in viewer ? yield* isOrgOwner(orgId, viewer.personId) : !viewer.sharedTurn);
+  const keys = docRefs.map((r) => r.key);
+  const hidden = skip ? new Set<string>() : yield* sensitiveDocs(orgId, keys, personId);
+  const marked = skip ? new Set<string>() : yield* ownerOnlyDocVersions(orgId, docRefs, personId);
   const views = new Map<AvalonChatId | null, Viewport>();
   const groups = new Map<AvalonChatId | null, AvalonMessageRef[]>();
   for (const message of page.messages) {
@@ -259,7 +276,7 @@ export const docsForViewer = Effect.fn("AvalonPrivateDocs.forViewer")(function* 
       groups.set(group, refs);
     }
   }
-  if (!hidden.size && !groups.size) return page;
+  if (!hidden.size && !marked.size && !groups.size) return page;
   for (const [chatId, refs] of groups) {
     const audience =
       "personId" in viewer ? viewer : { chatId: chatId!, sharedTurn: viewer.sharedTurn };
@@ -272,7 +289,10 @@ export const docsForViewer = Effect.fn("AvalonPrivateDocs.forViewer")(function* 
       return {
         ...message,
         refs: message.refs.map((ref) => {
-          if (ref._tag === "doc") return hidden.has(ref.key) ? privateRef(ref) : ref;
+          if (ref._tag === "doc")
+            return hidden.has(ref.key) || marked.has(`${ref.key}@${ref.version}`)
+              ? privateRef(ref)
+              : ref;
           if (ref._tag === "space") {
             return view?.spaces.has(ref.space) ? ref : privateRef(ref);
           }
@@ -282,7 +302,15 @@ export const docsForViewer = Effect.fn("AvalonPrivateDocs.forViewer")(function* 
     }),
     widgets: page.widgets.map((widget) => {
       const card = cardOf(widget);
-      if (card === undefined || !hidden.has(card.key)) return widget;
+      const hide = card && (hidden.has(card.key) || marked.has(`${card.key}@${card.version}`));
+      const hidePrev =
+        card?.previousVersion != null && marked.has(`${card.key}@${card.previousVersion}`);
+      if (!card || (!hide && !hidePrev)) return widget;
+      if (!hide)
+        return {
+          ...widget,
+          state: { ...card, previousVersion: null } satisfies AvalonDocCardState,
+        };
       // A private card must carry neither draft text nor a file name or attachment handle.
       const { draft: _draft, file: _file, ...shown } = card;
       return {
@@ -290,6 +318,7 @@ export const docsForViewer = Effect.fn("AvalonPrivateDocs.forViewer")(function* 
         state: {
           ...shown,
           title: PRIVATE_DOC,
+          previousVersion: null,
           change: { ...card.change, summary: "" },
         } satisfies AvalonDocCardState,
       };

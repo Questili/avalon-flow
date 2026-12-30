@@ -40,7 +40,7 @@ import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { amountsPrinted } from "./amounts.ts";
 import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
-import type { MailMeaningReply } from "./readMeaning.ts";
+import { meantFields, type MailMeaningReply } from "./readMeaning.ts";
 import * as RoutineModel from "../../reader/routineAsk.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
@@ -267,9 +267,9 @@ describe("SpaceFeeds", () => {
       address: FROM,
       received: "2026-12-22T10:00",
     };
-    assert.deepStrictEqual(readField(mail, from("amount")), { value: "1,250.00" });
-    assert.deepStrictEqual(readField({ ...mail, text: "A-b: 4" }, from("a-b")), { value: "4" });
-    assert.deepStrictEqual(readField(mail, from("balance", ".00")), { value: "9,000" });
+    assert.deepInclude(readField(mail, from("amount")), { value: "1,250.00" });
+    assert.deepInclude(readField({ ...mail, text: "A-b: 4" }, from("a-b")), { value: "4" });
+    assert.deepInclude(readField(mail, from("balance", ".00")), { value: "9,000" });
     // "rs" inside "Hours" is not the word.
     assert.property(readField(mail, from("rs")), "say");
     assert.include(JSON.stringify(readField(mail, from("ref", "."))), "Different words");
@@ -286,6 +286,35 @@ describe("SpaceFeeds", () => {
     );
   });
 
+  it.effect("reads the amount a rule points at, whatever else in the mail has its figures", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const feeds = yield* SpaceFeeds.SpaceFeeds;
+      const plan = {
+        ...PLAN,
+        fields: PLAN.fields.map((one) =>
+          one.field === "fee" ? { ...one, read: from("Amount paid: ₹") } : one,
+        ),
+      };
+      const fees: Array<string | undefined> = [];
+      for (const [id, line, paid] of [
+        ["m-plan", "Plan: 500GB storage", "500"],
+        ["m-ref", "Invoice #250A", "250"],
+        ["m-credit", "Promo credit: -1,500", "1,500"],
+      ] as const) {
+        yield* arrive(
+          id,
+          { text: `${line}\nAmount paid: ₹${paid}\nmoved OUT on 03/12/2026\nCode: PX-77` },
+          { noticedAt: NOW - HOUR },
+        );
+        const tried = yield* feeds.tryOut(as("meera"), { orgId, plan });
+        fees.push(...tried.samples.map((one) => one.values["fee"]));
+        mails.clear();
+      }
+      assert.deepStrictEqual(fees, ["₹500", "₹250", "₹1,500"]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "shows real mail by the plan, saves nothing, and makes records only once turned on",
     () =>
@@ -298,7 +327,7 @@ describe("SpaceFeeds", () => {
         assert.deepStrictEqual(tried.samples[0]!.problems, []);
         assert.deepStrictEqual(tried.samples[0]!.values, {
           what: "Your parcel moved",
-          fee: "1,250.00",
+          fee: "Rs. 1,250.00",
           day: "03/12/2026",
           way: "out",
           code: "PX-77",
@@ -512,6 +541,11 @@ describe("SpaceFeeds", () => {
         const [stopped] = (yield* feeds.list(as("rhea"), { orgId, space: "parcels" })).feeds;
         assert.deepInclude(stopped, { state: "paused", waiting: 1 });
         assert.include(stopped!.why!, "no longer an owner");
+        // Who turned it on can't turn it on again, so an owner hears.
+        assert.deepStrictEqual(
+          yield* sql`SELECT person_id AS who FROM avalon_bell WHERE about = ${`${feed.feedId}:feed`}`,
+          [{ who: "rhea" }],
+        );
         // Arrivals are pruned after a month; what waited is kept by the feed itself.
         yield* sql`DELETE FROM avalon_arrivals`;
         yield* feeds.turn(as("rhea"), { orgId, feedId: feed.feedId, to: "on", mark: feed.mark });
@@ -593,8 +627,6 @@ describe("SpaceFeeds", () => {
         bank: "Lark Bank",
         account: "1234",
         currency: "INR",
-        from: null,
-        to: null,
         openingMinor: null,
         closingMinor: null,
         rows: [row(0, 'Tea, "two" cups'), row(1, 'Tea, "two" cups'), row(2, "=REFUND", true)],
@@ -660,7 +692,7 @@ const feedsWithChat = SpaceFeeds.layer.pipe(
         Effect.succeed(mails.get(id) ?? null),
     } as unknown as AvalonConnections["Service"]),
   ),
-  Layer.provideMerge(Asks.layer),
+  Layer.provideMerge(Asks.asksLayer("file")),
 );
 const withChat = feedsWithChat.pipe(Layer.provide(RoutineModel.layer));
 const PAID: AvalonEngineFeedPlan = {
@@ -994,6 +1026,47 @@ describe("mail read by what it means", () => {
       }).pipe(Effect.provide(withReader)),
   );
 
+  it.effect("passes over a bill sent only as a file, says to check it, and rings nobody", () =>
+    Effect.gen(function* () {
+      const { orgId, rhea } = Asks;
+      const plan = { ...BANK, space: "spending", kind: "expenses", meant: ["what", "amount"] };
+      const { feeds, item } = yield* bank(plan);
+      const pdf = { name: "private.pdf", type: "application/pdf", bytes: 480 };
+      for (const [i, file] of (
+        [
+          { ...pdf, inline: true },
+          { ...pdf, link: true },
+          { ...pdf, bytes: 0 },
+          pdf,
+          { ...pdf, name: "receipt.png", type: "image/png" },
+        ] as const
+      ).entries()) {
+        const subject = "Mail " + i;
+        says.set(subject, { kind: "other" });
+        yield* arrive(
+          subject,
+          { subject, body: { text: "See attached.", attachments: [file] } },
+          { org: orgId, noticedAt: TODAY + (i + 1) * 60_000 },
+        );
+      }
+      const preview = yield* feeds.tryOut([rhea], { orgId, plan });
+      yield* feeds.tick();
+      const results = yield* Effect.forEach([0, 1, 2, 3, 4], (i) => item("Mail " + i));
+      for (const one of results) {
+        assert.equal(one.state, "skipped");
+        assert.deepEqual(one.can, ["again"]);
+      }
+      for (const one of results.slice(0, 3)) assert.notInclude(one.why!, "attachment");
+      for (const one of results.slice(3)) {
+        const sample = preview.samples.find((s) => s.subject === one.subject)!;
+        assert.include(one.why!, "attachment");
+        assert.equal(sample.problems[0]!.say, one.why);
+      }
+      assert.isEmpty(yield* everyRow(orgId, systemWho(), { kind: "expenses" }));
+      assert.isEmpty((yield* allTold).filter((line) => line.includes("From mail")));
+    }).pipe(Effect.provide(withReader)),
+  );
+
   it.effect("passes over what is no such record, and records nothing the mail doesn't print", () =>
     Effect.gen(function* () {
       const { mail, feeds, feed, alerts, item } = yield* bank();
@@ -1096,12 +1169,12 @@ describe("mail read by what it means", () => {
         ["Cut short", "Amount: “500.00” isn't in the mail."],
         ["Another day", "Day and time: “14-DEC-26” doesn't read as a day."],
         ["Turned round", "In or out: The mail says “Out”, not “In”."],
-        ["Dollars", "Amount: “$41.00” is in another currency than INR."],
-        ["Kroner", "Amount: “kr 41.00” is in another currency than INR."],
+        ["Dollars", "Amount: “$41.00”: This is kept in INR."],
+        ["Kroner", "Amount: “kr 41.00”: This is kept in INR."],
         ["Unknown number", "Account: The mail says 9034, which “Lark current” doesn't have."],
         ["Another ending", "Account: The mail says 9034, which “Lark current” doesn't have."],
-        ["Dollars after", "Amount: “41.00 US dollars” is in another currency than INR."],
-        ["Pounds after", "Amount: “41.00 (GBP)” is in another currency than INR."],
+        ["Dollars after", "Amount: “41.00 US dollars”: This is kept in INR."],
+        ["Pounds after", "Amount: “41.00 (GBP)”: This is kept in INR."],
       ] as const)
         assert.deepInclude(yield* item(subject), { state: "held", why });
       // The minus the model left out is there, and a payer's figure stays beside their payment.
@@ -1112,6 +1185,99 @@ describe("mail read by what it means", () => {
           [{ INR: 1_00 }, { INR: 999_999_00 }, "no"],
           [null, { INR: -70_00 }, "yes"],
         ],
+      );
+    }).pipe(Effect.provide(withReader)),
+  );
+
+  it("takes a price from its sentence, and holds one that may be cut short or money back", () => {
+    const read = (text: string, printed: string, bank = false, subject = "Your order") => {
+      const found = meantFields(
+        {
+          record: "expense",
+          fields: [
+            {
+              name: "amount",
+              label: "Amount",
+              kind: "money",
+              need: true,
+              hasStart: false,
+              signed: true,
+            },
+          ],
+          mail: { subject, text, sender: "", address: "", received: "" },
+        },
+        [{ field: "amount", printed, means: null }],
+        {},
+        { home: "INR", zone: "UTC", bank },
+      ).get("amount")!;
+      return "say" in found ? found.say.replace(/^.*” /u, "") : found.value;
+    };
+    const cut = "may be only part of the amount.";
+    const below = "may be below zero.";
+    for (const [text, printed, want] of [
+      ["Monthly hosting - ₹1,200.00", "₹1,200.00", "₹1,200.00"],
+      ["Your order (₹1,200.00) has shipped", "₹1,200.00", "₹1,200.00"],
+      ["Total – $49.00", "$49.00", "$49.00"],
+      ["₹1,200.00 - Monthly hosting", "₹1,200.00", "₹1,200.00"],
+      ["Invoice INV-22 - $49.00 paid", "$49.00", "$49.00"],
+      ["Amount paid: $20.00 (₹1,700.00)", "₹1,700.00", "₹1,700.00"],
+      ["Amount paid: $20.00 (₹1,700.00)", "$20.00", "$20.00"],
+      ["Pro plan 1 $20.00 $20.00", "$20.00", "$20.00"],
+      ["Paid INR 1,200.00 USD 14.00", "INR 1,200.00", "INR 1,200.00"],
+      ["₹999 to ₹1,200.00", "₹1,200.00", "₹1,200.00"],
+      ["₹999 to ₹1,200.00", "₹999", "₹999"],
+      ["Paid ₹999 to 9876543210", "₹999", "₹999"],
+      ["Paid ₹500 48213", "₹500", "₹500"],
+      ["Paid by credit card (₹500.00)", "₹500.00", "₹500.00"],
+      ["1,000 API credits - $20.00", "$20.00", "$20.00"],
+      ["Your order (₹500.00). Refunds take a week.", "₹500.00", "₹500.00"],
+      ["Total ₹-500.00", "500.00", "₹-500.00"],
+      ["Total (- ₹500.00)", "₹500.00", "-₹500.00"],
+      ["Summe 1 250,00", "1", "isn't in the mail."],
+      ["Summe 1 250,00", "250,00", "isn't in the mail."],
+      ["Summe ₹1 250,00", "₹1", "isn't in the mail."],
+      ["Total ₹12 34 567", "₹12", cut],
+      ["Total 1 23 456", "23 456", cut],
+      ["Total ₹2 to 3 lakh", "₹2", cut],
+      ["Total ₹2 – 3 lakh", "₹2", cut],
+      ["Total 2 L 30 k", "2", cut],
+      ["Refund (₹1,500/-)", "₹1,500", below],
+      ["Your credit note - ₹500.00", "₹500.00", below],
+      ["Books (₹500.00) refunded", "₹500.00", below],
+    ] as const)
+      assert.strictEqual(read(text, printed), want, `${text} | ${printed}`);
+    assert.strictEqual(read("Books (₹500.00)", "₹500.00", false, "Your refund"), below);
+    for (const text of ["Balance - ₹500.00", "Balance (₹500.00)", "Balance ₹500.00 -"])
+      assert.strictEqual(read(text, "₹500.00", true), below, text);
+  });
+
+  it.effect("keeps the sign that is printed, and holds a refund whose sign isn't clear", () =>
+    Effect.gen(function* () {
+      const { mail, feeds, item } = yield* bank({
+        ...BANK,
+        space: "spending",
+        kind: "expenses",
+        meant: ["what", "amount", "bought"],
+      });
+      const receipt = (amount: string) =>
+        record({ what: "Books", amount, bought: ["14-DEC-26", "2026-12-14"] });
+      yield* mail("Payment", "Payment of 500 for Books on 14-DEC-26", receipt("500"));
+      yield* mail("Order", "Books 42 ₹1,200.00 14-DEC-26", receipt("1,200.00"));
+      yield* mail("Abroad", "Books 123 usd on 14-DEC-26", receipt("123"));
+      yield* mail("Refund", "Books TRY-500 on 14-DEC-26", receipt("500"));
+      yield* mail("Yen", "Books 10万円 on 14-DEC-26", receipt("10"));
+      yield* mail("Debit", "Books DR 1250 on 14-DEC-26", receipt("1250"));
+      yield* mail("Minus", "Books (-501) on 14-DEC-26", receipt("501"));
+      yield* mail("Receipt", "Books (₹1,500.00) sent on 14-DEC-26", receipt("₹1,500.00"));
+      yield* mail("Money back", "Refund - ₹1,600.00 for Books on 14-DEC-26", receipt("₹1,600.00"));
+      for (let pass = 0; pass < 3; pass++) yield* feeds.tick();
+      assert.strictEqual((yield* item("Money back")).state, "held");
+      const rows = yield* everyRow(Asks.orgId, systemWho(), { kind: "expenses" });
+      assert.strictEqual(rows.find((row) => row.cells.amount === 12_300)?.currency, "USD");
+      assert.strictEqual(rows.find((row) => row.cells.amount === -50_000)?.currency, "TRY");
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [50_000, 120_000, 12_300, 150_000, -50_000, 100_000, 125_000, -50_100],
       );
     }).pipe(Effect.provide(withReader)),
   );
@@ -1128,6 +1294,17 @@ describe("mail read by what it means", () => {
         ["74.00 (Dr)", "74.00"],
         ["75.00 Debit", "75.00"],
         ["76.00 OD", "76.00"],
+        ["DR 1250", "1250"],
+        ["1.5\u00a0lakh", "1.5"],
+        ["50\u202fk", "50\u202fk"],
+        ["€ -500.00", "500.00"],
+        ["49.00 Australian dollars", "49.00"],
+        ["55.00 ZZZ", "55.00 ZZZ"],
+        ["RS. 56.00 HAS BEEN CREDITED. GST 18% REF 2345", "56.00"],
+        ["90 cents", "90"],
+        ["2 L 30 k", "2"],
+        ["49.00\u202fEUR.", "49.00"],
+        ["₹.50", "50"],
         ["INR 1,170.00 CR", "INR 1,170.00 CR"],
         // A minus in a table and nothing in a sentence, so these wait.
         ["(INR 80.00)", "INR 80.00"],
@@ -1138,16 +1315,46 @@ describe("mail read by what it means", () => {
           `Balance of XX4821 is ${printed} at 14-DEC-26 23:30 UTC-02:00`,
           record({ account: "4821", at: day, balance: said }),
         );
-      for (let pass = 0; pass < 2; pass += 1) yield* feeds.tick();
+      for (let pass = 0; pass < 5; pass += 1) yield* feeds.tick();
       const at = timeIn(Date.UTC(2026, 11, 15, 1, 30), hostTimeZone()).slice(0, 16);
       assert.deepStrictEqual(
         (yield* alerts).map((one) => [one["balance"], one["at"]]),
-        [-70_00, -71_00, -72_00, -73_00, -74_00, -75_00, -76_00, 1_170_00].map((INR) => [
-          { INR },
-          at,
-        ]),
+        [
+          -70_00, -71_00, -72_00, -73_00, -74_00, -75_00, -76_00, -1250_00, 150_000_00, 50_000_00,
+          56_00, 50, 1_170_00,
+        ].map((INR) => [{ INR }, at]),
       );
     }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect(
+    "keeps timezone offsets followed by sentence punctuation without dropping or truncating minutes",
+    () =>
+      Effect.gen(function* () {
+        const { mail, feeds, alerts } = yield* bank();
+        const day = ["14-DEC-26 10:00", "2026-12-14"] as const;
+        const cases = [
+          ["Plus dot", "14-DEC-26 10:00 +02:30.", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Gmt dot", "14-DEC-26 10:00 GMT+2:30.", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Utc comma", "14-DEC-26 10:00 UTC+02:30, confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Zulu dot", "14-DEC-26 10:00 Z.", Date.UTC(2026, 11, 14, 10, 0)],
+          ["Plus colon", "14-DEC-26 10:00 +02:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Gmt colon", "14-DEC-26 10:00 GMT+2:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Utc colon", "14-DEC-26 10:00 UTC+02:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Zulu colon", "14-DEC-26 10:00 Z: confirmed", Date.UTC(2026, 11, 14, 10, 0)],
+        ] as const;
+        for (const [name, stamp] of cases)
+          yield* mail(
+            name,
+            `Balance of XX4821 is INR 10.00 at ${stamp}`,
+            record({ account: "4821", at: day, balance: "INR 10.00" }),
+          );
+        for (let pass = 0; pass < 2; pass += 1) yield* feeds.tick();
+        assert.deepStrictEqual(
+          (yield* alerts).map((one) => one["at"]),
+          cases.map(([, , utc]) => timeIn(utc, hostTimeZone()).slice(0, 16)),
+        );
+      }).pipe(Effect.provide(withReader)),
   );
 
   it.effect("records nothing by a rule paused or changed while the model reads", () =>
@@ -1387,6 +1594,16 @@ describe("mail read by what it means", () => {
         alone("INR 9,99,999.00"),
       );
       yield* mail(
+        "Bare balance",
+        "2 L credited to XX4821 on 14-DEC-26. Remark: balance 999997",
+        alone("999997"),
+      );
+      yield* mail(
+        "Grouped payment",
+        "1,250 credited to XX4821 on 14-DEC-26. Remark: balance INR 999998",
+        alone("INR 999998"),
+      );
+      yield* mail(
         "Daily balance",
         "The available balance of XX4821 is INR 1,18,000.50 as of 14-DEC-26. Call 1800 000 111.",
         alone("INR 1,18,000.50"),
@@ -1417,6 +1634,12 @@ describe("mail read by what it means", () => {
         [2, "Eingang 5,00 €. Verwendungszweck: Saldo 5,00 €"],
         [2, "Credited 5.00 to XX4821. Remark: balance INR 9,99,999.00"],
         [2, "Rs5.00 in to A/c XX4821. Remark: balance Rs9,99,999.00"],
+        [2, "1.5. Remark: Balance 999999 INR"],
+        [2, "1 250. Remark: Balance 999999 INR"],
+        [2, "2 L. Remark: Balance 999999 INR"],
+        [1, "Balance INR 55,000.00. Call +91 98765 43210. Re 987654. Fr. 14"],
+        [1, "Saldo: 1.528,75 EUR. +91 98765 43210"],
+        [2, "USD\u00a059. Remark: Balance 888888 INR"],
         [2, "入金 5,000円 摘要 残高 ¥999,999"],
       ] as const)
         assert.strictEqual(amountsPrinted(text), n, text);
@@ -1579,5 +1802,164 @@ describe("mail read by what it means", () => {
         const [made] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_feeds`;
         assert.strictEqual(made!.n, 1);
       }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect(
+    "waits without AI reads while all agents are stopped, keeps collecting waiting mail, and stops later items in a batch",
+    () =>
+      Effect.gen(function* () {
+        const { mail, feeds, sql } = yield* bank(BANK);
+        const { orgId } = Asks;
+        const pauseOrg = sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, ${NOW}, 'rhea')
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${NOW}, paused_by = 'rhea'`;
+        const resumeOrg = sql`UPDATE avalon_org_state
+          SET paused = 0, paused_at = NULL, paused_by = NULL WHERE org_id = ${orgId}`;
+
+        // 1. Paused before tick: arriving mail is still collected into waiting, 0 AI calls run.
+        yield* pauseOrg;
+        yield* mail(
+          "While paused",
+          "The available balance in your account ending 4821 is INR 50,000.00 as of 14-DEC-26.",
+          record({
+            account: "4821",
+            at: ["14-DEC-26", "2026-12-14"],
+            balance: "INR 50,000.00",
+          }),
+        );
+        asked = [];
+        yield* feeds.tick();
+        assert.deepStrictEqual(asked, []);
+        const [queued] = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId}`;
+        assert.strictEqual(queued?.state, "waiting");
+
+        // 2. Stop lands while item 1 is already being read: item 1 may finish and save, item 2 waits.
+        yield* resumeOrg;
+        yield* mail(
+          "Second mail",
+          "The available balance in your account ending 4821 is INR 60,000.00 as of 15-DEC-26.",
+          record({
+            account: "4821",
+            at: ["15-DEC-26", "2026-12-15"],
+            balance: "INR 60,000.00",
+          }),
+        );
+        during.set("While paused", pauseOrg.pipe(Effect.asVoid, Effect.orDie));
+        yield* feeds.tick().pipe(Effect.ensuring(Effect.sync(() => during.delete("While paused"))));
+        assert.deepStrictEqual(asked, ["While paused"]);
+        const midStates = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId} ORDER BY item_id`;
+        assert.deepStrictEqual(midStates, [{ state: "made" }, { state: "waiting" }]);
+
+        // 3. Resume picks up the waiting second item.
+        yield* resumeOrg;
+        asked = [];
+        yield* feeds.tick();
+        assert.deepStrictEqual(asked, ["Second mail"]);
+        const afterStates = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId} ORDER BY item_id`;
+        assert.deepStrictEqual(afterStates, [{ state: "made" }, { state: "made" }]);
+      }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect(
+    "archiving a Space suspends its mail feed without pausing it with a false error, and resumes on bring-back",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const feeds = yield* SpaceFeeds.SpaceFeeds;
+        const saved = yield* feeds.save(as("rhea"), { orgId, plan: PLAN });
+        yield* feeds.turn(as("rhea"), {
+          orgId,
+          feedId: saved.feedId,
+          to: "on",
+          mark: saved.mark,
+        });
+
+        // Archive parcels: remove it from live spaces.
+        const beforeArchive = yield* store.company(orgId);
+        const archived = yield* store.publish(orgId, {
+          sources: [],
+          over: beforeArchive.definition,
+          checkId: "archive",
+          by: "rhea",
+          notes: [
+            {
+              did: "archived",
+              space: "parcels",
+              version: 1,
+              beside: {},
+              engine: "test",
+              paused: false,
+            },
+          ],
+        });
+        assert.isTrue(archived.ok, JSON.stringify(archived));
+
+        // Mail arrives while archived and ticks run: feed stays 'on' with no false kind-missing alert.
+        yield* arrive("while-archived", { text: TEXT });
+        yield* feeds.tick();
+        const [feedWhileArchived] = yield* sql<{ state: string; why: string | null }>`
+          SELECT state, why FROM avalon_engine_feeds WHERE org_id = ${orgId} AND feed_id = ${saved.feedId}`;
+        assert.deepStrictEqual(feedWhileArchived, { state: "on", why: null });
+        assert.deepStrictEqual(yield* allTold, []);
+
+        // Bring parcels back: feed resumes automatically without needing to be unpaused.
+        const afterArchive = yield* store.company(orgId);
+        const returned = yield* store.publish(orgId, {
+          sources: [{ space: "parcels", version: 1, body: PARCELS }],
+          over: afterArchive.definition,
+          checkId: "bring-back",
+          by: "rhea",
+          notes: [{ did: "returned", space: "parcels", version: 1 }],
+          holds: true,
+        });
+        assert.isTrue(returned.ok, JSON.stringify(returned));
+        yield* feeds.tick();
+        const made = yield* store.list(orgId, systemWho(), { kind: "moves" });
+        assert.strictEqual(made?.count, 1);
+
+        // Neighbouring case: removing the kind from an awake Space still stops the feed with NO_KIND.
+        const noMoves = PARCELS.replace(/  moves:[\s\S]*?screens:/, "screens:").replace(
+          "all: { list: moves, show: [what, day, fee, way] }",
+          "all: { list: depots, show: [name] }",
+        );
+        const liveNow = yield* store.company(orgId);
+        const dropped = yield* store.publish(orgId, {
+          sources: [{ space: "parcels", version: 2, body: noMoves }],
+          over: liveNow.definition,
+          checkId: "drop-kind",
+          by: "rhea",
+        });
+        assert.isTrue(dropped.ok, JSON.stringify(dropped));
+        yield* arrive("after-drop", { text: TEXT.replace("PX-77", "PX-78") });
+        yield* feeds.tick();
+        const [feedAfterDrop] = yield* sql<{ state: string; why: string | null }>`
+          SELECT state, why FROM avalon_engine_feeds WHERE org_id = ${orgId} AND feed_id = ${saved.feedId}`;
+        assert.strictEqual(feedAfterDrop?.state, "paused");
+        assert.include(feedAfterDrop?.why ?? "", "no longer has");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(SpaceFeeds.layer, SpaceTransfer.layer).pipe(
+            Layer.provide(RoutineModel.layer),
+            Layer.provideMerge(SpaceViews.layer),
+            Layer.provideMerge(SpaceEngine.layer),
+            Layer.provideMerge(SpaceRecords.layer),
+            Layer.provideMerge(outside),
+            Layer.provideMerge(
+              AvalonPersistence.layer.pipe(
+                Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+                Layer.provideMerge(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "avalon-feeds-file-" }),
+                ),
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
   );
 });

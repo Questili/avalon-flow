@@ -66,12 +66,12 @@ const askAvalonCard = Effect.fn("AvalonMailRules.askAvalonCard")(function* (inpu
   const chat = yield* Effect.serviceOption(AvalonChatService);
   if (Option.isNone(chat)) return false;
   const sql = yield* SqlClient.SqlClient;
-  const [lead] = yield* sql<{ threadId: string | null; ownerPersonId: string }>`SELECT
+  const [lead] = yield* sql<{ threadId: string; ownerPersonId: string }>`SELECT
       ${turnThreadSql(sql, "l", sql`${input.chatId}`)} AS "threadId",
       a.owner_person_id AS "ownerPersonId" FROM avalon_leads l
     JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`;
-  if (lead?.threadId == null) return false;
+  if (lead === undefined) return false;
   const threadId = ThreadId.make(lead.threadId);
   const { choices } = input;
   return yield* Effect.gen(function* () {

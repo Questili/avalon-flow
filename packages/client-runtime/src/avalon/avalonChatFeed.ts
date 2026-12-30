@@ -15,15 +15,14 @@ import {
   type AvalonMessage,
   type AvalonOrgsListResult,
   type AvalonPersonId,
-  type AvalonWaitingItem,
   type AvalonWidget,
   avalonIsMorningNote,
   avalonNoticeWords,
+  AVALON_MARKDOWN_LINK,
   avalonThreadLinksAsWords,
   avalonPlainTables,
   AVALON_CODE_SPAN,
   avalonWhenFormat,
-  scanAvalonDocFences,
   STORED_ID,
 } from "@t3tools/contracts";
 import { AVALON_VISUAL_FILE_SCHEME } from "@t3tools/shared/avalonVisual";
@@ -42,12 +41,7 @@ import {
   type AvalonChatState,
 } from "./avalonInboxModel.ts";
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
-import {
-  avalonAskTurnKey,
-  avalonPostedReplyWakeup,
-  avalonReplyKey,
-  type AvalonHeldDraft,
-} from "./avalonLive.ts";
+import { avalonAskTurnKey, avalonPostedReplyWakeup } from "./avalonLive.ts";
 import { avalonEvenTables } from "./avalonEvenTables.ts";
 import { avalonDatesAsRead } from "./avalonReadDates.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
@@ -257,39 +251,25 @@ export type AvalonFeedRow =
       readonly key: string;
       readonly message: AvalonMessage;
     }
-  /** A reply still streaming. Its key is its durable message's, so the bubble stays in place. */
-  | {
-      readonly type: "draft";
-      readonly key: string;
-      readonly draft: AvalonHeldDraft;
-      readonly authorLabel: string;
-      readonly showAuthor: boolean;
-      readonly continues: boolean;
-    }
   | {
       readonly type: "system";
       readonly key: string;
       readonly message: AvalonMessage;
-      /** A notice's heading, when the host gave it one as its own first paragraph. */
-      readonly title: string | null;
       /** What the line reads; a no-reply notice drops its "send it again" ask. */
       readonly text: string;
-      /** The notice that no agent is running offers the way to Agents. */
-      readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
       readonly retry: AvalonMessagesRetryInput | null;
     }
   /**
-   * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
-   * the answer. With `personLabel`, a person's
-   * words an agent passed on ("Sent by Rhea, via Chief of staff"), `text` their words alone.
-   * `summary` is the one line an agent's row folds to; null keeps the row open (`avalonRelaySummary`).
+   * Words carried into this chat (`relay`): `sent_by` what one agent asked another, or with
+   * `personLabel`, a person's words an agent passed on ("Sent by Rhea, via Chief of staff"),
+   * `text` their words alone. `summary` is the one line an agent's row folds to.
    */
   | {
       readonly type: "relay";
       readonly key: string;
       readonly message: AvalonMessage;
-      readonly relay: "sent_by" | "reply_from";
+      readonly relay: "sent_by";
       readonly agentLabel: string;
       readonly summary: string | null;
       readonly personLabel?: string;
@@ -326,27 +306,15 @@ const avalonRelayWords = (body: string) => {
   return quoted?.[1] ?? body;
 };
 
-/**
- * The first line an agent's relayed words fold to, as T3 folds a message from another thread:
- * the full reply already sits in the chat it came from. A reply holding a card, a chart or visual,
- * or ending on a question stays open (null), so nothing the owner may act on hides behind a tap.
- */
-function avalonRelaySummary(
-  message: Pick<AvalonMessage, "body" | "widgetId">,
-  kind: "sent_by" | "reply_from",
-): string | null {
+/** The first line an agent's relayed words fold to, as T3 folds a message from another thread. */
+function avalonRelaySummary(message: Pick<AvalonMessage, "body">): string {
   const lines: Array<string> = [];
   let fenced = false;
   for (const line of message.body.split(/\r?\n/)) {
     if (/^\s{0,3}(```|~~~)/.test(line)) fenced = !fenced;
     else if (!fenced && line.trim() !== "") lines.push(line);
   }
-  const summary = avalonPlainText(lines[0] ?? "");
-  if (kind === "sent_by") return summary;
-  const asks = /\?$/.test(avalonPlainText(lines.at(-1) ?? ""));
-  if (message.widgetId !== null || scanAvalonDocFences(message.body).found.length > 0 || asks)
-    return null;
-  return summary;
+  return avalonPlainText(lines[0] ?? "");
 }
 
 const READ_SHOWN = 2;
@@ -365,26 +333,6 @@ const avalonRelayAfterReading = (relay: NonNullable<AvalonMessage["relay"]>) =>
 
 const isSystem = (message: AvalonMessage) =>
   message.kind === "system" || message.author._tag === "system";
-
-// The no-agent notice leads with a heading paragraph ("No agent is running\n\nNobody is …").
-const NOTICE_HEADING = /^([^\n.:!?]{1,60})\n\n([\s\S]+)$/;
-const noticeHeading = (body: string) => {
-  const found = NOTICE_HEADING.exec(body);
-  return found === null ? { title: null, text: body } : { title: found[1]!, text: found[2]! };
-};
-// `hostBackup.ts` posts it while no agent is awake.
-const NO_AGENT_NOTICE = STORED_ID.noLead;
-/**
- * A no-agent notice the host has closed because an agent is awake again, so its present tense
- * is false. `waiting` is the viewer's open items from the inbox; null while unread keeps it.
- */
-export const avalonNoAgentNoticeOver = (
-  message: Pick<AvalonMessage, "messageId">,
-  waiting: ReadonlyArray<Pick<AvalonWaitingItem, "messageId">> | null,
-) =>
-  message.messageId.startsWith(NO_AGENT_NOTICE) &&
-  waiting !== null &&
-  !waiting.some((item) => item.messageId === message.messageId);
 
 // The host's notices for a reply that never came (AvalonReplyBridge); their ids carry the wake-up.
 const FAILED_NOTICES = [STORED_ID.noReply, `${STORED_ID.partway}:`, STORED_ID.failed];
@@ -494,17 +442,9 @@ const isAgentHandoff = (message: AvalonMessage) =>
   message.relay?.personId === undefined &&
   handoffPrefixes.some((prefix) => message.messageId.startsWith(prefix));
 
-type FeedEntry = AvalonMessage | AvalonHeldDraft;
-
-function sameCardTurn(card: AvalonMessage, entry: FeedEntry) {
+function sameCardTurn(card: AvalonMessage, entry: AvalonMessage) {
   if (entry.sourceWakeupId === undefined || entry.sourceWakeupId !== card.sourceWakeupId)
     return false;
-  if ("draftId" in entry)
-    return (
-      card.author._tag === "agent" &&
-      card.author.agentId === entry.agentId &&
-      card.floorRunId === null
-    );
   return (
     entry.kind === "text" &&
     entry.status === "posted" &&
@@ -514,7 +454,6 @@ function sameCardTurn(card: AvalonMessage, entry: FeedEntry) {
     entry.author.threadId === card.author.threadId &&
     entry.orgId === card.orgId &&
     entry.chatId === card.chatId &&
-    // A card Avalon posts for the turn spends no floor run, as while its reply is still a draft.
     (entry.floorRunId === card.floorRunId || card.floorRunId === null) &&
     entry.relay === undefined
   );
@@ -533,20 +472,14 @@ function isStandaloneCard(message: AvalonMessage) {
 }
 
 // Move only card-only rows, and never across another turn. Keep each card in its original order.
-function replyBeforeCards(
-  messages: ReadonlyArray<AvalonMessage>,
-  drafts: ReadonlyArray<AvalonHeldDraft>,
-) {
-  const entries: ReadonlyArray<FeedEntry> =
-    drafts.length === 0 ? messages : [...messages, ...drafts];
-  const ordered: FeedEntry[] = [];
+function replyBeforeCards(messages: ReadonlyArray<AvalonMessage>) {
+  const ordered: AvalonMessage[] = [];
   let cards: AvalonMessage[] = [];
-  for (const entry of entries) {
-    const draft = "draftId" in entry;
-    const card = !draft && isStandaloneCard(entry);
+  for (const entry of messages) {
+    const card = isStandaloneCard(entry);
     if (
       cards.length > 0 &&
-      (!sameCardTurn(cards[0]!, entry) || (!draft && !card && entry.body.trim() === ""))
+      (!sameCardTurn(cards[0]!, entry) || (!card && entry.body.trim() === ""))
     ) {
       ordered.push(...cards);
       cards = [];
@@ -559,16 +492,15 @@ function replyBeforeCards(
 }
 
 // An unrelated row can break the ordinary grouping; only these asks still belong below their words.
-function placeDeferredAsks(entries: ReadonlyArray<FeedEntry>): ReadonlyArray<FeedEntry> {
+function placeDeferredAsks(entries: ReadonlyArray<AvalonMessage>): ReadonlyArray<AvalonMessage> {
   const asks: Array<{ entry: AvalonMessage; index: number }> = [];
   for (const [index, entry] of entries.entries()) {
-    if (!("draftId" in entry) && entry.ordinaryTurnAsk === true && isStandaloneCard(entry))
-      asks.push({ entry, index });
+    if (entry.ordinaryTurnAsk === true && isStandaloneCard(entry)) asks.push({ entry, index });
   }
   if (asks.length === 0) return entries;
   const lastReply = new Map<string, number>();
   for (const [index, entry] of entries.entries()) {
-    if ("draftId" in entry || avalonPostedReplyWakeup(entry) === undefined) continue;
+    if (avalonPostedReplyWakeup(entry) === undefined) continue;
     const turn = avalonAskTurnKey(entry);
     if (turn !== null) lastReply.set(turn, index);
   }
@@ -736,12 +668,11 @@ function repliedTurns(messages: ReadonlyArray<AvalonMessage>) {
   return turns;
 }
 
-/** A chat's rows: messages, held drafts, notices and time dividers, in reading order. */
+/** A chat's rows: messages, notices and time dividers, in reading order. */
 export function buildAvalonFeedRows(
   messages: ReadonlyArray<AvalonMessage>,
   viewer: AvalonFeedViewer,
   now: Date = avalonNow(),
-  drafts: ReadonlyArray<AvalonHeldDraft> = [],
   /** The host's `clearUpdates`: a turn's progress updates go once its reply is posted. */
   clearUpdates = false,
 ): ReadonlyArray<AvalonFeedRow> {
@@ -772,7 +703,7 @@ export function buildAvalonFeedRows(
         message.kind !== "widget_action",
     )
     .map((message) => avalonMessageOnMyClock(message));
-  const ordered = replyBeforeCards(visible, drafts);
+  const ordered = replyBeforeCards(visible);
   const rows: AvalonFeedRow[] = [];
   let previousAuthor: string | null = null;
   let previousDay: string | null = null;
@@ -819,14 +750,14 @@ export function buildAvalonFeedRows(
       previousAuthor = null;
       return;
     }
-    if (isSystem(message) && message.relay !== undefined) {
+    if (isSystem(message) && message.relay?.kind === "sent_by") {
       rows.push({
         type: "relay",
         key: message.messageId,
         message,
-        relay: message.relay.kind,
+        relay: "sent_by",
         agentLabel: viewer.agentNames.get(message.relay.agentId) ?? "Another agent",
-        summary: avalonRelaySummary(message, message.relay.kind),
+        summary: avalonRelaySummary(message),
         ...avalonRelayAfterReading(message.relay),
       });
       previousAuthor = null;
@@ -846,21 +777,14 @@ export function buildAvalonFeedRows(
         for (const index of retryingRows) superseded.add(index);
         retryingRows = hostRetrying(message) ? [rows.length] : [];
       }
-      const noAgent = message.messageId.startsWith(NO_AGENT_NOTICE);
       const retry = retryInput(message);
       rows.push({
         type: "system",
         key: message.messageId,
         message,
-        ...(noAgent
-          ? noticeHeading(message.body)
-          : {
-              title: null,
-              text: notice
-                ? noticeText(message.body, retry !== null)
-                : avalonNoticeWords(message.messageId, message.body),
-            }),
-        openAgents: noAgent,
+        text: notice
+          ? noticeText(message.body, retry !== null)
+          : avalonNoticeWords(message.messageId, message.body),
         retry,
       });
       previousAuthor = null;
@@ -881,35 +805,7 @@ export function buildAvalonFeedRows(
     previousAuthor = author;
   };
 
-  const pushDraft = (draft: AvalonHeldDraft) => {
-    const day = avalonLocalDayKey(draft.startedAt);
-    const gap = gapBefore(previousAt, draft.startedAt);
-    previousAt = draft.startedAt;
-    if (day !== previousDay || gap) {
-      rows.push({
-        type: "day",
-        key: day === previousDay ? `time:${avalonReplyKey(draft.draftId)}` : `day:${day}`,
-        label: avalonTimeDividerLabel(draft.startedAt, now),
-      });
-      previousDay = day;
-      previousAuthor = null;
-    }
-    const author = `agent:${draft.agentId}`;
-    rows.push({
-      type: "draft",
-      key: avalonReplyKey(draft.draftId),
-      draft,
-      authorLabel: viewer.agentNames.get(draft.agentId) ?? "Agent",
-      showAuthor: previousAuthor !== author,
-      continues: previousAuthor === author,
-    });
-    previousAuthor = author;
-  };
-
-  for (const entry of ordered) {
-    if ("draftId" in entry) pushDraft(entry);
-    else pushMessage(entry);
-  }
+  for (const entry of ordered) pushMessage(entry);
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
   );
@@ -947,7 +843,6 @@ function avalonTimeDividerLabel(iso: string, now: Date = avalonNow()): string {
 
 // Accessibility
 
-const MARKDOWN_LINK = /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g;
 const BARE_URL = /<?(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])>?/g;
 
 /** Markdown read aloud: link text without its address, no markers, one sentence per line. */
@@ -957,7 +852,7 @@ export function avalonPlainText(markdown: string): string {
     .filter((line) => !/^\s*(```|~~~)/.test(line))
     .map((line) =>
       line
-        .replace(MARKDOWN_LINK, "$1")
+        .replace(AVALON_MARKDOWN_LINK, "$1")
         .replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
         .replace(/\*\*|__|~~|[*`]/g, "")
         .trim(),
@@ -981,8 +876,9 @@ export function avalonMessageLinks(markdown: string): ReadonlyArray<AvalonMessag
     if (url !== null)
       links.push({ label: avalonLinkLabel(text.trim() || href, url), href: url.href });
   };
-  const rest = markdown.replace(MARKDOWN_LINK, (match, label: string, href: string) => {
-    if (!match.startsWith("!")) add(label, href);
+  const rest = markdown.replace(AVALON_MARKDOWN_LINK, (match, label: string, href: string) => {
+    if (!match.startsWith("!"))
+      add(label, href.trimStart().replace(/^</, "").split(/[\s>]/, 1)[0]!);
     return " ";
   });
   for (const match of rest.matchAll(BARE_URL)) add(match[1]!, match[1]!);
@@ -1037,8 +933,8 @@ export function avalonNoteParts(
  */
 export const avalonImageSource = () => ({ uri: "" });
 
-const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[([^\]]*)\])?/g;
-const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
+const MARKDOWN_IMAGE = /!\[([^[\]]*)\](?:\(((?:[^()\n]|\([^()\n]*\))*)\)|\[([^[\]]*)\])?/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^[\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
 const referenceLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
@@ -1065,7 +961,7 @@ function replaceMarkdownImages(
     },
   );
 }
-const HTML_IMAGE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const HTML_IMAGE = /<img\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
 
 const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
@@ -1285,7 +1181,6 @@ export function avalonRowSeq(row: AvalonFeedRow): number {
     case "relay":
       return row.message.seq;
     case "day":
-    case "draft":
     case "footer":
       return 0;
   }
@@ -1318,8 +1213,7 @@ export function avalonOwnReadSeq(
   viewerMemberId: string | null,
 ): number | null {
   if (state.readSeq === null) return null;
-  const moved = viewerMemberId === null ? 0 : (state.reads[viewerMemberId] ?? 0);
-  return Math.max(state.readSeq, moved);
+  return viewerMemberId === null ? state.readSeq : (state.reads[viewerMemberId] ?? state.readSeq);
 }
 
 /** The mark the "New" line was placed from, and the latest seq held then: later arrivals fall below it. */
@@ -1367,19 +1261,16 @@ export const latestAvalonSeq = (messages: ReadonlyArray<AvalonMessage>) =>
   messages[messages.length - 1]?.seq ?? 0;
 
 /**
- * The seq to mark read, or null. Only while the reader sees the end, past the last seq marked or
- * already tried, and while the inbox counts anything unread (`null` while the inbox hasn't loaded).
+ * Mark the latest visible end once per visit unless the inbox knows there's nothing unread.
  * A refused seq stays tried until the caller rearms it, so a failing host isn't asked on every render.
  */
 export function avalonSeqToMarkRead(input: {
   readonly seesEnd: boolean;
   readonly latestSeq: number;
-  readonly markedSeq: number;
   readonly attemptedSeq: number;
   readonly unread: number | null;
 }): number | null {
-  const sent = Math.max(input.markedSeq, input.attemptedSeq);
-  if (!input.seesEnd || input.latestSeq <= sent || input.unread === 0) return null;
+  if (!input.seesEnd || input.latestSeq <= input.attemptedSeq || input.unread === 0) return null;
   return input.latestSeq;
 }
 
@@ -1387,7 +1278,7 @@ export function avalonSeqToMarkRead(input: {
 export const avalonUnreadToMark = (summary: { readonly unread: number } | undefined) =>
   summary === undefined ? null : summary.unread;
 
-/** Whether a refused mark may be retried: the reader came back online, back to the chat, or back to its end. */
+/** Even a successful mark may have been undone elsewhere: the reader came back online, back to the chat, or back to its end. */
 export const avalonMarkReadRearms = (
   was: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },
   now: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },

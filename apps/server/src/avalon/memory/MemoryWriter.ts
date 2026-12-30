@@ -149,23 +149,6 @@ export class MemoryWriterHooks extends Context.Service<
   }
 >()("t3/avalon/memory/MemoryWriter/MemoryWriterHooks") {}
 
-export interface MemoryUndo {
-  readonly agentId: AvalonAgentId;
-  readonly itemId: AvalonMemoryItemId;
-  readonly path: string;
-  readonly branch: string;
-  readonly base: string;
-  readonly commit: string;
-  readonly codingAgent?: {
-    readonly personId: AvalonPersonId;
-    readonly admit: (item: MemoryCache.MemoryItem) => Effect.Effect<void, AvalonChatError>;
-  };
-}
-
-export type MemoryUndoResult =
-  | { readonly _tag: "undone"; readonly commit: string }
-  | { readonly _tag: "stale" };
-
 export interface AvalonDecision {
   readonly itemId: AvalonMemoryItemId;
   readonly title: string;
@@ -273,10 +256,6 @@ export class MemoryWriter extends Context.Service<
         readonly landed: (commit: string) => Effect.Effect<void, Failure>;
       },
     ) => Effect.Effect<{ commit: string }, Failure>;
-    readonly undoChange: (
-      orgId: AvalonOrgId,
-      input: MemoryUndo,
-    ) => Effect.Effect<MemoryUndoResult, Failure | AvalonChatError>;
     readonly relabel: (
       orgId: AvalonOrgId,
       input: {
@@ -364,27 +343,6 @@ const make = Effect.gen(function* () {
   const finished = new Set<string>();
   const reconciledHeads = new Map<AvalonOrgId, string>();
   const dreamBaseShas = new Map<string, ReadonlyMap<string, string>>();
-  const undoRecords = new Map<
-    string,
-    { readonly writtenSha: string; readonly baseSha: string | null }
-  >();
-  const UNDO_RECORDS_CAP = 2_000;
-  const recordUndoSlot = (
-    orgId: AvalonOrgId,
-    branch: string,
-    commit: string,
-    file: string,
-    entry: { readonly writtenSha: string; readonly baseSha: string | null },
-  ) => {
-    const key = `${orgId}\0${branch}\0${commit}\0${file}`;
-    undoRecords.delete(key);
-    undoRecords.set(key, entry);
-    while (undoRecords.size > UNDO_RECORDS_CAP) {
-      const oldest = undoRecords.keys().next().value;
-      if (oldest !== undefined) undoRecords.delete(oldest);
-      else break;
-    }
-  };
   const branchForScope = (scopeId: AvalonScopeId): string | undefined => {
     if (scopeId === AVALON_SCOPE_COMPANY) return mainBranch;
     if (scopeId.startsWith("project:shadow:")) {
@@ -604,7 +562,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-    const { results, extra: commit } = yield* s
+    const { extra: commit } = yield* s
       .writeBatch(batchItems, {
         admitted,
         afterWritesInTx: Effect.fn("MemoryWriter.afterWritesInTx")(function* () {
@@ -678,13 +636,6 @@ const make = Effect.gen(function* () {
         ...(options?.subject === undefined ? {} : { subject: options.subject }),
         ...(options?.coding === undefined ? {} : { coding: options.coding }),
         paths: [...changes.keys()],
-      });
-    }
-
-    for (const { slot, result } of results) {
-      recordUndoSlot(orgId, branch, commit, slot.path, {
-        writtenSha: result.sha256,
-        baseSha: result.previousSha256,
       });
     }
 
@@ -1314,93 +1265,6 @@ const make = Effect.gen(function* () {
             subject: input.message.split("\n")[0] ?? "dream",
           });
           return { commit };
-        }),
-      ),
-    ),
-
-    undoChange: Effect.fn("MemoryWriter.undoChange")((orgId, input) =>
-      observedWrite(
-        orgId,
-        "undo",
-        Effect.gen(function* () {
-          if (
-            !/^[a-zA-Z0-9_-]+$/.test(input.agentId) ||
-            (input.branch !== mainBranch && input.branch !== shadowBranch(input.agentId)) ||
-            !folders.some((folder) => input.path.startsWith(`${folder}/`))
-          ) {
-            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
-          }
-          const s = yield* requireStore(orgId, "undoRead");
-          const scopeId = scopeForBranch(input.branch, mainBranch);
-          const admitted = new Set<AvalonScopeId>([scopeId]);
-          const currentSlots = yield* readBranchSlots(orgId, input.branch);
-          const currentSlot = currentSlots.get(input.path);
-          if (currentSlot === undefined) return { _tag: "stale" as const };
-          const currentText = currentSlot.content;
-          if (input.codingAgent !== undefined) {
-            const parsed = yield* parseFrontMatter(orgId, input.path, currentText);
-            yield* input.codingAgent.admit({
-              head: { ...parsed.frontMatter, orgId, path: input.path },
-              body: parsed.body,
-            });
-          }
-
-          const undoKey = `${orgId}\0${input.branch}\0${input.commit}\0${input.path}`;
-          const recorded = undoRecords.get(undoKey);
-          let previousSha: string | null;
-          if (recorded !== undefined) {
-            if (currentSlot.sha256 !== recorded.writtenSha) return { _tag: "stale" as const };
-            previousSha = recorded.baseSha;
-          } else {
-            const currentHead = yield* memory.anchor(orgId, input.branch);
-            if (currentHead !== input.commit) return { _tag: "stale" as const };
-            const versions = yield* s
-              .history({ orgId, scopeId, path: input.path }, admitted)
-              .pipe(Effect.mapError(failStore(orgId, "undoHistory")));
-            previousSha = versions.at(-1)?.previousSha256 ?? null;
-          }
-
-          let restoredText: string;
-          if (previousSha !== null) {
-            restoredText = yield* s
-              .readVersion({ orgId, scopeId, path: input.path }, previousSha, admitted)
-              .pipe(Effect.mapError(failStore(orgId, "undoReadVersion")));
-          } else {
-            const parsed = yield* parseFrontMatter(orgId, input.path, currentText);
-            const invalidAt = DateTime.formatIso(
-              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-            );
-            restoredText = render({ ...parsed.frontMatter, invalid_at: invalidAt }, parsed.body);
-          }
-
-          const { frontMatter } = yield* parseFrontMatter(orgId, input.path, restoredText);
-          if (
-            input.codingAgent !== undefined &&
-            (previousSha === null ||
-              endedBy(frontMatter, yield* Clock.currentTimeMillis) ||
-              frontMatter.superseded_by !== null)
-          ) {
-            return yield* new AvalonChatError({
-              reason: "not_allowed",
-              message: "A coding agent's key never deletes or archives anything.",
-            });
-          }
-          if (frontMatter.id !== input.itemId) {
-            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
-          }
-
-          const commit = yield* writeFilesToScope(
-            orgId,
-            input.branch,
-            new Map([[input.path, restoredText]]),
-            "person",
-            {
-              subject: `avalon(${input.agentId}): owner${input.codingAgent === undefined ? "" : " (coding agent)"} undo ${input.itemId}`,
-              coding: input.codingAgent !== undefined,
-              landed: () => endSharing(orgId, [input.itemId]),
-            },
-          );
-          return { _tag: "undone" as const, commit };
         }),
       ),
     ),

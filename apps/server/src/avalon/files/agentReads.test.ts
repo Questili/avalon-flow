@@ -30,6 +30,7 @@ import type { FilesActor } from "./visibility.ts";
 import {
   failure,
   filesTest,
+  makeFilesTestLayer,
   itemOf,
   meera,
   orgId,
@@ -40,7 +41,7 @@ import {
   system,
 } from "./files.testkit.ts";
 
-const test = filesTest();
+const test = filesTest(makeFilesTestLayer("file"));
 const isAvalonChatError = Schema.is(AvalonChatError);
 const folders = [
   "company",
@@ -183,6 +184,7 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
     );
     const parent = yield* files.own.chainOf(orgId, folderId);
     const id = yield* files.own.lockedChange(
+      orgId,
       files.own.addFile(
         orgId,
         system,
@@ -355,6 +357,10 @@ test("a file sent in this chat is read by its name, and one sent elsewhere isn't
     const found = yield* readInTurn("register.txt");
     assert.strictEqual(found.text, "Invented words of register.txt");
     assert.isTrue(found.untrusted);
+    yield* sql`UPDATE avalon_chats SET shared_from_seq = 5 WHERE chat_id = 'files-team-chat'`;
+    yield* sql`UPDATE avalon_chat_members SET joined_seq = 5 WHERE member_id = 'member-seat'`;
+    yield* sql`UPDATE avalon_messages SET seq = 6 WHERE message_id = 'files-ask'`;
+    assert.include((yield* failure(readInTurn("register"))).message, "in Files or this chat");
     assert.include((yield* failure(readInTurn("salaries.txt"))).message, "in Files or this chat");
   }));
 
@@ -371,6 +377,7 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
       const source = NodePath.join(stateDir, name);
       yield* Effect.promise(() => NodeFS.promises.writeFile(source, data));
       return yield* files.own.lockedChange(
+        orgId,
         files.own.addFile(
           orgId,
           system,
@@ -522,9 +529,17 @@ const others = [
   [
     "Stock.ods",
     content(
-      '<table:table table:name="Stock"><table:table-row><table:table-cell>\n<text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
+      '<table:table table:name="Stock"><table:table-row><table:table-cell><text:p>Item</text:p></table:table-cell><table:table-cell><text:p>Out</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"><text:p>In</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16380"/></table:table-row><table:table-row><table:table-cell>\n<text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><office:annotation><dc:creator>Asha</dc:creator><text:p>Check</text:p></office:annotation><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
     ),
-    "Pallets 10\nCrates",
+    "Item | Out | In | In\nPallets | | [Comment: Asha Check] 10\nCrates",
+  ],
+  // Neither the thousands of empty cells that end each row nor wide gaps crowd out a later blank.
+  [
+    "Ledger.ods",
+    content(
+      `<table:table>${'<table:table-row><table:table-cell table:number-columns-repeated="60"/><table:table-cell table:number-columns-repeated="16380"/></table:table-row>'.repeat(2_500)}<table:table-row><table:table-cell><text:p>Rent</text:p></table:table-cell><table:table-cell table:number-columns-repeated="3"/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row></table:table>`,
+    ),
+    `${"\n".repeat(2_500)}Rent | | | | 10`,
   ],
   ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}\n"],
   [

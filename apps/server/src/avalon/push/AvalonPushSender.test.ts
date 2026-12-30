@@ -3530,6 +3530,61 @@ describe("AvalonPushSender to Android phones", () => {
     return { iphone, ios: iphone?.payload as Banner | undefined, android };
   };
 
+  it.effect.each([owner, member])(
+    "missed check-in quiet hours: no desktop alert or phone sound for %s",
+    (person) => {
+      const apns = makeApns();
+      const fcm = makeFcm("ready");
+      return Effect.gen(function* () {
+        const { sql, notify, devices } = yield* seed;
+        yield* sql`UPDATE avalon_chats SET direct_key=${`${person}:lead_fin`} WHERE chat_id='chat_dm'`;
+        yield* sql`UPDATE avalon_chat_members SET person_id=${person} WHERE member_id='m_owner_dm'`;
+        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,expires_at)
+        VALUES ('sess-android', 'sess-android', '[]', 'bearer-access-token', ${T},'2026-12-07T00:00:00.000Z')`;
+        yield* devices.register(caller("sess-android", person), {
+          orgId,
+          token: androidPhone,
+          platform: "android",
+          apsEnvironment: "production",
+          quietChannel: true,
+        });
+        const desk = yield* (yield* DesktopNotices.AvalonDesktopNotices).listen(
+          orgId,
+          person,
+          AuthSessionId.make("test-desktop"),
+        );
+        const send = Effect.fnUntraced(function* (prefix: string) {
+          apns.sent.length = 0;
+          fcm.sent.length = 0;
+          const messageId = yield* postMessage(sql, "system", "posted", {
+            chatId: "chat_dm",
+            kind: "system",
+            messageId: prefix,
+            body: "Afternoon check-in didn't run.",
+          });
+          yield* notify({ _tag: "message", orgId, messageId });
+          return (yield* Queue.clear(desk)).map((r) => r.ring);
+        });
+        assert.deepStrictEqual(yield* send(`${STORED_ID.missedCheckin}day`), [true]);
+        assert.equal((apns.sent[0]!.payload as Banner).aps.sound, "default");
+        yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
+        for (const prefix of [STORED_ID.missedCheckin, STORED_ID.runSkipped]) {
+          const desktop = yield* send(`${prefix}night`);
+          assert.lengthOf(apns.sent, person === owner ? 2 : 1);
+          for (const push of apns.sent) {
+            const aps = (push.payload as Banner).aps;
+            assert.notProperty(aps, "sound");
+            assert.equal(aps["interruption-level"], "passive");
+          }
+          assert.deepStrictEqual(
+            fcm.sent.map((p) => p.data.channelId),
+            ["kin.quiet"],
+          );
+          assert.deepStrictEqual(desktop, []);
+        }
+      }).pipe(Effect.provide(buildOn(apns, makeMigratedSqliteLayer({ storage: "file" }), fcm)));
+    },
+  );
   it.effect(
     "Android without the quiet channel keeps every burst update on its supported channel",
     () => {
@@ -4211,6 +4266,43 @@ describe("AvalonPushSender withdrawals", () => {
     },
   );
 
+  it.effect("one phone accepting does not cancel quiet recovery for another", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, devices, notify, sender } = yield* seedTopical;
+      yield* devices.register(caller("sess-owner-tablet", owner), {
+        orgId,
+        token: ownerTablet,
+        platform: "ios",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      yield* pairChat(sql);
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya_pair" },
+        "posted",
+        { chatId: "chat_pair" },
+      );
+      yield* sql`UPDATE avalon_messages SET created_at = ${DateTime.formatIso(DateTime.makeUnsafe(NOW))}
+        WHERE message_id = ${messageId}`;
+      apns.answers.set(ownerTablet, { status: 503, reason: "ServiceUnavailable" });
+      const result = yield* notify({ _tag: "message", orgId, messageId });
+      assert.strictEqual(result.sent, 1);
+      assert.strictEqual(result.failed, 1);
+      apns.sent.length = 0;
+      apns.answers.clear();
+      yield* sender.recover;
+      yield* sender.recover;
+      assert.sameMembers(
+        apns.sent.map((push) => push.token),
+        [ownerPhone, ownerTablet],
+      );
+      for (const push of apns.sent)
+        assert.strictEqual(payloadOf(push).aps["interruption-level"], "passive");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("a queued phone still gets its first ring after another phone accepts", () => {
     const queued = Deferred.makeUnsafe<void>();
     const resume = Deferred.makeUnsafe<void>();
@@ -4627,6 +4719,64 @@ describe("AvalonPushSender withdrawals", () => {
       }).pipe(Effect.provide(build(apns)));
     },
   );
+
+  it.effect("a mention added by edit rings once, then only corrects the banner", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, sender, devices } = yield* seedTopical;
+      const chatId = AvalonChatId.make("chat_team");
+      const desktop = yield* DesktopNotices.AvalonDesktopNotices;
+      const desk = yield* desktop.listen(orgId, owner, AuthSessionId.make("sess-desk"));
+      const messageId = yield* postMessage(sql, { personId: member, memberId: "m_priya" });
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isEmpty(apns.sent);
+      yield* sql`UPDATE avalon_messages SET mentions_json = '["m_owner"]', body = '@owner Check 99'
+        WHERE message_id = ${messageId}`;
+      const edit = { _tag: "restate", orgId, chatId, messageId } as const;
+      yield* notify({ ...edit, added: new Set(["m_owner"]) });
+      yield* sql`UPDATE avalon_messages SET body = '@owner Check 100',
+        edited_at = ${DateTime.formatIso(DateTime.makeUnsafe(NOW))} WHERE message_id = ${messageId}`;
+      apns.answers.set(ownerPhone, { status: 503, reason: "ServiceUnavailable" });
+      yield* notify({ ...edit, added: new Set() });
+      assert.deepStrictEqual(
+        (yield* Queue.clear(desk)).map(({ body, ring }) => [body, ring]),
+        [
+          ["@owner Check 99", true],
+          ["@owner Check 100", false],
+        ],
+      );
+      assert.deepStrictEqual(
+        apns.sent
+          .filter((push) => push.token === ownerPhone)
+          .map((push) => payloadOf(push).aps.sound),
+        ["default", undefined],
+      );
+
+      // The phone linked between post and edit, the tablet after both. A retry must not move that cutoff.
+      yield* TestClock.adjust("1 minute");
+      yield* devices.unregister(caller("sess-owner-tablet", owner), { orgId, token: ownerTablet });
+      yield* devices.register(caller("sess-owner-tablet", owner), {
+        orgId,
+        token: ownerTablet,
+        platform: "ios",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      apns.sent.length = 0;
+      yield* sender.recover;
+      apns.answers.clear();
+      yield* sender.recover;
+      yield* sender.recover;
+      assert.deepStrictEqual(
+        apns.sent.map((push) => [push.token, payloadOf(push).aps.sound]),
+        [
+          [ownerPhone, undefined],
+          [ownerPhone, undefined],
+        ],
+      );
+      assert.isEmpty(yield* Queue.clear(desk));
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("an agent's withdrawn or replaced message changes its chat's banner quietly", () => {
     const apns = makeApns();

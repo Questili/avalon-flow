@@ -53,10 +53,12 @@ export interface AvalonFormContext extends AvalonNumberFormat {
   /** The currency was chosen or stored, not guessed, so another one typed here is a mistake. */
   readonly sure?: boolean | undefined;
   readonly m?: M | undefined;
+  /** Explicit edits made in the form; an optional Add field cleared here sends null instead of letting `start` refill it. */
+  readonly typed?: AvalonEngineDraft | undefined;
 }
 
 /** None until the company's country is chosen, which a form may be open through. */
-const currencyOf = (cell: AvalonEngineCell | undefined) => {
+export const currencyOf = (cell: AvalonEngineCell | undefined) => {
   if (cell === null || typeof cell !== "object" || cell._tag !== "money") return undefined;
   const currency = cell.amounts[0]?.currency;
   return currency === AVALON_NO_CURRENCY ? undefined : currency;
@@ -369,6 +371,21 @@ export function avalonFormParts(
   };
 }
 
+/** Under a link changed on an edit: what was filled in from the old one and stays as it was. */
+export function avalonFormKept(
+  doable: AvalonEngineDoable,
+  start: AvalonEngineDraft,
+  draft: AvalonEngineDraft,
+  link: string,
+  m: M,
+): string | null {
+  if (doable.id !== "edit" || pickedOn(draft, link) === pickedOn(start, link)) return null;
+  const kept = doable.asks.filter(
+    ({ name, from }) => from === link && !blank(start[name]) && sameDraft(draft[name], start[name]),
+  );
+  return kept.length === 0 ? null : m(COPY.kept(kept.map(({ label }) => label).join(", ")));
+}
+
 /**
  * What a field's name says beside it: whichever is the smaller group, those that must be filled in
  * or those that may be left. Nothing when they are all the same.
@@ -431,10 +448,9 @@ export function avalonFieldSent(
     return { ok: true, value: many ? ids : (ids[0] ?? null) };
   }
   const text = (value ?? "").trim();
-  const minus = /^[-−]/.test(text);
-  const size = text.replace(/^[-−]\s*/, "");
   switch (field.type._tag) {
     case "number": {
+      const size = text.replace(/^[-−]\s*/, "");
       // With three places both 1.234 and 1,234 could mean a thousand or a fraction.
       if (
         context.locale === undefined &&
@@ -449,8 +465,8 @@ export function avalonFieldSent(
     case "money": {
       const held = field.currency ?? currencyOf(field.start);
       const currency = held ?? context.currency;
-      const read = parseAvalonMoney(size, currency ?? "", context);
-      if ("error" in read && read.ambiguous) return { ok: false, problem: read.error };
+      const read = parseAvalonMoney(text, currency ?? "", context);
+      if ("error" in read && read.reason !== "invalid") return { ok: false, problem: read.error };
       if ("error" in read)
         return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
@@ -458,8 +474,8 @@ export function avalonFieldSent(
       const sure = held !== undefined || context.sure === true;
       if (sure && currency !== undefined && typed !== currency)
         return { ok: false, problem: m(COPY.wrongCurrency(currency)) };
-      if (minus && !field.signed) return problem(COPY.notNegative);
-      return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
+      if (minor < 0 && !field.signed) return problem(COPY.notNegative);
+      return { ok: true, value: { minor, currency: typed } };
     }
     case "date":
       // A day on its own is any time that day, also where a time may be given.
@@ -518,8 +534,14 @@ export function avalonFormCommand(
       context,
     );
     if (!read.ok) problems[field.name] = read.problem;
-    // A new record's blank field is left to the definition's own start.
-    else if (read.value !== null || doable.id !== "add") fields[field.name] = read.value;
+    // An untouched blank field on a new record is left to the definition's own start; one cleared
+    // in `typed` sends null so the host does not restore its default.
+    else if (
+      read.value !== null ||
+      doable.id !== "add" ||
+      (context.typed !== undefined && Object.hasOwn(context.typed, field.name))
+    )
+      fields[field.name] = read.value;
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   const uploads = avalonDraftUploads(draft, Object.keys(fields));
@@ -562,7 +584,10 @@ export function avalonFormCommand(
 /** One value changed where it stands, in a row or on a record. */
 export function avalonCellCommand(
   row: AvalonEngineRow,
-  column: AvalonEngineColumn,
+  column: AvalonEngineColumn & {
+    readonly currency?: string | undefined;
+    readonly signed?: boolean | undefined;
+  },
   value: AvalonDraftValue,
   context: AvalonFormContext = {},
 ): AvalonFormResult {
@@ -865,7 +890,7 @@ const SHOWN = 160;
 /** What someone else saved in the same fields meanwhile, and that a second save writes over it. */
 const overtakenSays = (
   over: NonNullable<Extract<AvalonEngineActResult, { readonly _tag: "refused" }>["over"]>,
-  doable: AvalonEngineDoable,
+  doable: { readonly asks: ReadonlyArray<Pick<AvalonEngineColumn, "name" | "label" | "type">> },
   m: M,
   look: AvalonLookContext,
 ) => {
@@ -897,7 +922,7 @@ const overtakenSays = (
 
 export const avalonRefusal = (
   answer: Extract<AvalonEngineActResult, { readonly _tag: "refused" }>,
-  doable?: AvalonEngineDoable,
+  doable?: { readonly asks: ReadonlyArray<Pick<AvalonEngineColumn, "name" | "label" | "type">> },
   m: M = mSource,
   /** The record whose page the form stands on: nobody needs to be sent there. */
   about?: string,

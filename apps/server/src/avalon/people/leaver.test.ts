@@ -13,8 +13,6 @@ import {
   AvalonPersonId,
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  type AvalonScopeId,
-  avalonDeptScopeId,
   AvalonWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -63,6 +61,7 @@ import { AvalonAsks } from "../questions/AvalonAsks.ts";
 import { ownerLevel } from "./AvalonAccess.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import * as People from "./AvalonPeople.ts";
+import { checkInSource } from "../scheduled/personal.ts";
 import { handOverLeaverSpaces, runLeaver } from "./leaver.ts";
 
 // Invented: Rhea's Ambermill. Zoya sells and leaves; Arjun sells too; Meera is a co-owner; Dev
@@ -424,32 +423,17 @@ it.effect(
             AND scope_id = ${AVALON_SCOPE_OWNERS} AND person_id = ${personId}`.pipe(
             Effect.map((rows) => rows.length > 0),
           );
-        /** Meera's own tap to open the kept doc to Finance, and back to the owners. */
-        const moves = (to: AvalonScopeId) =>
-          scopes
-            .transferScope(
-              orgId,
-              { _tag: "person", personId: meeraId, ownTap: true },
-              { table: "avalon_docs", entityId: kept.recordId, nextScopeId: to },
-            )
-            .pipe(Effect.result);
-
-        // A co-owner is in the owners' scope: she reads both and may move the kept one.
+        // A co-owner is in the owners' scope: she reads both.
         assert.isTrue(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), ids.toSorted());
-        assert.strictEqual((yield* moves(avalonDeptScopeId("finance")))._tag, "Success");
-        assert.strictEqual((yield* moves(AVALON_SCOPE_OWNERS))._tag, "Success");
 
         // Made a member, with no other call: out of the owners' scope, the kept doc gone from
-        // Files and Search, and nothing left for her to move.
+        // Files and Search.
         yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
         assert.isFalse(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), [shared.recordId]);
         assert.notInclude(yield* finds(meeraId), kept.key);
         assert.include(yield* finds(meeraId), shared.key);
-        const refused = yield* moves(avalonDeptScopeId("finance"));
-        assert.strictEqual(refused._tag, "Failure");
-        if (refused._tag === "Failure") assert.include(refused.failure, { reason: "not_found" });
         assert.strictEqual(yield* scopeOf(kept.recordId), AVALON_SCOPE_OWNERS);
 
         // A co-owner again: back in, again with no other call.
@@ -481,6 +465,25 @@ it.effect(
 
 // Avalon's own leaver card is one ask to the owner level: it waits until the owner or a co-owner
 // answers it, it expires or the leaver comes back, ends once, and wakes no agent.
+it.effect.each(["had no turn yet", "last thread ended"])(
+  "the owners are asked who takes a leaver's work when the lead's %s",
+  (state) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, sql } = ctx;
+        const threadId = ThreadId.make("chief-thread");
+        if (state === "last thread ended")
+          yield* (yield* AvalonIdentity).endAgentThread({ orgId, threadId });
+        else {
+          yield* sql`UPDATE avalon_leads SET thread_id = NULL WHERE org_id = ${orgId}`;
+          yield* sql`DELETE FROM avalon_agent_threads WHERE org_id = ${orgId}`;
+        }
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        assert.lengthOf(yield* cards(ctx), 1);
+      }),
+    ),
+);
+
 it.effect("leaver: its card is an ask that lives until answered, expiry or moot", () =>
   run((ctx) =>
     Effect.gen(function* () {
@@ -917,6 +920,17 @@ it.effect(
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
           VALUES ('task-room', ${orgId}, 'sch-room', ${chief}, 'plans-room', 'asked-in-room',
             ${arjunId}, 'shared', 'hash', 'inbox', 0, 0)`;
+        // And set up a company check-in, which runs on his word alone.
+        yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count)
+          VALUES ('task-settings', 'Invented: money look', 'Look at the money.', 1, '{}', 'p',
+            '{}', '{}', 'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0)`;
+        yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, check_in, created_at, updated_at)
+          VALUES ('task-settings', ${orgId}, 'sch-settings', ${chief}, 'plans-room',
+            ${checkInSource(orgId)}, ${arjunId}, 'owner_only', 'hash', 'inbox', 1, 0, 0)`;
 
         yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
         const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: reminder }));
@@ -924,11 +938,12 @@ it.effect(
         assert.deepInclude(card.state, {
           askedBy: { personId: arjunId, name: "Arjun", left: true },
         });
-        const [routine] = yield* sql<{ pending: number | null }>`SELECT pending_enabled AS pending
-          FROM avalon_schedules WHERE task_id = 'task-room'`;
-        assert.equal(routine?.pending, 0);
+        assert.deepStrictEqual(
+          yield* sql`SELECT pending_enabled AS pending FROM avalon_schedules ORDER BY task_id`,
+          [{ pending: 0 }, { pending: 0 }],
+        );
         assert.deepStrictEqual(yield* allTold, [
-          'kin-default-owner: Arjun left · 1 routine they set up is paused: "Invented: open tasks" in Plans',
+          'kin-default-owner: Arjun left · 2 routines they set up are paused: "Invented: open tasks" in Plans, "Invented: money look"',
         ]);
       }),
     ),

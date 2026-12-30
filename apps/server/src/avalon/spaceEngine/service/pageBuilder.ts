@@ -9,8 +9,9 @@ import {
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { addDate, nextMonth, topAggs } from "../engine.ts";
+import { topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";
+import { periodLabel, periodSpan } from "../periods.ts";
 import { isStopped } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
@@ -86,22 +87,6 @@ const NEXT_PAGE = 20;
 const MOST_OFFERED = 6;
 const VIEWS = ["rows", "board", "calendar"] as const;
 const RANK = { buttons: 0, waiting: 1, record: 2, figures: 3, bars: 4, list: 5, past: 6 } as const;
-const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
-  today: (today) => ({ from: today, before: addDate(today, 1, "days") ?? today }),
-  this_month: (today) => ({
-    from: `${today.slice(0, 7)}-01`,
-    before: `${nextMonth(today.slice(0, 7))}-01`,
-  }),
-  last_month: (today) => {
-    const [year, month] = today.split("-").map(Number) as [number, number];
-    const last = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-    return { from: `${last}-01`, before: `${today.slice(0, 7)}-01` };
-  },
-  this_year: (today) => ({
-    from: `${today.slice(0, 4)}-01-01`,
-    before: `${Number(today.slice(0, 4)) + 1}-01-01`,
-  }),
-};
 
 /** A list with only what this person may read in it, and only the ways to view it that work for them. */
 const readList = Effect.fnUntraced(function* (
@@ -219,7 +204,8 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
-  const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
+  const span = how === "in" ? periodSpan(period, room.today) : undefined;
+  if (how === "in" && span === undefined) return;
   const answer = yield* room.store
     .figure(room.org, room.who, {
       name: key,
@@ -258,6 +244,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     how === "by" ? period : undefined,
     (answer.parts ?? []).map((part) => part.key),
   );
+  const periodText = how === "in" ? periodLabel(period) : undefined;
   const drawn: AvalonEngineFigure = {
     name: written,
     label: figureLabel(room.c, key),
@@ -266,7 +253,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     value: cell(answer.value),
     ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
     ...(partly ? { partly } : {}),
-    ...(how === "in" ? { period: readable(period) } : {}),
+    ...(periodText === undefined ? {} : { period: periodText }),
     ...(answer.parts
       ? {
           parts: answer.parts.map(({ key, value }) => {

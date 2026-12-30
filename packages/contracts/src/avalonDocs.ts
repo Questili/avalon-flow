@@ -148,6 +148,8 @@ export const AvalonDocVersion = Schema.Struct({
   file: Schema.optional(AvalonDocFile),
   /** Set when this version was saved in a turn that had read outside text; rendered for the viewer. */
   afterReading: Schema.optional(Schema.String),
+  /** False when the version before this one is hidden from the viewer. */
+  hasPrevious: Schema.optional(Schema.Boolean),
 });
 export type AvalonDocVersion = typeof AvalonDocVersion.Type;
 
@@ -298,39 +300,6 @@ export const AvalonDocSight = Schema.Struct({
   batchId: Schema.optional(AvalonTrimmedText),
 });
 export type AvalonDocSight = typeof AvalonDocSight.Type;
-
-/** Most recently changed first. Archived docs only with `archived: true`. */
-export const AvalonDocsListInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  owner: Schema.optional(AvalonWorkPrincipal),
-  /** The record it is filed under, by its id. */
-  party: Schema.optional(AvalonRecordName),
-  project: Schema.optional(AvalonRecordName),
-  archived: Schema.optional(Schema.Boolean),
-  /** Case-insensitive match on the title and the latest version's text. */
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  kind: Schema.optional(AvalonDocKind),
-  /** `company`: the company's own docs. `unfiled`: no client, project or company. */
-  home: Schema.optional(Schema.Literals(["company", "unfiled"])),
-  /** `false` leaves out files made from a recipe, `true` lists only them; absent lists both. */
-  files: Schema.optional(Schema.Boolean),
-  /** Only docs changed at or after this time; `total` then counts those. */
-  changedSince: Schema.optional(IsoDateTime),
-  /** Only the company's What we sell, unarchived and seen by this viewer; none when there is none. */
-  whatWeSell: Schema.optional(Schema.Boolean),
-  /** Rows carry `AvalonDocLatestSlim`; the full version stays on `avalon.docs.get`. */
-  acceptSlimLatest: Schema.optional(Schema.Boolean),
-  ...AvalonPageInputFields,
-});
-export type AvalonDocsListInput = typeof AvalonDocsListInput.Type;
-export const AvalonDocsListResult = Schema.Struct({
-  docs: Schema.Array(AvalonDocListRow),
-  total: NonNegativeInt,
-  nextCursor: AvalonNextPageCursor,
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-});
-export type AvalonDocsListResult = typeof AvalonDocsListResult.Type;
 
 export const AvalonDocGetInput = Schema.Union([
   Schema.Struct({

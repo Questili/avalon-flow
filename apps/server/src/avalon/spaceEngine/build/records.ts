@@ -1,14 +1,9 @@
-import {
-  formatAvalonMoney,
-  AvalonChatError,
-  type AvalonEngineFile,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonEngineFile, type AvalonOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { personMiss, personNamed } from "../../people/personNamed.ts";
+import { personMiss, personNamed, personOrAgentNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { parseAgentAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
@@ -17,20 +12,14 @@ import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
-import { UNNAMED_FILE } from "../service/shapes.ts";
+import { formatMoneyValue, UNNAMED_FILE } from "../service/shapes.ts";
 import { SAYS_WHERE_TO } from "../textShapes.ts";
+import { filesNamedFor } from "../store/held.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
-
-const amounts = (value: Raw, currency: string): string =>
-  typeof value === "number"
-    ? formatAvalonMoney(value, currency)
-    : Object.entries(treeOf(value))
-        .map(([code, minor]) => formatAvalonMoney(Number(minor), code))
-        .join(" + ");
 
 export type ShownRow = {
   readonly id: string;
@@ -77,7 +66,7 @@ const formatCell = (
   const person = (id: unknown) => people.get(String(id)) ?? String(id);
   switch (type?.t) {
     case "money":
-      return amounts(value, type.cur === "home" ? home : (currency ?? home));
+      return formatMoneyValue(type, value, currency, home);
     case "link":
     case "links":
       return [value]
@@ -187,6 +176,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   c: C,
   row: RawRow,
   changes: ReadonlyArray<Change>,
+  others: ReadonlyArray<Who> = [],
 ) {
   const recent = [...changes].reverse().slice(0, HISTORY_SHOWN);
   const links: string[] = [];
@@ -200,8 +190,9 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   const titles = links.length ? yield* store.titles(orgId, who, links) : new Map<string, string>();
   const home = yield* homeCurrency(orgId);
   const people = yield* peopleLookup(orgId);
-  const files = yield* store.files(
+  const files = yield* filesNamedFor(
     orgId,
+    [who, ...others],
     recent.flatMap(({ was, became }) => [
       ...filesIn(c, row.kind, was),
       ...filesIn(c, row.kind, became),
@@ -211,16 +202,13 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
     const names = [...new Set([...Object.keys(change.was), ...Object.keys(change.became)])];
     const changed: Record<string, { readonly was?: string; readonly became?: string }> = {};
     for (const name of names) {
-      const prev = change.was[name];
-      const next = change.became[name];
-      const was =
-        prev === undefined || prev === null || prev === ""
+      const cur = row.currencies?.[name] ?? row.currency;
+      const show = (value: Raw | undefined) =>
+        value === undefined || value === null || value === ""
           ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, prev);
-      const became =
-        next === undefined || next === null || next === ""
-          ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, next);
+          : formatCell(c, row.kind, cur, home, titles, people, files, name, value);
+      const was = show(change.was[name]);
+      const became = show(change.became[name]);
       if (was !== undefined || became !== undefined)
         changed[name] = {
           ...(was === undefined ? {} : { was }),
@@ -242,6 +230,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
 export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
   orgId: AvalonOrgId,
   who: Who,
+  name: string,
   ty: T | undefined,
   raw: ReadonlyArray<string | number | boolean>,
   home: string,
@@ -259,6 +248,21 @@ export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
     }
     return amounts;
   }
+  if (ty?.t === "choice") {
+    for (const one of raw)
+      if (typeof one !== "string" || !ty.of.includes(one)) {
+        const close = near(String(one), ty.of);
+        return yield* invalid(
+          `"${String(one)}" isn't one of ${name}'s choices.${
+            close.length ? ` Did you mean ${close.slice(0, 3).join(", ")}?` : ""
+          } Available: ${ty.of.join(", ")}.`,
+        );
+      }
+  }
+  if (ty?.t === "num" && raw.some((one) => typeof one !== "number" || !Number.isFinite(one)))
+    return yield* invalid(`"${name}" needs a number.`);
+  if (ty?.t === "bool" && raw.some((one) => typeof one !== "boolean"))
+    return yield* invalid(`"${name}" needs true or false.`);
   if (ty?.t !== "person" && ty?.t !== "people")
     return raw.map((one) => (one === "me" ? who.id : one));
   return yield* Effect.forEach(raw, (one) => personId(orgId, who, String(one), true));
@@ -514,22 +518,17 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
     UNION ALL SELECT agent_id AS id FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${typed}
     LIMIT 1`;
   if (direct !== undefined) return direct.id;
+  if (agents) {
+    const resolved = yield* personOrAgentNamed(orgId, typed);
+    return resolved._tag === "agent" ? resolved.agentId : resolved.personId;
+  }
   const found = yield* personNamed(orgId, typed);
-  if (found._tag === "found") return found.item.id;
-  const called = typed.replace(/ \(agent\)$/, "").trim();
-  const [agent, another] = agents
-    ? yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
-        WHERE org_id = ${orgId} AND retired_at IS NULL
-          AND display_name = ${called} COLLATE NOCASE LIMIT 2`
-    : [];
-  return agent !== undefined && another === undefined
-    ? agent.id
-    : yield* invalid(personMiss(typed, found));
+  return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
 });
 
 export const figureText = (c: C, name: string, value: Raw, home: string): string => {
   const type = c.figures[name]?.node.ty;
   if (value === null) return "Not filled in";
-  if (type?.t === "money") return amounts(value, home) || formatAvalonMoney(0, home);
+  if (type?.t === "money") return formatMoneyValue(type, value, null, home);
   return String(value);
 };

@@ -76,7 +76,7 @@ const characterChange = Effect.fnUntraced(function* (before: string, after: stri
   const moved =
     first < 0 ? [] : is.slice(first, is.findLastIndex((line, i) => line !== was[i]) + 1);
   const part = (title: string, list: ReadonlyArray<string>) =>
-    list.length === 0 ? [] : [`**${title}**`, ...list.map((line) => `> ${line}`)];
+    list.length === 0 ? [] : [`${title}:\n${list.join("\n")}`];
   const text =
     [...part("Adds", adds), ...part("Takes out", drops), ...part("New order", moved)].join(
       "\n\n",
@@ -105,7 +105,6 @@ export const askAgentCard = Effect.fn("AvalonAgentCard.ask")(function* (
     readonly question: string;
     readonly detail: string;
     readonly whileOpen: string;
-    readonly draft?: string;
     readonly plans: ReadonlyArray<CardPlan>;
     readonly actions: ReadonlyArray<{ label: string; line: string }>;
   },
@@ -202,15 +201,14 @@ export const holdCharacterCard = Effect.fn("AvalonCharacterCard.post")(function*
         body: held.body,
       }));
       const actions = plans.map(characterShown);
-      const draft = yield* characterChange(version.body, held.body);
+      const change = yield* characterChange(version.body, held.body);
       const to =
         asker !== undefined && (yield* holds(orgId, asker, "agents")) ? asker : lead.ownerPersonId;
       return yield* askAgentCard(lead, to, {
         clientMessageId: `${STORED_ID.characterHeld}${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${why}${draft}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
+        detail: `${why}${change}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
-        draft,
         plans,
         actions,
       });
@@ -266,7 +264,7 @@ export const holdInstructionsCard = Effect.fn("AvalonCharacterCard.postInstructi
         });
       }
       const actions = plans.map(characterShown);
-      const draft = yield* characterChange(before, held.body);
+      const change = yield* characterChange(before, held.body);
       const card = yield* chat.ask(
         {
           _tag: "agent",
@@ -280,9 +278,8 @@ export const holdInstructionsCard = Effect.fn("AvalonCharacterCard.postInstructi
           chatId,
           clientMessageId: `${STORED_ID.instructionsHeld}${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
-          detail: `${draft}\n\n${CHECK_IT}`,
+          detail: `${change}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
-          draft,
           options: yesNo(actions),
           actions,
           untilAnswered: true,

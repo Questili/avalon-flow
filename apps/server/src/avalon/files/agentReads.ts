@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { privateTo } from "../connections/privateTurn.ts";
-import { effectiveAudience, turnChat } from "../lead/Audience.ts";
+import { effectiveAudience } from "../lead/Audience.ts";
 import {
   fileOutsideStamp,
   fileOutsideStamps,
@@ -165,7 +165,7 @@ export const read = leadTool(
   "AvalonFiles.agentRead",
   Effect.fnUntraced(function* (lead, input: typeof ReadInput.Type) {
     yield* admitted(lead, "files_read", input);
-    const { files, actor } = yield* filesForTurn(lead);
+    const { files, actor, audience } = yield* filesForTurn(lead);
     const { id, path } = input;
     if ((id === undefined) === (path === undefined))
       return yield* new AvalonChatError({
@@ -176,11 +176,12 @@ export const read = leadTool(
             : "Pass id alone and leave path out: id already names one file.",
       });
     const ref = id === undefined ? { path: path! } : { id };
-    const chat = path === undefined || path.includes("/") ? undefined : yield* turnChat(lead);
+    const chat = path === undefined || path.includes("/") ? undefined : actor.chatId;
     const result = yield* files.readForAgent(lead.orgId, actor, ref, input.offset ?? 0).pipe(
       Effect.catchIf(
         (error) => chat !== undefined && isChatError(error) && error.reason === "not_found",
-        () => files.readSent(lead.orgId, chat!.chatId, path!, input.offset ?? 0),
+        () =>
+          files.readSent(lead.orgId, chat!, path!, input.offset ?? 0, audience !== "owner_only"),
       ),
     );
     const stamp = yield* fileOutsideStamp(lead.orgId, result.id);

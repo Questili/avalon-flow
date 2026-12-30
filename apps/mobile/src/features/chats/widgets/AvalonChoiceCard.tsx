@@ -1,4 +1,5 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import { avalonMarkedParts } from "@t3tools/shared/avalonShownText";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "../components/AvalonFold";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
@@ -75,7 +76,6 @@ import {
   avalonChoiceDecidedLine,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
-  avalonChoiceUndoOffer,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
   avalonChoiceClosedLine,
@@ -117,14 +117,10 @@ import {
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonCardField } from "./AvalonCardField";
 import {
-  clearAvalonAskFiles,
   AvalonAskFor,
   AvalonAskInputs,
   AvalonAskShows,
   AvalonAskWordsBox,
-  uploadAvalonAskFiles,
-  AVALON_ASK_FILE_UPLOADING,
-  useAvalonAskFiles,
 } from "./AvalonAskBlocks";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
@@ -202,9 +198,9 @@ function SendCallHead(props: { readonly call: SendCallView }) {
 }
 
 /**
- * A call's arguments under how many there are, each label above its value; a long value shows
- * two lines until pressed. A long list scrolls here with "More below" under it while there is
- * more, so the card's buttons stay in reach.
+ * A call's arguments under how many there are, each label above its value. A long list scrolls
+ * here with "More below" under it while there is more, so every value shows in full and the
+ * card's buttons stay in reach.
  */
 function SendArgs(props: { readonly call: SendCallView }) {
   const m = useMessages();
@@ -237,13 +233,9 @@ function SendArgs(props: { readonly call: SendCallView }) {
                 {isolated(arg.label)}
                 {arg.inside === null ? null : ` · ${arg.inside}`}
               </Text>
-              {arg.long ? (
-                <SendArgValue parts={arg.parts} />
-              ) : (
-                <Text textRole="footnote" className="text-foreground" selectable>
-                  <ShownParts parts={arg.parts} />
-                </Text>
-              )}
+              <Text textRole="footnote" className="text-foreground" selectable>
+                <ShownParts parts={arg.parts} />
+              </Text>
             </View>
           ))}
         </View>
@@ -263,10 +255,11 @@ function SendArgs(props: { readonly call: SendCallView }) {
 type SendArgParts = NonNullable<SendCallView["args"]>[number]["parts"];
 
 /** A value as it goes, isolated from the text around it, each invisible character in it named. */
-function ShownParts(props: { readonly parts: SendArgParts }) {
+function ShownParts(props: { readonly parts: SendArgParts; readonly isolate?: boolean }) {
+  const isolate = props.isolate !== false;
   return (
     <>
-      {"\u2068"}
+      {isolate ? "\u2068" : null}
       {props.parts.map((part, index) =>
         part.mark ? (
           // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
@@ -278,23 +271,8 @@ function ShownParts(props: { readonly parts: SendArgParts }) {
           <Fragment key={index}>{part.text}</Fragment>
         ),
       )}
-      {"\u2069"}
+      {isolate ? "\u2069" : null}
     </>
-  );
-}
-
-function SendArgValue(props: { readonly parts: SendArgParts }) {
-  const [whole, setWhole] = useState(false);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: whole }}
-      onPress={() => setWhole(!whole)}
-    >
-      <Text textRole="footnote" className="text-foreground" numberOfLines={whole ? undefined : 2}>
-        <ShownParts parts={props.parts} />
-      </Text>
-    </Pressable>
   );
 }
 
@@ -877,7 +855,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId);
 
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
+  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -965,39 +943,17 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       }
       if (pending !== null) return;
       const revision = choice.revision;
-      const where = {
-        ask: view.ask,
-        environmentId,
-        orgId: choice.orgId,
-        widgetId: choice.widgetId,
-      };
       setPending(button.id);
       setLastStatus(null);
-      const files = await uploadAvalonAskFiles(where);
-      if (!files.ok) {
-        setPending(null);
-        setLastStatus({
-          revision,
-          optionId: button.id,
-          notice: { kind: "error", text: files.text },
-          holding: false,
-        });
-        return;
-      }
-      const send = avalonAskSend(
-        appAtomRegistry,
-        heldKey,
-        { ...filled, ...files.filled },
-        {
-          newId: uuidv4,
-          post: async (input) => {
-            const result = await post({ environmentId, input });
-            return AsyncResult.isFailure(result)
-              ? { ok: false, cause: squashAtomCommandFailure(result) }
-              : { ok: true };
-          },
+      const send = avalonAskSend(appAtomRegistry, heldKey, filled, {
+        newId: uuidv4,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
         },
-      );
+      });
       const { widgetId } = choice;
       const outcome = await send({ widgetId, revision, view, button }, button.id);
       // Ignored, the answer is on its way from this ask's other copy (a chat and a sheet can both show
@@ -1016,7 +972,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           : { revision, optionId: button.id, notice: null, holding: true },
       );
       if (outcome.status !== "failed") {
-        clearAvalonAskFiles(where);
         clearAvalonAsk(appAtomRegistry, heldKey);
       }
       props.onTapped?.();
@@ -1037,12 +992,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId);
 
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
-  const files = useAvalonAskFiles({
-    ask: blocks?.ask ?? [],
-    environmentId,
-    orgId: choice.orgId,
-    widgetId: choice.widgetId,
-  });
   const noticeLine = (said: AvalonCardNotice | null | undefined) =>
     said == null ? null : (
       <Text
@@ -1054,18 +1003,12 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           said.kind === "stale" ? "text-warning-foreground" : "text-danger-foreground",
         )}
       >
-        {said.text}
+        {messages(said.text)}
       </Text>
     );
   const notice = noticeLine(status?.notice);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
-  const undoOffer = avalonChoiceUndoOffer(
-    choice,
-    { ownerLevel: props.ownerLevel, canAct },
-    { pending, status },
-  );
-
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1077,17 +1020,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         disabled={pending !== null}
         onPress={() => void dismiss(true)}
       />
-    ) : undoOffer === null ? null : (
-      <Button
-        label={undoOffer.label}
-        accessibilityHint={undoOffer.line}
-        tone="text"
-        size="compact"
-        loading={undoOffer.busy}
-        disabled={undoOffer.disabled}
-        onPress={() => void undo()}
-      />
-    );
+    ) : null;
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1150,7 +1083,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
+        notice={phase === "open" ? null : noticeLine(status?.notice)}
       >
         <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
           <View
@@ -1227,7 +1160,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
                   <Text textRole="footnote" className="text-foreground-secondary">
-                    {shown}
+                    <ShownParts parts={avalonMarkedParts(shown)} isolate={false} />
                   </Text>
                 )}
               </AvalonFoldText>
@@ -1288,24 +1221,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                       ask={wordsOnTap === null ? blocks.ask : []}
                       filled={filled}
                       disabled={pending !== null || !blocks.mayTap}
-                      environmentId={environmentId}
-                      orgId={choice.orgId}
-                      widgetId={choice.widgetId}
                       onFill={fill}
                     />
-                  )}
-                  {files === null ? null : (
-                    <Text
-                      textRole="footnote"
-                      accessibilityLiveRegion="polite"
-                      className={
-                        files === "uploading" ? "text-foreground-muted" : "text-danger-foreground"
-                      }
-                    >
-                      {files === "uploading"
-                        ? messages(AVALON_ASK_FILE_UPLOADING)
-                        : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
-                    </Text>
                   )}
                   {!avalonAskSharedShown(props.direct, blocks?.mayTap === true) ? null : (
                     <Text textRole="footnote" className="text-foreground-muted">
@@ -1321,7 +1238,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                           ? null
                           : pending
                     }
-                    disabled={busy || files === "uploading"}
+                    disabled={busy}
                     askedBy={choice.askedBy}
                     onPress={pressBar}
                   >
@@ -1378,9 +1295,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               {blocks.status}
             </Text>
           )}
-          {undone === null && undoOffer === null ? null : (
+          {undone === null ? null : (
             <Text textRole="footnote" className="text-foreground-muted">
-              {undone ?? undoOffer?.line}
+              {undone}
             </Text>
           )}
         </View>

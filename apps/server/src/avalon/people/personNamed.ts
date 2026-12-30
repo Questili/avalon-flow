@@ -1,5 +1,10 @@
 import { capText } from "../text.ts";
-import { AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts";
+import {
+  AvalonAgentId,
+  AvalonChatError,
+  AvalonPersonId,
+  type AvalonOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -54,6 +59,9 @@ export const personNamed = Effect.fn("AvalonPeople.personNamed")(function* (
 
 const pick = (one: NamedPerson): NamedPerson => ({ id: one.id, name: one.name, tags: one.tags });
 
+const PICK_ONE =
+  "Pick the one meant from what was said and pass that id. Ask only if you can't tell.";
+
 /** A miss in words for an agent: who it could be, or the nearest names to ask about. */
 export const personMiss = (
   typed: string,
@@ -67,7 +75,7 @@ export const personMiss = (
         const tags = tagsOf(one.tags);
         return `${one.name} (${tags.length === 0 ? "no roles" : tags.join(", ")}) is ${one.id}`;
       })
-      .join("; ")}. Ask which one is meant, then pass their personId.`;
+      .join("; ")}. ${PICK_ONE}`;
   return `No one called ${shown} is in the company.${
     match.nearest.length === 0
       ? ""
@@ -76,6 +84,48 @@ export const personMiss = (
           .join(", ")}; ask "did you mean …?" if one may be them.`
   } people_read lists who is.`;
 };
+
+/**
+ * Shared name resolution where either a person or a live agent is allowed: returns a sole match,
+ * or refuses with ids whenever two principals compete.
+ */
+export const personOrAgentNamed = Effect.fn("AvalonPeople.personOrAgentNamed")(function* (
+  orgId: AvalonOrgId,
+  typed: string,
+  missReason: "not_found" | "invalid_state" = "invalid_state",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const person = yield* personNamed(orgId, typed);
+  const read = shownName(typed);
+  const agentName = read?.mark === "agent" ? read.name.trim() : typed.trim();
+  const agents = yield* sql<{ id: string; name: string }>`SELECT agent_id AS id,
+    display_name AS name FROM avalon_agents
+    WHERE org_id = ${orgId} AND retired_at IS NULL AND display_name = ${agentName} COLLATE NOCASE
+    ORDER BY agent_id LIMIT 6`;
+  if (person._tag === "found" && agents.length === 0)
+    return { _tag: "person", personId: person.item.id } as const;
+  if (person._tag === "none" && agents.length === 1)
+    return { _tag: "agent", agentId: AvalonAgentId.make(agents[0]!.id) } as const;
+  if (agents.length === 0 && person._tag !== "found")
+    return yield* new AvalonChatError({
+      reason: person._tag === "ambiguous" ? "invalid_state" : missReason,
+      message: personMiss(typed, person),
+    });
+  const shown = capText(typed.trim(), 60);
+  const agentList = agents.map((a) => `${a.name} (${a.id})`).join(", ");
+  const message =
+    person._tag === "none"
+      ? `More than one agent is named ${shown}: ${agentList}. ${PICK_ONE}`
+      : `${shown} matches both ${
+          person._tag === "found"
+            ? `person ${person.item.name} (${person.item.id})`
+            : `${person.items.length} people (${person.items
+                .slice(0, 6)
+                .map((p) => `${p.name} (${p.id})`)
+                .join(", ")})`
+        } and agent ${agentList}. ${PICK_ONE}`;
+  return yield* new AvalonChatError({ reason: "invalid_state", message });
+});
 
 const tagsOf = (json: string): ReadonlyArray<string> => {
   try {

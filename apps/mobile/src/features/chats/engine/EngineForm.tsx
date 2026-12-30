@@ -5,6 +5,7 @@ import {
   avalonAddNext,
   avalonAddTakenBack,
   avalonAdded,
+  avalonAlso,
   avalonUndoSays,
   type AvalonAdded,
 } from "@t3tools/client-runtime/avalon/engine/added";
@@ -15,6 +16,7 @@ import {
   avalonFieldSent,
   avalonFormAmount,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormMark,
   avalonFormParts,
   avalonFormSettled,
@@ -161,7 +163,7 @@ export function EngineForm(props: EngineFormProps) {
     row === undefined || acts.over === null
       ? row
       : { ...row, rev: acts.over.rev, cells: { ...row.cells, ...acts.over.cells } };
-  const sent = avalonFormCommand(doable, draft, seen, typing);
+  const sent = avalonFormCommand(doable, draft, seen, { ...typing, typed });
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   /** Only somebody else can say what the amount is in, and the form says so under it. */
   const stuck = waits !== null && country?.choose === null;
@@ -256,7 +258,7 @@ export function EngineForm(props: EngineFormProps) {
     const gone = await acts.run(gt`Undo`, one.back, undefined, {
       send: async () => {
         const said = await props.takeBack(one);
-        if (said._tag === "done") setLeft(avalonUndoSays(said, m));
+        if (said._tag === "done") setLeft(avalonUndoSays(said, m) ?? avalonAlso(said, m));
         return said;
       },
     });
@@ -284,6 +286,10 @@ export function EngineForm(props: EngineFormProps) {
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
   const markOf = avalonFormMark(open ? [...first, ...rest] : first, m);
+  const sharedNote =
+    row && avalonFormStart(doable, row, locale)["private"] === "yes" && draft["private"] === "no"
+      ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
+      : null;
   const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -298,7 +304,12 @@ export function EngineForm(props: EngineFormProps) {
           : {})}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
-        note={field.type._tag === "person" ? unseen(field.name, m) : null}
+        note={
+          field.type._tag === "person"
+            ? unseen(field.name, m)
+            : (field.name === "private" && sharedNote) ||
+              avalonFormKept(doable, avalonFormStart(doable, row, locale), draft, field.name, m)
+        }
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.
         currency={

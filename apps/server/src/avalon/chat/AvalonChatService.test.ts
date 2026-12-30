@@ -34,11 +34,9 @@ import {
   AvalonMemberId,
   type AvalonChatListEvent,
   type AvalonChatStreamEvent,
-  AvalonActionId,
   AvalonEventId,
   AvalonMessageId,
   AvalonMessagesSendInput,
-  avalonApprovalWidgetId,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonReactionEmoji,
@@ -2285,114 +2283,6 @@ describe("AvalonChatService", () => {
   );
 
   it.effect(
-    "puts a picture on the turn's reply as an image with its doc's chip, once per retry, and posts one with no reply alone",
-    () =>
-      Effect.gen(function* () {
-        const { service, agent, chat, person } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-          FROM avalon_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
-        const inTurn = { ...agent, wakeupId: AvalonWakeupId.make(turn!.wakeupId) };
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${person.orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-        yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${person.orgId}, 'pic-doc', 'D-1', 'Ambermill launch', 'agent', ${agentId}, 0, 'agent', 'picture:lead:1', 0, 0)`;
-        for (const version of [1, 2])
-          yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind,
-              summary, operations_json, actor_kind, via, origin_key, created_at)
-            VALUES (${person.orgId}, 'pic-doc', ${version}, '', 'Ambermill launch', 'created',
-              'Picture', '[]', 'agent', 'lead', ${`avalon-picture:${version}`}, 0)`;
-        const image = (id: string) => ({
-          type: "image" as const,
-          id,
-          name: "ambermill-launch.png",
-          mimeType: "image/png",
-          sizeBytes: 68,
-        });
-        const input = {
-          chatId: chat.chatId,
-          clientMessageId: "avalon-picture:one",
-          intent: "answer" as const,
-          attachment: image(`${STORED_ID.attachmentDash}picture-1`),
-          doc: { key: "D-1", version: 1 },
-        };
-        const first = { placed: "reply", attachmentId: `${STORED_ID.attachmentDash}picture-1` };
-        assert.deepStrictEqual(yield* service.picture(inTurn, input), first);
-        // Before a batch is made: every one asked for fits, past the four a reply once held.
-        const batch = (count: number) => [
-          "avalon-picture:one",
-          ...Array.from({ length: count }, (_, index) => `avalon-picture:batch-${index}`),
-        ];
-        const room = (count: number) =>
-          service.pictureRoom(inTurn, { chatId: chat.chatId, clientMessageIds: batch(count) });
-        assert.deepStrictEqual([yield* room(3), yield* room(9)], [4, 10]);
-        // A retry drew its image again; the first one is what the reply carries.
-        assert.deepStrictEqual(
-          yield* service.picture(inTurn, {
-            ...input,
-            attachment: image(`${STORED_ID.attachmentDash}picture-2`),
-          }),
-          first,
-        );
-        const said = {
-          chatId: chat.chatId,
-          body: "Here is the launch post.",
-          clientMessageId: "picture-reply",
-          placeReplyFigures: true as const,
-          intent: "answer" as const,
-        };
-        const reply = yield* service.send(inTurn, said);
-        assert.deepStrictEqual(
-          reply.attachments?.map((one) => one.id),
-          [`${STORED_ID.attachmentDash}picture-1`],
-        );
-        assert.deepStrictEqual(reply.refs, [
-          {
-            _tag: "doc",
-            key: "D-1",
-            version: 1,
-            section: null,
-            title: "Ambermill launch",
-            sectionTitle: null,
-          },
-        ]);
-        // The reply sent again is the same reply, the picture on it Avalon's and not the retry's.
-        assert.strictEqual((yield* service.send(inTurn, said)).messageId, reply.messageId);
-        // Drawn after the turn's last word, it goes out on a message of its own at the turn's end.
-        yield* service.picture(inTurn, {
-          ...input,
-          clientMessageId: "avalon-picture:two",
-          attachment: image(`${STORED_ID.attachmentDash}picture-3`),
-          doc: { key: "D-1", version: 2 },
-        });
-        yield* service.settleFigures(inTurn, chat.chatId, "answer");
-        // Outside a turn's reply there is no reply to wait for.
-        assert.deepStrictEqual(
-          yield* service.picture(agent, {
-            ...input,
-            clientMessageId: "avalon-picture:three",
-            attachment: image(`${STORED_ID.attachmentDash}picture-4`),
-          }),
-          { placed: "message", attachmentId: `${STORED_ID.attachmentDash}picture-4` },
-        );
-        const posted = yield* sql<{ attachments: string; refs: string }>`SELECT
-            attachments_json AS attachments, refs_json AS refs FROM avalon_messages
-          WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND body = ''
-            AND attachments_json IS NOT NULL ORDER BY seq`;
-        assert.deepStrictEqual(
-          posted.map((row) => [
-            JSON.parse(row.attachments).map((one: { id: string }) => one.id),
-            JSON.parse(row.refs).map((one: { version: number }) => one.version),
-          ]),
-          [
-            [[`${STORED_ID.attachmentDash}picture-3`], [2]],
-            [[`${STORED_ID.attachmentDash}picture-4`], [1]],
-          ],
-        );
-      }).pipe(Effect.provide(attachmentLayer)),
-  );
-
-  it.effect(
     "visuals load over https until the owner seals them; sealed, they serve exactly the owner's bare hosts",
     () =>
       Effect.gen(function* () {
@@ -2618,6 +2508,35 @@ describe("AvalonChatService", () => {
         bodies,
       );
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+  );
+
+  it.effect("a long chat opens with the reactions on earlier pages, including withdrawals", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed();
+      const first = yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Plan",
+        clientMessageId: "first",
+      });
+      const react = (on: boolean) =>
+        service.react(person, { messageId: first.messageId, emoji: "👍", on });
+      const reaction = yield* react(true);
+      for (let n = 0; n < 201; n++)
+        yield* service.notice({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: AvalonMessageId.make(`note-${n}`),
+          body: `Note ${n}`,
+        });
+      const open = (afterSeq: number) =>
+        Stream.runHead(service.subscribe(person, { chatId: chat.chatId, afterSeq })).pipe(
+          Effect.map(Option.getOrThrow),
+        );
+      assert.deepInclude(yield* open(0), { _tag: "reset", reactions: [reaction] });
+      yield* react(false);
+      assert.deepInclude(yield* open(first.seq), { _tag: "reset", reactions: [] });
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("feedback on questions and replies starts no reaction turn", () =>
@@ -3245,7 +3164,8 @@ describe("AvalonChatService", () => {
           resolution: null,
         } as const;
         assert.include(yield* Effect.flip(repo.addWaiting(approval)), { reason: "not_allowed" });
-        yield* repo.addApprovalWaiting(approval);
+        yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id, widget_id, reason, created_at)
+          VALUES (${approval.waitingId}, ${approval.orgId}, ${approval.personId}, ${approval.chatId}, ${approval.messageId}, ${approval.widgetId}, ${approval.reason}, ${approval.createdAt})`;
         const humanQuestion = yield* service.send(person, {
           chatId: chat.chatId,
           body: "Another question",
@@ -3405,29 +3325,6 @@ describe("AvalonChatService", () => {
         assert.deepStrictEqual(yield* marks, { seen: last.seq, answered: asked.seq });
         yield* service.react(person, { messageId: last.messageId, emoji: "❤️", on: true });
         assert.deepStrictEqual(yield* marks, { seen: last.seq, answered: last.seq });
-        // An approval card decided on their own tap answers up to its message, never back.
-        const approvalOn = (
-          actionId: AvalonActionId,
-          message: { readonly messageId: AvalonMessageId },
-        ) =>
-          repo.insertWidget({
-            ...card,
-            audience: "chat",
-            widgetId: AvalonWidgetId.make(avalonApprovalWidgetId(actionId)),
-            messageId: message.messageId,
-            type: "approval",
-          });
-        const early = AvalonActionId.make("act-early");
-        const late = AvalonActionId.make("act-late");
-        yield* approvalOn(early, first);
-        const asking = yield* say("Invented approval note");
-        yield* approvalOn(late, asking);
-        assert.strictEqual(yield* repo.unreadCount(member), 1);
-        yield* service.answeredApproval([person], late);
-        assert.deepStrictEqual(yield* marks, { seen: asking.seq, answered: asking.seq });
-        assert.strictEqual(yield* repo.unreadCount(member), 0);
-        yield* service.answeredApproval([person], early);
-        assert.deepStrictEqual(yield* marks, { seen: asking.seq, answered: asking.seq });
       }).pipe(Effect.provide(layer)),
   );
   it.effect("filters every hub event against current viewer membership at delivery", () =>
@@ -4123,13 +4020,93 @@ describe("AvalonChatService", () => {
       assert.deepStrictEqual(yield* next, [false, undefined, undefined]);
     }).pipe(Effect.provide(presenceLayer)),
   );
+  it.effect("a bill's photo still opens for the owner after its message is deleted", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const { messageId, attachments } = yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Lunch",
+        clientMessageId: "lunch-bill",
+        attachments: [yield* uploadPhoto("lunch.png")],
+        uploader: TEST_UPLOAD_OWNER,
+      });
+      const photo = attachments![0]!.id;
+      yield* sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
+          name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
+          widget_id, added_by_person_id, added_at, state)
+        VALUES (${person.orgId}, 'lunch', ${photo}, ${chat.chatId}, ${messageId}, 'lunch.png', 'image',
+          'image/png', 1, 'batch', 1, 'lead', ${chat.chatId}, 'card', ${person.personId}, 0, 'read')`;
+      yield* service.deleteMessage(person, { chatId: chat.chatId, messageId });
+      assert.isTrue(yield* service.attachmentReadable(person, photo));
+    }).pipe(Effect.provide(clearLayer)),
+  );
+  it.effect(
+    "an embedded doc image stops opening when its doc is trashed or purged, returns on restore, and frees on chat clear only after purge",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const sent = yield* service.send(person, {
+          chatId: chat.chatId,
+          body: "Photo for doc",
+          clientMessageId: "doc-img-1",
+          attachments: [yield* uploadPhoto("chart.png")],
+          uploader: TEST_UPLOAD_OWNER,
+        });
+        const imgId = sent.attachments![0]!.id;
+        yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+            created_by_kind, origin_key, sensitive, created_at, updated_at)
+          VALUES (${person.orgId}, 'rec-img-1', 'D-IMG', 'Chart doc', 'person', ${person.personId},
+            'person', 'rec-img-1', 0, 0, 0)`;
+        yield* sql`INSERT INTO avalon_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
+          VALUES (${person.orgId}, 'rec-img-1', ${imgId}, 'image/png', NULL, 0)`;
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+            changed_by_id, trashed_at, chain_json)
+          VALUES
+            (${person.orgId}, 'f-root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, 0, 0, 'system', NULL, NULL, '[]'),
+            (${person.orgId}, 'f-doc', 2, 'file', 'f-root', 'chart.md', 'chart.md', 'chart.md', 'chart.md',
+              'rec-img-1', 'doc:rec-img-1', 0, 0, 'person', ${person.personId}, NULL, '["f-root"]')`;
+
+        // Delete the source chat message; the live doc still grants read access.
+        yield* service.deleteMessage(person, { chatId: chat.chatId, messageId: sent.messageId });
+        assert.isTrue(yield* service.attachmentReadable(person, imgId));
+
+        // Trash the doc: access is denied, but chat clear preview still keeps the file for Restore.
+        yield* sql`UPDATE avalon_files SET trashed_at = 100 WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        assert.isFalse(yield* service.attachmentReadable(person, imgId));
+        assert.deepStrictEqual(
+          yield* service.clear(person, { chatId: chat.chatId, preview: true }),
+          { keptFiles: 1 },
+        );
+
+        // Restore the doc: access returns.
+        yield* sql`UPDATE avalon_files SET trashed_at = NULL WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        assert.isTrue(yield* service.attachmentReadable(person, imgId));
+
+        // Permanently purge the doc: access is denied AND clearing the chat drops the file.
+        yield* sql`DELETE FROM avalon_files WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op,
+            actor_kind, actor_id, at)
+          VALUES (${person.orgId}, 'b-purge', 'f-doc', 'doc:rec-img-1', 'purge', 'person', ${person.personId}, 200)`;
+        assert.isFalse(yield* service.attachmentReadable(person, imgId));
+        assert.deepStrictEqual(
+          yield* service.clear(person, { chatId: chat.chatId, preview: true }),
+          { keptFiles: 0 },
+        );
+        assert.deepStrictEqual(yield* service.clear(person, { chatId: chat.chatId }), {
+          keptFiles: 0,
+        });
+        assert.deepStrictEqual(yield* storedFiles, []);
+      }).pipe(Effect.provide(clearLayer)),
+  );
   it.effect(
     "clears a chat for good: messages, cards, reactions and files go, but a doc's image stays and is counted; the chat, its members, memory and seq stay",
     () =>
       Effect.gen(function* () {
         const { repo, service, person, agent, chat } = yield* seed();
         const sql = yield* SqlClient.SqlClient;
-        const presence = yield* Presence.AvalonPresence;
         const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
           FROM avalon_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
         const photo = yield* service.send(person, {
@@ -4182,14 +4159,6 @@ describe("AvalonChatService", () => {
         yield* sql`INSERT INTO avalon_memory_heads (org_id, branch, head) VALUES (${person.orgId}, 'main', 'head')`;
         yield* sql`INSERT INTO avalon_scheduled_tasks (org_id, item_id, chat_id, state, paused, recorded_at, updated_at)
           VALUES (${person.orgId}, 'weekly-digest', ${chat.chatId}, 'active', 0, ${timestamp}, 0)`;
-        // The lead is mid-reply to the owner's first message, its draft already on screen.
-        yield* presence.draft(person.orgId, chat.chatId, {
-          draftId: "draft",
-          agentId,
-          wakeupId: AvalonWakeupId.make(turn!.wakeupId),
-          text: "Half a reply",
-        });
-        assert.lengthOf((yield* presence.snapshot(person.orgId, chat.chatId)).drafts, 1);
         const before = yield* avalonRowCounts;
         const held = yield* repo.getChat(chat);
         assert.isTrue(Option.isSome(held));
@@ -4298,7 +4267,6 @@ describe("AvalonChatService", () => {
             WHERE w.org_id = ${person.orgId} AND w.wakeup_id = ${turn!.wakeupId}`,
           [{ aborted: 1, state: "expired" }],
         );
-        assert.deepStrictEqual((yield* presence.snapshot(person.orgId, chat.chatId)).drafts, []);
         // Seqs keep counting, and a worker still running gets its card back when it next reports.
         const next = yield* service.send(person, {
           chatId: chat.chatId,
@@ -4734,6 +4702,37 @@ describe("AvalonChatService", () => {
           );
         assert.strictEqual(yield* profile(), "9999999999");
         assert.strictEqual(yield* company, 1);
+        // Whoever no longer manages the company can still tap Cancel, and only that.
+        yield* proposeChange({
+          orgId: person.orgId,
+          changeId: "pc_late",
+          agentId,
+          wakeupId: "probe",
+          patch: { tradeName: "Acme" },
+          baseRev: 1,
+          now: 0,
+        });
+        const late = yield* gate.ask(agent, { ...ask, clientMessageId: "pc_late" }, (widget) =>
+          attachChangeCard(person.orgId, "pc_late", widget.widgetId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        );
+        yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${person.personId}`;
+        const answer = (value: string) =>
+          service.act(person, {
+            widgetId: late.widgetId,
+            revision: late.revision,
+            actionId: "choose",
+            value,
+            clientActionId: value,
+          });
+        assert.include(yield* Effect.flip(answer("option-1")), { reason: "not_allowed" });
+        yield* answer("option-2");
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM avalon_profile_changes WHERE change_id = 'pc_late'
+            AND declined_at IS NOT NULL`,
+          1,
+        );
       }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
   );
 

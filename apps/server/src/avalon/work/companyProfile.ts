@@ -1,4 +1,5 @@
 import {
+  AVALON_CHOICE_CARD_TTL_MS,
   AVALON_DEFAULT_HOME_CURRENCY,
   AVALON_NO_CURRENCY,
   AVALON_TEXT_LOCALE,
@@ -416,10 +417,18 @@ export const recordingCurrency = Effect.fn("AvalonCompanyProfile.recordingCurren
   return (yield* recordingMoney(orgId, ask)).homeCurrency;
 });
 
+/** India's own tax fields aren't asked in a country without state taxes. */
+const hidesStateTax = (country: string | null | undefined) =>
+  country != null && countryCurrency(country) !== undefined && !regionOf(country)?.byState;
+
 const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => {
   const { homeCurrency: _home, ...money } = moneyOf(stored.data);
+  const hidden = hidesStateTax(money.country)
+    ? { gstin: null, pan: null, placeOfSupply: null, sac: null, lutNumber: null, lutDate: null }
+    : {};
   return {
     ...stored.data,
+    ...hidden,
     ...money,
     daysOff: stored.data.daysOff ?? usualDaysOff(money.country),
     rev: stored.rev,
@@ -638,11 +647,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       const { data, pending, waiting, countryAsk, rev: storedRev } = stored;
       if (pending && patch.country != null && countryCurrency(patch.country) === undefined)
         return yield* unknownCountry(patch.country);
-      if (patch.taxRegistered === false && typeof patch.gstin === "string")
-        return yield* new AvalonChatError({
-          reason: "invalid_state",
-          message: "A company with a tax number is registered for its tax: send one or the other.",
-        });
+      const hasNumber = typeof patch.gstin === "string" || typeof patch.taxNumber === "string";
       const keeps = !pending && (yield* homeMoneyKept(orgId));
       if (keeps && patch.homeCurrency !== undefined && patch.homeCurrency !== data.homeCurrency)
         return yield* new AvalonChatError({
@@ -658,6 +663,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       )
         return yield* new AvalonChatError({ reason: "invalid_state", message: own.say });
       const { bank, brand, ...rest } = patch;
+      if (patch.taxRegistered === false && !hasNumber) rest.taxNumber = null;
       const given = <A extends object>(value: A | undefined) =>
         Object.fromEntries(Object.entries(value ?? {}).filter(([, one]) => one !== undefined));
       const { taxRegistered: _said, ...merged }: AvalonCompanyProfileData = {
@@ -667,13 +673,14 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
         bank: { ...data.bank, ...given(bank) },
         brand: { ...data.brand, ...given(brand) },
       };
-      // A tax number and "not registered" exclude each other: the newer word wins. Another
-      // country's tax is another question, so a new country unsays it.
+      // A tax number and "not registered" exclude each other: the newer word wins, and the number
+      // when both come at once. Another country's tax is another question, so a new country unsays it.
       const moved = patch.country !== undefined && patch.country !== moneyOf(data).country;
       const notRegistered =
-        patch.taxRegistered !== undefined
+        !hasNumber &&
+        (patch.taxRegistered !== undefined
           ? patch.taxRegistered === false
-          : data.taxRegistered === false && typeof patch.gstin !== "string" && !moved;
+          : data.taxRegistered === false && !moved);
       const next: AvalonCompanyProfileData = notRegistered
         ? { ...merged, gstin: null, taxRegistered: false }
         : merged;
@@ -909,8 +916,13 @@ export const waitingPatch = Effect.fn("AvalonCompanyProfile.waitingPatch")(funct
   rev: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ patch: string }>`SELECT patch_json AS patch FROM avalon_profile_changes
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev} AND widget_id IS NOT NULL
+  const askedSince = iso((yield* Clock.currentTimeMillis) - AVALON_CHOICE_CARD_TTL_MS);
+  const [row] = yield* sql<{
+    patch: string;
+  }>`SELECT patch_json AS patch FROM avalon_profile_changes c
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev}
+      AND EXISTS (SELECT 1 FROM avalon_widgets w WHERE w.org_id = c.org_id
+        AND w.widget_id = c.widget_id AND w.closed_at IS NULL AND w.updated_at > ${askedSince})
       AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
     ORDER BY proposed_at DESC, change_id LIMIT 1`;
   return row === undefined ? undefined : yield* decodePatch(row.patch);
@@ -960,7 +972,9 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
     WHERE c.org_id = ${input.orgId} AND c.widget_id = ${input.widgetId}
       AND substr(c.change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')`;
   if (row === undefined) return;
+  // Cancel changes nothing, so someone who no longer manages the company can still tap it.
   if (
+    input.confirmed &&
     !(yield* holds(input.orgId, AvalonPersonId.make(input.personId), "company").pipe(Effect.orDie))
   )
     return yield* new AvalonChatError({

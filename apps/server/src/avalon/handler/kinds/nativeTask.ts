@@ -35,7 +35,7 @@ import { projectSchedulePause } from "../../scheduled/cardState.ts";
 import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { foldIntoWaitingRun } from "../../lead/cardTapDeliveries.ts";
 import { notice } from "../../scheduled/notice.ts";
-import { nativeLane, ownerRoutineSetter } from "../../scheduled/personal.ts";
+import { nativeLane, ownerRoutineSetter, privateDirectChat } from "../../scheduled/personal.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
@@ -97,6 +97,10 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
     (...args: Parameters<typeof notice>) =>
       notice(...args).pipe(Effect.provideService(Repository.AvalonChatRepository, repo)),
   );
+  const privateCheckIn = (row: AvalonSchedules.AvalonSchedule) =>
+    row.checkIn === 1 && row.privateTo !== null
+      ? privateDirectChat(sql, row.orgId, row.chatId, row.privateTo, row.agentId)
+      : Effect.undefined;
   /**
    * One run of a native schedule. Its row says which lead, chat and audience; the task's prompt
    * is acted on only while it hashes to what the owner set up. An edited one is put to the lead
@@ -225,7 +229,10 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
         code: "paused" | "no_agent" | "budget",
       ) {
         yield* settleCard({ at, status: "skipped", note: why });
-        const chatId = personal
+        const direct = yield* privateCheckIn(row);
+        if (direct === false) return countedSkip(code, why, !personal);
+        const own = direct ?? personal;
+        const chatId = own
           ? row.chatId
           : row.checkIn === 1
             ? null
@@ -238,7 +245,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
             fire.fireId,
             `Skipped "${title}": ${why}`,
             now,
-            personal ? "chat" : "owner",
+            own ? "chat" : "owner",
           );
         return countedSkip(code, why, !personal);
       });
@@ -402,7 +409,9 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
     if (lead === undefined) return;
     const lane = yield* nativeLane(sql, row);
     if (lane === "missing" || lane === "closed") return;
-    const personal = lane === "personal";
+    const direct = yield* privateCheckIn(row);
+    if (direct === false) return;
+    const personal = direct ?? lane === "personal";
     if (personal && !(yield* AvalonSchedules.runnable(sql, row, { enabled: 1 }))) return;
     const chatId = personal
       ? row.chatId

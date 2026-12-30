@@ -67,7 +67,9 @@ import { iso } from "../dayText.ts";
 export const PAUSE_POLL_INTERVAL_MS = 5_000;
 /** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
-export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+const OLD_PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+export const PAUSED_NOTICE =
+  "All agents are stopped. Something already being sent may still go out.";
 /** The pause line while work recovered after a restart couldn't be stopped. */
 export const STOP_INCOMPLETE_NOTICE =
   "Avalon Flow is paused, but some work that was running when it restarted could not be stopped. Resume and stop Avalon Flow again to stop it.";
@@ -226,6 +228,16 @@ const make = Effect.gen(function* () {
   // a burst of run ends.
   const settling = new Map<AvalonOrgId, object>();
   const refresh = yield* AvalonRefreshObserver;
+  const settleExpired = (orgId: AvalonOrgId, ids: ReadonlyArray<string>) =>
+    Queue.settleEndedEvents(
+      { repo: Option.some(chat), hub: Option.some(hub) },
+      orgId,
+      ids,
+      "paused",
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(AvalonRefreshObserver, refresh),
+    );
   // Pause plus its fan-out and resume plus resumeAll run one at a time per org, so the last
   // routine write always matches the stop switch.
   const locks = new Map<AvalonOrgId, Semaphore.Semaphore>();
@@ -654,6 +666,10 @@ const make = Effect.gen(function* () {
             a.receivedAt - b.receivedAt ||
             (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0),
         );
+        yield* settleExpired(
+          input.orgId,
+          expired.map((row) => row.eventId),
+        );
         const body = resumedNotice(expired.length);
         const names = yield* expiredNames(
           input.orgId,
@@ -676,7 +692,7 @@ const make = Effect.gen(function* () {
           ) THEN ${[body, ...names].join("\n")} ELSE ${body} END, edited_at = ${iso(now)}
           WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
             AND message_id = ${`${STORED_ID.pause}${cleared.pausedAt}:`} || chat_id
-            AND body IN ${sql.in([PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
+            AND body IN ${sql.in([PAUSED_NOTICE, OLD_PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
           RETURNING message_id AS "messageId"`;
         for (const { messageId } of changed) {
           const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
@@ -904,6 +920,7 @@ const make = Effect.gen(function* () {
           }
           if (running.length > 0 && attached?.interrupt === undefined) return yield* unavailable;
           const expired = yield* sql<{
+            eventId: string;
             agentId: AvalonAgentId;
             messageId: string | null;
             personId: string | null;
@@ -913,10 +930,14 @@ const make = Effect.gen(function* () {
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
               AND (${stopsAny ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
-            RETURNING agent_id AS "agentId",
+            RETURNING event_id AS "eventId", agent_id AS "agentId",
               json_extract(json, '$.messageId') AS "messageId",
               CASE WHEN json_extract(json, '$.provenance._tag') = 'human'
                 THEN json_extract(json, '$.provenance.personId') ELSE NULL END AS "personId"`;
+          yield* settleExpired(
+            found.orgId,
+            expired.map((row) => row.eventId),
+          );
           const droppedForOthers = new Map<string, AvalonPersonId>();
           for (const row of expired) {
             if (

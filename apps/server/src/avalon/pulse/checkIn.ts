@@ -19,7 +19,7 @@ import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import { recordQualityEvent } from "../host/qualityDaily.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
+import { itemSource, outsideSource, stampEvent, stampReads } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
 import { hasSpaceBriefNews } from "../spaceEngine/brief/index.ts";
@@ -322,12 +322,12 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
           },
         ]
       : yield* checkInAudience(orgId, chat.chatId, agent.owner);
-  const ownerOnlyChat =
-    input.forPerson === undefined && audience.length > 0 && audience.every((one) => one.owner);
+  const owners = audience.length > 0 && audience.every((one) => one.owner);
+  const ownerOnlyChat = input.forPerson === undefined && owners;
 
   // Connected company sources are owner-only: never posted into a teammate or mixed group chat.
   const given: OutsideRead = ownerOnlyChat ? input.outside : { lines: [], seen: [] };
-  const viewer: AvalonPulse.Viewer = ownerOnlyChat
+  const viewer: AvalonPulse.Viewer = owners
     ? { _tag: "owner" }
     : { _tag: "people", people: audience.map((one) => one.personId) };
 
@@ -415,7 +415,7 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
       ));
 
   const commit = Effect.gen(function* () {
-    const left =
+    const open =
       candidates.length === 0
         ? []
         : (yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM avalon_held_posts
@@ -423,7 +423,12 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
               AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql, at, replacing)}`).map(
             (row) => row.holdId,
           );
+    // Shared turns don't get the owner's briefing: each held message is posted in its own chat at
+    // check-in time instead of counting an unrelated reply as delivery.
+    const left = ownerOnlyChat ? open : [];
+    const posting = ownerOnlyChat ? [] : open;
     const declines = { ...told, replacing };
+    let nothingNew = false;
     if (
       tell.length === 0 &&
       sent.length === 0 &&
@@ -447,10 +452,11 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
             todayOnly: !wholeDay,
             chatId: AvalonChatId.make(chat.chatId),
           }));
-        if (!spaceNews && input.sumUp !== true)
-          return { _tag: "nothing_new", advanceOutsideCursor: ownerOnlyChat } as const;
+        nothingNew = !spaceNews && input.sumUp !== true;
       }
     }
+    const quiet = { _tag: "nothing_new", advanceOutsideCursor: ownerOnlyChat } as const;
+    if (nothingNew && posting.length === 0) return quiet;
     if (
       input.manualId === undefined &&
       (yield* unreadCheckIn(orgId, input.agentId, told.personId, chat.chatId))
@@ -470,6 +476,10 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
       dayIn(notBefore, company) !== day
     )
       return { _tag: "past_its_day" } as const;
+    if (posting.length > 0)
+      yield* sql`UPDATE avalon_held_posts SET deliver_at = MIN(deliver_at, ${minute ?? at})
+        WHERE org_id = ${orgId} AND hold_id IN ${sql.in(posting)}`;
+    if (nothingNew) return quiet;
     const figures =
       input.scheduleId === WEEKLY ||
       (input.scheduleId === MORNING &&
@@ -531,11 +541,25 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
         Effect.tap((result) =>
           result.duplicate
             ? Effect.void
-            : readSchedule(sql, orgId, input.scheduleId).pipe(
-                Effect.flatMap((schedule) =>
-                  itemSource(orgId, input.scheduleId, schedule?.sourceEvent),
-                ),
-                Effect.flatMap((source) => stampEvent(orgId, eventId, source)),
+            : Effect.gen(function* () {
+                const schedule = yield* readSchedule(sql, orgId, input.scheduleId);
+                const own = yield* itemSource(orgId, input.scheduleId, schedule?.sourceEvent);
+                const held =
+                  left.length === 0
+                    ? []
+                    : (yield* sql<{ source: string }>`SELECT r.source
+                        FROM avalon_held_posts h
+                        JOIN avalon_wakeup_outside_reads r
+                          ON r.org_id = h.org_id AND r.wakeup_id = h.why_wakeup_id
+                        WHERE h.org_id = ${orgId} AND h.hold_id IN ${sql.in(left)}
+                        ORDER BY h.held_at, h.hold_id`).map((row) => row.source);
+                const sources = [...(own === undefined ? [] : [own]), ...held];
+                const merged =
+                  sources.length <= 1
+                    ? sources[0]
+                    : outsideSource(sources[0]!, sources.flatMap(stampReads));
+                yield* stampEvent(orgId, eventId, merged);
+              }).pipe(
                 Effect.andThen(markTold({ ...told, eventId, facts: tell })),
                 Effect.andThen(reserveLeft({ ...told, eventId, holdIds: left })),
                 Effect.andThen(reserveDeclines({ ...declines, eventId })),

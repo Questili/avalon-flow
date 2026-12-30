@@ -461,7 +461,6 @@ it.effect("a question is raised once at its day, then waits for its answer", () 
       const decisions: Array<AvalonDecision> = [];
       const saved = yield* Deferred.make<void>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -588,7 +587,6 @@ it.effect("the owner's plain answer on an avalon_ask card is a decision; a dismi
       const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
       const saved = yield* Queue.unbounded<AvalonDecision>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -3294,10 +3292,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           Effect.map((page) => page.hits.map((hit) => hit.key)),
         );
       assert.include(yield* found("zoya"), priced.key);
-      assert.notInclude(
-        (yield* OwnerDocs.list(arjun, { orgId })).docs.map((doc) => doc.key),
-        priced.key,
-      );
       assert.notInclude(yield* found("arjun"), priced.key);
       // Without Docs, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.
@@ -5200,6 +5194,25 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       assert.include(told.note, "These wait for Rhea Rao, not for Meera Shah");
       assert.include(told.items, "Mail ready to send: Send this reminder to Orbit Dental?");
       assert.lengthOf(told.items, 4);
+      // With another co-owner's among them, each says whose it is.
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('tara', ${orgId}, 'tara', 'Tara Bose', ${at}, 'co_owner')`;
+      yield* sql`UPDATE avalon_waiting SET person_id = 'tara', chat_id = ${yield* chiefChat("tara")}
+        WHERE waiting_id = 'wait-approval'`;
+      const both = (yield* callAs("chief", "pulse_read", {})).value.waitsFor as typeof told;
+      assert.sameMembers(both.person.split(" and "), ["Rhea Rao", "Tara Bose"]);
+      assert.lengthOf(both.items, 4);
+      assert.include(
+        both.items,
+        "Rhea Rao: Mail ready to send: Send this reminder to Orbit Dental?",
+      );
+      assert.lengthOf(
+        both.items.filter((item) => item.startsWith("Tara Bose: Approval")),
+        1,
+      );
+      yield* sql`UPDATE avalon_waiting SET person_id = ${owner.personId}, chat_id = ${chatOf("chief")}
+        WHERE waiting_id = 'wait-approval'`;
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'tara'`;
       // Nobody else's read carries it: not Rhea's own, not a teammate's.
       yield* wakeOn("chief", "rhea", chatOf("chief"), "What needs a yes?");
       assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
@@ -5807,6 +5820,77 @@ it.effect.each(
         yield* sql`SELECT 1 FROM avalon_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'question-dismissed:%'`,
         0,
       );
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+it.effect("company details asked for on a card that ran out don't come back on the next one", () =>
+  Effect.andThen(
+    TestClock.setTime(PAYMENT_TEST_START),
+    Effect.gen(function* () {
+      const { sql, chats, owner, chatOf, wake } = yield* ambermill;
+      const ask = Effect.fn("test.askProfile")(function* (body: string, set: object) {
+        const message = yield* chats.send(owner, {
+          chatId: chatOf("chief"),
+          body,
+          clientMessageId: body,
+        });
+        yield* wake("chief", message);
+        const asked = yield* callAs("chief", "company_profile", { set });
+        assert.isTrue(asked.ok, JSON.stringify(asked.value));
+        const [card] = yield* sql<{ detail: string }>`SELECT
+            json_extract(state_json, '$.detail') AS detail FROM avalon_widgets
+          WHERE type = 'choice' ORDER BY rowid DESC LIMIT 1`;
+        return card!.detail;
+      });
+      yield* ask("Bank", { bank: { accountNumber: "000000001234" } });
+      const next = yield* ask("Code", { bank: { bankName: "Invented Bank" } });
+      assert.include(next, "000000001234");
+      yield* TestClock.adjust("1 day");
+      const late = yield* ask("Branch", { bank: { branch: "Fort" } });
+      assert.include(late, "Fort");
+      assert.notInclude(late, "000000001234");
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+it.effect("a card nobody answered in a day leaves Needs you", () =>
+  Effect.andThen(
+    TestClock.setTime(PAYMENT_TEST_START),
+    Effect.gen(function* () {
+      const { owner, orgId, chatOf, services, chats } = yield* ambermill;
+      const repo = Context.get(services, AvalonChatRepository);
+      const threadId = ThreadId.make("chief-thread");
+      const post = (clientMessageId: string, untilAnswered?: true) =>
+        chats.ask(
+          {
+            _tag: "agent",
+            hostPosted: true,
+            orgId,
+            agentId: AvalonAgentId.make("chief"),
+            ownerPersonId: owner.personId,
+            threadId,
+          },
+          {
+            chatId: chatOf("chief"),
+            clientMessageId,
+            question: "Publish the Space?",
+            options: [
+              { label: "Publish", kind: "yes" },
+              { label: "Not now", kind: "no" },
+            ],
+            ...(untilAnswered === undefined ? {} : { untilAnswered }),
+          },
+        );
+      const timed = yield* post("timed");
+      const kept = yield* post("kept", true);
+      const waiting = Effect.map(repo.listOpenWaiting(owner), (items) =>
+        items.map((item) => item.widgetId),
+      );
+      yield* settle(orgId, PAYMENT_TEST_START + 86_400_000 - 1000);
+      assert.include(yield* waiting, timed.widgetId);
+      yield* settle(orgId, PAYMENT_TEST_START + 86_400_000);
+      assert.deepStrictEqual(yield* waiting, [kept.widgetId]);
     }).pipe(Effect.provide(layer)),
   ),
 );

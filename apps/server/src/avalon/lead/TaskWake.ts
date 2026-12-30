@@ -212,8 +212,11 @@ export const make = Effect.gen(function* () {
   // all failed, still waits. One pass runs at a time; one due while another runs is skipped.
   const pass = Effect.gen(function* () {
     const live = yield* sql<{ threadId: string }>`
-      SELECT DISTINCT thread_id AS "threadId" FROM avalon_agent_threads
-      WHERE ended_at IS NULL AND substr(thread_id, 1, 4) = ${STORED_ID.prefix} ORDER BY thread_id`;
+      SELECT DISTINCT t.thread_id AS "threadId" FROM avalon_agent_threads t
+      WHERE substr(t.thread_id, 1, 4) = ${STORED_ID.prefix} AND (t.ended_at IS NULL OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id
+          AND r.status IN ${sql.in(["queued", ...ThreadManagement.ACTIVE_RUN_STATUSES])}))
+      ORDER BY t.thread_id`;
     const waiting: Array<OrchestrationV2ConversationMessage> = [];
     for (const { threadId } of live) {
       // One thread that can't be read doesn't hold back the others' notices.

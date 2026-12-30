@@ -66,20 +66,6 @@ export const AvalonDay = AvalonDayShape.check(
   Schema.makeFilter(isCalendarDay, { expected: "a real YYYY-MM-DD calendar date" }),
 );
 export type AvalonDay = typeof AvalonDay.Type;
-/**
- * Totals in more than one currency as one figure in `home`: an estimate, never an exact figure.
- * `missing` has no rate and is left out of `total`. Once the host holds reference rates for it,
- * `basis` says whose rates it used (a person's, the reference's, or both) and `asOf` the oldest
- * reference day among them; absent, every rate is one a person typed, as on older hosts.
- */
-export const AvalonMoneyAbout = Schema.Struct({
-  home: AvalonCurrency,
-  total: AvalonSignedMoney,
-  missing: Schema.Array(AvalonCurrency),
-  basis: Schema.optional(Schema.Literals(["mine", "reference", "mixed"])),
-  asOf: Schema.optional(AvalonDay),
-});
-export type AvalonMoneyAbout = typeof AvalonMoneyAbout.Type;
 
 /**
  * When a repeating entry closes, Avalon creates the next one, once: a month, a quarter or a year

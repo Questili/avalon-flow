@@ -1,6 +1,7 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
   formatAvalonWhen,
+  AVALON_CHOICE_CARD_TTL_MS,
   AVALON_DOC_CARD,
   AVALON_TEXT_LOCALE,
   AvalonAgentId,
@@ -46,7 +47,7 @@ import { holdFor, holdLine, validZone } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { type AnsweredPlan, sealPlans, sealedOptions } from "../widgets/cardPlans.ts";
 import { holdOverAbout, refusalText } from "../pulse/holds.ts";
-import { choiceCardState } from "../widgets/choiceCard.ts";
+import { choiceCardState, QUESTION_EXPIRED } from "../widgets/choiceCard.ts";
 import { workingDays, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
@@ -1409,11 +1410,11 @@ const offerUndo = Effect.fn("AvalonQuestions.offerUndo")(function* (
   chat: Pick<AvalonChatService["Service"], "ask">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
+  const [agent] = yield* sql<{ owner: string; threadId: string }>`SELECT
       a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
-  if (agent === undefined || agent.threadId === null) return;
+  if (agent === undefined) return;
   const plan = (kind: AnsweredPlan["kind"]): AnsweredPlan => ({
     kind,
     questionId: row.questionId,
@@ -1895,7 +1896,33 @@ export const settleDue = Effect.fn("AvalonQuestions.settleDue")(function* (
     if (done) settled += 1;
   }
   yield* postHeld(orgId, now, deps.chat);
+  yield* closeExpired(orgId, now, deps.chat);
   return settled;
+});
+
+/** A day-long card nobody answered shows no buttons, so it leaves Needs you too. */
+const closeExpired = Effect.fn("AvalonQuestions.closeExpired")(function* (
+  orgId: AvalonOrgId,
+  now: number,
+  chat: SettleDeps["chat"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const cards = yield* sql<{ widgetId: string }>`SELECT g.widget_id AS "widgetId"
+    FROM avalon_widgets g
+    WHERE g.org_id = ${orgId} AND g.type = 'choice' AND g.closed_at IS NULL
+      AND g.updated_at <= ${iso(now - AVALON_CHOICE_CARD_TTL_MS)}
+      AND json_extract(g.state_json, '$.untilAnswered') IS NOT 1
+      AND EXISTS (SELECT 1 FROM avalon_waiting w WHERE w.widget_id = g.widget_id
+        AND w.org_id = g.org_id AND w.resolved_at IS NULL)
+    ORDER BY g.widget_id LIMIT 50`;
+  for (const { widgetId } of cards)
+    yield* chat
+      .closeReplaced({ orgId, widgetId: AvalonWidgetId.make(widgetId), outcome: QUESTION_EXPIRED })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Avalon expired card not closed", { orgId, widgetId, cause }),
+        ),
+      );
 });
 
 const HeldCardJson = Schema.fromJsonString(
@@ -1964,11 +1991,11 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
       AND state = 'open' AND widget_id IS NULL`;
   if (pending === undefined) return;
   const card = Option.getOrUndefined(decodeHeldCard(stored));
-  const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
+  const [agent] = yield* sql<{ owner: string; threadId: string }>`SELECT
       a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
-  if (card === undefined || agent === undefined || agent.threadId === null) return;
+  if (card === undefined || agent === undefined) return;
   // No longer in that chat, or no longer reachable, they can't be asked there: the chat it was
   // for is told.
   if (

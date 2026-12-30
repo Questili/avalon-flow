@@ -3,7 +3,11 @@ import { atOnce, type Turns } from "../turns.ts";
 
 /** Which rows of a sheet name its columns, which hold its records, and which are neither. */
 
-export type CsvRow = { readonly line: number; readonly cells: ReadonlyArray<string> };
+export type CsvRow = {
+  readonly numeric?: ReadonlyArray<number> | undefined;
+  readonly line: number;
+  readonly cells: ReadonlyArray<string>;
+};
 
 export type Csv = {
   readonly headers: ReadonlyArray<string>;
@@ -16,6 +20,8 @@ export type Csv = {
     readonly what: "a total" | "the column names again" | "a note under the total";
     readonly text: string;
   }>;
+  /** What became of lines with more cells than headings, in words. */
+  readonly notes?: ReadonlyArray<string>;
 };
 
 /** Cells looked at in one stretch: a few thousandths of a second. */

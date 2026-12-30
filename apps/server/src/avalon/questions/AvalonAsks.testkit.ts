@@ -38,12 +38,16 @@ import type { CardDraw } from "../widgets/cardPlans.ts";
 import { AvalonAsks } from "./AvalonAsks.ts";
 
 export const started = Date.parse("2026-11-27T12:00:00.000Z");
-export const layer = SpaceRecords.layer.pipe(
-  Layer.provideMerge(Chat.layerWithWork),
-  Layer.provideMerge(AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
-  Layer.provideMerge(environment),
-  withFixtureClock(started),
-);
+export const asksLayer = (storage: "memory" | "file") =>
+  SpaceRecords.layer.pipe(
+    Layer.provideMerge(Chat.layerWithWork),
+    Layer.provideMerge(
+      AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage }))),
+    ),
+    Layer.provideMerge(environment),
+    withFixtureClock(started),
+  );
+export const layer = asksLayer("memory");
 export const orgId = AvalonOrgId.make("tidewater");
 export const agentId = AvalonAgentId.make("finance");
 export const threadId = ThreadId.make("finance-thread");

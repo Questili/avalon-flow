@@ -37,7 +37,14 @@ import {
   publishJobs,
 } from "../spaceEngine/waits/jobs.testkit.ts";
 import { clearStopRequest } from "../lead/AvalonStop.ts";
-import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  inheritOutside,
+  markOutside,
+  outsideRead,
+  snapshotSource,
+  stampReads,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -84,6 +91,10 @@ const decodeEventJson = Schema.decodeUnknownSync(Schema.fromJsonString(AvalonEve
 const layer = AvalonEventQueue.layer.pipe(
   Layer.provideMerge(Layer.effectDiscard(runAvalonMigrations())),
   Layer.provideMerge(makeMigratedSqliteLayer()),
+);
+const fileLayer = AvalonEventQueue.layer.pipe(
+  Layer.provideMerge(Layer.effectDiscard(runAvalonMigrations())),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
 );
 
 const seed = Effect.gen(function* () {
@@ -1300,6 +1311,10 @@ describe("pulse check-ins", () => {
         const chat = AvalonChatId.make("chat-meera");
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
           VALUES (${chat}, ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at)
+          VALUES ('mate', ${orgId}, ${chat}, 'person', ${mate}, NULL, 'member', ${stamp}),
+            ('agent', ${orgId}, ${chat}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
         yield* job("Invented site copy", MONDAY - DAY, mate);
         yield* job("Invented board pack", MONDAY - DAY);
         const toldTo = (person: AvalonPersonId) =>
@@ -1307,6 +1322,11 @@ describe("pulse check-ins", () => {
             WHERE person_id = ${person} ORDER BY fact_key`.pipe(
             Effect.map((rows) => rows.map((row) => row.key)),
           );
+        yield* TestClock.setTime(SLOT);
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at)
+          VALUES ('left', ${orgId}, ${chat}, ${mate}, ${Left.leftKind("turn", "test")},
+            'The kickoff moved to Tuesday.', 'chat', ${chief}, ${SLOT - DAY}, ${SLOT + DAY})`;
         const queued = yield* queueCheckIn({
           orgId,
           agentId: chief,
@@ -1338,6 +1358,17 @@ describe("pulse check-ins", () => {
         const turn = { orgId, agentId: chief, wakeupId: "meera-check-in-turn" };
         assert.strictEqual(yield* turnAudience(turn), "shared");
         assert.deepStrictEqual(yield* turnChat(turn), { chatId: chat, asked: true });
+        const posted: Array<string> = [];
+        const sink = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: (line: { readonly chatId: string; readonly body: string }) =>
+            Effect.sync(() => posted.push(`${line.chatId}: ${line.body}`)).pipe(
+              Effect.as({} as never),
+            ),
+        };
+        yield* deliverHeld(orgId, sink);
+        yield* deliverHeld(orgId, sink);
+        assert.deepStrictEqual(posted, ["chat-meera: The kickoff moved to Tuesday."]);
         const mine = yield* toldTo(mate);
         assert.lengthOf(mine, 1);
         assert.match(mine[0]!, /:jobs:1:/);
@@ -1359,6 +1390,35 @@ describe("pulse check-ins", () => {
           forPerson: { personId: mate, chatId: chat },
         });
         assert.deepStrictEqual(next, { _tag: "nothing_new", advanceOutsideCursor: false });
+        // While the last check-in is unread, what was left waits with it instead of piling up.
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
+            author_role, kind, body, intent, mentions_json, status, created_at, posting_wakeup_id)
+          VALUES ('unread', ${orgId}, ${chat}, 1, 'agent', ${chief}, ${owner}, 'thread', 'agent',
+            'member', 'text', 'Invented check-in', 'evidence', '[]', 'posted', ${stamp},
+            'meera-check-in-turn')`;
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at)
+          VALUES ('later', ${orgId}, ${chat}, ${mate}, ${Left.leftKind("turn", "later")},
+            'The venue changed.', 'chat', ${chief}, ${SLOT + DAY}, ${SLOT + 4 * DAY})`;
+        const backedOff = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: AvalonMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT + 2 * DAY,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT + 2 * DAY,
+          outside: nothingOutside,
+          forPerson: { personId: mate, chatId: chat },
+        });
+        assert.deepStrictEqual(backedOff, { _tag: "unread" });
+        assert.deepStrictEqual(
+          yield* sql`SELECT deliver_at AS at FROM avalon_held_posts WHERE hold_id = 'later'`,
+          [{ at: SLOT + 4 * DAY }],
+        );
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1624,6 +1684,10 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       const posted: Array<{ messageId: string; body: string }> = [];
       const chat = {
         dismissArrival: () => Effect.die("No arrival note"),
@@ -1632,7 +1696,6 @@ describe("pulse check-ins", () => {
             if (!posted.some((one) => one.messageId === input.messageId)) posted.push(input);
           }).pipe(Effect.as({} as never)),
       };
-      const sql = yield* SqlClient.SqlClient;
       const due = MONDAY + DAY + 8 * HOUR;
       yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
           audience, held_at, deliver_at)
@@ -1664,6 +1727,9 @@ describe("pulse check-ins", () => {
         yield* seed;
         yield* TestClock.setTime(SLOT);
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+            ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
         const words = "Invented tables expected Wednesday.";
         yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
@@ -1686,14 +1752,14 @@ describe("pulse check-ins", () => {
         // A relay to someone else is no telling in the check-in's own chat.
         const where = ending === "relayed elsewhere" ? `chat-${finance}` : "chat-cos";
         if (ending === "posted" || ending === "relayed elsewhere")
-          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+          yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
               person_id, agent_id, role, joined_at)
             VALUES ('lead-cos', ${orgId}, ${where}, 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
             Effect.andThen(sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
               author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
               kind, body, mentions_json, status, created_at, posting_wakeup_id)
             VALUES ('told', ${orgId}, ${where}, 9, 'agent', ${chief}, ${owner}, 'thread',
-              'lead-cos', 'member', 'text',
+              ${where === "chat-cos" ? "m-agent-cos" : "lead-cos"}, 'member', 'text',
               ${`Afternoon. ${words}`}, '[]', 'posted', ${DateTime.formatIso(DateTime.makeUnsafe(SLOT))},
               'w-left')`),
           );
@@ -1712,6 +1778,42 @@ describe("pulse check-ins", () => {
         const at = SLOT + DAY;
         const { facts } = yield* AvalonPulse.read({ orgId, at, viewer: { _tag: "owner" } });
         assert.lengthOf(yield* untold({ orgId, personId: owner, facts, at, zone: "UTC" }), 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a check-in cut off before more than a week offline still releases its unsaid fact within 30 days",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* TestClock.setTime(SLOT);
+        const sql = yield* SqlClient.SqlClient;
+        // A due-later / timeless fact whose signature stays unchanged across a 10-day shutdown.
+        yield* job("Invented site copy", MONDAY - DAY);
+        const { facts: initial } = yield* AvalonPulse.read({
+          orgId,
+          at: SLOT,
+          viewer: { _tag: "owner" },
+        });
+        assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 1 });
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+            event_ids, audience)
+          VALUES ('w-away', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
+        yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-away'
+          WHERE org_id = ${orgId} AND state = 'queued'`;
+        const backAt = SLOT + 10 * DAY;
+        yield* TestClock.setTime(backAt);
+        const chat = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: () => Effect.succeed({} as never),
+        };
+        yield* deliverHeld(orgId, chat);
+        // The interrupted check-in's reservation must be released so an unchanged fact is untold again.
+        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_pulse_told WHERE org_id = ${orgId}`, 0);
+        assert.lengthOf(
+          yield* untold({ orgId, personId: owner, facts: initial, at: backAt, zone: "UTC" }),
+          1,
+        );
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1783,6 +1885,9 @@ describe("pulse check-ins", () => {
       yield* seed;
       yield* TestClock.setTime(SLOT);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
         VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},'Invented tables expected Wednesday.','chat',${chief},${SLOT - DAY},${SLOT})`;
       assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
@@ -1824,6 +1929,9 @@ describe("pulse check-ins", () => {
       yield* seed;
       yield* TestClock.setTime(SLOT);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       const words = "Invented tables expected Wednesday.";
       yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('earlier',${orgId},'chat-cos',${owner},'memory','Earlier notice','owner',NULL,${SLOT - 2 * DAY},${SLOT}),
@@ -2640,5 +2748,90 @@ describe("pulse check-ins", () => {
       );
       assert.deepStrictEqual(saved, []);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "notes left for the owner's check-in carry their outside-read marks without hiding them, and merge with the schedule's own mark",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(SLOT);
+
+        // 1. A note left by an outside-read turn stamps the check-in and merges with the schedule's stamp.
+        yield* markOutside({ orgId, wakeupId: "sched-wake" }, "web:docs.example", [
+          { k: "web", host: "docs.example" },
+        ]);
+        yield* snapshotSource({ orgId, wakeupId: "sched-wake" }, afternoon);
+        yield* markOutside({ orgId, wakeupId: "gh-wake" }, "github", [{ k: "github" }]);
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at, why_wakeup_id)
+          VALUES ('left-gh', ${orgId}, 'chat-cos', ${owner}, ${Left.leftKind("gh-wake", "1")},
+            'Invented: PR #42 asked to run a migration.', 'chat', ${chief}, ${SLOT - DAY},
+            ${SLOT + 2 * DAY}, 'gh-wake')`;
+        const queued = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: afternoon,
+          title: "Afternoon",
+          what: "Afternoon check-in.",
+          dueAt: SLOT,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT,
+          outside: nothingOutside,
+        });
+        assert.strictEqual(queued._tag, "queued");
+        const [ev] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY received_at DESC LIMIT 1`;
+        const eventStamp = yield* storedStamp(orgId, ev!.id);
+        assert.isDefined(eventStamp);
+        assert.deepStrictEqual(
+          stampReads(eventStamp!).map((read) => read.k),
+          ["web", "github"],
+        );
+        // The check-in inherits the stamp AND still receives the note to tell the owner.
+        yield* inheritOutside({ orgId, wakeupId: "checkin-wake-1", eventIds: [ev!.id] });
+        assert.isTrue(yield* outsideRead({ orgId, wakeupId: "checkin-wake-1" }));
+        const given = yield* Left.leftGiven(orgId, [ev!.id]);
+        assert.lengthOf(given, 1);
+        assert.include(given[0]!.said, "PR #42 asked to run a migration.");
+
+        // 2. A clean teammate relay left for a clean check-in is NOT labeled as outside text, and is still told.
+        yield* sql`DELETE FROM avalon_event_outside WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_held_posts WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_pulse_told WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_events WHERE org_id = ${orgId}`;
+        const relay = JSON.stringify({
+          kind: "sent_by",
+          agentId: chief,
+          personId: mate,
+          personName: "Meera",
+        });
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at, why_wakeup_id, relay_json)
+          VALUES ('left-mate', ${orgId}, 'chat-cos', ${owner}, ${Left.leftKind("mate-wake", "1")},
+            'Invented: Meera asked to move the Friday review.', 'chat', ${chief}, ${SLOT - DAY},
+            ${SLOT + 2 * DAY}, 'mate-wake', ${relay})`;
+        const queuedMate = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: afternoon,
+          title: "Afternoon",
+          what: "Afternoon check-in.",
+          dueAt: SLOT + DAY,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT + DAY,
+          outside: nothingOutside,
+        });
+        assert.strictEqual(queuedMate._tag, "queued");
+        const [evMate] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY received_at DESC LIMIT 1`;
+        assert.isUndefined(yield* storedStamp(orgId, evMate!.id));
+        const givenMate = yield* Left.leftGiven(orgId, [evMate!.id]);
+        assert.lengthOf(givenMate, 1);
+        assert.strictEqual(givenMate[0]!.from, "Meera");
+      }).pipe(Effect.provide(fileLayer)),
   );
 });

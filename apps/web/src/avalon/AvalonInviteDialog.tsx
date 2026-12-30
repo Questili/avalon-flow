@@ -274,7 +274,7 @@ function NameForm(props: {
           )}
           {problem === null ? null : (
             <Alert variant="error">
-              <AlertDescription>{problem}</AlertDescription>
+              <AlertDescription>{m(problem)}</AlertDescription>
             </Alert>
           )}
           {offer === null ? null : (

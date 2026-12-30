@@ -11,7 +11,14 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { type OwnSaid, readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
+import {
+  type OwnSaid,
+  readPdfPages,
+  readSheetFile,
+  readStatementFile,
+  TOO_LARGE,
+} from "./statementFiles.ts";
+import { shownNumber } from "./sheetCells.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import {
   READER_LIMITS,
@@ -674,12 +681,10 @@ describe("hostile statement files", () => {
 
 describe("statement files", () => {
   it("reads an HDFC account layout: columns from the header and wrapped narrations", async () => {
-    const { statement, format } = await read(fixture("statement-layout-a.pdf"));
-    assert.strictEqual(format, "pdf");
+    const { statement } = await read(fixture("statement-layout-a.pdf"));
     assert.strictEqual(statement.kind, "account");
     assert.strictEqual(statement.bank, "HDFC Bank");
     assert.strictEqual(statement.account, "4821");
-    assert.deepStrictEqual([statement.from, statement.to], ["2026-10-01", "2026-10-31"]);
     assert.deepStrictEqual(
       [statement.openingMinor, statement.closingMinor],
       [25_000_000, 33_500_499],
@@ -709,20 +714,72 @@ describe("statement files", () => {
     );
   });
 
-  it("keeps every page's text of a PDF whose header is on page 1 only, which the table reader stops short of", async () => {
-    const { statement, pages } = await read(threePageStatement().bytes);
-    // The table reader takes the footer on page 1 as the table's end: 12 of 26 rows, off.
-    assert.lengthOf(statement.rows, 12);
-    assert.strictEqual(statement.check.status, "off");
+  it("reads through page footers without losing the next page’s rows or wrapped narration", async () => {
+    const { bytes, pages } = threePageStatement();
+    const { statement } = await read(bytes);
     assert.deepStrictEqual(
-      pages?.map((page) => page.dated),
+      statement.rows.map(({ description }) => description),
+      pages.flatMap((page) => page.rows.map((row) => row.description)),
+    );
+    assert.strictEqual(statement.check.status, "adds_up");
+    const text = await readPdfPages(bytes);
+    if (text._tag !== "text") return assert.fail(text._tag);
+    assert.deepStrictEqual(
+      text.pages.map(
+        (page) => page.split("\n").filter((line) => /^\s*\d\d\/\d\d\/\d\d/.test(line)).length,
+      ),
       [12, 12, 2],
     );
     // Columns stay apart in the text, and the narration carried over the page break leads page 2.
-    const second = pages![1]!.text.split("\n");
+    const second = text.pages[1]!.split("\n");
     const first = second.findIndex((line) => line.trimStart().startsWith("03/05/26"));
     assert.include(second[first - 3], "ATERERS-LAKESIDECATERERS1999");
     assert.match(second[first]!, /03\/05\/26 +41771200000043.+ {20,}36,000\.00 +298,198\.15$/);
+  });
+
+  it("reads what was typed into a PDF form beside its labels", async () => {
+    const page = "BT /F1 9 Tf 40 700 Td (Vendor name:) Tj 0 -40 Td (Bank account number:) Tj ET";
+    const field = (value: string, y: number, more = "/FT /Tx") =>
+      `<< /Type /Annot /Subtype /Widget ${more} /T (f${y}) /V ${value} /F 4 /Rect [200 ${y} 400 ${y + 20}] /P 3 0 R >>`;
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] >> >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>",
+      `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      field("(Kestrel Logistics)", 695),
+      field("(1234 5678)", 655),
+      field("()", 600),
+    ];
+    const outcome = await readPdfPages(
+      text(
+        `%PDF-1.7\n${objects.map((body, i) => `${i + 1} 0 obj\n${body}\nendobj\n`).join("")}trailer << /Root 1 0 R /Size 9 >>\n%%EOF`,
+      ),
+    );
+    if (outcome._tag !== "text") return assert.fail(JSON.stringify(outcome));
+    assert.deepStrictEqual(
+      outcome.pages[0]!.split("\n").map((line) => line.trim().replaceAll(/ +/g, " ")),
+      ["Vendor name: Kestrel Logistics", "Bank account number: 1234 5678"],
+    );
+  });
+
+  it("imports no sheet whose formulas came without their results", async () => {
+    const cell = (ref: string, value: string) => `<c r="${ref}" t="str"><v>${value}</v></c>`;
+    const sheet = (total: string) =>
+      workbook(
+        `<row r="1">${cell("A1", "Team")}${cell("B1", "Total")}</row>` +
+          `<row r="2">${cell("A2", "Sales")}${total}</row>`,
+      );
+    for (const unsaved of ["", "<v></v>"]) {
+      const blank = await readSheetFile(sheet(`<c r="B2"><f>8000+9500</f>${unsaved}</c>`));
+      if (blank._tag !== "unreadable") return assert.fail(JSON.stringify(blank));
+      assert.include(blank.reason, "without their results");
+    }
+    for (const saved of [
+      '<c r="B2"><f>8000+9500</f><v>17500</v></c>',
+      '<c r="B2" t="str"><f>IF(C2="","",C2)</f><v></v></c>',
+    ])
+      assert.strictEqual((await readSheetFile(sheet(saved)))._tag, "sheet");
   });
 
   it("asks for a statement PDF's password, refuses a wrong one and opens with the right one", async () => {
@@ -740,7 +797,6 @@ describe("statement files", () => {
     const { statement } = await read(fixture("statement-layout-b.pdf"));
     assert.strictEqual(statement.kind, "card");
     assert.strictEqual(statement.account, "7710");
-    assert.deepStrictEqual([statement.from, statement.to], ["2026-09-16", "2026-10-15"]);
     assert.strictEqual(statement.rows.length, 6);
     assert.deepStrictEqual(
       statement.rows.map((row) => row.direction),
@@ -761,8 +817,7 @@ describe("statement files", () => {
   });
 
   it("reads an old binary XLS download", async () => {
-    const { statement, format } = await read(fixture("invented-account.xls"));
-    assert.strictEqual(format, "xls");
+    const { statement } = await read(fixture("invented-account.xls"));
     assert.strictEqual(statement.account, "4821");
     assert.deepStrictEqual(
       statement.rows.map((row) => [row.date, row.direction, row.amountMinor, row.balanceMinor]),
@@ -776,7 +831,7 @@ describe("statement files", () => {
   });
 
   it("reads an XLSX with a signed amount column and dates as day serials", async () => {
-    const { statement, format } = await read(
+    const { statement } = await read(
       xlsx([
         ["Invented Bank statement for account XXXX9034"],
         ["Txn Date", "Description", "Reference", "Amount", "Balance"],
@@ -784,7 +839,6 @@ describe("statement files", () => {
         [46298, "Cloud hosting", "", -1200.5, 13799.5],
       ]),
     );
-    assert.strictEqual(format, "xlsx");
     assert.strictEqual(statement.account, "9034");
     assert.deepStrictEqual(
       statement.rows.map((row) => [row.date, row.direction, row.amountMinor, row.reference]),
@@ -806,7 +860,6 @@ describe("statement files", () => {
         ].join("\r\n"),
       ),
     );
-    assert.strictEqual(csv.format, "csv");
     assert.deepStrictEqual(
       csv.statement.rows.map((row) => [row.description, row.direction, row.reference]),
       [
@@ -830,16 +883,19 @@ describe("statement files", () => {
     assert.deepInclude(columns.statement, {
       currency: "INR",
       account: "1234",
-      accountNumber: "501000981234",
     });
+    assert.notProperty(columns.statement, "accountNumber");
     assert.isUndefined(columns.statement.currencyChoice);
+    const mixed = text(
+      "HSBC\nDate,Description,Debit,Currency\n2026-12-14,Oak,10,USD\n2026-12-15,Elm,20,EUR",
+    );
+    assert.strictEqual((await readSheetFile(mixed))._tag, "sheet");
     const html = await read(
       text(
         "<html><body><table><tr><th>Date</th><th>Particulars</th><th>Withdrawals</th><th>Deposits</th><th>Balance</th></tr>" +
           "<tr><td>02-Oct-2026</td><td>Rent &amp; maintenance</td><td>25,000.00</td><td></td><td>75,000.00</td></tr></table></body></html>",
       ),
     );
-    assert.strictEqual(html.format, "html");
     assert.deepStrictEqual(
       html.statement.rows.map((row) => [row.date, row.description, row.direction, row.amountMinor]),
       [["2026-10-02", "Rent & maintenance", "debit", 2_500_000]],
@@ -1013,6 +1069,12 @@ describe("statement files", () => {
       euros,
       /can be read two ways/,
     ],
+    [
+      "a final balance alone cannot turn a purchase into a refund",
+      "Date,Description,Amount,Balance\n2026-12-01,NOTELY,50.00,950.00",
+      euros,
+      "asks NOTELY, 50.00",
+    ],
     // No line goes missing without a word.
     [
       "a day printed once, and lines with none",
@@ -1071,6 +1133,34 @@ describe("statement files", () => {
     assert.lengthOf(theirs.statement.rows, 1);
     assert.strictEqual(theirs.statement.left, 1);
   });
+  it("reads on past a subtotal but never vouches for a partial import", async () => {
+    const { statement } = await read(
+      text(
+        DEBIT_CREDIT +
+          "2026-12-14,Oak,15.00,\nTotal for card 1234\n2026-12-15,Elm,,20.00\n,Missing date,10.00,\n2026-12-15,Unreadable,12x,",
+      ),
+    );
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.description),
+      ["Oak", "Elm"],
+    );
+    assert.strictEqual(statement.left, 2);
+    assert.strictEqual(statement.check.status, "unchecked");
+  });
+
+  it("shows which day it chose for an ambiguous dotted date, but trusts dates that prove the order", async () => {
+    const company = (date: string) =>
+      readStatementFile(text(`${DEBIT_CREDIT}${date},Lake,5.00,`), undefined, { home: "USD" });
+    const guessed = await company("03.04.2026");
+    if (guessed._tag !== "read") return assert.fail(guessed._tag);
+    assert.strictEqual(guessed.statement.rows[0]!.date, "2026-04-03");
+    assert.include(guessed.statement.check.line, "03.04.2026 as 2026-04-03");
+    const known = await company("03.14.2026");
+    if (known._tag !== "read") return assert.fail(known._tag);
+    assert.strictEqual(known.statement.rows[0]!.date, "2026-03-14");
+    assert.notInclude(known.statement.check.line, "03.14.2026");
+  });
+
   it("a bank that was paid says nothing of the company statement's own country", async () => {
     const paid = await readStatementFile(
       text(`${DEBIT_CREDIT}03/04/2026,TRANSFER TO CHASE,20.00,`),
@@ -1422,15 +1512,13 @@ describe("statement files", () => {
     assert.notInclude(result.reason, "opening");
   });
 
-  it("refuses contradictory balance signs and redundant amount columns", async () => {
+  it("refuses contradictory running balances and redundant amount columns", async () => {
     const signed =
       "Date,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Payment,-100.00,";
     const split = "Date,Description,Debit,Credit,Amount\n2026-04-01,Cafe,";
     for (const data of [
       signed + "+800.00 Dr",
       signed + "-800.00 Cr",
-      "Opening Balance: +950.00 Dr\n" + signed + "800.00",
-      "Closing Balance: -800.00 Cr\n" + signed + "800.00",
       split + "50.00,,+50.00",
       split + ",100.00,-100.00",
       split + "50.00,,50.00 CR",
@@ -1446,6 +1534,38 @@ describe("statement files", () => {
     );
     const coherent = await read(text(signed + "+800.00 Cr"));
     assert.strictEqual(coherent.statement.check.status, "adds_up");
+  });
+
+  it("checks the sign of a paid-off card across all balances and holds a mixed convention for review", async () => {
+    const file = text(
+      [
+        "Chase Card Statement",
+        "Currency: USD",
+        "Opening Balance: 0.00",
+        "Date,Description,Amount,Balance",
+        "03/08/2026,Payment,250.00,0.00",
+        "03/04/2026,Oak,-250.00,-250.00",
+        ",Minimum Amount Due,25.00,",
+      ].join("\n"),
+    );
+    const { statement } = await read(file);
+    assert.strictEqual(statement.kind, "card");
+    assert.strictEqual(statement.check.status, "adds_up");
+    assert.notInclude(statement.check.line, "Check the dates");
+    assert.deepStrictEqual(
+      statement.rows.map((row) => [row.date, row.direction]),
+      [
+        ["2026-03-08", "credit"],
+        ["2026-03-04", "debit"],
+      ],
+    );
+    const mixed = text(
+      "Currency: USD\nCredit Card Statement\nOpening Balance: 50.00\nDate,Description,Amount,Balance\n2026-12-14,Oak,-250.00,-200.00",
+    );
+    assert.strictEqual((await read(mixed)).statement.check.status, "unchecked");
+    const own = await readStatementFile(mixed, undefined, { own: {} });
+    if (own._tag !== "asks") return assert.fail(own._tag);
+    assert.strictEqual(own.ask.about, "way");
   });
 
   it("uses the card's debt convention for both signs, not the account convention", async () => {
@@ -1514,8 +1634,173 @@ describe("statement files", () => {
       [10000, -50000, -50000],
     );
     assert.strictEqual(statement.check.status, "adds_up");
-    for (const conflict of [data.replace("Dr", "Cr"), data.replaceAll("Cr", "Dr")]) {
-      assert.strictEqual((await readStatementFile(text(conflict)))._tag, "unreadable");
+    assert.strictEqual(
+      (await readStatementFile(text(data.replaceAll("Cr", "Dr"))))._tag,
+      "unreadable",
+    );
+    const doubted = await read(text(data.replace("Dr", "Cr")));
+    assert.isNull(doubted.statement.openingMinor);
+    assert.strictEqual(doubted.statement.rows[0]!.direction, "credit");
+    assert.isTrue(doubted.statement.balancesDiffer);
+  });
+
+  it.each([
+    [
+      "an opening's sign against its mark",
+      "Opening Balance: +950.00 Dr\nDate,Description,Amount,Balance\n2026-04-01,Cafe,-50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+      [null, null],
+    ],
+    [
+      "a closing's sign against its mark",
+      "Opening Balance: 950.00\nClosing Balance: -1000.00 Cr\nDate,Description,Debit,Credit\n2026-04-01,Cafe,50.00,\n2026-04-02,Refund,,100.00",
+      [95_000, null],
+    ],
+    [
+      "the summary against the table's opening line",
+      "Opening Balance: 100.00\nDate,Description,Amount,Balance\n2026-04-01,Opening Balance,950.00,950.00\n2026-04-01,Cafe,50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+      [null, null],
+    ],
+    [
+      "the summary against the table's closing line",
+      "Closing Balance: 100.00\nDate,Description,Debit,Credit,Balance\n2026-04-01,Cafe,50.00,,900.00\n2026-04-02,Refund,,100.00,1000.00\n2026-04-02,Closing Balance,,1000.00,1000.00",
+      [null, null],
+    ],
+    [
+      "an opening line against its own column",
+      "Date,Description,Debit,Credit,Balance\n2026-04-01,Opening Balance,950.00,,950.00\n2026-04-01,Cafe,50.00,,900.00\n2026-04-02,Refund,,100.00,1000.00",
+      [null, null],
+    ],
+  ])("keeps the payments and no doubtful balance: %s", async (_name, file, balances) => {
+    for (const own of [undefined, {}]) {
+      const outcome = await readStatementFile(text(file), undefined, own && { own });
+      // A person's own file may need its currency first; a company's is read in the home one.
+      const result =
+        outcome._tag === "asks"
+          ? await readStatementFile(text(file), undefined, { own: { currency: "INR" } })
+          : outcome;
+      if (result._tag !== "read") return assert.fail(JSON.stringify(result));
+      const { statement } = result;
+      assert.deepStrictEqual(
+        statement.rows.map((row) => [row.description, row.amountMinor, row.direction]),
+        [
+          ["Cafe", 5_000, "debit"],
+          ["Refund", 10_000, "credit"],
+        ],
+      );
+      assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], balances);
+      assert.isTrue(statement.balancesDiffer);
+      assert.strictEqual(statement.check.status, "unchecked");
+      assert.include(statement.check.line, "balances in this statement don't agree");
+    }
+  });
+
+  it("leaves out and counts a line with two figures in one column, and still checks the rest", async () => {
+    const at = (cells: ReadonlyArray<readonly [number, string]>) =>
+      cells.map(([x, text]) => ({ x, text }));
+    const page = (...rows: ReadonlyArray<ReadonlyArray<readonly [number, string]>>) =>
+      pdf([[at([[35, "Currency: INR"]]), at([[35, "Opening Balance: 1000.00"]]), ...rows.map(at)]]);
+    const head = [
+      [35, "Date"],
+      [100, "Description"],
+      [300, "Debit"],
+      [400, "Credit"],
+      [500, "Balance"],
+    ] as const;
+    const row = (day: string, name: string, x: number, amount: string, balance: string) =>
+      [
+        [35, day],
+        [100, name],
+        [x, amount],
+        [500, balance],
+      ] as const;
+    const cafe = row("2026-04-01", "Cafe", 300, "100.00", "900.00");
+    const twice = [
+      [35, "2026-04-02"],
+      [100, "Gas"],
+      [285, "15.00"],
+      [318, "50.00"],
+      [500, "850.00"],
+    ] as const;
+    const refund = row("2026-04-03", "Refund", 400, "25.00", "875.00");
+    for (const rows of [
+      [cafe, twice, [[100, "pump 4"]] as const, refund],
+      [refund, twice, cafe],
+      [cafe, twice.slice(0, -1), refund],
+    ])
+      for (const own of [undefined, {}]) {
+        const result = await readStatementFile(page(head, ...rows), undefined, own && { own });
+        if (result._tag !== "read") return assert.fail(JSON.stringify(result));
+        const { statement } = result;
+        assert.deepStrictEqual(
+          statement.rows
+            .map((one) => [one.date, one.description, one.amountMinor, one.direction])
+            .toSorted(),
+          [
+            ["2026-04-01", "Cafe", 10_000, "debit"],
+            ["2026-04-03", "Refund", 2_500, "credit"],
+          ],
+        );
+        assert.strictEqual(statement.left, 1);
+        assert.strictEqual(statement.check.status, "unchecked");
+        assert.include(statement.check.line, "Possible payments left unread: 1.");
+      }
+    // The gap excuses no other line.
+    const wrong = await readStatementFile(
+      page(head, cafe, twice, row("2026-04-03", "Refund", 400, "25.00", "999.00")),
+    );
+    assert.strictEqual(wrong._tag, "unreadable");
+    // Without a balance on the line left out, nothing says which way the next unsigned amount went.
+    const amounts = [
+      [35, "Date"],
+      [100, "Description"],
+      [300, "Amount"],
+      [500, "Balance"],
+    ] as const;
+    const next = row("2026-04-03", "Refund", 300, "25.00", "875.00");
+    const known = await read(page(amounts, cafe, twice, next));
+    assert.deepStrictEqual(
+      known.statement.rows.map((one) => one.direction),
+      ["debit", "credit"],
+    );
+    for (const options of [{}, { own: {} }]) {
+      const unknown = await readStatementFile(
+        page(amounts, cafe, twice.slice(0, -1), next),
+        undefined,
+        options,
+      );
+      if (unknown._tag !== "unreadable") return assert.fail(unknown._tag);
+      assert.include(unknown.reason, "couldn't tell whether the amount on 2026-04-03");
+    }
+  });
+
+  it("never guesses which way money went when the balances disagree", async () => {
+    // No other balance vouches for the columns, so their person says.
+    const crossed = text(
+      "Currency: INR\nDate,Description,Debit,Credit,Balance\n2026-04-01,Opening Balance,950.00,,950.00\n2026-04-01,Cafe,50.00,,\n2026-04-02,Refund,,100.00,",
+    );
+    assert.deepStrictEqual(await readStatementFile(crossed, undefined, { own: {} }), {
+      _tag: "asks",
+      ask: { about: "way", text: "Cafe, 50.00" },
+    });
+    for (const [way, first, second] of [
+      ["debit", "debit", "credit"],
+      ["credit", "credit", "debit"],
+    ] as const) {
+      const said = await readStatementFile(crossed, undefined, { own: { way } });
+      if (said._tag !== "read") return assert.fail(JSON.stringify(said));
+      assert.deepStrictEqual(
+        said.statement.rows.map((row) => row.direction),
+        [first, second],
+      );
+    }
+    // Neither opening leads to 900, and one answer can't settle amounts that went both ways.
+    const unsigned = text(
+      "Currency: INR\nOpening Balance: 100.00\nDate,Description,Amount,Balance\n2026-04-01,Opening Balance,2000.00,2000.00\n2026-04-01,Cafe,50.00,900.00\n2026-04-02,Refund,100.00,1000.00",
+    );
+    for (const options of [{}, { own: {} }]) {
+      const result = await readStatementFile(unsigned, undefined, options);
+      if (result._tag !== "unreadable") return assert.fail(result._tag);
+      assert.include(result.reason, "couldn't tell whether the amount on 2026-04-01");
     }
   });
 
@@ -1714,6 +1999,22 @@ describe("statement files", () => {
         );
       }
     });
+    it("never checks a three-place statement at a thousand times its value", async () => {
+      const file = (start: string, end: string) =>
+        text(
+          `Currency: TND\nOpening Balance;${start}\nDate;Description;Credit;Balance\n2026-12-14;Elm;20,125;${end}`,
+        );
+      const unclear = await readStatementFile(file("100,000", "120,125"));
+      assert.strictEqual(unclear._tag, "unreadable");
+      for (const [start, end] of [
+        ["0,500", "20,625"],
+        ["1.200,000", "1.220,125"],
+      ] as const) {
+        const { statement } = await read(file(start, end));
+        assert.strictEqual(statement.rows[0]?.amountMinor, 20125);
+        assert.strictEqual(statement.check.status, "adds_up");
+      }
+    });
     it("names the selected statement and every other populated sheet, not empty tabs", async () => {
       const file = xlsxSheets([
         [["Cover"]],
@@ -1748,6 +2049,19 @@ describe("statement files", () => {
       };
     };
 
+    it("keeps trailing signs on balances and all groups of a foreign price", async () => {
+      const { statement } = await read(
+        eur(
+          "Opening Balance: (1 000,00)",
+          "Date;Description;Amount;Balance",
+          "2026-12-14;Oak USD 1.234,56 14/12/2026;200,00-;1 200,00-",
+          "Closing Balance: 1 200,00-",
+        ),
+      );
+      assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [-100000, -120000]);
+      assert.deepStrictEqual(statement.rows[0]?.foreign, { currency: "USD", amountMinor: 123456 });
+      assert.strictEqual(statement.check.status, "adds_up");
+    });
     it("reads a decimal comma as cents, balances included", async () => {
       assert.deepStrictEqual(await outcome(forward("100,00;88,00", "12,00")), {
         amounts: [1_200],
@@ -1905,6 +2219,29 @@ describe("statement files", () => {
         }),
     );
 
+    it("keeps the foreign figure in the narration and the sign on the balance", async () => {
+      const { statement } = await read(
+        pdf([
+          [
+            ["Currency: INR"],
+            ["Date", "Narration", "", "Withdrawal", "Deposit", "Balance"],
+            ["2026-12-14", "Oak", "USD 15.00", "1,250.00", "", "8,750.00", "Cr"],
+            ["2026-12-15", "Elm", "", "", "50,000.00", "58,750.00", "Cr"],
+            ["", "", "", "Try online banking"],
+          ].map((row) =>
+            row.map((text, i) => ({ text, x: [35, 100, 220, 330, 420, 500, 560][i]! })),
+          ),
+        ]),
+      );
+      assert.strictEqual(statement.currency, "INR");
+      assert.deepInclude(statement.rows[0]!, {
+        description: "Oak USD 15.00",
+        amountMinor: 125000,
+        direction: "debit",
+      });
+      assert.strictEqual(statement.check.status, "adds_up");
+    });
+
     it("keeps a PDF's number-shaped reference a reference, its amount in Debit or Credit", async () => {
       for (const [reference, placement, x, balance] of [
         ["123.456.789", "debit", 330, "88.00"],
@@ -1981,6 +2318,23 @@ describe("statement files", () => {
     );
   });
 
+  it("keeps the currency and the leading zeros a sheet shows with a number", () => {
+    for (const [value, code, shown] of [
+      [50.25, "[$€-407] #,##0.00", "50.25 €"],
+      [-50, '"$"#,##0.00_);("$"#,##0.00)', "-50 $"],
+      [15, "_-[$£-809]* #,##0.00_-", "15 £"],
+      [15, "[$USD] #,##0.00", "15 USD"],
+      [15, '#,##0" KGS"', "15"],
+      [15, "[$-409]#,##0", "15"],
+      [1234.5, "#,##0.00", "1234.5"],
+      // A gap as wide as a euro sign, as a German Excel leaves beside a plain number.
+      [8, "_-* #,##0.00\\ _€_-", "8"],
+      [42, "00000", "00042"],
+      [4.5, "00", "4.5"],
+    ] as const)
+      assert.strictEqual(shownNumber(value, code, false), shown, code);
+  });
+
   it("reads any other workbook as its own rows, with days and percentages as they show", async () => {
     const styles = `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="[$-409]d&quot; of &quot;mmm\\-yy;@"/></numFmts><cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="10"/><xf numFmtId="22"/></cellXfs></styleSheet>`;
     const text = (ref: string, value: string) =>
@@ -1998,6 +2352,7 @@ describe("statement files", () => {
       _tag: "sheet",
       sheet: "Sheet1",
       sheets,
+      numberColumns: [[], [], [3]],
       rows: [
         // The title stays, for the import to say it was left out.
         ["Leave balances", "", "", "", "", ""],

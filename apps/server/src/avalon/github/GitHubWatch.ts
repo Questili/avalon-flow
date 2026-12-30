@@ -29,11 +29,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { tellOwners, untell } from "../bell/bell.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { pullRequestAbout } from "../questions/rules.ts";
-import { AvalonGitHubLogin } from "../connections/GitHubLogin.ts";
+import { AvalonGitHubLogin, SIGN_IN_NEWS } from "../connections/GitHubLogin.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -103,6 +104,7 @@ const POSTS_KEPT_MS = 7 * 24 * HOUR_MS;
 const HANDLED_KEPT_MS = 30 * 24 * HOUR_MS;
 const PRUNE_EVERY_MS = 24 * HOUR_MS;
 const THREADS_PER_LOOK = 30;
+const AGENT_PULLS_PER_LOOK = 20;
 /**
  * Replies an agent makes in one issue or PR in an hour before it stops and says so: a loop guard on
  * someone else's repo, which holds whatever the host's limits say (`loopGuarded`).
@@ -242,10 +244,10 @@ export const ghApiLayer = Layer.effect(
   }),
 );
 
+const SIGNED_OUT = "GitHub signed Avalon Flow out. Reconnect GitHub in Settings → Connections.";
 /** The plain words for a failed look, and how to fix it. */
 const problemOf = (answer: ApiAnswer) => {
-  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text))
-    return "GitHub signed Avalon Flow out. Reconnect GitHub in Settings → Connections.";
+  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text)) return SIGNED_OUT;
   if (answer.status === 403 || answer.status === 404)
     return "This GitHub login can't read notifications. Reconnect GitHub, or use a token with the repo and notifications scopes.";
   if (answer.status === 0)
@@ -1902,6 +1904,7 @@ export const make = Effect.gen(function* () {
   const weighed = new Map<AvalonOrgId, Map<string, Progress>>();
   /** Each agent PR's ETag as last read, per org, so an unchanged one costs a conditional call. */
   const pullTags = new Map<AvalonOrgId, Map<string, string>>();
+  const pullCursor = new Map<AvalonOrgId, number>();
   const pullTagsOf = (orgId: AvalonOrgId) => {
     const known = pullTags.get(orgId);
     if (known !== undefined) return known;
@@ -2087,7 +2090,7 @@ export const make = Effect.gen(function* () {
         yield* sql`UPDATE avalon_github_agent_pulls SET open = 0
           WHERE org_id = ${orgId} AND repo = ${current.repo.toLowerCase()} AND number = ${current.number}`;
       current = { ...current, failing };
-    } else if (recorded !== undefined)
+    } else if (recorded !== undefined && !current.open)
       yield* sql`UPDATE avalon_github_agent_pulls SET open = 0
         WHERE org_id = ${orgId} AND repo = ${current.repo.toLowerCase()} AND number = ${current.number}`;
     if (lead === undefined) return tally;
@@ -2329,8 +2332,9 @@ export const make = Effect.gen(function* () {
     const account = yield* api.connected();
     // Signed out: nothing is watched until the owner connects GitHub again.
     if (account === null)
-      return yield* sql`UPDATE avalon_github_watch SET checked_at = NULL
-        WHERE org_id = ${orgId} AND checked_at IS NOT NULL`;
+      return yield* sql`UPDATE avalon_github_watch
+        SET checked_at = NULL, repos_json = NULL, repos_at = NULL, problem = NULL
+        WHERE org_id = ${orgId} AND (checked_at IS NOT NULL OR repos_json IS NOT NULL OR problem IS NOT NULL)`;
     let row = yield* watchRow(orgId);
     if (row === undefined || row.login?.toLowerCase() !== account.login.toLowerCase()) {
       // A new login starts watching from now: nothing from before is new work.
@@ -2339,16 +2343,29 @@ export const make = Effect.gen(function* () {
         VALUES (${orgId}, ${account.login}, ${now}, ${now}, 0)
         ON CONFLICT (org_id) DO UPDATE SET login = excluded.login, started_at = excluded.started_at,
           since_at = excluded.since_at, notifications_modified = NULL, events_etag = NULL,
-          repos_at = NULL, next_at = 0`;
+          repos_json = NULL, repos_at = NULL, problem = NULL, checked_at = NULL, next_at = 0`;
       row = yield* watchRow(orgId);
     }
     if (row === undefined || (options?.force !== true && now < row.nextAt)) return;
     // The Connections screen's watch line: told when it changes, not on every look.
-    const fail = (answer: ApiAnswer) =>
-      sql`UPDATE avalon_github_watch SET problem = ${problemOf(answer)}, next_at = ${now + RETRY_MS}
-        WHERE org_id = ${orgId}`.pipe(
-        Effect.andThen(row?.problem === null ? refresh.touch(orgId, "connections") : Effect.void),
-      );
+    const fail = Effect.fnUntraced(function* (answer: ApiAnswer) {
+      const problem = problemOf(answer);
+      yield* sql`UPDATE avalon_github_watch SET problem = ${problem}, next_at = ${now + RETRY_MS}
+        WHERE org_id = ${orgId}`;
+      if (row?.problem === null) yield* refresh.touch(orgId, "connections");
+      // Every watched repo goes quiet until an owner signs in again, so the owners hear once.
+      if (problem === SIGNED_OUT)
+        yield* tellOwners({
+          orgId,
+          news: {
+            id: `${SIGN_IN_NEWS}:${row?.checkedAt ?? row?.startedAt}`,
+            about: SIGN_IN_NEWS,
+            title: "Sign in to GitHub again",
+            line: "Avalon Flow hears nothing from your repos until you do. It's in Settings › Connections.",
+            to: { _tag: "settings" },
+          },
+        });
+    });
     let reposChanged = false;
     // Repos stored before Avalon kept each one's id and account are read again now.
     const known = yield* knownRepos(orgId);
@@ -2549,20 +2566,30 @@ export const make = Effect.gen(function* () {
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    const agentPulls = yield* sql<{
-      repo: string;
-      number: number;
-      headSha: string;
-      etag: string | null;
-    }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+    const watchedKeys = [...watched.keys()];
+    type AgentPull = { repo: string; number: number; headSha: string; etag: string | null };
+    const openPulls: ReadonlyArray<AgentPull> =
+      watchedKeys.length === 0
+        ? []
+        : yield* sql<AgentPull>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
+            FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1
+              AND lower(repo) IN ${sql.in(watchedKeys)} ORDER BY repo, number`;
     // Only this org's tags: another org's look must not cost this one its conditional reads.
-    const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
+    const openKeys = new Set(openPulls.map((pull) => keyOf(pull.repo, pull.number)));
     const tags = pullTags.get(orgId);
     if (tags !== undefined) {
       for (const key of tags.keys()) if (!openKeys.has(key)) tags.delete(key);
       if (tags.size === 0) pullTags.delete(orgId);
     }
+    let agentPulls = openPulls;
+    if (openPulls.length > AGENT_PULLS_PER_LOOK) {
+      const start = (pullCursor.get(orgId) ?? 0) % openPulls.length;
+      agentPulls = [...openPulls.slice(start), ...openPulls.slice(0, start)].slice(
+        0,
+        AGENT_PULLS_PER_LOOK,
+      );
+      pullCursor.set(orgId, (start + AGENT_PULLS_PER_LOOK) % openPulls.length);
+    } else pullCursor.delete(orgId);
     for (const pull of agentPulls)
       if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(orgId, pull)))
         note(pull.repo, pull.number);
@@ -2613,6 +2640,8 @@ export const make = Effect.gen(function* () {
           notifications_modified = ${notifications.headers["last-modified"] ?? row.notificationsModified},
           events_etag = ${eventsResult.nextEtag ?? row.eventsEtag}
         WHERE org_id = ${orgId}`;
+    if (row.checkedAt === null || row.problem !== null)
+      yield* untell({ orgId, about: SIGN_IN_NEWS });
     if (row.checkedAt === null || row.problem !== null || reposChanged)
       yield* refresh.touch(orgId, "connections");
   });

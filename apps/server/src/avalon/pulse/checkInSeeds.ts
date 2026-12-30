@@ -198,17 +198,39 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     if (task === undefined || row.looseAt === null) continue;
     const current = AvalonSchedules.everyOf(task, row.looseAt);
     if (current === undefined || current.at !== row.looseAt) continue;
-    const seeded = [seed.days, EARLIER_DAYS[seed.slug] ?? seed.days, daysOf(seed, work)].flatMap(
-      (days) => [
-        turnedAt(seed.at, days, zone, host, now).days.join(),
-        ...daysAt(seed.at, days, current.at, offsetMinutes(host, now)),
-      ],
-    );
-    if (!seeded.includes(current.days.join())) continue;
+    const owner =
+      row.ownerTime === null
+        ? undefined
+        : Option.getOrUndefined(AvalonSchedules.decodeOwnerTime(row.ownerTime));
+    if (owner !== undefined) {
+      if (current.at !== owner.host.at || current.days.join() !== owner.host.days.join()) continue;
+    } else {
+      const seeded = [seed.days, EARLIER_DAYS[seed.slug] ?? seed.days, daysOf(seed, work)].flatMap(
+        (days) => [
+          turnedAt(seed.at, days, zone, host, now).days.join(),
+          ...daysAt(seed.at, days, current.at, offsetMinutes(host, now)),
+        ],
+      );
+      if (!seeded.includes(current.days.join())) continue;
+    }
     const own = { at: seed.at, days: [...daysOf(seed, work)], zone };
-    const every = movedTo(AvalonSchedules.ownClockOf(row, task), task, own, host, now, true, true);
+    const effective = { ...task, enabled: row.pendingEnabled ?? task.enabled };
+    const every = movedTo(
+      AvalonSchedules.ownClockOf(row, task),
+      effective,
+      own,
+      host,
+      now,
+      true,
+      true,
+    );
     if (every === undefined) continue;
-    if (every.at === current.at && every.days.join() === current.days.join()) continue;
+    if (
+      every.at === current.at &&
+      every.days.join() === current.days.join() &&
+      (owner === undefined || (owner.zone === zone && owner.days.join() === own.days.join()))
+    )
+      continue;
     yield* schedules.save({
       orgId,
       agentId: row.agentId,
@@ -250,7 +272,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     const around = AvalonSchedules.isAround(task, row.looseAt);
     const every = movedTo(
       AvalonSchedules.ownClockOf(row, task),
-      task,
+      { ...task, enabled: row.pendingEnabled ?? task.enabled },
       { at: own.at, days: [...own.days], zone },
       host,
       now,
@@ -270,6 +292,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
       scheduleId: row.scheduleId,
       existing: true,
       chatId: row.chatId,
+      ...(row.audience === "shared" ? { audience: row.audience } : {}),
       sourceEvent: row.sourceEvent,
       saidBy: row.saidBy,
       title: task.title,

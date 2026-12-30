@@ -17,7 +17,6 @@ import {
   AvalonChatId,
   AvalonFileId,
   AvalonLabelText,
-  AvalonMessageFileChip,
   AvalonOrgId,
   AvalonPersonId,
   AvalonRecordName,
@@ -266,6 +265,8 @@ export const AvalonFilesWider = Schema.TaggedStruct("wider", {
   gains: Schema.Array(Schema.Struct({ personId: AvalonPersonId, name: AvalonText })),
   /** It holds prices: whoever its place is open to, only people with Money can open it. */
   priced: Schema.optional(Schema.Literal(true)),
+  /** True when earlier versions stay private to owners after sharing. */
+  historyKept: Schema.optional(Schema.Literal(true)),
   /** The plan the person's tap confirms, by this id alone. */
   planId: AvalonFilePlanId,
 });
@@ -376,15 +377,6 @@ export type AvalonFilesSubscribeInput = typeof AvalonFilesSubscribeInput.Type;
 export const AvalonFilesEvent = Schema.TaggedStruct("changed", { rev: NonNegativeInt });
 export type AvalonFilesEvent = typeof AvalonFilesEvent.Type;
 
-/** Files as a reader sees them: an Avalon link opened, or the composer's chips before sending. */
-export const AvalonFilesChipsInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  ids: Schema.Array(AvalonFileId).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
-});
-export type AvalonFilesChipsInput = typeof AvalonFilesChipsInput.Type;
-export const AvalonFilesChipsResult = Schema.Struct({ chips: Schema.Array(AvalonMessageFileChip) });
-export type AvalonFilesChipsResult = typeof AvalonFilesChipsResult.Type;
-
 /** Before sending: who in the chat could not open each file, so the sender is warned first. */
 export const AvalonFilesReachInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -401,22 +393,6 @@ export const AvalonFilesReachResult = Schema.Struct({
   ),
 });
 export type AvalonFilesReachResult = typeof AvalonFilesReachResult.Type;
-
-/** Where Avalon's index and the disk disagree, found by the sweep or this check. */
-export const AvalonFilesProblem = Schema.Struct({
-  id: Schema.optional(AvalonFileId),
-  /** As a person reads it, from the top of the tree. */
-  path: AvalonText,
-  problem: Schema.Literals(["missing", "changed", "not_a_folder", "link", "unknown"]),
-});
-export type AvalonFilesProblem = typeof AvalonFilesProblem.Type;
-export const AvalonFilesCheckInput = Schema.Struct({ orgId: AvalonOrgId });
-export type AvalonFilesCheckInput = typeof AvalonFilesCheckInput.Type;
-export const AvalonFilesCheckResult = Schema.Struct({
-  checkedAt: IsoDateTime,
-  problems: Schema.Array(AvalonFilesProblem),
-});
-export type AvalonFilesCheckResult = typeof AvalonFilesCheckResult.Type;
 
 const AVALON_FILES_WS_METHODS = {
   list: "avalon.files.list",
@@ -436,9 +412,7 @@ const AVALON_FILES_WS_METHODS = {
   bringBack: "avalon.files.bringBack",
   activity: "avalon.files.activity",
   subscribe: "avalon.files.subscribe",
-  chips: "avalon.files.chips",
   reach: "avalon.files.reach",
-  check: "avalon.files.check",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
@@ -493,19 +467,9 @@ export const AvalonFilesRpcs = [
     error,
     stream: true,
   }),
-  Rpc.make(AVALON_FILES_WS_METHODS.chips, {
-    payload: AvalonFilesChipsInput,
-    success: AvalonFilesChipsResult,
-    error,
-  }),
   Rpc.make(AVALON_FILES_WS_METHODS.reach, {
     payload: AvalonFilesReachInput,
     success: AvalonFilesReachResult,
-    error,
-  }),
-  Rpc.make(AVALON_FILES_WS_METHODS.check, {
-    payload: AvalonFilesCheckInput,
-    success: AvalonFilesCheckResult,
     error,
   }),
 ] as const;
@@ -531,7 +495,5 @@ export const AVALON_FILES_RPC_SCOPES = {
   [AVALON_FILES_WS_METHODS.bringBack]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.activity]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.subscribe]: AuthAvalonChatScope,
-  [AVALON_FILES_WS_METHODS.chips]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.reach]: AuthAvalonChatScope,
-  [AVALON_FILES_WS_METHODS.check]: AuthAvalonChatScope,
 } as const;

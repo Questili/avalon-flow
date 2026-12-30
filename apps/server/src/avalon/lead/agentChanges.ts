@@ -12,8 +12,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { unlinkDoc, updateDoc } from "../docs/store.ts";
+import { ownerLevel } from "../people/AvalonAccess.ts";
 import { parseChanges } from "../work/recordRows.ts";
-import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { changeOf, docChangeRows, linkOf, reversal } from "./changeRows.ts";
 
 /** Every reader of the replies from this wake-up gets them again, their receipt as it is now. */
@@ -41,8 +42,8 @@ const rereadReplies = Effect.fn("AvalonAgentChanges.rereadReplies")(
 );
 
 /**
- * Puts back what one of the agent's changes to a doc replaced, as `by`'s own change. Refused once
- * the doc changed since. A record's change is undone from its own history in its Space.
+ * Puts back what one of the agent's changes to a doc replaced, as `by`'s own change. Refused for
+ * what they can't open, and once the doc changed since. A record's change is undone from its own history in its Space.
  */
 export const ownerLevelUndoAgentChange = Effect.fn("AvalonAgentChanges.undo")(
   function* (input: {
@@ -51,8 +52,9 @@ export const ownerLevelUndoAgentChange = Effect.fn("AvalonAgentChanges.undo")(
     readonly seq: number;
     readonly by: AvalonPersonId;
   }) {
+    const isOwner = yield* ownerLevel(input.orgId, input.by);
     const [row] = yield* docChangeRows(
-      AVALON_OWNER_LEVEL,
+      isOwner ? AVALON_OWNER_LEVEL : viewerOfPeople([input.by]),
       (sql) =>
         sql`c.org_id = ${input.orgId} AND c.actor_id = ${input.agentId} AND c.seq = ${input.seq}`,
       1,
@@ -61,6 +63,11 @@ export const ownerLevelUndoAgentChange = Effect.fn("AvalonAgentChanges.undo")(
       return yield* new AvalonChatError({
         reason: "not_found",
         message: "That change isn't there.",
+      });
+    if (row.closed === 1)
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "This touches something private, so only an owner can undo it.",
       });
     if (changeOf(row).since)
       return yield* new AvalonChatError({

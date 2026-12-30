@@ -33,6 +33,7 @@ import {
   type AvalonWidget,
   type AvalonWorkActor,
   type AvalonWorkPrincipal,
+  AVALON_MARKDOWN_LINK,
   avalonDraftOpeningOf,
   avalonSalesLead,
   avalonWhenFormat,
@@ -313,9 +314,11 @@ const changeOf = (version: AvalonDocVersion | AvalonDocLatestSlim): Change => ({
   by: version.provenance.by,
 });
 
-/** The version before this one to compare with; null for a doc's first. */
-export const avalonDocPrevious = (version: Pick<AvalonDocVersion, "version">): number | null =>
-  version.version > 1 ? version.version - 1 : null;
+/** The version before this one to compare with; null for a doc's first or when hidden. */
+export const avalonDocPrevious = (
+  version: Pick<AvalonDocVersion, "version" | "hasPrevious">,
+): number | null =>
+  version.hasPrevious === false || version.version <= 1 ? null : version.version - 1;
 
 // The list
 
@@ -1260,7 +1263,7 @@ export function avalonSearchHitRecord<K extends string>(hit: {
 /** A snippet is a cut of the source: read as a line of prose, its markdown marks are noise. */
 const snippetText = (snippet: string) =>
   snippet
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(AVALON_MARKDOWN_LINK, "$1")
     .replace(/(^|\s)#{1,6}\s+/g, "$1")
     .replace(/(^|\s)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/g, "$1· ")
     .replace(/(^|[\s|]):?-{2,}:?(?=$|[\s|])/g, "$1")

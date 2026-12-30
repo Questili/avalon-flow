@@ -46,7 +46,7 @@ import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, stopQueuedRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
-import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
+import { companyRuleMailboxReady, ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { recordManualRuleMail, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
 import {
   mailRuleHeaderFacts,
@@ -152,10 +152,12 @@ type RuleRow = Omit<
   | "lastRanAt"
   | "lead"
   | "mailboxLabel"
+  | "mailboxUnavailable"
 > & {
   readonly demoted: 0 | 1;
   readonly editorDemoted: 0 | 1;
   readonly mailboxLabel: string | null;
+  readonly mailboxUnavailable: 0 | 1;
   readonly leadName: string | null;
   readonly leadRetired: 0 | 1;
   readonly lastStartedAt: number | null;
@@ -224,6 +226,8 @@ const make = Effect.gen(function* () {
     r.created_at AS "createdAt", r.updated_at AS "updatedAt",
     (SELECT COALESCE(c.account_label, c.label) FROM avalon_connections c WHERE c.org_id = r.org_id
       AND c.connection_id = r.connection_id AND c.removed_at IS NULL) AS "mailboxLabel",
+    NOT EXISTS (SELECT 1 FROM avalon_connections c WHERE c.org_id = r.org_id
+      AND c.connection_id = r.connection_id AND ${companyRuleMailboxReady(sql)}) AS "mailboxUnavailable",
     (SELECT l.name FROM avalon_leads l WHERE l.org_id = r.org_id AND l.agent_id = r.agent_id) AS "leadName",
     EXISTS (SELECT 1 FROM avalon_agents a WHERE a.org_id = r.org_id AND a.agent_id = r.agent_id
       AND a.retired_at IS NOT NULL) AS "leadRetired",
@@ -269,6 +273,7 @@ const make = Effect.gen(function* () {
       leadName,
       leadRetired,
       mailboxLabel,
+      mailboxUnavailable,
       ...view
     } = row;
     return {
@@ -278,6 +283,7 @@ const make = Effect.gen(function* () {
       ...(editorDemoted === 1 ? { editorDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       ...(mailboxLabel === null ? {} : { mailboxLabel }),
+      ...(mailboxUnavailable === 1 ? { mailboxUnavailable: true as const } : {}),
       ...(leadName === null
         ? {}
         : { lead: { name: leadName, ...(leadRetired === 1 ? { retired: true as const } : {}) } }),
@@ -452,10 +458,10 @@ const make = Effect.gen(function* () {
     const match = checkedMatch(row);
     if (match === undefined) return yield* changed;
     if (avalonMailRuleHasRetiredClass(match)) return yield* unrunnable;
-    // An owner resuming a teammate's rule leaves it theirs; only a leaver's is taken over.
+    // An owner resuming a teammate's rule leaves it theirs while they can read its mailbox.
     const keeps =
       row.saidBy !== personId &&
-      (yield* ruleMaker(orgId, row.saidBy, row.connectionId)) !== undefined;
+      (yield* ruleMaker(orgId, row.saidBy, row.connectionId))?.reads === true;
     const maker = keeps ? row.saidBy : personId;
     const lead = keeps ? { agentId: row.agentId, chatId: row.chatId } : { agentId, chatId };
     if (
@@ -470,12 +476,17 @@ const make = Effect.gen(function* () {
     if (row.sourceEvent === tapId) return yield* oldResume;
     if (keeps && agentId !== row.agentId) return yield* notTheirLead;
     yield* companyMailbox(orgId, row.connectionId);
-    yield* checkMailRuleMaker(orgId, maker, row.connectionId).pipe(
-      Effect.catchTags({ AvalonChatError: (error) => (keeps ? makerCantRead : error) }),
-    );
+    yield* checkMailRuleMaker(orgId, maker, row.connectionId);
     yield* directLead(orgId, maker, lead.agentId, lead.chatId);
     const now = yield* Clock.currentTimeMillis;
+    // Whoever resumes it has read its wording, so an editor who left, or lost
+    // the mailbox, no longer holds it back.
     yield* sql`UPDATE avalon_mail_rules SET state = 'on', paused_why = NULL, said_by = ${maker},
+      edited_by = (SELECT p.person_id FROM avalon_people p WHERE p.org_id = avalon_mail_rules.org_id
+        AND p.person_id = avalon_mail_rules.edited_by AND p.removed_at IS NULL
+        AND ${sql.literal(
+          holdsSql("p.org_id", "p.person_id", "mailbox", "avalon_mail_rules.connection_id"),
+        )}),
       agent_id = ${lead.agentId}, chat_id = ${lead.chatId}, source_event = ${tapId}, updated_at = ${now},
       activation = activation + 1
       WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;
@@ -664,6 +675,8 @@ const make = Effect.gen(function* () {
             checked.map((row) => row.messageId),
           )
         : [];
+    const unread = headers.filter((header) => header._tag === "unreadable").length;
+    if (unread > 0 && unread === headers.length) return yield* unreadableMail;
     const zone = yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* owner(people, orgId);
@@ -706,7 +719,7 @@ const make = Effect.gen(function* () {
     return {
       matches: matches.reverse(),
       subjectCheckLimit: hasPhrases ? PREVIEW_HEADERS : null,
-      partial: hasPhrases && (rows.length > checked.length || subjects.size < checked.length),
+      partial: hasPhrases && (rows.length > checked.length || unread > 0),
     } satisfies AvalonMailRulePreview;
   }, settle);
 
@@ -747,6 +760,7 @@ const make = Effect.gen(function* () {
       }),
     );
     let chosen: { candidate: Candidate; facts?: Partial<HeaderFacts> } | undefined;
+    let unread = 0;
     if (checksSender || filter.subjectHas.length > 0) {
       for (const candidate of eligible.slice(0, RUN_HEADERS)) {
         const read = connections.arrivals(
@@ -760,6 +774,7 @@ const make = Effect.gen(function* () {
           : read;
         if (header?._tag !== "read") {
           if (checksSender) return yield* unreadableMail;
+          if (header?._tag !== "gone") unread += 1;
           continue;
         }
         const { subject } = header.arrival;
@@ -795,11 +810,19 @@ const make = Effect.gen(function* () {
           current.state !== row.state
         )
           return yield* changed;
-        if (chosen === undefined)
+        if (chosen === undefined) {
+          const none =
+            eligible.length > RUN_HEADERS
+              ? `None of the newest ${RUN_HEADERS} emails match this rule. Older ones weren't checked.`
+              : "No matching mail found.";
           return {
             status: "no_match",
-            message: "No mail in the last 30 days matches this rule.",
+            message:
+              unread === 0
+                ? none
+                : `${none} ${unread === 1 ? "1 email" : `${unread} emails`} couldn't be read.`,
           } satisfies AvalonMailRuleRunNow;
+        }
         const arrivalId = chosen.candidate.arrivalId;
         const [stored] = yield* sql<Candidate>`SELECT arrival_id AS "arrivalId",
         connection_id AS "connectionId", message_id AS "messageId", thread_id AS "threadId",
@@ -815,7 +838,7 @@ const make = Effect.gen(function* () {
         )
           return {
             status: "no_match",
-            message: "No mail in the last 30 days matches this rule.",
+            message: "No matching mail found.",
           } satisfies AvalonMailRuleRunNow;
         const now = yield* Clock.currentTimeMillis;
         const eventId = yield* wakeRuleMail(
@@ -830,7 +853,14 @@ const make = Effect.gen(function* () {
         if (eventId === undefined) return yield* unavailable;
         yield* recordManualRuleMail(current, arrivalId, eventId);
         yield* refresh.touch(orgId, "connections");
-        return { status: "queued", arrivalId, eventId } satisfies AvalonMailRuleRunNow;
+        return {
+          status: "queued",
+          arrivalId,
+          eventId,
+          ...(unread === 0
+            ? {}
+            : { message: "Queued. A newer email couldn't be read, so this uses an older one." }),
+        } satisfies AvalonMailRuleRunNow;
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(AvalonEventQueue, queue),

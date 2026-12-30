@@ -61,11 +61,14 @@ import {
 import { SensitiveRefusal } from "../work/sensitiveReads.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import {
+  docFileGone,
   docKeyedAs,
   docMoneyDocsOf,
+  docOwnerOnlyNow,
   docPictureVersionSeen,
   docSeenBy,
   docsKeptByThemselves,
+  docVersionOpen,
   docVisible,
 } from "./access.ts";
 import { linksTo, recordNamed, recordsHeld, recordsOpen } from "./homes.ts";
@@ -136,6 +139,9 @@ type VersionRow = {
   readonly fileJson: string | null;
   readonly outsideSource: string | null;
   readonly createdAt: number;
+  readonly ownerOnly: number;
+  readonly baseOwnerOnly: string | null;
+  readonly restoredOwnerOnly: string | null;
 };
 
 const Operations = Schema.fromJsonString(
@@ -202,16 +208,29 @@ const stale = (key: string, latest: number) =>
     message: `${key} is at version ${latest} now, so nothing was changed. Read it again.`,
   });
 
-const selectVersion = (sql: SqlClient.SqlClient) => sql`SELECT version, title, body, kind, summary,
-    operations_json AS "operationsJson", base_version AS "baseVersion",
-    restored_from AS "restoredFrom", actor_kind AS "actorKind", actor_id AS "actorId", via,
-    wakeup_id AS "wakeupId", chat_id AS "chatId", answered_message_id AS "answeredMessageId",
-    answered_author_kind AS "answeredAuthorKind", answered_author_id AS "answeredAuthorId",
-    audience, body_kind AS "bodyKind", file_json AS "fileJson",
-    outside_source AS "outsideSource", created_at AS "createdAt"
-  FROM avalon_doc_versions`;
+const ownerCol = (sql: SqlClient.SqlClient, a: string, col: string, as: string) =>
+  sql`(SELECT CASE WHEN mv.owner_only = 0 THEN NULL WHEN mv.actor_kind = 'person' THEN mv.actor_id ELSE '' END
+    FROM avalon_doc_versions mv WHERE mv.org_id = ${sql.literal(a)}.org_id AND mv.record_id = ${sql.literal(a)}.record_id AND mv.version = ${sql.literal(a)}.${sql.literal(col)}) AS ${sql.literal(`"${as}"`)}`;
+const ownerCols = (sql: SqlClient.SqlClient, a: string) =>
+  sql`${sql.literal(a)}.owner_only AS "ownerOnly", ${ownerCol(sql, a, "base_version", "baseOwnerOnly")}, ${ownerCol(sql, a, "restored_from", "restoredOwnerOnly")}`;
+const selectVersion = (sql: SqlClient.SqlClient) => sql`SELECT pv.version, pv.title, pv.body,
+    pv.kind, pv.summary, pv.operations_json AS "operationsJson", pv.base_version AS "baseVersion",
+    pv.restored_from AS "restoredFrom", pv.actor_kind AS "actorKind", pv.actor_id AS "actorId",
+    pv.via, pv.wakeup_id AS "wakeupId", pv.chat_id AS "chatId",
+    pv.answered_message_id AS "answeredMessageId", pv.answered_author_kind AS "answeredAuthorKind",
+    pv.answered_author_id AS "answeredAuthorId", pv.audience, pv.body_kind AS "bodyKind",
+    pv.file_json AS "fileJson", pv.outside_source AS "outsideSource", pv.created_at AS "createdAt",
+    ${ownerCols(sql, "pv")}
+  FROM avalon_doc_versions pv`;
 
 export const toVersionFor = (row: VersionRow, viewer?: SourceViewer): AvalonDocVersion => {
+  const below = viewer !== undefined && !viewer.detailed;
+  const hideMarked = (by: string | null) =>
+    below && by !== null && (viewer.reader === undefined || by !== viewer.reader);
+  const hidden =
+    below && row.ownerOnly === 1 && (row.actorKind !== "person" || row.actorId !== viewer.reader);
+  const hideBase = hidden || hideMarked(row.baseOwnerOnly);
+  const hideRestored = hidden || hideMarked(row.restoredOwnerOnly);
   const answeredBy = principal(row.answeredAuthorKind, row.answeredAuthorId);
   const file =
     row.bodyKind === "file" && row.fileJson !== null
@@ -221,16 +240,17 @@ export const toVersionFor = (row: VersionRow, viewer?: SourceViewer): AvalonDocV
     row.outsideSource === null
       ? undefined
       : renderSource(row.outsideSource, viewer?.detailed ?? false, viewer?.reader);
-  return {
+  const out: AvalonDocVersion = {
     ...(file === undefined ? {} : { file }),
     ...(afterReading === undefined ? {} : { afterReading }),
+    ...(hideBase && row.version > 1 ? { hasPrevious: false } : {}),
     version: row.version,
     at: iso(row.createdAt),
     kind: row.kind,
     title: row.title as AvalonDocVersion["title"],
-    summary: row.summary,
-    baseVersion: row.baseVersion,
-    restoredFrom: row.restoredFrom,
+    summary: hidden ? "" : row.summary,
+    baseVersion: hideBase ? null : row.baseVersion,
+    restoredFrom: hideRestored ? null : row.restoredFrom,
     operations: Option.getOrElse(decodeOperations(row.operationsJson), () => []).flatMap(
       (operation): ReadonlyArray<AvalonDocOperation> =>
         KNOWN_OPS.includes(operation.op as AvalonDocOperation["op"])
@@ -255,6 +275,7 @@ export const toVersionFor = (row: VersionRow, viewer?: SourceViewer): AvalonDocV
       audience: row.audience,
     },
   };
+  return hidden ? { ...out, operations: [] } : out;
 };
 export const toVersion = (row: VersionRow): AvalonDocVersion => toVersionFor(row);
 
@@ -266,9 +287,9 @@ export const versionOf = Effect.fn("AvalonDocs.version")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<VersionRow>`${selectVersion(sql)}
-    WHERE org_id = ${orgId} AND record_id = ${recordId}
-      AND (${version ?? null} IS NULL OR version = ${version ?? null})
-    ORDER BY version DESC LIMIT 1`;
+    WHERE pv.org_id = ${orgId} AND pv.record_id = ${recordId}
+      AND (${version ?? null} IS NULL OR pv.version = ${version ?? null})
+    ORDER BY pv.version DESC LIMIT 1`;
   return row;
 });
 
@@ -340,23 +361,25 @@ const versionAudience = (
   viewer: AvalonViewer,
   row: Pick<RecordRow, "originKey">,
 ) =>
-  viewer._tag === "ownerLevel" || !row.originKey.startsWith(PICTURE_DOC_ORIGIN)
+  viewer._tag === "ownerLevel"
     ? sql`1 = 1`
     : viewer.people.length === 0
       ? sql`0 = 1`
-      : sql.and(viewer.people.map((person) => docPictureVersionSeen(sql, person)));
+      : sql.and(
+          viewer.people.map((p) =>
+            row.originKey.startsWith(PICTURE_DOC_ORIGIN)
+              ? sql`(${docVersionOpen(sql, p)} AND ${docPictureVersionSeen(sql, p)})`
+              : docVersionOpen(sql, p),
+          ),
+        );
 
-/**
- * Which of a doc's versions the viewer reads: every one, but a picture's each by its own rule
- * (`docPictureVersionSeen`), so an earlier one may be theirs or not.
- */
+/** Which of a doc's versions `viewer` reads: all for owners, unmarked versions below owner level. */
 export const versionsSeen = Effect.fn("AvalonDocs.versionsSeen")(function* (
   orgId: AvalonOrgId,
   viewer: AvalonViewer,
   row: Pick<RecordRow, "recordId" | "originKey">,
 ) {
-  if (viewer._tag === "ownerLevel" || !row.originKey.startsWith(PICTURE_DOC_ORIGIN))
-    return (_version: number) => true;
+  if (viewer._tag === "ownerLevel") return (_version: number) => true;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ version: number }>`SELECT pv.version FROM avalon_doc_versions pv
     JOIN avalon_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
@@ -582,6 +605,10 @@ const insertVersion = Effect.fn("AvalonDocs.insertVersion")(function* (
       ${file?.workerId ?? null}, ${outsideSource})`;
   // What a doc's versions are (mail, a made file, an owner-only turn) is part of where it is.
   yield* liveScopes(sql).followDocFacts(orgId, [recordId]);
+  yield* sql`UPDATE avalon_doc_versions SET owner_only = 1
+    WHERE org_id = ${orgId} AND record_id = ${recordId} AND version = ${version.version}
+      AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
+        AND r.record_id = ${recordId} AND ${docOwnerOnlyNow(sql)})`;
   yield* (yield* AvalonDocFiling).written(orgId, recordId);
 });
 
@@ -1222,7 +1249,8 @@ export const restore = Effect.fn("AvalonDocs.restore")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
-      const row = yield* docRow(orgId, ref, writerSees(writer));
+      const viewer = writerSees(writer);
+      const row = yield* docRow(orgId, ref, viewer);
       if (isKeyRequest(input.originKey) && row.originKey.startsWith(CHARACTER_ORIGIN))
         return yield* characterByHand;
       const again = yield* retried(orgId, row.recordId, input.originKey);
@@ -1232,7 +1260,7 @@ export const restore = Effect.fn("AvalonDocs.restore")(function* (
       if (current.bodyKind === "file") return yield* fileOnly(row.key);
       if (current.version !== input.latest) return yield* stale(row.key, current.version);
       const old = yield* versionOf(orgId, row.recordId, input.version);
-      if (old === undefined)
+      if (old === undefined || !(yield* versionsSeen(orgId, viewer, row))(old.version))
         return yield* new AvalonChatError({
           reason: "not_found",
           message: `${row.key} has no version ${input.version}; it is at ${current.version}.`,
@@ -1266,6 +1294,37 @@ export const savedFile = Effect.fn("AvalonDocs.savedFile")(function* (
   return yield* retried(orgId, made.recordId, originKey);
 });
 
+/** A new build leaves trashed files and their readers behind. Printed pages use numbered origins from zero. */
+export const fileOrigin = Effect.fn("AvalonDocs.fileOrigin")(function* (
+  orgId: AvalonOrgId,
+  page: string,
+  printFor?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const family = printFor ?? "remade";
+  const rows = yield* sql<{
+    origin: string;
+    gone: number;
+    version: number;
+    key: string;
+    says: string;
+  }>`SELECT r.origin_key AS origin, (r.state = 'dropped' OR ${docFileGone(sql)}) AS gone,
+      v.version, v.origin_key AS key, json_extract(v.file_json, '$.inputsHash') AS says
+    FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND (
+      r.origin_key = ${printFor === undefined ? page : null} OR
+      (r.origin_key >= ${`${family}:`} AND r.origin_key < ${`${family};`}
+        AND substr(r.origin_key, -length(${page})) = ${page}))
+      AND v.version = (SELECT MAX(l.version) FROM avalon_doc_versions l
+        WHERE l.org_id = r.org_id AND l.record_id = r.record_id)`;
+  const made = new Map(rows.map((row) => [row.origin, row]));
+  const originOf = (n: number) =>
+    n === 0 && printFor === undefined ? page : `${family}:${n}:${page}`;
+  const all = Array.from({ length: made.size + 1 }, (_, n) => originOf(n));
+  const origin = all.find((one) => made.get(one)?.gone !== 1)!;
+  return { origin, last: made.get(origin) };
+});
+
 /**
  * A generated file as the next version of the doc `docOrigin` names, made with it on first use.
  * `originKey` is the build's own, so collecting the same build again changes nothing.
@@ -1288,15 +1347,16 @@ export const fileVersion = Effect.fn("AvalonDocs.fileVersion")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
+      const again = yield* savedFile(orgId, input.originKey);
+      const originKey = again?.row.originKey ?? (yield* fileOrigin(orgId, input.docOrigin)).origin;
       const { row, created } = yield* createDoc(orgId, writer, {
-        originKey: input.docOrigin,
+        originKey,
         title: input.title,
         owner: input.owner,
         ...(input.partyId === undefined ? {} : { partyId: input.partyId }),
         ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
         ...(input.sensitive ? { sensitive: true } : {}),
       });
-      const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
       const now = yield* Clock.currentTimeMillis;
       const current = created ? undefined : yield* versionOf(orgId, row.recordId);
@@ -1765,37 +1825,17 @@ export const link = Effect.fn("AvalonDocs.link")(function* (
 export const history = Effect.fn("AvalonDocs.history")(function* (
   orgId: AvalonOrgId,
   recordId: string,
+  viewer: AvalonViewer,
   page: { readonly before?: number; readonly limit: number },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const row = yield* getDocById(orgId, recordId);
+  if (row === undefined) return [];
   const rows = yield* sql<VersionRow>`${selectVersion(sql)}
-    WHERE org_id = ${orgId} AND record_id = ${recordId}
-      AND (${page.before ?? null} IS NULL OR version < ${page.before ?? null})
-    ORDER BY version DESC LIMIT ${page.limit}`;
+    JOIN avalon_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+    WHERE pv.org_id = ${orgId} AND pv.record_id = ${recordId}
+      AND (${page.before ?? null} IS NULL OR pv.version < ${page.before ?? null})
+      AND ${versionAudience(sql, viewer, row)}
+    ORDER BY pv.version DESC LIMIT ${page.limit}`;
   return rows;
-});
-
-/** Latest versions of many docs at once, for a list page. */
-export const latestOf = Effect.fn("AvalonDocs.latestOf")(function* (
-  orgId: AvalonOrgId,
-  recordIds: ReadonlyArray<string>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  if (recordIds.length === 0) return new Map<string, VersionRow>();
-  const rows = yield* sql<
-    VersionRow & { readonly recordId: string }
-  >`SELECT v.record_id AS "recordId",
-      v.version, v.title, v.body, v.kind, v.summary, v.operations_json AS "operationsJson",
-      v.base_version AS "baseVersion", v.restored_from AS "restoredFrom",
-      v.actor_kind AS "actorKind", v.actor_id AS "actorId", v.via, v.wakeup_id AS "wakeupId",
-      v.chat_id AS "chatId", v.answered_message_id AS "answeredMessageId",
-      v.answered_author_kind AS "answeredAuthorKind", v.answered_author_id AS "answeredAuthorId",
-      v.audience, v.body_kind AS "bodyKind", v.file_json AS "fileJson",
-      v.outside_source AS "outsideSource", v.created_at AS "createdAt"
-    FROM avalon_doc_versions v
-    WHERE v.org_id = ${orgId} AND v.record_id IN ${sql.in(recordIds)}
-      AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
-        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-    ORDER BY v.record_id`;
-  return new Map(rows.map((row) => [row.recordId, row]));
 });

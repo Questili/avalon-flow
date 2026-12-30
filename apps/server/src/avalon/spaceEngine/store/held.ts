@@ -1,8 +1,9 @@
-import { type AvalonEngineFile, AvalonOrgId } from "@t3tools/contracts";
+import { type AvalonEngineFile, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
+import { fileOpen } from "../../files/fileSight.ts";
 
 import { timeIn } from "../../work/money.ts";
 import { accessSql } from "../../people/AvalonAccess.ts";
@@ -224,4 +225,32 @@ export const filesNamed = Effect.fn("SpaceFiles.named")(function* (
       ...(untrusted === 1 ? { untrusted: true as const } : {}),
     });
   return out;
+});
+
+/** SQL filter on `avalon_engine_changes` for `who`: owners see all; others see unmarked or own. */
+export const changeSeenSql = (sql: SqlClient.SqlClient, who: Who, alias = "") =>
+  who.owner
+    ? sql`1`
+    : sql`(${sql.literal(alias ? `${alias}.` : "")}owner_only = 0 OR ${sql.literal(alias ? `${alias}.` : "")}by_id = ${who.id})`;
+
+/** File names every viewer in `who` may open (through Files or a record they see); others omitted. */
+export const filesNamedFor = Effect.fn("SpaceFiles.namedFor")(function* (
+  org: string,
+  who: Who | ReadonlyArray<Who>,
+  ids: ReadonlyArray<string>,
+) {
+  let open = yield* filesNamed(org, ids);
+  const sql = yield* SqlClient.SqlClient;
+  for (const one of Array.isArray(who) ? who : [who]) {
+    if (one.owner || open.size === 0) continue;
+    const fileIds = [...new Set([...open.values()].map((file) => file.id))];
+    // oxlint-disable-next-line t3code/avalon-file-reads -- filters historical file ids through fileOpen.
+    const rows = yield* sql<{ id: string }>`SELECT s.file_id AS id FROM avalon_files s
+      WHERE s.org_id = ${org} AND s.file_id IN ${sql.in(fileIds)} AND ${fileOpen(sql, AvalonPersonId.make(one.id))}`;
+    const seen = new Set(rows.map((row) => row.id));
+    const rest = fileIds.filter((id) => !seen.has(id));
+    if (rest.length) for (const id of yield* filesThroughRecords(org, one, rest)) seen.add(id);
+    open = new Map([...open].filter(([, file]) => seen.has(file.id)));
+  }
+  return open;
 });

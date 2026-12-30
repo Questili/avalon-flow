@@ -5,7 +5,7 @@ import type {
   AvalonEnginePrintResult,
   AvalonEnginePrintOption,
 } from "@t3tools/contracts";
-import { paperOf, regionOf, regionWords } from "@t3tools/contracts";
+import { numberLocaleOf, paperOf, regionOf, regionWords } from "@t3tools/contracts";
 
 import { amountInWords } from "../../gendocs/compute.ts";
 import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
@@ -174,6 +174,7 @@ export type Printing = ReturnType<typeof printing>;
 /** What both ways of laying out a page read the record with. */
 const printing = (ctx: PrintContext) => {
   const { c, rights, row, lookup, locale, zone } = ctx;
+  const numberLocale = numberLocaleOf(ctx.company.details.country) ?? locale;
   const kind = c.kinds[row.kind]!;
   const reads = (name: string) => rights.reads(kind.name, name) && row.cells[name] !== undefined;
   const say = (name: string): string | null => {
@@ -188,6 +189,7 @@ const printing = (ctx: PrintContext) => {
       locale,
       zone,
       ctx.whole,
+      numberLocale,
     );
     return (type?.t === "link" || type?.t === "links") && text === PRIVATE ? null : text;
   };
@@ -223,6 +225,7 @@ const printing = (ctx: PrintContext) => {
                   locale,
                   zone,
                   ctx.whole,
+                  numberLocale,
                 ) ?? undefined),
           ),
         );
@@ -246,6 +249,7 @@ const printing = (ctx: PrintContext) => {
             locale,
             zone,
             ctx.whole,
+            numberLocale,
           ) ?? "");
     };
     const total =
@@ -260,6 +264,7 @@ const printing = (ctx: PrintContext) => {
             locale,
             zone,
             ctx.whole,
+            numberLocale,
           );
     return {
       label: list.label,
@@ -281,11 +286,11 @@ const printing = (ctx: PrintContext) => {
         : { total: { label: partLabel(of, list.totalColumn!), value: total } }),
     };
   };
-  return { ctx, kind, reads, say, isEmpty, serialField, serial, table };
+  return { ctx, kind, reads, say, isEmpty, serialField, serial, table, numberLocale };
 };
 
 const said = (page: Printing, print: PrintDef): PrintBody => {
-  const { ctx, kind, say, isEmpty } = page;
+  const { ctx, kind, say, isEmpty, numberLocale } = page;
   const { row, lookup, locale, zone } = ctx;
   const { details } = ctx.company;
   type Told = {
@@ -361,6 +366,7 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
             locale,
             zone,
             ctx.whole,
+            numberLocale,
           ),
         isEmpty: (name) => saysNothing(typeIn(of, name)!, each.cells[name]),
       };

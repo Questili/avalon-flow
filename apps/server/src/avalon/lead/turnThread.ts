@@ -1,4 +1,4 @@
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import { STORED_ID, type AvalonAgentId, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -6,7 +6,8 @@ import type * as Statement from "effect/sql/Statement";
 /**
  * The agent thread that speaks in `chat` (lead row `lead`): the named running turn, the turn
  * answering that chat, the last thread unless another chat's turn holds it, that chat's idle
- * thread, the last thread. A card never borrows another person's turn.
+ * thread, the last thread, or Avalon's own mark for a lead that has had no turn yet. A card never
+ * borrows another person's turn.
  */
 export const turnThreadSql = (
   sql: SqlClient.SqlClient,
@@ -30,10 +31,10 @@ export const turnThreadSql = (
       AND COALESCE(tt.chat_id, ${ownerChat}) = ${chat}
       AND NOT EXISTS (SELECT 1 ${running} AND tw.thread_id = tt.thread_id)
       ORDER BY tt.started_at DESC, tt.thread_id LIMIT 1),
-    ${last})`;
+    ${last}, ${STORED_ID.host} || ${agent})`;
 };
 
-/** `turnThreadSql` for one agent and chat; undefined when the agent has no thread yet. */
+/** `turnThreadSql` for one agent and chat; undefined when there is no such lead. */
 export const turnThreadFor = Effect.fn("AvalonTurnThread.for")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
@@ -41,12 +42,12 @@ export const turnThreadFor = Effect.fn("AvalonTurnThread.for")(function* (input:
   readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ threadId: string | null }>`SELECT ${turnThreadSql(
+  const [row] = yield* sql<{ threadId: string }>`SELECT ${turnThreadSql(
     sql,
     "l",
     sql`${input.chatId}`,
     input.wakeupId === undefined ? undefined : sql`${input.wakeupId}`,
   )} AS "threadId" FROM avalon_leads l
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`;
-  return row?.threadId ?? undefined;
+  return row?.threadId;
 });

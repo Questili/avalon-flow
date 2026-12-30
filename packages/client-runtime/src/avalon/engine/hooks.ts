@@ -64,8 +64,7 @@ const waitingAtom: Read<never> = Atom.make(AsyncResult.initial<never, unknown>()
 /** The engine's Spaces on one app's client. Call once per app, as `makeAvalonSpaceHooks`. */
 export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   const client = makeAvalonEngineClient(app.runtime);
-  const { live, useAvalonEngineRecordSight, useAvalonEngineSightChange } =
-    makeAvalonEngineLiveHooks(app);
+  const { live } = makeAvalonEngineLiveHooks(app);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
 
   const nothing: AvalonEngineShown = { spaces: [], drafts: [], waiting: true };
@@ -374,7 +373,5 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAvalonEngineAct,
     useAvalonEngineUnseen,
     useAvalonEngineTold,
-    useAvalonEngineRecordSight,
-    useAvalonEngineSightChange,
   };
 }

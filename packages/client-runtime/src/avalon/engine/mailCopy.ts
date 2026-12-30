@@ -76,6 +76,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
   gotItBack: msg({ context: "button, a shop gave this person money back" })`I got it back`,
   roughNames: msg("Some names may look rough."),
   leftOut: (count: number) => msg`Lines left out, with no clear day or amount: ${{ count }}`,
+  balancesDiffer: msg(
+    "The balances in this file don't agree. Check the lines before you add them.",
+  ),
   hostIsOlder: msg("Nothing was turned on. Avalon Flow has to be updated first."),
   maybeThere: msg("May be already there"),
   maybeThisOne: (title: string) => msg`May be already there: ${{ title }}`,
@@ -102,7 +105,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
     "Only the list goes. What you added stays in the Space, but can't be taken out from here any more.",
   ),
   takeOutPicked: msg("Its record is removed for everyone."),
-  ownNoMailToTry: msg("No mail from this sender is in your mailbox yet."),
+  ownNoMailToTry: msg(
+    "No sample mail is available yet. Check the sender address and your mailbox connection.",
+  ),
   ownTurnOn: msg(
     "You are asked once about each new shop. A yes adds it as paid by you and owed back to you.",
   ),

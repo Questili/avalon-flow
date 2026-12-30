@@ -255,15 +255,18 @@ describe("avalonOutbox", () => {
         expect(disk.saved()).toEqual([]);
         expect(host.calls).toEqual([]);
       } else {
-        // The person never changed, so the unowned one was this session's and is Dev's now.
+        // The person never changed, so the unowned one was this session's and is Dev's now;
+        // Meera's authored entry stays hidden from Dev until Meera signs back in.
         expect(host.calls).toEqual(["client-old"]);
         expect(chat().map((entry) => [entry.clientMessageId, entry.state])).toEqual([
           ["client-old", "sent"],
-          ["client-1", "waiting"],
         ]);
         pairAs("person-meera");
         await outbox.deliver(ENV);
         expect(host.calls).toEqual(["client-old", "client-1"]);
+        expect(chat().map((entry) => [entry.clientMessageId, entry.state])).toEqual([
+          ["client-1", "sent"],
+        ]);
       }
     }
   });
@@ -705,6 +708,166 @@ describe("avalonOutbox", () => {
     expect(disk.saved()).toEqual([]);
   });
 
+  it("hides another person's authored rows without deleting them or breaking sign-out cancellation", async () => {
+    const host = makeHost();
+    const raw = makeStorage(
+      JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            environmentId: ENV,
+            chatId: CHAT,
+            clientMessageId: "alice-row",
+            author: "person-alice",
+            body: "Alice private draft",
+            createdAt: "2026-11-08T09:00:00.000Z",
+            error: null,
+          },
+        ],
+      }),
+    );
+    const bob = setup(host, raw);
+    bob.pairAs("person-bob");
+    await bob.outbox.load();
+    await bob.outbox.syncIdentity(ENV, "person-bob", false);
+    host.setOnline(true);
+    await bob.outbox.deliver(ENV);
+    // Not listed, counted or retried for Bob, and untouched on disk.
+    expect(bob.chat()).toEqual([]);
+    expect(host.calls).toEqual([]);
+    expect(raw.saved().map((entry: AvalonOutboxRecord) => entry.clientMessageId)).toEqual([
+      "alice-row",
+    ]);
+
+    // A queued claim waiting for a shared lock is still cancelled when sign-out runs before it opens.
+    const gate = Promise.withResolvers<void>();
+    const lockedDisk = {
+      storage: {
+        ...raw.storage,
+        shared: true,
+        exclusive: async <A>(run: () => Promise<A>) => {
+          await gate.promise;
+          return run();
+        },
+      },
+      saved: raw.saved,
+    };
+    const alice = setup(host, lockedDisk);
+    alice.pairAs("person-alice");
+    await alice.outbox.load();
+    const sending = alice.outbox.deliver(ENV);
+    const signingOut = alice.outbox.clearEnvironment(ENV);
+    gate.resolve();
+    await Promise.all([sending, signingOut]);
+    expect(host.calls).toEqual([]);
+  });
+
+  it("cancels a queued claim if identity switches before or during the claim write, and gates discard", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+
+    // 1) Switch to Bob while waiting for the lock (syncIdentity with changed=false).
+    const lockGate = Promise.withResolvers<void>();
+    const disk1 = makeStorage();
+    const gated1 = {
+      ...disk1,
+      storage: {
+        ...disk1.storage,
+        shared: true,
+        exclusive: async <A>(run: () => Promise<A>) => {
+          await lockGate.promise;
+          return run();
+        },
+      },
+    };
+    const one = setup(host, gated1);
+    one.pairAs("person-alice");
+    lockGate.resolve();
+    await one.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Alice locked" });
+    const nextGate = Promise.withResolvers<void>();
+    gated1.storage.exclusive = async <A>(run: () => Promise<A>) => {
+      await nextGate.promise;
+      return run();
+    };
+    const sending1 = one.outbox.deliver(ENV);
+    one.pairAs("person-bob");
+    const sync1 = one.outbox.syncIdentity(ENV, "person-bob", false);
+    nextGate.resolve();
+    await Promise.all([sending1, sync1]);
+    expect(host.calls).toEqual([]);
+    // Bob cannot discard Alice's row by id.
+    gated1.storage.exclusive = (run) => run();
+    expect(await one.outbox.discard("client-1")).toBeNull();
+
+    // 2) Switch to Bob DURING the claim write (changed=false): no send, row returns to waiting (not stranded in sending).
+    const disk2 = makeStorage();
+    const saveStarted = Promise.withResolvers<void>();
+    const saveFinish = Promise.withResolvers<void>();
+    let intercept = false;
+    const gated2 = {
+      ...disk2,
+      storage: {
+        ...disk2.storage,
+        save: async (payload: string) => {
+          if (!intercept) return disk2.storage.save(payload);
+          intercept = false;
+          saveStarted.resolve();
+          await saveFinish.promise;
+          return disk2.storage.save(payload);
+        },
+      },
+    };
+    const two = setup(host, gated2);
+    two.pairAs("person-alice");
+    await two.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Alice mid-write" });
+    intercept = true;
+    const sending2 = two.outbox.deliver(ENV);
+    await saveStarted.promise;
+    two.pairAs("person-bob");
+    const sync2 = two.outbox.syncIdentity(ENV, "person-bob", false);
+    saveFinish.resolve();
+    await Promise.all([sending2, sync2]);
+    expect(host.calls).toEqual([]);
+    // Switching back to Alice still sees her row in waiting (not stranded in sending) and delivers it.
+    two.pairAs("person-alice");
+    await two.outbox.syncIdentity(ENV, "person-alice", false);
+    expect(two.chat()[0]?.state).toBe("waiting");
+    await two.outbox.deliver(ENV);
+    expect([...host.rows.values()].map((row) => row.body)).toEqual(["Alice mid-write"]);
+
+    // 3) Switch to Bob DURING the claim write with changed=true: no send.
+    const host3 = makeHost();
+    host3.setOnline(true);
+    const disk3 = makeStorage();
+    const save3Started = Promise.withResolvers<void>();
+    const save3Finish = Promise.withResolvers<void>();
+    let intercept3 = false;
+    const gated3 = {
+      ...disk3,
+      storage: {
+        ...disk3.storage,
+        save: async (payload: string) => {
+          if (!intercept3) return disk3.storage.save(payload);
+          intercept3 = false;
+          save3Started.resolve();
+          await save3Finish.promise;
+          return disk3.storage.save(payload);
+        },
+      },
+    };
+    const three = setup(host3, gated3);
+    three.pairAs("person-alice");
+    await three.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Alice cleared" });
+    intercept3 = true;
+    const sending3 = three.outbox.deliver(ENV);
+    await save3Started.promise;
+    three.pairAs("person-bob");
+    const sync3 = three.outbox.syncIdentity(ENV, "person-bob", true);
+    save3Finish.resolve();
+    await Promise.all([sending3, sync3]);
+    expect(host3.calls).toEqual([]);
+  });
+
   it("drops a discarded send from memory and disk", async () => {
     const { host, disk, outbox, chat } = setup();
     await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Never mind" });
@@ -1097,18 +1260,18 @@ describe("createAvalonOutboxDelivery", () => {
     t.pairAs("meera");
     await vi.advanceTimersByTimeAsync(0);
     expect(t.host.calls).toEqual(["client-1"]);
-    expect(t.chat()).toMatchObject([{ state: "waiting" }, { state: "waiting" }]);
+    expect(t.chat()).toMatchObject([{ clientMessageId: "client-1", state: "waiting" }]);
 
     t.host.setDropReplies(false);
     t.pairAs("rhea");
     await vi.advanceTimersByTimeAsync(0);
     expect(t.host.calls).toEqual(["client-1", "client-2"]);
-    expect(t.chat()).toMatchObject([{ state: "waiting" }, { state: "sent" }]);
+    expect(t.chat()).toMatchObject([{ clientMessageId: "client-2", state: "sent" }]);
 
     t.pairAs("meera");
     await vi.advanceTimersByTimeAsync(0);
     expect(t.host.calls).toEqual(["client-1", "client-2", "client-1"]);
-    expect(t.chat()).toMatchObject([{ state: "sent" }, { state: "sent" }]);
+    expect(t.chat()).toMatchObject([{ clientMessageId: "client-1", state: "sent" }]);
   });
 });
 

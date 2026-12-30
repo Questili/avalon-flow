@@ -30,8 +30,8 @@ const BASE = "EUR";
 const MAX_BYTES = 64 * 1024;
 /** The whole fetch, headers and body together: the file is about 1.5 KB. */
 const FETCH_TIMEOUT = Duration.seconds(30);
-/** The ECB publishes around 16:00 CET; a run after 15:00 UTC looks for that day's file. */
-const PUBLISHED_AT_UTC = 15 * HOUR_MS;
+/** The ECB publishes around 16:00 CET, 15:00 UTC in winter: an hour on, that day's file is up. */
+const PUBLISHED_AT_UTC = 16 * HOUR_MS;
 
 class RateFetchError extends Schema.TaggedError<RateFetchError>()("RateFetchError", {
   failure: Schema.Literals(["refused", "http", "too_big", "unreadable", "timeout"]),
@@ -185,7 +185,7 @@ const fetchRates = Effect.fn("ReferenceRates.fetch")(function* () {
   return parsed;
 });
 
-/** The newest 15:00 UTC at or before `now`. */
+/** The newest 16:00 UTC at or before `now`. */
 const lastPublication = (now: number) => {
   const today = Math.floor(now / DAY_MS) * DAY_MS + PUBLISHED_AT_UTC;
   return today <= now ? today : today - DAY_MS;

@@ -1,15 +1,12 @@
 import {
-  applyAvalonChatEvent,
   applyAvalonInboxEvent,
   type AvalonChatState,
   type AvalonInboxState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import {
   EnvironmentId,
-  AvalonAgentId,
   AvalonChatId,
   AvalonOrgId,
-  AvalonWakeupId,
   type AvalonChatSummary,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -91,7 +88,7 @@ vi.mock(import("./AvalonComposerAttachments"), async (importOriginal) => ({
     blockReason: null,
     canAttach: false,
     add: async () => false,
-    settle: async () => ({ _tag: "ready", attachments: [], images: [] }),
+    settle: async () => ({ _tag: "ready", attachments: [], images: [], taken: [] }),
     clear: () => {},
   })) as never,
 }));
@@ -164,7 +161,7 @@ import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonChatView } from "./AvalonChatView";
 
 describe("AvalonChatView feed isolation", () => {
-  it("streams draft deltas and ignores unrelated inbox updates without re-rendering the feed", async () => {
+  it("ignores unrelated inbox updates without re-rendering the feed", async () => {
     await using _screen = await render(
       <div style={{ height: 600, width: 800, display: "flex" }}>
         <AppAtomRegistryProvider>
@@ -208,40 +205,6 @@ describe("AvalonChatView feed isolation", () => {
         }) as never,
       );
     });
-    expect(tracker.feedRowsCalls).toBe(0);
-    expect(tracker.messageRowRenders).toBe(0);
-
-    // Start a streaming draft, then emit deltas: only the draft row updates.
-    let chatState = tracker.initialChat!;
-    let offset = 0;
-    const emitDraft = (chunk: string, idx: number) => {
-      const at = new Date(BASE_TIME_MS + 2_000 + idx * 16).toISOString();
-      chatState = applyAvalonChatEvent(
-        chatState,
-        {
-          _tag: "draft",
-          draftId: "draft-turn",
-          sourceWakeupId: AvalonWakeupId.make("w-1"),
-          agentId: AvalonAgentId.make("agent-ada"),
-          offset,
-          text: chunk,
-        },
-        at,
-      );
-      offset += chunk.length;
-      appAtomRegistry.set(
-        tracker.chatAtom as never,
-        AsyncResult.success({ value: chatState, live: true, savedAt: at }) as never,
-      );
-    };
-
-    emitDraft("Working on it", 0);
-    await expect.element(page.getByText("Working on it")).toBeVisible();
-
-    tracker.feedRowsCalls = 0;
-    tracker.messageRowRenders = 0;
-    for (let i = 1; i <= 10; i++) emitDraft(` delta-${i}`, i);
-    await expect.element(page.getByText(/delta-10/)).toBeVisible();
     expect(tracker.feedRowsCalls).toBe(0);
     expect(tracker.messageRowRenders).toBe(0);
   });

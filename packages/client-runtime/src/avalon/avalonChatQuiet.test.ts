@@ -23,7 +23,6 @@ import {
   type AvalonChatStreamEvent,
   type AvalonChatSummary,
   type AvalonChatTaskRef,
-  type AvalonMessage,
   type AvalonWaitingItem,
 } from "@t3tools/contracts";
 
@@ -97,101 +96,6 @@ describe("avalonChatQuiet", () => {
     apply({ _tag: "read", memberId: "me" as never, seq: 7 }, "2026-12-08T10:01:00.000Z");
     expect(feedWakes).toBe(1);
     expect(registry.get(feed)).toBe(registry.get(source));
-  });
-
-  it("keeps feed reference stable across streaming draft text deltas while waking draftText", () => {
-    const registry = AtomRegistry.make();
-    const source = Atom.make<ChatResult>(synced(emptyAvalonChat, "2026-12-08T10:00:00.000Z"));
-    const quiet = avalonChatQuiet(source);
-    const draftA = quiet.draftText("draft-a");
-    const draftB = quiet.draftText("draft-b");
-
-    let feedWakes = 0;
-    let draftAWakes = 0;
-    let draftBWakes = 0;
-    registry.subscribe(quiet.feed, () => (feedWakes += 1));
-    registry.subscribe(draftA, () => (draftAWakes += 1));
-    registry.subscribe(draftB, () => (draftBWakes += 1));
-
-    let state = emptyAvalonChat;
-    const apply = (event: AvalonChatStreamEvent, at: string) => {
-      state = applyAvalonChatEvent(state, event, at);
-      registry.set(source, synced(state, at));
-    };
-
-    // Starting a draft wakes both feed and draftA.
-    apply(
-      {
-        _tag: "draft",
-        draftId: "draft-a",
-        agentId: AvalonAgentId.make("agent-ada"),
-        sourceWakeupId: AvalonWakeupId.make("w-1"),
-        offset: 0,
-        text: "Hello",
-      },
-      "2026-12-08T10:00:01.000Z",
-    );
-    expect(feedWakes).toBe(1);
-    expect(draftAWakes).toBe(1);
-    expect(draftBWakes).toBe(0);
-    const feedAfterStart = registry.get(quiet.feed);
-    expect(registry.get(draftA)).toBe("Hello");
-
-    // 60 streaming text deltas never wake the feed or change its object reference.
-    let offset = "Hello".length;
-    for (let i = 1; i <= 60; i++) {
-      const chunk = ` token-${i}`;
-      apply(
-        {
-          _tag: "draft",
-          draftId: "draft-a",
-          agentId: AvalonAgentId.make("agent-ada"),
-          sourceWakeupId: AvalonWakeupId.make("w-1"),
-          offset,
-          text: chunk,
-        },
-        `2026-12-08T10:00:02.${String(i).padStart(3, "0")}Z`,
-      );
-      offset += chunk.length;
-    }
-    expect(feedWakes).toBe(1);
-    expect(registry.get(quiet.feed)).toBe(feedAfterStart);
-    expect(draftAWakes).toBe(61);
-    expect(draftBWakes).toBe(0);
-    expect(registry.get(draftA)).toContain("Hello token-1");
-    expect(registry.get(draftA)).toContain("token-60");
-
-    // Metadata change on a draft (e.g. startedAt) wakes the feed.
-    const metaChanged: AvalonChatState = {
-      ...state,
-      drafts: state.drafts.map((d) => ({ ...d, startedAt: "2026-12-08T10:00:05.000Z" })),
-    };
-    registry.set(source, synced(metaChanged, "2026-12-08T10:00:05.000Z"));
-    expect(feedWakes).toBe(2);
-
-    // Settling the draft into a posted message wakes both feed and draftA.
-    apply(
-      {
-        _tag: "message",
-        message: {
-          orgId: AvalonOrgId.make("org-1"),
-          chatId: AvalonChatId.make("chat-1"),
-          messageId: "m-1",
-          seq: 1,
-          clientMessageId: "reply:draft-a",
-          author: { _tag: "agent", agentId: AvalonAgentId.make("agent-ada"), memberId: "m-ada" },
-          kind: "text",
-          status: "posted",
-          body: registry.get(draftA)!,
-          widgetId: null,
-          createdAt: "2026-12-08T10:00:06.000Z",
-          editedAt: null,
-        } as AvalonMessage,
-      },
-      "2026-12-08T10:00:06.000Z",
-    );
-    expect(feedWakes).toBe(3);
-    expect(registry.get(draftA)).toBeNull();
   });
 
   it("has no peers until the stream is live", () => {

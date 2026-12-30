@@ -71,7 +71,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
         "Ask your Chief of staff in plain language to track work, follow up with clients, or draft updates.",
       ),
       msg(
-        "Nothing leaves your company without you: outgoing emails, invoices, and key actions pause for your approval.",
+        "When an agent asks for confirmation, check the details on the card before you tap Confirm.",
       ),
       msg(
         "Invite teammates with just the Spaces they need; everyone else stays focused on their own chats.",
@@ -219,7 +219,9 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
       msg(
         "Copy diagnostic details in one tap to share app version, connection state, and host status.",
       ),
-      msg("Your company's messages and records stay on your own host computer."),
+      msg(
+        "Your company's host stores messages and records. AI providers receive what agents work on. Apple or Google can receive message text in phone alerts.",
+      ),
     ],
     actions: [],
     prompts: [],

@@ -62,6 +62,7 @@ import {
   threadId,
   agentId,
   layer,
+  fileLayer,
   at,
   base,
   text,
@@ -249,14 +250,20 @@ it.effect.each([
   { how: "naming the agent", mentions: true, quiet: false },
 ])("a group message $how may be skipped: $quiet", ({ mentions, quiet }) =>
   Effect.gen(function* () {
-    const { fake, complete, posted, sql, wakeupId, owner, bridge } = yield* setup({
+    const { fake, runId, complete, posted, sql, wakeupId, owner, bridge } = yield* setup({
       lane: "own-group",
       ask: "I'll bring the samples at 4 then",
     });
     if (mentions) yield* sql`UPDATE avalon_messages SET mentions_json = '["group-lead"]'`;
     const skip = bridge.skip({ orgId: owner.orgId, wakeupId });
-    if (quiet) yield* skip;
-    else assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
+    if (quiet) {
+      yield* skip;
+      fake.items = [
+        text("draft", 1, "Noting this.", runId),
+        tool("skip", 2, "mcp__avalon__avalon_skip", runId),
+        text("after", 3, "Skipped — they're talking to each other.", runId),
+      ];
+    } else assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
     yield* complete;
     assert.strictEqual(fake.rescues, quiet ? 0 : 1);
     if (quiet) assert.deepStrictEqual(yield* posted, []);
@@ -406,6 +413,24 @@ it.effect.each([
     trouble: true,
     said: "Afternoon check-in didn't run at 3:12 pm (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
   },
+  {
+    name: "a teammate's own check-in",
+    personal: "active",
+    ownerHears: true,
+    said: "Afternoon check-in didn't run at 9:42 am (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
+  {
+    name: "a co-owner's own mailbox check-in without an event origin",
+    personal: "co-owner",
+    said: "Afternoon check-in didn't run at 9:42 am (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
+  {
+    name: "a group Space trigger names its maker but belongs to the company",
+    space: true,
+    said: "Afternoon check-in didn't run at 3:12 pm (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
+  { name: "the teammate left", personal: "left", said: undefined },
+  { name: "another person joined", personal: "joined", said: undefined },
   { name: "a deliberate skip", skip: true, said: undefined },
   {
     name: "quiet hours",
@@ -427,16 +452,22 @@ it.effect.each([
   },
 ])("a check-in that fails for good says once which one didn't run ($name)", (row) =>
   Effect.gen(function* () {
-    const { bridge, owner, wakeupId, sql, services, direct, chats, projectId, runId } =
+    const { bridge, owner, wakeupId, sql, services, direct, chats, projectId, runId, chatId } =
       yield* setup({
-        event: () =>
+        lane: row.personal ? "teammate" : row.space ? "shared-group" : "direct",
+        event: ({ chatId }) =>
           Effect.succeed((base: WakeupEventBase): AvalonEvent => ({
             ...base,
             _tag: "pulse",
             provenance: { _tag: "system" },
             factKeys: [],
+            ...(row.space || (row.personal && row.personal !== "co-owner")
+              ? { chatId, origin: { chatId, agentId, personId: AvalonPersonId.make("mate") } }
+              : {}),
             checkIn: {
-              scheduleId: AvalonMemoryItemId.make("checkin-afternoon"),
+              scheduleId: AvalonMemoryItemId.make(
+                row.space ? "space-trig-invoices" : "checkin-afternoon",
+              ),
               title: "Afternoon check-in",
               what: "Invented: what is open.",
               slot: "2026-11-25",
@@ -458,11 +489,23 @@ it.effect.each([
               : {}),
           })),
       });
+    if (row.personal) {
+      const mine = row.personal === "co-owner";
+      yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+        source_event, said_by, audience, content_sha256, inbox_thread_id, check_in, private_to, created_at, updated_at)
+        VALUES ('afternoon', ${owner.orgId}, 'checkin-afternoon', ${agentId}, ${chatId}, 'set', 'mate',
+          'owner_only', 'hash', 'thread', 1, ${mine ? "mate" : null}, 0, 0)`;
+      if (mine) yield* sql`UPDATE avalon_people SET access='co_owner' WHERE person_id='mate'`;
+      else
+        yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${owner.orgId}, ${wakeupId}, 'personal-schedule:checkin-afternoon:set', 'mate')`;
+    }
     const quietHours =
       row.quiet === true ? { from: "05:29", to: "05:31" } : { from: "22:00", to: "04:00" };
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'Asia/Kolkata', '08:30',
       '18:30', '03:00', 0, 1, '09:00', ${JSON.stringify(quietHours)})`;
     yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${owner.personId}`;
+    yield* sql`UPDATE avalon_people SET time_zone = 'Europe/London' WHERE person_id = 'mate'`;
     // It first tried at 15:12 in Kolkata, the company's and the owner's zone.
     yield* sql`UPDATE avalon_wakeups SET started_at = ${Date.UTC(2026, 10, 25, 9, 42)}
       WHERE wakeup_id = ${wakeupId}`;
@@ -519,12 +562,28 @@ it.effect.each([
       WHERE org_id = ${owner.orgId} AND event_id = ${event!.eventId}`;
     if (row.timedOut === true)
       yield* sql`UPDATE avalon_wakeups SET status = 'timed_out' WHERE wakeup_id = ${wakeupId}`;
+    if (row.personal === "left")
+      yield* sql`UPDATE avalon_people SET removed_at = '2026-11-25T09:43:00.000Z' WHERE person_id = 'mate'`;
+    if (row.personal === "joined")
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('joined', ${owner.orgId}, ${chatId}, 'person', ${owner.personId}, 'member', '2026-11-25T09:43:00.000Z')`;
     yield* fail(wakeupId);
     const second = AvalonWakeupId.make(`${wakeupId}-second`);
     yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
       SELECT org_id, ${second}, agent_id, model, started_at + 1, 'failed', event_ids
       FROM avalon_wakeups WHERE wakeup_id = ${wakeupId}`;
     yield* fail(second);
+    if (row.personal) {
+      assert.deepStrictEqual((yield* said).slice(before), []);
+      const lines =
+        yield* sql`SELECT body, silent FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'system'`;
+      assert.deepStrictEqual(lines, row.said === undefined ? [] : [{ body: row.said, silent: 0 }]);
+      return;
+    }
+    if (row.space)
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'system'`,
+      );
     // It rings only when no notice of the cause rang, or is about to.
     const [line] = yield* sql<{ silent: number }>`SELECT silent FROM avalon_messages
       WHERE chat_id = ${direct.chatId} AND author_kind = 'system' ORDER BY seq DESC LIMIT 1`;
@@ -537,7 +596,7 @@ it.effect.each([
       WHERE org_id = ${owner.orgId} AND event_id = ${event!.eventId}`;
     yield* fail(second);
     assert.deepStrictEqual((yield* said).slice(before), [{ body: row.said }]);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(fileLayer)),
 );
 
 // Review 48: ten notices this hour refused a hand-over or task reply, and it counted as answered.
@@ -875,9 +934,12 @@ it.effect.each([
       fake.items = [text("draft", 1, reply, runId)];
     }
     if (kind === "answered question") {
+      assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
       fake.items = [
+        { ...tool("early", 0, "mcp__avalon__avalon_skip", runId), status: "failed" },
         text("answer", 1, reply, runId),
         tool("skip", 2, "mcp__avalon__avalon_skip", runId),
+        text("after", 3, "Skipped — already answered.", runId),
       ];
     }
     const refused = kind === "question" || kind === "tap";
@@ -1363,6 +1425,53 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["group", "trigger", "answered question"] as const)(
+  "an accepted skip holds across bridge recovery (%s)",
+  (kind) =>
+    Effect.gen(function* () {
+      const turn = yield* setupSend(
+        kind === "group"
+          ? { lane: "own-group", ask: "I'll bring the samples at 4 then" }
+          : kind === "trigger"
+            ? {}
+            : { ask: "Is the loading slot booked?" },
+      );
+      const { bridge, orgId, wakeupId, fake, runId, text: body } = turn;
+      const key = { orgId, wakeupId };
+      fake.items = [
+        text("before", 1, body, runId),
+        tool("skip", 2, "mcp__avalon__avalon_skip", runId),
+        text("after", 3, "Skipped.", runId),
+      ];
+      yield* bridge.skip(key);
+      assert.isFalse(yield* AvalonEventQueue.didVisibleWork(key));
+      yield* bridge.end({ ...key, agentId });
+      yield* turn.begin;
+      assert.strictEqual(
+        (yield* Effect.flip(bridge.send({ ...key, text: body, level: "now" }))).reason,
+        "already skipped",
+      );
+      yield* turn.complete;
+      assert.deepStrictEqual(
+        (yield* turn.posted).map((post) => post.body),
+        kind === "answered question" ? [body] : [],
+      );
+      assert.strictEqual(fake.rescues, 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a skip after a person's Stop is refused", () =>
+  Effect.gen(function* () {
+    const { bridge, orgId, wakeupId, sql } = yield* setupSend({});
+    yield* sql`UPDATE avalon_events SET state = 'done', json = json_set(json, '$._personStopped', 1)
+      WHERE wakeup_id = ${wakeupId}`;
+    assert.strictEqual(
+      (yield* Effect.flip(bridge.skip({ orgId, wakeupId }))).reason,
+      "not running",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a send waiting on the person's Stop fence posts nothing", () =>
   Effect.gen(function* () {
     const { bridge, orgId, wakeupId, posted, sql, text: body } = yield* setupSend({});
@@ -1582,6 +1691,152 @@ it.effect.each([
         "already sent",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+const claimCorrection = Effect.fn("test.claimCorrection")(function* (
+  turn: Effect.Success<ReturnType<typeof setupSend>>,
+) {
+  const { services, owner, orgId, chatId, chats, wakeupId } = turn;
+  const queue = Context.get(services, AvalonEventQueue.AvalonEventQueue);
+  const msg = yield* chats.send(owner, {
+    chatId,
+    body: "Actually, check May.",
+    clientMessageId: "may",
+  });
+  const eventId = AvalonEventId.make("may");
+  yield* queue.enqueue({
+    _tag: "chat.message",
+    orgId,
+    agentId,
+    eventId,
+    dedupeKey: eventId,
+    receivedAt: DateTime.makeUnsafe(msg.createdAt),
+    provenance: msg.author,
+    chatId,
+    messageId: msg.messageId,
+  });
+  const claimed = yield* queue.steer({ orgId, agentId, wakeupId, n: 1 });
+  return { queue, messageId: msg.messageId, eventIds: claimed.map((event) => event.eventId) };
+});
+
+it.effect("a recovered routine owes an answer only after the stored correction is complete", () =>
+  Effect.gen(function* () {
+    const turn = yield* setupSend({});
+    const { orgId, wakeupId, sql, runId } = turn;
+    yield* claimCorrection(turn);
+    const item = steered("may", 2, wakeupId, runId);
+    const lane = laneFor({ orgId, agentId, wakeupId }).pipe(Effect.map(Option.getOrThrow));
+    yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+      turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+      VALUES ('may', ${threadId}, ${runId}, 2, 'user_message', 'pending', ${DateTime.formatIso(item.updatedAt)}, ${JSON.stringify({ ...item, status: "pending" })})`;
+    assert.strictEqual((yield* lane).mode, "notice");
+    yield* sql`UPDATE orchestration_v2_projection_turn_items SET status = 'completed',
+      payload_json = ${JSON.stringify(item)} WHERE turn_item_id = 'may'`;
+    assert.strictEqual((yield* lane).mode, "reply");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["sent", "held", "skipped"] as const)(
+  "a person writing after a %s reply waits for a fresh turn",
+  (kind) =>
+    Effect.gen(function* () {
+      const turn = yield* setupSend(kind === "sent" ? { ask: "April?" } : {});
+      const { bridge, orgId, wakeupId, owner, direct, text } = turn;
+      if (kind === "held") yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+      if (kind === "skipped") yield* bridge.skip({ orgId, wakeupId });
+      else
+        yield* bridge.send({ orgId, wakeupId, text, level: kind === "sent" ? "now" : "check_in" });
+      assert.deepStrictEqual((yield* claimCorrection(turn)).eventIds, []);
+      assert.isFalse(yield* AvalonEventQueue.giveWay({ orgId, wakeupId }));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "send",
+  "plain",
+  "restart",
+  "deleted",
+  "later text",
+  "later after skip",
+  "later second skip",
+  "aborted after action",
+  "routine",
+  "interrupted skip",
+  "release",
+] as const)("only a confirmed correction belongs to this answer (%s)", (kind) =>
+  Effect.gen(function* () {
+    const routine = kind === "routine" || kind === "interrupted skip" || kind === "release";
+    const turn = yield* setupSend(routine ? {} : { ask: "April?" });
+    const { bridge, orgId, wakeupId, sql, fake, runId } = turn;
+    const key = { orgId, wakeupId };
+    const { queue, eventIds, messageId } = yield* claimCorrection(turn);
+    assert.deepStrictEqual(eventIds, ["may"]);
+    if (kind === "release") {
+      yield* queue.release({ ...key, eventIds, countAttempt: false, notBefore: 0 });
+      assert.deepStrictEqual(
+        yield* sql`SELECT json_array_length(event_ids) AS total FROM avalon_wakeups WHERE wakeup_id=${wakeupId}`,
+        [{ total: 1 }],
+      );
+      return;
+    }
+    if (kind === "send" || kind === "routine" || kind === "aborted after action")
+      yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id, via, status)
+          VALUES (${orgId}, 'operation', 1000, 'mail.send', 'write', 'agent', ${agentId}, ${`turn:${wakeupId}`}, 'ok')`;
+    yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
+    if (kind === "aborted after action") {
+      yield* sql`UPDATE avalon_wakeups SET aborted_at = 1500 WHERE wakeup_id = ${wakeupId}`;
+      const result = yield* queue.finish({ ...key, status: "failed" });
+      assert.strictEqual(result.stranded, 2);
+      assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events WHERE event_id = 'may'`, [
+        { state: "failed" },
+      ]);
+      return;
+    }
+    const april = text("april", 1, "April is 19.", runId);
+    const skips = kind.endsWith("skip");
+    if (kind === "routine" || skips)
+      fake.items = [april, tool("skip", 2, "mcp__avalon__avalon_skip", runId)];
+    if (routine || skips) yield* bridge.skip(key);
+    else if (kind !== "plain") yield* bridge.send({ ...key, text: "April is 19.", level: "now" });
+    if (kind === "deleted")
+      yield* turn.chats.deleteMessage(turn.owner, { chatId: turn.chatId, messageId });
+    if (kind === "restart") {
+      yield* bridge.end({ ...key, agentId });
+      yield* turn.begin;
+    }
+    const answered = kind.startsWith("later");
+    if (kind === "interrupted skip")
+      yield* queue.finish({ ...key, status: "interrupted", retryInterruptedMessages: true });
+    else {
+      const correction = steered("correct", 3, wakeupId, runId);
+      if (kind === "plain") fake.items = [april, { ...correction, status: "pending" }];
+      if (answered)
+        fake.items = [...fake.items, correction, text("answer", 4, "May is 42.", runId)];
+      if (kind === "later second skip") {
+        fake.items = [...fake.items, tool("close", 5, "mcp__avalon__avalon_skip", runId)];
+        yield* bridge.skip(key);
+        fake.items = [...fake.items, text("closing", 6, "I already answered May.", runId)];
+      }
+      yield* turn.complete;
+      yield* queue.finish({ ...key, status: "completed" });
+    }
+    assert.deepStrictEqual(
+      (yield* turn.posted).map((row) => row.body),
+      routine ? [] : answered ? ["April is 19.", "May is 42."] : ["April is 19."],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT state, replied_at IS NOT NULL AS replied, attempts
+          FROM avalon_events WHERE event_id = 'may'`,
+      [
+        {
+          state: kind === "deleted" ? "expired" : answered ? "done" : "queued",
+          replied: answered ? 1 : 0,
+          attempts: 0,
+        },
+      ],
+    );
+    assert.strictEqual(fake.rescues, 0);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([false, true])(
@@ -2045,6 +2300,49 @@ it.effect("a rejected database write tells the chat to send the message again", 
       "Finance's reply couldn't be posted: Avalon Flow couldn't save it just now. Send your message again.",
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["retry", "replacement", "restart", "later question", "later replacement"] as const)(
+  "a refused send is explained unless its own question gets an answer (%s)",
+  (mode) =>
+    Effect.gen(function* () {
+      const turn = yield* setupSend({ ask: failureAsk, leadName: "Finance" });
+      const { bridge, orgId, wakeupId, complete, sql, fake, runId, posted } = turn;
+      const key = { orgId, wakeupId };
+      const later = mode.startsWith("later");
+      if (later) {
+        const { eventIds } = yield* claimCorrection(turn);
+        yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
+        const april = {
+          ...text("april", 1, "April is 19.", runId),
+          phase: "final_answer" as const,
+        };
+        fake.items = [april, steered("may", 2, wakeupId, runId)];
+      }
+      yield* sql`CREATE TRIGGER refuse_agent_send BEFORE INSERT ON avalon_messages
+        WHEN NEW.author_kind = 'agent' BEGIN SELECT RAISE(ABORT, 'test send failure'); END`;
+      const send = bridge.send({ ...key, text: failureReply, level: "now" });
+      assert.strictEqual((yield* Effect.flip(send)).reason, "not posted");
+      yield* sql`DROP TRIGGER refuse_agent_send`;
+      if (mode === "restart" || mode === "later question") {
+        yield* bridge.end({ ...key, agentId });
+        yield* turn.begin;
+      }
+      if (mode === "retry") yield* send;
+      if (mode.endsWith("replacement"))
+        fake.items = [...fake.items, text("answer", 3, failureReply, runId)];
+      yield* complete;
+      assert.strictEqual(fake.rescues, 0);
+      assert.deepStrictEqual(
+        (yield* posted).map((row) => row.body),
+        [
+          ...(later ? ["April is 19."] : []),
+          mode === "later question" || mode === "restart"
+            ? "Finance's reply couldn't be posted: Avalon Flow couldn't save it just now. Send your message again."
+            : failureReply,
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a floor that already gave another agent a turn gets a notice without Retry", () =>

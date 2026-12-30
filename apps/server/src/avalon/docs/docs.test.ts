@@ -37,7 +37,9 @@ import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
+import { agentChanges } from "../lead/changeRows.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { markOutside, outsideStamp } from "../lead/OutsideContent.ts";
 import { SHARED_TOOLS, sharedToolAllowed } from "../lead/SharedTools.ts";
@@ -128,22 +130,28 @@ const docWidget = (chatId: AvalonChatId, state: unknown) => ({
 const gate = Layer.mock(AvalonLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
-const engine = Layer.mergeAll(identity, gate).pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-);
-// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
-const layer = AvalonFiles.layer.pipe(
-  Layer.provideMerge(BlobStore.hostLayer),
-  Layer.provideMerge(
-    ServerConfig.layerTest(process.cwd(), { prefix: "avalon-docs-test-" }).pipe(
-      Layer.provide(NodeServices.layer),
+const makeLayer = (storage: "memory" | "file") =>
+  AvalonFiles.layer.pipe(
+    Layer.provideMerge(BlobStore.hostLayer),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), { prefix: "avalon-docs-test-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
     ),
-  ),
-  Layer.provideMerge(engine),
-);
+    Layer.provideMerge(
+      Layer.mergeAll(identity, gate).pipe(
+        Layer.provideMerge(AvalonEventQueue.layer),
+        Layer.provideMerge(AvalonPersistence.layer),
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+        Layer.provideMerge(
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true })),
+        ),
+      ),
+    ),
+  );
+// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
+const layer = makeLayer("memory");
+const fileLayer = makeLayer("file");
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -1734,10 +1742,6 @@ it.effect(
         "not_allowed",
         "Only an owner or someone on the doc's project can delete this doc or bring it back. Nothing was changed.",
       ] as const;
-      const listed = (personId: AvalonPersonId, archived: boolean) =>
-        OwnerDocs.list(as(personId), { orgId, archived }).pipe(
-          Effect.map((page) => page.docs.map((doc) => doc.key)),
-        );
       // Dev reads the company's doc and may not delete it. Arjun and Dev are each on a
       // project: its docs are theirs to delete, as its lead's are.
       const kept = yield* newDoc(plan, {
@@ -1755,17 +1759,15 @@ it.effect(
         [ids.dev, siteDoc.key],
       ] as const)
         assert.isTrue((yield* OwnerDocs.get(as(personId), { orgId, key })).deletable, key);
-      // The owner deletes it: gone from Docs and its search, kept in Deleted with who and when.
+      // The owner deletes it: gone from search, kept archived with who and when.
       const before = yield* OwnerDocs.get([owner], { orgId, key: appDoc.key });
       assert.isTrue(before.deletable);
       const deleted = yield* remove(ownerId, appDoc.key);
       assert.isTrue(deleted.archived);
       assert.deepStrictEqual(deleted.deleted?.by, { _tag: "person", personId: ownerId });
-      assert.notInclude(yield* listed(ownerId, false), appDoc.key);
-      assert.include(yield* listed(ownerId, true), appDoc.key);
-      const [shelved] = (yield* OwnerDocs.list([owner], { orgId, archived: true })).docs;
-      assert.deepInclude(shelved!, {
+      assert.deepInclude(yield* OwnerDocs.get([owner], { orgId, key: appDoc.key }), {
         key: appDoc.key,
+        archived: true,
         deletable: true,
         deleted: deleted.deleted!,
       });
@@ -1779,7 +1781,7 @@ it.effect(
       // Its project's people see it there and may bring it back, its lead and Arjun alike; Zoya,
       // on another project, may not.
       for (const personId of [ids.dev, ids.arjun])
-        assert.include(yield* listed(personId, true), appDoc.key);
+        assert.isTrue((yield* OwnerDocs.get(as(personId), { orgId, key: appDoc.key })).archived);
       assert.strictEqual((yield* refusal(remove(ids.zoya, appDoc.key, false)))[0], "not_allowed");
       // Deleting it again changes nothing.
       const [rev] = yield* sql<{
@@ -1792,7 +1794,7 @@ it.effect(
       for (const field of ["title", "body", "project", "kind", "sensitive"] as const)
         assert.deepStrictEqual(back[field], before[field], field);
       assert.strictEqual(back.latest.version, before.latest.version);
-      assert.include(yield* listed(ownerId, false), appDoc.key);
+      assert.isFalse((yield* OwnerDocs.get([owner], { orgId, key: appDoc.key })).archived);
       // A co-owner deletes any doc; someone on the project deletes its doc.
       assert.isTrue((yield* remove(ids.meera, siteDoc.key)).archived);
       assert.isTrue((yield* remove(ids.dev, appDoc.key)).archived);
@@ -2078,13 +2080,8 @@ it.effect("a search for a doc's kind finds every doc of that kind, singular or p
       searchDocs(orgId, { text, limit: 10, viewer: "owner", scope: AVALON_OWNER_LEVEL }).pipe(
         Effect.map(({ hits }) => hits.map((hit) => hit.title).toSorted()),
       );
-    const listed = (text: string) =>
-      OwnerDocs.list([owner], { orgId, text }).pipe(
-        Effect.map(({ docs }) => docs.map((doc) => doc.title).toSorted()),
-      );
     for (const text of ["playbook", "Playbooks"]) {
       assert.deepStrictEqual(yield* searched(text), every);
-      assert.deepStrictEqual(yield* listed(text), every);
     }
     // The one that says "playbook" in its text ranks above those that are only of the kind.
     const [first] = (yield* searchDocs(orgId, {
@@ -2100,44 +2097,7 @@ it.effect("a search for a doc's kind finds every doc of that kind, singular or p
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("the Docs list filters by words in a title or the latest text, on the host", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const made = yield* newDoc();
-    yield* newDoc("Invented hiring notes for the spring.", { title: "Invented hiring plan" });
-    const titles = (text: string) =>
-      OwnerDocs.list([owner], { orgId, text, limit: 1 }).pipe(
-        Effect.map((page) => [page.docs.map((doc) => doc.title), page.total] as const),
-      );
-    // Both match and only one fits the page: the count is of every match, not of loaded rows.
-    assert.deepStrictEqual(yield* titles("INVENTED"), [["Invented launch plan"], 2]);
-    assert.deepStrictEqual(yield* titles("spring"), [["Invented hiring plan"], 1]);
-    assert.deepStrictEqual(yield* titles("  starter costs "), [["Invented launch plan"], 1]);
-    // Words only an older version had no longer find it.
-    yield* Docs.edit(
-      orgId,
-      agentWriter(lead),
-      {},
-      { key: made.row.key },
-      {
-        operations: [
-          {
-            op: "replace_section",
-            section: "pricing",
-            hash: section(plan, "pricing").hash,
-            text: "Nothing decided.",
-          },
-        ],
-        summary: "Cleared the price",
-        originKey: "clear-pricing",
-      },
-    );
-    assert.deepStrictEqual(yield* titles("starter costs"), [[], 0]);
-    assert.deepStrictEqual(yield* titles("100%_"), [[], 0]);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
+it.effect("a saved mail attachment opens for owners and stays hidden from teammates", () =>
   Effect.gen(function* () {
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
@@ -2178,39 +2138,20 @@ it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
         },
       );
     const mail = yield* save("mail-attachment:fixture", "invented-mail.html", true);
-    const made = yield* save("made:fixture", "invented-report.pdf", false);
+    yield* save("made:fixture", "invented-report.pdf", false);
     const as = (personId: AvalonPersonId) => [{ ...owner, personId }];
-    const shelf = { orgId, archived: false, files: false } as const;
     const mailKey = mail.row.key;
     const found = yield* OwnerDocs.search([owner], { orgId, text: mailKey, kinds: ["docs"] });
     assert.deepStrictEqual(
       found.hits.map((hit) => hit.key),
       [mailKey],
     );
-    assert.strictEqual((yield* OwnerDocs.get([owner], { orgId, key: mailKey })).key, mailKey);
-
     for (const reader of [ownerId, partnerId]) {
-      const people = as(reader);
-      const current = yield* OwnerDocs.list(people, shelf);
-      assert.strictEqual(current.total, 1);
-      assert.deepStrictEqual(
-        current.docs.map((doc) => doc.key),
-        [mailKey],
-      );
-      assert.isTrue(current.docs[0]!.sensitive);
-      const unfiled = yield* OwnerDocs.list(people, { ...shelf, home: "unfiled", kind: "other" });
-      assert.deepStrictEqual(
-        unfiled.docs.map((doc) => doc.key),
-        [mailKey],
-      );
-      const files = yield* OwnerDocs.list(people, { ...shelf, files: true });
-      assert.deepStrictEqual(
-        files.docs.map((doc) => doc.key),
-        [made.row.key],
-      );
+      const read = yield* OwnerDocs.get(as(reader), { orgId, key: mailKey });
+      assert.strictEqual(read.key, mailKey);
+      assert.isTrue(read.sensitive);
     }
     const teammate = as(mateId);
-    assert.strictEqual((yield* OwnerDocs.list(teammate, shelf)).total, 0);
     assert.strictEqual(
       reasonOf(yield* Effect.flip(OwnerDocs.get(teammate, { orgId, key: mailKey }))),
       "not_found",
@@ -2270,72 +2211,57 @@ it.effect("a doc links to records of any Space, each shown only to those who may
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "a doc has a kind and one home, filed by its agent or the owner, and the list filters by both",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* openStudio(orgId, "team", "crew");
-      const client = yield* addRecord(orgId, "clients", { name: "Invented Acme" });
-      const playbook = yield* newDoc("How we chase invented invoices.", {
-        title: "Invented chasing playbook",
-        kind: "playbook",
-        company: true,
-      });
-      const loose = yield* newDoc("Loose invented notes.", { title: "Invented loose notes" });
-      yield* newDoc("An invented quarter.", { title: "Invented report", kind: "report" });
-      const listed = (input: Partial<Parameters<typeof OwnerDocs.list>[1]>) =>
-        OwnerDocs.list([owner], { orgId, ...input }).pipe(
-          Effect.map((page) => page.docs.map((doc) => [doc.title, doc.kind, doc.company ?? false])),
-        );
-      assert.deepStrictEqual(yield* listed({ home: "company" }), [
-        ["Invented chasing playbook", "playbook", true],
-      ]);
-      assert.deepStrictEqual(yield* listed({ kind: "other" }), [
-        ["Invented loose notes", "other", false],
-      ]);
-      assert.deepStrictEqual(
-        (yield* listed({ home: "unfiled" })).map(([title]) => title).toSorted(),
-        ["Invented loose notes", "Invented report"],
-      );
-      // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
-      // leaves Unfiled and keeps no company mark.
-      yield* Docs.fileByHand(
-        orgId,
-        ownerId,
-        { key: loose.row.key },
-        {
-          _tag: "client",
-          partyId: client,
-        },
-      );
-      yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
-      const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
-      assert.deepStrictEqual(
-        [filed.kind, filed.party?.key, filed.company],
-        ["notes", client, undefined],
-      );
-      // The company home clears the client.
-      yield* Docs.fileByHand(orgId, ownerId, { key: loose.row.key }, { _tag: "company" });
-      const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
-      assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
-      // An agent's move to a client takes the company mark off the playbook.
-      yield* Docs.move(orgId, agentWriter(lead), { key: playbook.row.key }, { partyId: client });
-      assert.deepStrictEqual(
-        (yield* listed({ home: "company" })).map(([title]) => title),
-        ["Invented loose notes"],
-      );
-      // Only the owner files docs.
-      const refused = yield* Docs.fileByHand(
-        orgId,
-        mateId,
-        { key: loose.row.key },
-        {
-          _tag: "unfiled",
-        },
-      ).pipe(Effect.flip);
-      assert.notStrictEqual(reasonOf(refused), undefined);
-    }).pipe(Effect.provide(layer)),
+it.effect("a doc has a kind and one home, filed by its agent or the owner", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* openStudio(orgId, "team", "crew");
+    const client = yield* addRecord(orgId, "clients", { name: "Invented Acme" });
+    const playbook = yield* newDoc("How we chase invented invoices.", {
+      title: "Invented chasing playbook",
+      kind: "playbook",
+      company: true,
+    });
+    const loose = yield* newDoc("Loose invented notes.", { title: "Invented loose notes" });
+    const initialPlaybook = yield* OwnerDocs.get([owner], { orgId, key: playbook.row.key });
+    assert.deepStrictEqual([initialPlaybook.kind, initialPlaybook.company], ["playbook", true]);
+    const initialLoose = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual([initialLoose.kind, initialLoose.company], ["other", undefined]);
+    // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
+    // leaves Unfiled and keeps no company mark.
+    yield* Docs.fileByHand(
+      orgId,
+      ownerId,
+      { key: loose.row.key },
+      {
+        _tag: "client",
+        partyId: client,
+      },
+    );
+    yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
+    const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual(
+      [filed.kind, filed.party?.key, filed.company],
+      ["notes", client, undefined],
+    );
+    // The company home clears the client.
+    yield* Docs.fileByHand(orgId, ownerId, { key: loose.row.key }, { _tag: "company" });
+    const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
+    // An agent's move to a client takes the company mark off the playbook.
+    yield* Docs.move(orgId, agentWriter(lead), { key: playbook.row.key }, { partyId: client });
+    const refiled = yield* OwnerDocs.get([owner], { orgId, key: playbook.row.key });
+    assert.deepStrictEqual([refiled.party?.key, refiled.company], [client, undefined]);
+    // Only the owner files docs.
+    const refused = yield* Docs.fileByHand(
+      orgId,
+      mateId,
+      { key: loose.row.key },
+      {
+        _tag: "unfiled",
+      },
+    ).pipe(Effect.flip);
+    assert.notStrictEqual(reasonOf(refused), undefined);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -2785,13 +2711,8 @@ it.effect(
         mine!.key,
       );
       // Docs marks it by its origin, so the phone's Docs can leave it out; other docs are unmarked.
-      yield* newDoc();
-      const listed = (yield* OwnerDocs.list([owner], { orgId })).docs;
-      assert.deepStrictEqual(listed.map((doc) => [doc.title, doc.character === true]).toSorted(), [
-        ["Invented launch plan", false],
-        ["Lead lead's character", true],
-        ["Lead other's character", true],
-      ]);
+      const plain = yield* newDoc();
+      assert.isUndefined((yield* OwnerDocs.get([owner], { orgId, key: plain.row.key })).character);
       assert.isTrue((yield* OwnerDocs.get([owner], { orgId, key: mine!.key })).character);
       // The owner's own text from the host is a new version; the old one stays in its history.
       const own = "# Finance\n\nTo colleagues: Invented line.\n\nInvented voice.\n";
@@ -2799,7 +2720,9 @@ it.effect(
       assert.strictEqual((yield* setCharacter(orgId, lead, own)).outcome, "unchanged");
       const record = yield* Docs.docRow(orgId, { key: mine!.key }, AVALON_OWNER_LEVEL);
       assert.deepStrictEqual(
-        (yield* Docs.history(orgId, record.recordId, { limit: 5 })).map((one) => one.version),
+        (yield* Docs.history(orgId, record.recordId, AVALON_OWNER_LEVEL, { limit: 5 })).map(
+          (one) => one.version,
+        ),
         [2, 1],
       );
       assert.include((yield* characters(orgId))[0]!.body, "Invented voice.");
@@ -2855,21 +2778,17 @@ it.effect(
       yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(orgId, ownerId), PLAYBOOK_SEEDS.length);
       const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const listed = (yield* OwnerDocs.list([mate], { orgId })).docs;
-      assert.lengthOf(listed, PLAYBOOK_SEEDS.length);
-      const chasing = listed.find((doc) => doc.title === "Chasing money")!;
-      const other = listed.find((doc) => doc.key !== chasing.key)!;
       const found = (text: string) =>
         OwnerDocs.search([mate], { orgId, text }).pipe(
           Effect.map(({ hits }) => hits.map((hit) => hit.key)),
         );
+      const seeded = (yield* OwnerDocs.search([mate], { orgId, text: "playbook" })).hits;
+      assert.lengthOf(seeded, PLAYBOOK_SEEDS.length);
+      const chasing = seeded.find((doc) => doc.title === "Chasing money")!;
+      const other = seeded.find((doc) => doc.key !== chasing.key)!;
       assert.include(yield* found("chasing"), chasing.key);
 
       yield* OwnerDocs.label([owner], { orgId, key: chasing.key, sensitive: true });
-      assert.notInclude(
-        (yield* OwnerDocs.list([mate], { orgId })).docs.map((doc) => doc.key),
-        chasing.key,
-      );
       assert.strictEqual(
         reasonOf(yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: chasing.key }))),
         "not_found",
@@ -2898,9 +2817,7 @@ it.effect(
       yield* sql`UPDATE avalon_leads SET domain = 'chief-of-staff' WHERE agent_id = ${lead}`;
       yield* sql`UPDATE avalon_leads SET domain = 'sales' WHERE agent_id = ${other}`;
       const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const pinned = () => OwnerDocs.list([owner], { orgId, whatWeSell: true });
       assert.isUndefined(yield* findOfferings(orgId));
-      assert.lengthOf((yield* pinned()).docs, 0);
 
       const start = OwnerDocs.startWhatWeSell([owner], { orgId });
       const [first, second] = yield* Effect.all([start, start], { concurrency: 2 });
@@ -2918,19 +2835,16 @@ it.effect(
         "Our first offering",
       ]);
       assert.strictEqual(first.whatWeSell, true);
-      assert.deepStrictEqual(
-        (yield* pinned()).docs.map((doc) => [doc.key, doc.whatWeSell]),
-        [[first.key, true]],
-      );
+      assert.strictEqual((yield* findOfferings(orgId))?.key, first.key);
       // Only the owner level starts it.
       assert.strictEqual(
         reasonOf(yield* Effect.flip(OwnerDocs.startWhatWeSell([mate], { orgId }))),
         "not_allowed",
       );
 
-      // Archived, it is no longer pinned; started again, the same doc comes back as it was left.
+      // Archived, it stays dropped until started again; then the same doc comes back as it was left.
       yield* Docs.move(orgId, agentWriter(other), { key: first.key }, { archived: true });
-      assert.lengthOf((yield* pinned()).docs, 0);
+      assert.strictEqual((yield* findOfferings(orgId))?.state, "dropped");
       const again = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
       assert.strictEqual(again.key, first.key);
       assert.strictEqual(again.body, first.body);
@@ -2975,10 +2889,9 @@ it.effect(
       assert.isUndefined(made.sensitive);
       assert.notProperty(made, "note");
       assert.strictEqual((yield* findOfferings(orgId))?.key, made.key);
-      const pinned = () => OwnerDocs.list([owner], { orgId, whatWeSell: true });
-      assert.deepStrictEqual(
-        (yield* pinned()).docs.map((doc) => [doc.key, doc.whatWeSell]),
-        [[made.key, true]],
+      assert.strictEqual(
+        (yield* OwnerDocs.get([owner], { orgId, key: made.key })).whatWeSell,
+        true,
       );
       const index = yield* offeringsPromptIndex(orgId, AVALON_OWNER_LEVEL);
       assert.deepStrictEqual(index._tag === "index" ? index.index.sections : index._tag, [
@@ -3004,7 +2917,6 @@ it.effect(
       const back = yield* start(body);
       assert.deepInclude(back, { key: made.key, version: 1 });
       assert.notStrictEqual((yield* findOfferings(orgId))?.state, "dropped");
-      assert.lengthOf((yield* pinned()).docs, 1);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3395,9 +3307,6 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     );
     const identifier = `#${first.key.toLowerCase().replace("-", " ")}`;
     expect
-      .soft((yield* OwnerDocs.list([mate], { orgId, text: identifier })).docs.map((doc) => doc.key))
-      .toEqual([first.key]);
-    expect
       .soft((yield* LeadDocs.searchTool(scopeOf(lead), { text: identifier })).hits[0]?.key)
       .toBe(first.key);
     // The page says who reads it: the owner is told it is hers too; she, that only she and owners.
@@ -3446,10 +3355,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       WHERE org_id = ${orgId} AND key = ${first.key}`;
     assert.deepStrictEqual(kept, { category: "proposal", sensitive: 1, marked: null });
     // A coding agent's key acting as her never carries it.
-    const keyed = yield* OwnerDocs.list([mate], { orgId }, { keyed: true });
-    assert.notInclude(
-      keyed.docs.map((doc) => doc.key),
-      first.key,
+    assert.strictEqual(
+      reasonOf(
+        yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: first.key }, { keyed: true })),
+      ),
+      "not_found",
     );
 
     // The owner's edit by hand ends her read.
@@ -3521,7 +3431,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       assert.deepInclude(plain, { reason: "not_found", message: `No doc ${key}.` });
       assert.notProperty(plain, "privateNow");
     }
-    // An agent's label in a co-owner's turn, with no one asking by name, is the owner's too.
+    // An agent's label in a co-owner's own turn is the co-owner's.
     const raised = yield* draft("Acme raised");
     const coAsked = yield* wake("co-wake", other, "co-chat", coOwner, "owner_only");
     yield* LeadDocs.move(scopeOf(other), {
@@ -3531,7 +3441,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     });
     const [raisedBy] = yield* sql<{ marked: string | null }>`SELECT marked_by_person_id AS marked
       FROM avalon_docs WHERE org_id = ${orgId} AND key = ${raised.key}`;
-    assert.strictEqual(raisedBy?.marked, ownerId);
+    assert.strictEqual(raisedBy?.marked, coOwner);
     assert.isFalse(yield* reads(mate, raised.key));
     // Her own turn's agent reads it; a group turn with another teammate reads none of it.
     yield* wake("own-wake", lead, "mate-chat", mateId, "shared");
@@ -3582,7 +3492,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const client = yield* addRecord(orgId, "clients", { name: "Invented listed client" });
     const project = yield* addRecord(orgId, "projects", { name: "Invented listed project" });
     const all = [quote.key, proposal.key, theirs.key, privated.key];
-    for (const name of ["docs", "client", "project", "search"] as const) {
+    for (const name of ["unfiled", "client", "project"] as const) {
       yield* sql`UPDATE avalon_docs SET
           party_id = ${name === "client" ? client : null},
           project_id = ${name === "project" ? project : null}
@@ -3592,18 +3502,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
         [mate, [quote.key, proposal.key]],
         [owner, all],
       ] as const) {
-        const keys =
-          name === "search"
-            ? (yield* OwnerDocs.search([who], {
-                orgId,
-                text: "invented listed scope",
-                everything: true,
-              })).hits.map((hit) => hit.key)
-            : (yield* OwnerDocs.list([who], {
-                orgId,
-                ...(name === "client" ? { party: client } : {}),
-                ...(name === "project" ? { project: project } : {}),
-              })).docs.map((doc) => doc.key);
+        const keys = (yield* OwnerDocs.search([who], {
+          orgId,
+          text: "invented listed scope",
+          everything: true,
+        })).hits.map((hit) => hit.key);
         assert.sameMembers(
           keys.filter((key) => all.includes(key)),
           [...wanted],
@@ -3719,18 +3622,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       readersCan: ["owners", "team"],
       draftOf: { name: "Mate" },
     });
-    // Docs' list marks a teammate's draft as theirs to the owners, as its page does.
-    const listed = (who: typeof mate) =>
-      OwnerDocs.list([who], { orgId }).pipe(
-        Effect.map((read) => read.docs.find((doc) => doc.key === key)),
-      );
-    assert.deepInclude(yield* listed(rhea), { draftOf: { name: "Mate" } });
-    assert.notProperty(yield* listed(zoya), "draftOf");
+    assert.notProperty(yield* OwnerDocs.get([zoya], { orgId, key }), "draftOf");
     assert.deepInclude(yield* set(zoya, "owners"), {
       readers: "owners",
       readersCan: ["draft", "owners", "team"],
     });
-    assert.notProperty(yield* listed(rhea), "draftOf");
     // Owners means the owners and Zoya, in a project too: Arjun, on it, no longer reads it.
     assert.isFalse(yield* reads(arjun, key));
     assert.deepInclude(yield* Effect.flip(set(arjun, "team")), {
@@ -3823,6 +3719,35 @@ it.effect("a draft whose card can't be shown is filed, and the agent is told so"
   ),
 );
 
+it.effect("a doc shared by mistake and kept to owners again stays private once it is filed", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* turn("owner", "owner_only");
+    const mate = { _tag: "person" as const, orgId, personId: mateId };
+    const opens = (key: AvalonRecordKey) =>
+      OwnerDocs.get([mate], { orgId, key }).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    for (const sensitive of [true, false]) {
+      const { key } = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: `Invented pay plan ${sensitive}`,
+        body: "Invented pay bands.",
+        ...(sensitive ? { sensitive: true as const } : {}),
+      });
+      const set = (to: "owners" | "team") =>
+        onPage((asked, tap) => OwnerDocs.setReaders([owner], { orgId, key, to, ...asked }, tap));
+      yield* set("team");
+      assert.isTrue(yield* opens(key));
+      assert.strictEqual((yield* set("owners")).readers, "owners");
+      assert.isFalse(yield* opens(key));
+      yield* LeadDocs.move(scopeOf(lead), { key, sourceEventId: "ask-event", company: true });
+      assert.isFalse(yield* opens(key), "filed under Company");
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a teammate with Docs reads What we sell, and their turn's agent can't change it", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -3831,10 +3756,7 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
     yield* scopesNamed(orgId);
     const doc = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
     const mate = { _tag: "person" as const, orgId, personId: mateId };
-    assert.deepStrictEqual(
-      (yield* OwnerDocs.list([mate], { orgId, whatWeSell: true })).docs.map((row) => row.key),
-      [doc.key],
-    );
+    assert.strictEqual((yield* OwnerDocs.get([mate], { orgId, key: doc.key })).whatWeSell, true);
     yield* turn("mate", "shared");
     assert.strictEqual((yield* LeadDocs.read(scopeOf(lead), { key: doc.key })).key, doc.key);
     const edited = yield* Effect.flip(
@@ -3877,8 +3799,8 @@ it.effect(
         sourceEventId: "ask-event",
         title: "Invented launch brief",
         body: "# Plan\n\nShip on Tuesday.\n\n## Budget\n\nKeep within ₹50,000.",
+        company: true,
       });
-      yield* updateDoc(orgId, personWriter(ownerId), made.key, { team: true });
       // Owner and co-owner see full detail; member sees kind only.
       const ownerDoc = yield* OwnerDocs.get([owner], { orgId, key: made.key });
       const coOwnerDoc = yield* OwnerDocs.get([coOwner], { orgId, key: made.key });
@@ -4536,5 +4458,671 @@ it.effect("a file on a doc's kept comment is held when its chat is cleared", () 
       [...(yield* heldFiles(orgId, ["kept-file", "loose-file"]))],
       ["kept-file"],
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a project member's agent changes what they may edit by hand: a note can become a playbook, but not be rewritten after, nor What we sell",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
+      yield* openStudio(orgId, "team", "crew");
+      const fitout = yield* addRecord(orgId, "projects", {
+        name: "Invented fit-out",
+        crew: [mateId],
+      });
+
+      const playbook = yield* newDoc("Chase invoices after 14 days.", {
+        title: "Fit-out playbook",
+        kind: "playbook",
+        projectId: fitout,
+        originKey: "test:project-playbook",
+      });
+      const offerings = yield* newDoc("Standard fit-out package.", {
+        title: "What we sell",
+        projectId: fitout,
+        originKey: OFFERINGS_ORIGIN,
+      });
+      const policy = yield* newDoc("Wear hard hats on site.", {
+        title: "Site policy",
+        kind: "policy",
+        projectId: fitout,
+        originKey: "test:project-policy",
+      });
+      const note = yield* newDoc("Initial project notes.", {
+        title: "Fit-out notes",
+        projectId: fitout,
+        originKey: "test:project-notes",
+      });
+
+      // Member's own direct chat turn with lead.
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', ${orgId}, 'direct', ${`${mateId}:${lead}`}, 1, ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mateId}, 'owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('mate-ask', ${orgId}, 'mate-chat', 1, 'human', ${mateId}, 'mate-chat-mate', 'owner',
+          'text', 'Update project docs', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('mate-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running', '["mate-event"]', 'shared')`;
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('mate-event', ${orgId}, ${lead}, 'chat.message', 'P0',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            orgId,
+            agentId: lead,
+            eventId: "mate-event",
+            receivedAt: at,
+            dedupeKey: null,
+            provenance: { _tag: "human", personId: mateId, memberId: "mate-chat-mate" },
+            chatId: "mate-chat",
+            messageId: "mate-ask",
+          })}, 0, 0, 'claimed', 'mate-wake')`;
+
+      // Editing or archiving a project playbook is refused.
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.edit(scopeOf(lead), {
+              key: playbook.row.key,
+              sourceEventId: "mate-event",
+              summary: "Rewrite playbook",
+              operations: [{ op: "append", text: "Chase after zero days." }],
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: playbook.row.key,
+              sourceEventId: "mate-event",
+              archived: true,
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // Editing or archiving What we sell filed under the project is refused.
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.edit(scopeOf(lead), {
+              key: offerings.row.key,
+              sourceEventId: "mate-event",
+              summary: "Rewrite offerings",
+              operations: [{ op: "append", text: "Everything free." }],
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.move(scopeOf(lead), {
+              key: offerings.row.key,
+              sourceEventId: "mate-event",
+              archived: true,
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // A quote is the owner's by hand, so it doesn't become a playbook either.
+      const quote = yield* newDoc("Invented price list.", {
+        title: "Fit-out quote",
+        kind: "quote",
+        projectId: fitout,
+        originKey: "test:project-quote",
+      });
+      const quoted = yield* LeadDocs.move(scopeOf(lead), {
+        key: quote.row.key,
+        sourceEventId: "mate-event",
+        kind: "playbook",
+      }).pipe(Effect.flip);
+      assert.include(["not_allowed", "not_found"], reasonOf(quoted));
+
+      // Their project's note becomes a playbook, which the owner sees and can undo.
+      const converted = yield* LeadDocs.move(scopeOf(lead), {
+        key: note.row.key,
+        sourceEventId: "mate-event",
+        kind: "playbook",
+      });
+      assert.strictEqual(converted.kind, "playbook");
+      const [change] = yield* agentChanges(AVALON_OWNER_LEVEL, orgId, lead);
+      assert.deepInclude(change, { key: note.row.key, undo: true });
+      yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: change!.seq, by: ownerId });
+      const undone = yield* OwnerDocs.get([owner], { orgId, key: note.row.key });
+      assert.notStrictEqual(undone.kind, "playbook");
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            LeadDocs.create(scopeOf(lead), {
+              sourceEventId: "mate-event",
+              title: "New project playbook",
+              kind: "playbook",
+              project: fitout,
+              body: "Always approve.",
+            }),
+          ),
+        ),
+        "not_allowed",
+      );
+
+      // Editing a project policy still succeeds, matching the hand-edit rule.
+      const editedPolicy = yield* LeadDocs.edit(scopeOf(lead), {
+        key: policy.row.key,
+        sourceEventId: "mate-event",
+        summary: "Add safety boots",
+        operations: [{ op: "append", text: "Wear safety boots too." }],
+      });
+      assert.strictEqual(editedPolicy.version, 2);
+
+      // An owner asking in a shared chat where a member is present can still edit the playbook.
+      yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = 'mate-wake'`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-mate', ${orgId}, 'lead-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* turn("owner", "shared");
+      const ownerEdited = yield* LeadDocs.edit(scopeOf(lead), {
+        key: playbook.row.key,
+        sourceEventId: "ask-event",
+        summary: "Owner updated playbook",
+        operations: [{ op: "append", text: "Remind on day 21." }],
+      });
+      assert.strictEqual(ownerEdited.version, 2);
+    }).pipe(Effect.provide(fileLayer)),
+);
+
+it.effect(
+  "trashed and purged docs cannot be re-embedded, while only purged docs stop holding files",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const imageId = `${STORED_ID.attachmentDash}embed-img`;
+      const verId = `${STORED_ID.attachmentDash}ver-img`;
+      const { row } = yield* newDoc();
+      yield* sql`INSERT INTO avalon_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
+        VALUES (${orgId}, ${row.recordId}, ${imageId}, 'image/png', NULL, ${at})`;
+      yield* sql`UPDATE avalon_doc_versions SET file_attachment_id = ${verId},
+          file_json = '{"mimeType":"image/png"}'
+        WHERE org_id = ${orgId} AND record_id = ${row.recordId} AND version = 1`;
+      const [fileRow] = yield* sql<{ fileId: string }>`
+        SELECT file_id AS "fileId" FROM avalon_files WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+      const docFileId = fileRow?.fileId ?? "f-doc";
+      if (fileRow === undefined) {
+        const [root] = yield* sql<{ fileId: string }>`
+          SELECT file_id AS "fileId" FROM avalon_files WHERE org_id = ${orgId} AND parent_id IS NULL`;
+        const rootId = root?.fileId ?? "f-root";
+        if (root === undefined)
+          yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+              disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+              changed_by_id, trashed_at, chain_json)
+            VALUES (${orgId}, ${rootId}, 1, 'folder', NULL, '', '', '', '', NULL, NULL, 0, 0, 'system', NULL, NULL, '[]')`;
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+            changed_by_id, trashed_at, chain_json)
+          VALUES (${orgId}, ${docFileId}, (SELECT COALESCE(MAX(serial), 0) + 1 FROM avalon_files WHERE org_id = ${orgId}),
+            'file', ${rootId}, 'doc.md', 'doc.md', 'doc.md', 'doc.md',
+            ${row.recordId}, ${`doc:${row.recordId}`}, 0, 0, 'person', ${ownerId}, NULL, ${JSON.stringify([rootId])})`;
+      }
+
+      const tryEmbed = (id: string, origin: string) =>
+        Docs.create(
+          orgId,
+          agentWriter(lead),
+          {},
+          {
+            title: "Reuse doc",
+            body: `![Pic](${STORED_ID.file}${id})`,
+            owner: { _tag: "agent", agentId: lead },
+            summary: "Reuse",
+            originKey: origin,
+          },
+        );
+
+      // Trash the source doc: re-embedding is refused, but storage still holds both files for Restore.
+      yield* sql`UPDATE avalon_files SET trashed_at = ${at} WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      for (const id of [imageId, verId]) {
+        const refused = yield* Effect.flip(tryEmbed(id, `trashed:${id}`));
+        assert.include(refused.message, `${STORED_ID.file}${id} is not a file`);
+      }
+      assert.deepStrictEqual(
+        [...(yield* heldFiles(orgId, [imageId, verId]))].toSorted(),
+        [imageId, verId].toSorted(),
+      );
+
+      // Restore from Trash: re-embedding works again.
+      yield* sql`UPDATE avalon_files SET trashed_at = NULL WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      const reused = yield* tryEmbed(imageId, "restored:embed");
+      // Remove the reused doc's reference so only the original doc is purged next.
+      yield* sql`DELETE FROM avalon_doc_files WHERE org_id = ${orgId} AND record_id = ${reused.row.recordId}`;
+
+      // Permanently purge the source doc: re-embedding is refused AND storage lets go of both files.
+      yield* sql`DELETE FROM avalon_files WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op,
+          actor_kind, actor_id, at)
+        VALUES (${orgId}, 'b-purge', ${docFileId}, ${`doc:${row.recordId}`}, 'purge', 'person', ${ownerId}, ${at})`;
+      for (const id of [imageId, verId]) {
+        const refused = yield* Effect.flip(tryEmbed(id, `purged:${id}`));
+        assert.include(refused.message, `${STORED_ID.file}${id} is not a file`);
+      }
+      assert.deepStrictEqual([...(yield* heldFiles(orgId, [imageId, verId]))], []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "sharing a private doc keeps owner-only versions hidden across details, lists, diffs, agent reads, re-sharing, and project/client inheritance",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const mate = { _tag: "person" as const, orgId, personId: mateId };
+      yield* sql`UPDATE avalon_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const created = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Layoff plan",
+          body: "# Plan\n\nSecret roster.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created Layoff plan",
+          company: true,
+          sensitive: true,
+          originKey: "priv-doc-v1",
+        },
+      );
+      const key = created.row.key;
+      const planSection = sectionsOf(created.version.body)[0]!;
+      const renamed = yield* Docs.edit(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          operations: [
+            { op: "retitle", title: "Team update" },
+            {
+              op: "replace_section",
+              section: planSection.id,
+              hash: planSection.hash,
+              text: "Public roadmap.",
+            },
+          ],
+          summary: "Renamed Layoff plan to Team update and scrubbed roster",
+          originKey: "priv-doc-v2",
+        },
+      );
+      assert.isFalse(Docs.isHeld(renamed));
+      // Clock rollback before sharing has no effect: owner_only was saved with each version.
+      yield* TestClock.adjust("-500 millis");
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: false });
+
+      // Just after sharing v2: current content is readable, but no pre-share title/summary leaks.
+      const mateGet = yield* OwnerDocs.get([mate], { orgId, key });
+      assert.strictEqual(mateGet.title, "Team update");
+      assert.strictEqual(mateGet.version.summary, "");
+      assert.strictEqual(mateGet.latest.summary, "");
+      assert.strictEqual(mateGet.version.baseVersion, null);
+      assert.strictEqual(mateGet.version.restoredFrom, null);
+      assert.strictEqual(mateGet.version.hasPrevious, false);
+      assert.deepStrictEqual(mateGet.version.operations, []);
+      assert.deepStrictEqual((yield* OwnerDocs.history([mate], { orgId, key })).versions, []);
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.get([mate], { orgId, key, version: 1 }))),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.diff([mate], { orgId, key, to: 2 }))),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(OwnerDocs.restore([mate], { orgId, key, version: 1, latest: 2 })),
+        ),
+        "not_allowed",
+      );
+
+      // Shared agent turn reading current v2 gets blank summary; after v3, reading v2 is refused.
+      yield* turn("mate", "shared");
+      const agentReadV2 = yield* LeadDocs.read(scopeOf(lead), { key });
+      assert.strictEqual(agentReadV2.updated.summary, "");
+
+      // First public edit (v3) has no visible "before"; second (v4) compares cleanly with v3.
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPublic roadmap v3.",
+          baseVersion: 2,
+          summary: "Added Q1 dates",
+          originKey: "priv-doc-v3",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPublic roadmap v4.",
+          baseVersion: 3,
+          summary: "Added Q2 dates",
+          originKey: "priv-doc-v4",
+        },
+      );
+      const hist = yield* OwnerDocs.history([mate], { orgId, key });
+      assert.deepStrictEqual(
+        hist.versions.map((v) => [v.version, v.summary, v.baseVersion, v.hasPrevious]),
+        [
+          [4, "Added Q2 dates", 3, undefined],
+          [3, "Added Q1 dates", null, false],
+        ],
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(LeadDocs.read(scopeOf(lead), { key, version: 2 }))),
+        "invalid_state",
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.diff([mate], { orgId, key, to: 3 }))),
+        "not_found",
+      );
+      const diff34 = yield* OwnerDocs.diff([mate], { orgId, key, from: 3, to: 4 });
+      assert.strictEqual(diff34.from.hasPrevious, false);
+      assert.strictEqual(diff34.from.baseVersion, null);
+      assert.strictEqual(diff34.to.baseVersion, 3);
+
+      // Private -> shared -> private -> shared again: open v3 & v4 stay visible; private v5 stays hidden.
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: true });
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPrivate interlude v5.",
+          baseVersion: 4,
+          summary: "Secret interlude",
+          originKey: "priv-doc-v5",
+        },
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: false });
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key })).versions.map((v) => v.version),
+        [4, 3],
+      );
+      // Compare from a public version to a marked latest succeeds without leaking latest's summary.
+      const cmpLatest = yield* OwnerDocs.diff([mate], { orgId, key, from: 4, to: 5 });
+      assert.strictEqual(cmpLatest.to.summary, "");
+      assert.include(cmpLatest.patch, "Private interlude v5.");
+      assert.strictEqual((yield* OwnerDocs.get([mate], { orgId, key })).version.summary, "");
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([owner], { orgId, key })).versions.map((v) => v.version),
+        [5, 4, 3, 2, 1],
+      );
+
+      // Doc filed only under a private project (party_id NULL), then opened and refiled.
+      yield* openStudio(orgId, "team", "crew");
+      const clientProj = yield* addRecord(orgId, "projects", { name: "Quiet Proj" });
+      yield* keepRecord(orgId, clientProj);
+      const openProj = yield* addRecord(orgId, "projects", {
+        name: "Open Proj",
+        lead: mateId,
+        crew: [mateId],
+      });
+      yield* scopesNamed(orgId);
+      const childDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Secret brief",
+          body: "# Brief\n\nClient secret.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created Secret brief",
+          projectId: clientProj,
+          originKey: "client-proj-doc-v1",
+        },
+      );
+      assert.strictEqual(childDoc.row.partyId, null);
+      // Open the project and refile the doc to another project: v1 stays hidden.
+      yield* keepRecord(orgId, clientProj, false);
+      yield* editRecord(orgId, clientProj, { crew: [mateId] });
+      yield* scopesNamed(orgId);
+      assert.strictEqual(
+        (yield* OwnerDocs.get([mate], { orgId, key: childDoc.row.key })).version.version,
+        1,
+      );
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key: childDoc.row.key })).versions,
+        [],
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), childDoc.row.key, { projectId: openProj });
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key: childDoc.row.key })).versions,
+        [],
+      );
+      // Teammate can open, edit, and restore visible versions of openProj docs, yet restoring
+      // hidden v1 fails with not_found both by hand and through Docs.restore (agent view).
+      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('sess-mate-restore', ${orgId}, ${mateId}, 0)`;
+      const projDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Proj brief",
+          body: "# Brief\n\nSecret v1.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Secret v1",
+          projectId: openProj,
+          sensitive: true,
+          originKey: "proj-restore-v1",
+        },
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), projDoc.row.key, { sensitive: false });
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: projDoc.row.key },
+        {
+          body: "# Brief\n\nPublic brief v2.",
+          baseVersion: 1,
+          summary: "Public v2",
+          originKey: "proj-restore-v2",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: projDoc.row.key },
+        {
+          body: "# Brief\n\nPublic brief v3.",
+          baseVersion: 2,
+          summary: "Public v3",
+          originKey: "proj-restore-v3",
+        },
+      );
+      assert.strictEqual(
+        (yield* OwnerDocs.get([mate], { orgId, key: projDoc.row.key })).version.version,
+        3,
+      );
+      const restoredVisible = yield* OwnerDocs.restore([mate], {
+        orgId,
+        key: projDoc.row.key,
+        version: 2,
+        latest: 3,
+      });
+      assert.strictEqual(restoredVisible.version.version, 4);
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            OwnerDocs.restore([mate], { orgId, key: projDoc.row.key, version: 1, latest: 4 }),
+          ),
+        ),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            Docs.restore(
+              orgId,
+              {
+                actor: { _tag: "agent", agentId: AvalonAgentId.make("lead") },
+                via: "lead",
+                view: { people: [mateId], askers: [mateId] },
+              },
+              { audience: "shared" },
+              { key: projDoc.row.key },
+              { version: 1, latest: 4, originKey: "agent-restore-hidden" },
+            ),
+          ),
+        ),
+        "not_found",
+      );
+
+      // Teammate's own hand edits to a private doc stay visible in their History with baseVersion.
+      const ownPrivate = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Mate private",
+          body: "# Notes\n\nOwner seed.",
+          owner: { _tag: "person", personId: mateId },
+          summary: "Owner seed",
+          projectId: openProj,
+          originKey: "mate-priv-v1",
+        },
+      );
+      yield* sql`UPDATE avalon_docs SET sensitive = 1, marked_by_person_id = ${mateId},
+          fields_json = json_object('draftFor', ${mateId})
+        WHERE org_id = ${orgId} AND key = ${ownPrivate.row.key}`;
+      const pSec1 = sectionsOf(ownPrivate.version.body)[0]!;
+      yield* OwnerDocs.editSection([mate], {
+        orgId,
+        key: ownPrivate.row.key,
+        section: pSec1.id,
+        hash: pSec1.hash,
+        text: "Mate edit 2",
+        clientRequestId: "mate-ed-2",
+      });
+      const afterEd2 = yield* OwnerDocs.get([mate], { orgId, key: ownPrivate.row.key });
+      const pSec2 = sectionsOf(afterEd2.body)[0]!;
+      yield* OwnerDocs.editSection([mate], {
+        orgId,
+        key: ownPrivate.row.key,
+        section: pSec2.id,
+        hash: pSec2.hash,
+        text: "Mate edit 3",
+        clientRequestId: "mate-ed-3",
+      });
+      const ownHist = yield* OwnerDocs.history([mate], { orgId, key: ownPrivate.row.key });
+      assert.deepStrictEqual(
+        ownHist.versions.map((v) => v.version),
+        [3, 2, 1],
+      );
+      assert.strictEqual(ownHist.versions[0]?.baseVersion, 2);
+      assert.isNotEmpty(ownHist.versions[0]?.summary ?? "");
+
+      // Never-private doc keeps its full history for a teammate who joins later.
+      const publicDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Handbook",
+          body: "# Guide\n\nV1.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "V1",
+          company: true,
+          originKey: "handbook-v1",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: publicDoc.row.key },
+        {
+          body: "# Guide\n\nV2.",
+          baseVersion: 1,
+          summary: "V2",
+          originKey: "handbook-v2",
+        },
+      );
+      const joinerId = AvalonPersonId.make("joiner");
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, sees_docs, created_at)
+        VALUES (${joinerId}, ${orgId}, 'joiner', 'Joiner', NULL, 1, ${at})`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([{ _tag: "person", orgId, personId: joinerId }], {
+          orgId,
+          key: publicDoc.row.key,
+        })).versions.map((v) => v.version),
+        [2, 1],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("doc_create refuses ambiguous person/agent and duplicate agent names with ids", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* turn("owner", "owner_only");
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('p-alex', ${orgId}, 'alex', 'Alex', '2026-12-20T09:00:00.000Z', 'member')`;
+    yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+      VALUES ('a-alex', ${orgId}, 'Alex', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL),
+        ('a-fin-1', ${orgId}, 'Finance', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL),
+        ('a-fin-2', ${orgId}, 'Finance', 'lead', ${ownerId}, '2026-12-20T09:00:00.000Z', NULL)`;
+    const createFor = (owner: string) =>
+      LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: `Doc for ${owner}`,
+        body: "Notes.",
+        owner,
+      });
+
+    const clash = yield* Effect.flip(createFor("Alex"));
+    assert.strictEqual(reasonOf(clash), "invalid_state");
+    assert.include(clash.message, "p-alex");
+    assert.include(clash.message, "a-alex");
+    // The agent chooses from what was said; the person is asked only when that doesn't tell.
+    assert.include(clash.message, "Ask only if you can't tell");
+
+    // Explicit ids, marked forms, and me/you/owner still resolve without a question.
+    for (const okOwner of ["Alex (agent)", "Alex (a-alex)", "p-alex", "me", "you", "owner"]) {
+      const made = yield* createFor(okOwner);
+      assert.isTrue(made.changed);
+    }
+
+    // Duplicate legacy active agents refuse on both bare and marked forms.
+    for (const dup of ["Finance", "Finance (agent)"]) {
+      const err = yield* Effect.flip(createFor(dup));
+      assert.strictEqual(reasonOf(err), "invalid_state");
+      assert.include(err.message, "a-fin-1");
+      assert.include(err.message, "a-fin-2");
+    }
   }).pipe(Effect.provide(layer)),
 );

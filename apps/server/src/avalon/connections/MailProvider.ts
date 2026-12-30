@@ -253,23 +253,8 @@ export type MailMessage = {
   readonly body: { readonly text: string; readonly attachments: ReadonlyArray<MailFile> } | null;
 };
 
-/** How many events one page of the agenda asks a calendar for; every page is read. */
-export const AGENDA_PAGE = 250;
 /** Page ceiling for vendor series-instance reads; hitting it fails closed to Confirm rather than looping on infinite series. */
 export const SERIES_INSTANCE_MAX_PAGES = 20;
-
-export type MailAgendaWindow = { readonly from: string; readonly to: string };
-
-export type MailAgendaEvent = {
-  readonly id: string;
-  readonly title: string | null;
-  readonly start: string;
-  readonly end: string | null;
-  readonly allDay: boolean;
-  readonly zone: string | null;
-  readonly link: string | null;
-  readonly repeats: boolean;
-};
 
 export type MailCalendarEvent = {
   readonly eventId: string;
@@ -445,10 +430,6 @@ export interface MailVendor {
     threadId: string,
     files: boolean,
   ) => Call<ReadonlyArray<MailMessage>>;
-  readonly agenda: (
-    context: Pick<MailContext, "http" | "token">,
-    window: MailAgendaWindow,
-  ) => Call<ReadonlyArray<MailAgendaEvent>>;
   readonly events: (
     context: MailContext,
     query: {
@@ -559,11 +540,6 @@ export interface MailProvider {
     http: HttpClient.HttpClient,
     token: string,
   ) => Call<ReadonlyArray<AvalonMailAddress>>;
-  readonly agenda: (
-    http: HttpClient.HttpClient,
-    token: string,
-    window: MailAgendaWindow,
-  ) => Call<ReadonlyArray<MailAgendaEvent>>;
   /** Runs one read tool; every item says its account and which address received it. */
   readonly call: (
     http: HttpClient.HttpClient,

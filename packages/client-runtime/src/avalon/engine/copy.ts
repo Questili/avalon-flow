@@ -12,6 +12,8 @@ export const AVALON_ENGINE_COPY = {
   today: msg("Today"),
   tomorrow: msg("Tomorrow"),
   yesterday: msg("Yesterday"),
+  last7Days: msg("Last 7 days"),
+  sevenDaysEndingYesterday: msg("7 days ending yesterday"),
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   someHidden: msg("Some hidden"),
   typeANumber: msg("Type a number."),
@@ -70,6 +72,7 @@ export const AVALON_ENGINE_COPY = {
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),
   badTime: msg("Pick a day and a time."),
+  kept: (fields: string) => msg`Still as before: ${{ fields }}. Check before you save.`,
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),
   noCurrency: msg("Choose your country first, or write the currency, like USD 100."),
@@ -90,12 +93,23 @@ export const AVALON_ENGINE_COPY = {
   nothingToAdd: msg("Nothing to add"),
   /** The host's own line (`SOME_STAY`), here so that it has a translation. */
   someStay: msg("Some changes stay."),
+  /** The host's own line too (`alsoUnmatched`). */
+  alsoUnmatched: msg("Also removed the bank match."),
   adds: (what: string) => msg`Adds ${{ what }}.`,
   addsNone: msg("Nothing to add."),
   stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,
   notNow: msg("This can't be done now."),
   cantUndo: msg("This can't be undone."),
+  sharedHistoryNote: msg("Earlier versions stay private."),
 };
+
+/** Translates a figure period label when the client carries copy for it. */
+export const avalonPeriodLabel = (period: string | undefined, m: M): string | null =>
+  period === "Last 7 days"
+    ? m(AVALON_ENGINE_COPY.last7Days)
+    : period === "7 days ending yesterday"
+      ? m(AVALON_ENGINE_COPY.sevenDaysEndingYesterday)
+      : (period ?? null);
 
 /** What an Undo says of what is still there: what the host told of, then its one line on the rest. */
 export const avalonUndoLeft = (

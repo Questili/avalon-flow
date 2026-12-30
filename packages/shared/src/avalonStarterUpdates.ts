@@ -9,6 +9,7 @@ const FROM_DEAL = msg("You can start a quote or invoice from a deal.");
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
+    ["53df7df5f36c6ef3", msg("Bookkeepers can now see account balances.")],
     [
       "bdb8a9fd48951010",
       msg(
@@ -40,6 +41,16 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   invoices: [
     [
+      "c448db9f33ace5c1",
+      msg("Invoice tax notes now reflect your registration and any export undertaking on file."),
+    ],
+    [
+      "352a9c21a562f849",
+      msg(
+        "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting.",
+      ),
+    ],
+    [
       "19b169cece117975",
       msg(
         "Credit notes now share the invoice tax down to the last coin. Voiding one leaves the others unchanged.",
@@ -60,6 +71,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["ad01c801dabc485a", null],
   ],
   overview: [
+    ["c89e8449858a642b", msg("Payments in now lists and totals only money received.")],
     [
       "44642cb7c9ffa967",
       msg("What you received now counts other income too, such as a gift, a grant or a salary."),
@@ -108,6 +120,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    ["74a6ae3791e18fec", msg("A hidden project's subscriptions are now hidden from its lead too.")],
     ["3c5fd882ace0ba53", msg("Repayments keep the name of the person paid back.")],
     [
       "e309d6321106ff8a",

@@ -290,23 +290,44 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
   const warn = options.warn ?? ((message, error) => console.warn(message, error));
   const sendTimeoutMs = options.sendTimeoutMs ?? AVALON_SEND_TIMEOUT_MS;
   const maxEntries = options.maxEntries ?? AVALON_OUTBOX_MAX_ENTRIES;
+  const shown = (entry: AvalonOutboxEntry, get?: AtomRegistry.AtomRegistry["get"]) =>
+    entry.author === undefined || entry.author === options.identity(entry.environmentId, get);
   // One atom per chat, so a send repaints only that chat's feed.
-  const chatAtom = Atom.family((_key: string) =>
-    Atom.make<ReadonlyArray<AvalonOutboxEntry>>(EMPTY).pipe(
-      Atom.keepAlive,
-      Atom.withLabel("avalon:outbox:chat"),
-    ),
-  );
-  // The cap counts unsent messages per environment, so the composer can disable Send before a try.
-  const fullAtom = Atom.family((_environmentId: EnvironmentId) =>
-    Atom.make(false).pipe(Atom.keepAlive, Atom.withLabel("avalon:outbox:full")),
-  );
-  const waitingEntries = Atom.family((_environmentId: EnvironmentId) =>
+  const chatEntries = Atom.family((_key: string) =>
     Atom.make<ReadonlyArray<AvalonOutboxEntry>>(EMPTY).pipe(Atom.keepAlive),
   );
+  const chatAtom = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const list = get(chatEntries(key));
+      const visible = list.filter((entry) => shown(entry, get));
+      return visible.length === 0 ? EMPTY : visible.length === list.length ? list : visible;
+    }).pipe(Atom.keepAlive, Atom.withLabel("avalon:outbox:chat")),
+  );
+  const envUnsent = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<AvalonOutboxEntry>>(EMPTY).pipe(Atom.keepAlive),
+  );
+  // The cap counts unsent messages per environment, so the composer can disable Send before a try.
+  const fullAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(envUnsent(environmentId)).filter((entry) => shown(entry, get)).length >= maxEntries,
+    ).pipe(Atom.keepAlive, Atom.withLabel("avalon:outbox:full")),
+  );
+  const waitingEntries = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      get(envUnsent(environmentId)).filter(
+        (entry) => entry.state === "waiting" && shown(entry, get),
+      ),
+    ).pipe(Atom.keepAlive),
+  );
   // Joined ids, so a list redraws only when a chat gains its first unsent message or loses its last.
-  const unsentChats = Atom.family((_environmentId: EnvironmentId) =>
-    Atom.make("").pipe(Atom.keepAlive),
+  const unsentChats = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const unsent = new Set<string>();
+      for (const entry of get(envUnsent(environmentId)))
+        if (shown(entry, get)) unsent.add(entry.chatId);
+      return [...unsent].sort().join("\n");
+    }).pipe(Atom.keepAlive),
   );
   const unsentChatsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlySet<string> => {
@@ -346,7 +367,7 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
   const unsentIn = (environmentId: EnvironmentId) => {
     let unsent = 0;
     for (const entry of entries.values()) {
-      if (entry.environmentId === environmentId && entry.state !== "sent") unsent++;
+      if (entry.environmentId === environmentId && entry.state !== "sent" && shown(entry)) unsent++;
     }
     return unsent;
   };
@@ -356,18 +377,13 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       (entry) => entry.environmentId === environmentId && entry.chatId === chatId,
     );
     options.registry.set(
-      chatAtom(chatKey(environmentId, chatId)),
+      chatEntries(chatKey(environmentId, chatId)),
       forChat.length ? forChat : EMPTY,
     );
-    options.registry.set(fullAtom(environmentId), unsentIn(environmentId) >= maxEntries);
-    const waiting = [...entries.values()].filter(
-      (entry) => entry.environmentId === environmentId && entry.state === "waiting",
+    const unsent = [...entries.values()].filter(
+      (entry) => entry.environmentId === environmentId && entry.state !== "sent",
     );
-    options.registry.set(waitingEntries(environmentId), waiting.length ? waiting : EMPTY);
-    const unsent = new Set<string>();
-    for (const entry of entries.values())
-      if (entry.environmentId === environmentId && entry.state !== "sent") unsent.add(entry.chatId);
-    options.registry.set(unsentChats(environmentId), [...unsent].sort().join("\n"));
+    options.registry.set(envUnsent(environmentId), unsent.length ? unsent : EMPTY);
   };
 
   const set = (entry: AvalonOutboxEntry) => {
@@ -678,7 +694,7 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     // knows it may post, and a page that saw it settled elsewhere doesn't send it.
     const claim = () => {
       const current = entries.get(id);
-      if (current === undefined || current.state !== "waiting") return false;
+      if (current === undefined || !authored(current)) return false;
       tries.set(id, attempt);
       handedOver(id, attempt);
       const { stopped: _stopped, ...fresh } = current;
@@ -697,7 +713,20 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       // Not on disk, so only this page knows it was tried: it still goes.
       return entries.get(id)?.state === "sending";
     });
-    if (!go) return "next";
+    const claimed = entries.get(id);
+    if (
+      !go ||
+      claimed === undefined ||
+      claimed.state !== "sending" ||
+      claimed.author !== options.identity(claimed.environmentId)
+    ) {
+      if (claimed !== undefined && claimed.state === "sending") {
+        answered(id, attempt, { _tag: "offline" });
+        set({ ...claimed, state: "waiting", tries: { ...claimed.tries, ...mine(id) } });
+        await persist();
+      }
+      return "next";
+    }
     // Its own answer is counted on arrival (`sendWithTimeout`), so only other tries leave it unsure.
     const outcome = await sendWithTimeout(entry, attempt);
     const current = entries.get(id);
@@ -735,7 +764,7 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     await load();
     if (byHand)
       for (const entry of entries.values()) {
-        if (entry.environmentId !== environmentId || entry.state !== "waiting") continue;
+        if (entry.environmentId !== environmentId || !authored(entry)) continue;
         autoTried.delete(entry.clientMessageId);
         if (entry.stopped === true) {
           const { stopped: _stopped, ...rest } = entry;
@@ -843,7 +872,7 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     await load();
     return withLockedFile(async (file, stored) => {
       const entry = entries.get(clientMessageId);
-      if (entry === undefined || !avalonOutboxRetractable(entry)) return null;
+      if (entry === undefined || !shown(entry) || !avalonOutboxRetractable(entry)) return null;
       if (entry.state === "failed" && !certainlyUnposted(entry)) {
         // Another page tried it since this one called it refused: it may post after all.
         const { error, ...rest } = entry;
@@ -854,10 +883,11 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       // Publish removal only once a restart cannot resurrect the send. A failed first save
       // on a single device leaves nothing on disk, so the composer can still reclaim its draft.
       if (storage.shared || stored.has(clientMessageId)) await writeFile(file, clientMessageId);
-      if (!entries.has(clientMessageId)) return null;
+      const current = entries.get(clientMessageId);
+      if (current === undefined || !shown(current)) return null;
       gone.add(clientMessageId);
-      remove(entry);
-      return entry.body;
+      remove(current);
+      return current.body;
     }, true).catch((error) => {
       warn("[avalon-outbox] discard failed", error);
       return null;
@@ -934,7 +964,7 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     const before = connected();
     if (fresh)
       for (const entry of entries.values()) {
-        if (!before.has(entry.environmentId) || entry.state !== "waiting") continue;
+        if (!before.has(entry.environmentId) || !authored(entry)) continue;
         autoTried.delete(entry.clientMessageId);
         if (entry.stopped === true) {
           const { stopped: _stopped, ...rest } = entry;

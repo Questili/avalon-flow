@@ -13,7 +13,7 @@ import { planUndo } from "../history/describe.ts";
 import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { SOME_STAY } from "../service/told.ts";
-import { readLogged } from "../store/logged.ts";
+import { readLoggedPair } from "../store/logged.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
 import type { AddedRecord, Change, Cmd, Refusal, Stayed, Written } from "../types.ts";
 import type { Unit } from "./sift.ts";
@@ -98,8 +98,8 @@ const changesOf = Effect.fn("SpaceMany.changesOf")(function* (
     const id = idAt.get(rid)!;
     const { row } = held.get(id)!;
     const table = viewer.catalog.get(row.kind)!;
-    const readable = (text: string) => readLogged(table, asker.who, row.cells, text);
-    changes.set(id, { ...change, id, was: readable(was), became: readable(became) });
+    const pair = readLoggedPair(table, asker.who, row.cells, was, became);
+    changes.set(id, { ...change, id, ...pair });
   }
   return { company, held, changes };
 });

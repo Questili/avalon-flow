@@ -3,10 +3,10 @@ import * as Effect from "effect/Effect";
 
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { formatMoneyPlain, timeIn } from "../../work/money.ts";
-import { addDate, nextMonth } from "../engine.ts";
 import type { T } from "../lang.ts";
+import { periodLabel, periodSpan } from "../periods.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { figureLabel, readable } from "../service/words.ts";
+import { figureLabel } from "../service/words.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Company, Raw, Who } from "../types.ts";
 
@@ -34,31 +34,6 @@ export interface SpaceBriefFigureGroup {
   readonly spaceName: string;
   readonly figures: ReadonlyArray<SpaceBriefFigure>;
 }
-
-const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
-  today: (today) => ({ from: today, before: addDate(today, 1, "days") ?? today }),
-  this_week: (today) => ({
-    from: addDate(today, -6, "days") ?? today,
-    before: addDate(today, 1, "days") ?? today,
-  }),
-  last_week: (today) => ({
-    from: addDate(today, -7, "days") ?? today,
-    before: today,
-  }),
-  this_month: (today) => ({
-    from: `${today.slice(0, 7)}-01`,
-    before: `${nextMonth(today.slice(0, 7))}-01`,
-  }),
-  last_month: (today) => {
-    const [year, month] = today.split("-").map(Number) as [number, number];
-    const last = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-    return { from: `${last}-01`, before: `${today.slice(0, 7)}-01` };
-  },
-  this_year: (today) => ({
-    from: `${today.slice(0, 4)}-01-01`,
-    before: `${Number(today.slice(0, 4)) + 1}-01-01`,
-  }),
-};
 
 const stringList = (value: unknown): ReadonlyArray<string> | undefined =>
   Array.isArray(value) && value.every((one) => typeof one === "string") ? value : undefined;
@@ -192,7 +167,7 @@ export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(functio
     if (fig === undefined) continue;
     const effectivePeriod =
       spec.period ?? (input.mode === "weekly" && fig.dated ? "last_week" : undefined);
-    const span = effectivePeriod === undefined ? undefined : PERIODS[effectivePeriod]?.(today);
+    const span = effectivePeriod === undefined ? undefined : periodSpan(effectivePeriod, today);
     // A total of all time must never stand under the name of a period this can't work out.
     if (effectivePeriod !== undefined && span === undefined) continue;
     const answer = yield* store.figure(input.orgId, input.who, {
@@ -213,7 +188,8 @@ export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(functio
       spaceName: spec.spaceName,
       name: spec.name,
       label: spec.label,
-      period: effectivePeriod === undefined ? undefined : readable(effectivePeriod).toLowerCase(),
+      period:
+        effectivePeriod === undefined ? undefined : periodLabel(effectivePeriod)?.toLowerCase(),
       text: formatted.text,
       isZero: formatted.isZero,
     });

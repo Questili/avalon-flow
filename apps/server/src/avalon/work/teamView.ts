@@ -89,20 +89,6 @@ export const bumpTeamSeqs = Effect.fn("AvalonTeamView.bump")(function* (
   return new Map(rows.map((row) => [row.personId, row.seq]));
 });
 
-/**
- * This teammate's own change number: it moves only when a task they could see changes, so it
- * says nothing of anything else. The owner's number is the org's (`latestSeq`).
- */
-export const teamSeq = Effect.fn("AvalonTeamView.seq")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_team_seqs
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
-  return row?.seq ?? 0;
-});
-
 const DOC_KEY = /\bD-\d{1,6}\b/g;
 
 /**
@@ -148,8 +134,7 @@ export const unreadableBy = Effect.fn("AvalonTeamView.unreadableBy")(function* (
       AND length(r.title) >= 6 AND ${known}
       AND NOT EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = r.org_id
         AND q.for_person_id = ${personId}
-        AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)
-    LIMIT 2000`;
+        AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)`;
   const folded = spacedName(text);
   return hidden.some(({ title }) => folded.includes(spacedName(title)))
     ? "it names a private doc they can't see"

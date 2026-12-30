@@ -1,12 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import {
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPulseScreenRead,
-  avalonPulseApply,
-  avalonPulseDiff,
-  avalonPulsePage,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,13 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import {
-  addJob,
-  editJob,
-  finishJob,
-  publishJobs,
-  reopenJob,
-} from "../spaceEngine/waits/jobs.testkit.ts";
+import { addJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 
 // Invented orgs, people and jobs only.
@@ -87,17 +74,6 @@ const subjects = (
   facts: ReadonlyArray<{ readonly subject: { readonly key?: string | undefined } }>,
 ) => facts.map((fact) => fact.subject.key).toSorted();
 
-/** A screen's page of `read`: every fact, or the first `limit` open ones with the outline. */
-const screen = (orgId: AvalonOrgId, viewer: AvalonPulse.Viewer, limit: number | null) =>
-  read(orgId, viewer).pipe(
-    Effect.map((whole): AvalonPulseScreenRead =>
-      limit === null ? whole : { ...whole, ...avalonPulsePage(whole.facts, limit) },
-    ),
-  );
-
-/** Changes to a world's jobs between two reads: finished or reopened, moved due, given on. */
-const move = Arbitrary.all({ job: int(0, 7), done: flag, due, holder });
-
 layer(testLayer)("pulse facts", (it) => {
   it.effect.prop(
     "each open job due today or late is one fact, and a teammate reads those she may open",
@@ -127,45 +103,6 @@ layer(testLayer)("pulse facts", (it) => {
           yield* as("ben"),
           told((one) => !one.hidden),
         );
-      }),
-  );
-
-  it.effect.prop(
-    "a page folded from the stream's change equals a fresh read, for every viewer and page size",
-    [world, Arbitrary.array(move, { minLength: 1, maxLength: 4 }), maybe(int(1, 8))],
-    ([jobs, moves, limit]) =>
-      Effect.gen(function* () {
-        const { orgId, id, ids } = yield* install(jobs);
-        const viewers: ReadonlyArray<AvalonPulse.Viewer> = [
-          { _tag: "owner" },
-          { _tag: "people", people: [id("ana")] },
-          { _tag: "people", people: [id("ben")] },
-        ];
-        const before = yield* Effect.forEach(viewers, (viewer) => screen(orgId, viewer, limit));
-        const done = jobs.map((one) => one.done);
-        for (const one of moves) {
-          const at = one.job % jobs.length;
-          yield* editJob(orgId, id("owner"), ids[at]!, {
-            due: one.due === null ? null : dayOf(one.due),
-            holder: id(one.holder),
-          });
-          if (one.done !== done[at])
-            yield* (one.done ? finishJob : reopenJob)(orgId, id("owner"), ids[at]!);
-          done[at] = one.done;
-        }
-        for (const [index, viewer] of viewers.entries()) {
-          const held = before[index]!;
-          const after = yield* screen(orgId, viewer, limit);
-          const change = avalonPulseDiff(held, after);
-          const folded = change === null ? held : avalonPulseApply(held, change);
-          assert.deepStrictEqual(
-            { ...folded, asOf: after.asOf },
-            after,
-            `viewer ${index}, limit ${limit}`,
-          );
-          // Nothing sent means nothing a screen shows moved.
-          if (change === null) assert.deepStrictEqual({ ...held, asOf: after.asOf }, after);
-        }
       }),
   );
 });

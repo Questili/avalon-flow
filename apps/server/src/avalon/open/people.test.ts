@@ -13,8 +13,6 @@ import {
   type AvalonOpenEvent,
   type AvalonOpenRead,
   avalonOpenApply,
-  type AvalonPulseEvent,
-  avalonPulseApply,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -37,7 +35,6 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
-import * as Pulse from "../pulse/people.ts";
 import { addJob, editJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as Open from "./people.ts";
 
@@ -288,40 +285,6 @@ it.effect("a person removed while she watches has her stream end not_found", () 
   ).pipe(Effect.provide(layer)),
 );
 
-it.effect("an approval waiting on her leaves her stream when it lapses, nothing else moving", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      // Foreign keys are off while the card is seeded without its message and thread.
-      yield* sql`PRAGMA foreign_keys = OFF`;
-      yield* sql`INSERT INTO avalon_pending_actions (action_id, org_id, idempotency_key, kind,
-          target_json, resolved_json, target_digest, nonce, revision, reason,
-          requested_by_agent_id, requested_by_thread_id, provenance_json, required_approvers_json,
-          state, created_at, updated_at, expires_at)
-        VALUES ('act-1', ${orgId}, 'act-1', 'invented', '{}', '{}', 'd', 'n', 0, 'r', 'chief', 't',
-          '{}', '[]', 'awaiting_approval', ${NOW - DAY}, ${NOW - DAY}, ${NOW + HOUR / 2})`;
-      yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class,
-          type, revision, state_json, awaiting_json, updated_at)
-        VALUES ('g-1', ${orgId}, 'chat-meera', 'm-1', 'native', 'choice', 1,
-          ${JSON.stringify({ actionId: "act-1" })}, '[]', ${stamp})`;
-      yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, widget_id,
-          reason, created_at)
-        VALUES ('wait-1', ${orgId}, ${meera}, 'chat-meera', 'g-1', 'approval', ${stamp})`;
-      yield* sql`PRAGMA foreign_keys = ON`;
-      const events = yield* follow(as(meera));
-      const first = yield* snapshotOf(events);
-      assert.include(
-        first.rows.map((row) => row.id),
-        "waiting:wait-1",
-      );
-      yield* TestClock.adjust(HOUR / 2);
-      const change = yield* changeOf(events);
-      assert.deepStrictEqual(change.removed, ["waiting:wait-1"]);
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
 it.effect("an owner's list the pulse moves shows its tick's facts, never an older tick's", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -381,20 +344,13 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
       const screens = yield* Effect.forEach([rhea, meera], (who) =>
         Effect.gen(function* () {
           const open = yield* Queue.unbounded<AvalonOpenEvent>();
-          const pulse = yield* Queue.unbounded<AvalonPulseEvent>();
           yield* Open.subscribe(as(who), input).pipe(
             Stream.runForEach((event) => Queue.offer(open, event)),
             Effect.forkScoped,
           );
-          yield* Pulse.subscribe(as(who), { ...input, includeHandled: true }).pipe(
-            Stream.runForEach((event) => Queue.offer(pulse, event)),
-            Effect.forkScoped,
-          );
           const list = yield* Queue.take(open);
-          const page = yield* Queue.take(pulse);
-          if (list._tag !== "snapshot" || page._tag !== "snapshot")
-            return yield* Effect.die(new Error("No first page."));
-          return { open, pulse, list: list.read, page: page.read };
+          if (list._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
+          return { open, list: list.read };
         }),
       );
       const shown = Effect.forEach(screens, (screen) =>
@@ -403,13 +359,9 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
             const event = yield* Queue.take(screen.open);
             if (event._tag === "changed") screen.list = avalonOpenApply(screen.list, event);
           }
-          while ((yield* Queue.size(screen.pulse)) > 0) {
-            const event = yield* Queue.take(screen.pulse);
-            if (event._tag === "changed") screen.page = avalonPulseApply(screen.page, event);
-          }
-          return [JSON.stringify(screen.list), JSON.stringify(screen.page)];
+          return JSON.stringify(screen.list);
         }),
-      ).pipe(Effect.map((all) => all.flat()));
+      );
       yield* settle;
       for (const text of yield* shown) assert.include(text, "Paint the hall");
 
@@ -430,9 +382,9 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
         by: rhea,
       });
       yield* settle;
-      const [ownList, ownPage, herList, herPage] = yield* shown;
-      for (const text of [ownList, ownPage]) assert.include(text, "Paint the hall blue");
-      for (const text of [herList, herPage]) assert.notInclude(text, "Paint the hall");
+      const [ownList, herList] = yield* shown;
+      assert.include(ownList, "Paint the hall blue");
+      assert.notInclude(herList, "Paint the hall");
     }),
   ).pipe(Effect.provide(layer)),
 );

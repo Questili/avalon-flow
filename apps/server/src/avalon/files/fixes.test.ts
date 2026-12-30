@@ -334,6 +334,51 @@ describe("Files, the first review's fix round", () => {
       itemOf(yield* files.trash(orgId, member, [shared.id]));
       const kept = yield* files.get(orgId, owner, { id: secret.id });
       assert.deepStrictEqual([kept.item.parentId, kept.item.trashed], [company, undefined]);
+      // Path reads refuse when the viewer sees two items sharing a name, and never hint at hidden ones.
+      const ownerInv = yield* upload(owner, company, "invoice.txt", "owners-only");
+      itemOf(yield* files.label(orgId, owner, ownerInv.id, "owners"));
+      const teamInv = yield* upload(member, company, "invoice.txt", "team-copy");
+      const memberGot = yield* files.get(orgId, member, { path: "Company/invoice.txt" });
+      assert.strictEqual(memberGot.item.id, teamInv.id);
+      const ownerAmbig = yield* failure(files.get(orgId, owner, { path: "Company/invoice.txt" }));
+      assert.strictEqual(ownerAmbig.reason, "invalid_state");
+      assert.include(ownerAmbig.message, ownerInv.id);
+      assert.include(ownerAmbig.message, teamInv.id);
+      assert.include(ownerAmbig.message, "Pass id");
+      // Direct id reads still open each file.
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { id: ownerInv.id })).item.id,
+        ownerInv.id,
+      );
+      assert.strictEqual((yield* files.get(orgId, owner, { id: teamInv.id })).item.id, teamInv.id);
+      // The name exactly as written wins; one that fits both only loosely refuses.
+      const upper = yield* upload(owner, company, "Contract.txt", "upper");
+      itemOf(yield* files.label(orgId, owner, upper.id, "owners"));
+      const lower = yield* upload(member, company, "contract.txt", "lower");
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { path: "Company/Contract.txt" })).item.id,
+        upper.id,
+      );
+      const caseAmbig = yield* failure(files.get(orgId, owner, { path: "Company/CONTRACT.txt" }));
+      assert.strictEqual(caseAmbig.reason, "invalid_state");
+      assert.include(caseAmbig.message, upper.id);
+      assert.include(caseAmbig.message, lower.id);
+      // Intermediate folder clash directs the caller to files_list with folderId; member descends cleanly.
+      const ownerFolder = itemOf(yield* files.makeFolder(orgId, owner, company, "Projects"));
+      itemOf(yield* files.setAudience(orgId, owner, ownerFolder.id, "owners"));
+      const teamFolder = itemOf(yield* files.makeFolder(orgId, member, company, "Projects"));
+      const brief = yield* upload(member, teamFolder.id, "brief.txt", "team-brief");
+      assert.strictEqual(
+        (yield* files.get(orgId, member, { path: "Company/Projects/brief.txt" })).item.id,
+        brief.id,
+      );
+      const folderAmbig = yield* failure(
+        files.get(orgId, owner, { path: "Company/Projects/brief.txt" }),
+      );
+      assert.strictEqual(folderAmbig.reason, "invalid_state");
+      assert.include(folderAmbig.message, ownerFolder.id);
+      assert.include(folderAmbig.message, teamFolder.id);
+      assert.include(folderAmbig.message, "folderId");
       void sql;
     }));
 

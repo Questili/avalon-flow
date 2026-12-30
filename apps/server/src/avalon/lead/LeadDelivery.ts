@@ -653,6 +653,9 @@ const make = Effect.gen(function* () {
         "owner",
       );
   });
+  const liveForStop = (alias: string) =>
+    sql`(${sql.literal(alias)}.kind NOT IN ('reminder', 'routine') OR NOT EXISTS (
+      SELECT 1 FROM avalon_org_state s WHERE s.org_id = ${sql.literal(alias)}.org_id AND s.paused = 1))`;
   const settleOne = Effect.fn("AvalonLeadDelivery.settleOne")(function* (
     orgId: AvalonOrgId,
     row: Row,
@@ -678,9 +681,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const [pending] = yield* sql<{
           rowId: number;
-        }>`SELECT rowid AS "rowId" FROM avalon_lead_deliveries
-          WHERE org_id = ${orgId} AND event_id = ${row.eventId} AND status = 'pending'
-          ORDER BY event_id`;
+        }>`SELECT rowid AS "rowId" FROM avalon_lead_deliveries d
+          WHERE d.org_id = ${orgId} AND d.event_id = ${row.eventId} AND d.status = 'pending'
+            AND ${liveForStop("d")}
+          ORDER BY d.event_id`;
         if (pending === undefined) return;
         const [event] = yield* sql<{
           state: string;
@@ -838,6 +842,7 @@ const make = Effect.gen(function* () {
           chat_id AS "chatId", widget_id AS "widgetId", widget_type AS "widgetType",
           state_json AS state, fallback_body AS "fallbackBody", deadline_at AS "deadlineAt"
         FROM avalon_lead_deliveries d WHERE org_id = ${orgId} AND status = 'pending'
+          AND ${liveForStop("d")}
           -- Skips what has nothing to settle yet, so runs waiting late never crowd out the rest.
           AND NOT EXISTS (SELECT 1 FROM avalon_events e WHERE e.org_id = d.org_id
             AND e.event_id = d.event_id AND (e.state = 'claimed' OR (e.state = 'queued'
@@ -846,7 +851,7 @@ const make = Effect.gen(function* () {
                   AND m.message_id = ${LATE_NOTICE_PREFIX} || d.event_id)))))
         ${
           cardTapIds === undefined
-            ? sql`ORDER BY created_at, event_id LIMIT 100`
+            ? sql`ORDER BY deadline_at, rowid LIMIT 100`
             : sql`AND kind = 'card_tap' AND event_id IN ${sql.in(cardTapIds)}
             ORDER BY created_at, event_id`
         }`;

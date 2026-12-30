@@ -181,8 +181,7 @@ export class AvalonWorkspace extends Context.Service<
       AvalonChatError
     >;
     /**
-     * The job's change to `recipes/<recipe>/`, committed by Avalon and merged into `main` only once
-     * `verify` rendered it from its sample.
+     * Commit only the tree that was checked and rendered by the caller.
      */
     readonly applyRecipeChange: (
       orgId: AvalonOrgId,
@@ -190,7 +189,7 @@ export class AvalonWorkspace extends Context.Service<
         readonly workerId: AvalonWorkerId;
         readonly recipe: string;
         readonly agentId: AvalonAgentId;
-        readonly verify: VerifyChange;
+        readonly tree: string;
       },
     ) => Effect.Effect<RecipeChange>;
     /**
@@ -685,7 +684,7 @@ export const layer = Layer.effect(
       const tree = yield* git(worktree, ["write-tree"], at);
       const checked = yield* checkTree(root, tree, recipe);
       if (checked._tag === "refused") return checked;
-      return { ...checked, _tag: "staged", tree, left, root, worktree, branch, at } as const;
+      return { ...checked, _tag: "staged", tree, left, root, branch } as const;
     });
 
     const previewRecipeChange = Effect.fn("AvalonWorkspace.previewRecipeChange")(
@@ -720,43 +719,34 @@ export const layer = Layer.effect(
           readonly workerId: AvalonWorkerId;
           readonly recipe: string;
           readonly agentId: AvalonAgentId;
-          readonly verify: VerifyChange;
+          readonly tree: string;
         },
       ) {
         const refused = (reason: string) => ({ _tag: "refused", reason }) as const;
         const checked = yield* stageChange(orgId, input.workerId, input.recipe);
         if (checked._tag !== "staged") return checked;
-        const { root, worktree, branch, at, left } = checked;
+        const { root, branch, tree, left } = checked;
+        const conflict = "the recipe changed meanwhile and the two changes conflict";
+        if (tree !== input.tree) return refused(conflict);
         const base = yield* lastChange(root, input.recipe, branch);
-        yield* git(
-          worktree,
-          [
-            ...COMMITTER,
-            "commit",
-            "-q",
-            "--no-verify",
-            "-m",
-            `Change the ${input.recipe} recipe`,
-            "-m",
-            `Avalon-Agent: ${input.agentId}\nAvalon-Worker: ${input.workerId}`,
-          ],
-          at,
-        );
-        const commit = yield* git(root, ["rev-parse", "--verify", branch]);
-        const unrendered = yield* input.verify({
-          commit,
-          recipe: checked.recipe,
-          sample: checked.sample,
-          files: checked.files,
-          template: checked.template,
-        });
-        if (unrendered !== undefined) return refused(unrendered);
+        // Never advance the draft branch: a failed merge must leave it editable for a retry.
+        const commit = yield* git(root, [
+          ...COMMITTER,
+          "commit-tree",
+          tree,
+          "-p",
+          branch,
+          "-m",
+          `Change the ${input.recipe} recipe`,
+          "-m",
+          `Avalon-Agent: ${input.agentId}\nAvalon-Worker: ${input.workerId}`,
+        ]);
         // Fast-forward when main didn't move, else a merge commit, else nothing on a conflict.
         const onMain = yield* lastChange(root, input.recipe);
-        const merged = yield* git(root, ["merge", "-q", "--ff-only", branch]).pipe(
+        const merged = yield* git(root, ["merge", "-q", "--ff-only", commit]).pipe(
           Effect.as(true),
           Effect.catch(() =>
-            git(root, [...COMMITTER, "merge", "-q", "--no-ff", "--no-edit", branch]).pipe(
+            git(root, [...COMMITTER, "merge", "-q", "--no-ff", "--no-edit", commit]).pipe(
               Effect.as(true),
               Effect.catch(() =>
                 git(root, ["merge", "--abort"]).pipe(Effect.ignore, Effect.as(false)),
@@ -764,7 +754,7 @@ export const layer = Layer.effect(
             ),
           ),
         );
-        if (!merged) return refused("the recipe changed meanwhile and the two changes conflict");
+        if (!merged) return refused(conflict);
         yield* refresh.touch(orgId, "recipes");
         return {
           _tag: "committed",

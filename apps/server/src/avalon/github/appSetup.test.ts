@@ -171,11 +171,23 @@ describe("making Avalon's GitHub App from Settings", () => {
         assert.isFalse(forged.ok);
         assert.strictEqual(conversions(), 0);
 
-        const state = new URL((yield* flow.start([owner], orgId)).path, ORIGIN).searchParams.get(
-          "state",
-        )!;
+        const begin = () =>
+          Effect.map(flow.start([owner], orgId), ({ path }) =>
+            new URL(path, ORIGIN).searchParams.get("state")!,
+          );
+        // Someone removed after starting it can't finish it.
+        const sql = yield* SqlClient.SqlClient;
+        const left = yield* begin();
+        yield* sql`UPDATE avalon_people SET access = 'member', removed_at = 1 WHERE person_id = ${owner.personId}`;
+        assert.isFalse((yield* flow.complete(left, "code-1")).ok);
+        yield* sql`UPDATE avalon_people SET access = 'owner', removed_at = NULL WHERE person_id = ${owner.personId}`;
+        assert.strictEqual(conversions(), 0);
+
+        const [state, slower] = [yield* begin(), yield* begin()];
         const done = yield* flow.complete(state, "code-1");
         assert.isTrue(done.ok);
+        // The first one made stays.
+        assert.match((yield* flow.complete(slower, "code-1")).detail, /already has/);
         assert.strictEqual(done.title, "Avalon for Invented Studio is set up");
         assert.match(
           Option.getOrElse(yield* kept("9100"), () => ""),

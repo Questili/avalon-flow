@@ -52,3 +52,10 @@ export const clearWait = Effect.fn("AvalonScheduled.clearWait")(function* (
     RETURNING id`;
   if (cleared.length > 0) yield* scheduledMoved(fire.orgId);
 });
+
+/** Brings unpaused scheduled-allowance retries forward so the gate rechecks the current day. */
+export const releaseCapRetries = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
+  sql`UPDATE avalon_trigger_inbox AS i SET retry_at = NULL
+    WHERE i.org_id = ${orgId} AND i.consumed_at IS NULL AND i.retry_at IS NOT NULL
+      AND EXISTS (SELECT 1 FROM avalon_scheduled_control c WHERE c.org_id = i.org_id
+        AND c.waiting_fire = i.fire_id AND c.waiting_until = i.retry_at AND c.paused_at IS NULL)`;

@@ -128,8 +128,6 @@ export const holdProfileCard = Effect.fn("AvalonPeopleUpdate.holdProfileCard")(f
             input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
           detail: `${words}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${subject} stays as it is.`,
-          // What `AvalonChoiceCardState.draft` holds; longer words show whole in `detail` alone.
-          ...(words.length > 2000 ? {} : { draft: words }),
           options: yesNo(actions),
           actions,
           untilAnswered: true,

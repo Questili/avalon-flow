@@ -14,16 +14,17 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../docs/writer.ts";
-import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
+import type { AvalonViewer } from "../work/teamView.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
 import { type TaxRegime } from "./compute.ts";
 import { assembleInputs, type Value } from "./recipe.ts";
-import { recipeLabelled } from "./recipeLabels.ts";
+import { recipeLabelled, recipeLabelRow } from "./recipeLabels.ts";
 import { AvalonDocRenderer } from "./render.ts";
 import type { Taken } from "./returnPath.ts";
 import { AvalonWorkspace, type StoredRecipe } from "./workspace.ts";
@@ -69,6 +70,7 @@ export type MakeRequest = {
   readonly jobKey: string;
   /** Checked again in the transaction that files the result: still allowed to make it. */
   readonly admit: Effect.Effect<void, AvalonChatError, SqlClient.SqlClient>;
+  readonly viewer: Effect.Effect<AvalonViewer, AvalonChatError | SqlError, SqlClient.SqlClient>;
   /** Render without filing: the owner's preview. */
   readonly preview?: boolean;
 };
@@ -126,7 +128,7 @@ const fromDoc = Effect.fn("AvalonDocMaker.fromDoc")(function* (
     return yield* invalid(
       `The ${recipe.name} recipe doesn't lay out a doc's text; the report recipe does. ${NOTHING}`,
     );
-  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, AVALON_OWNER_LEVEL);
+  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, yield* request.viewer);
   const latest = yield* Docs.versionOf(request.orgId, row.recordId);
   if (latest === undefined || latest.bodyKind !== "markdown")
     return yield* invalid(
@@ -168,10 +170,7 @@ const plan = Effect.fn("AvalonDocMaker.plan")(function* (
   return {
     inputs: assembled.inputs,
     inputsHash,
-    sensitive:
-      source.sensitive ||
-      jobSensitive(recipe, assembled.inputs) ||
-      (yield* recipeLabelled(request.orgId, recipe)),
+    sensitive: source.sensitive || jobSensitive(recipe, assembled.inputs),
     docOrigin: `recipe:${recipe.name}:${inputsHash}`,
     logo: gathered.logo,
     tax: gathered.tax,
@@ -243,6 +242,8 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
       message: `There is no recipe ${request.recipe}. Recipes here: ${recipes.map((one) => one.name).join(", ") || "none"}. ${NOTHING}`,
     });
   const first = yield* plan(request, recipe);
+  // Git can tell us the history of this fixed revision before filing. Only its label can change.
+  const labelled = first.sensitive || (yield* recipeLabelled(request.orgId, recipe));
   const now = yield* Clock.currentTimeMillis;
   const day = dayIn(now, yield* ownerZone(request.orgId));
   const rendered = yield* renderer.render({
@@ -264,7 +265,7 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
     return {
       jobId,
       recipe: recipe.name,
-      sensitive: first.sensitive,
+      sensitive: labelled,
       documents: [],
       files: rendered.files,
       written: [],
@@ -285,7 +286,10 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
         return yield* invalid(
           `${NOTHING} The figures changed while Avalon Flow was rendering; ask again.`,
         );
-      const sensitive = final.sensitive || first.sensitive;
+      const sensitive =
+        labelled ||
+        final.sensitive ||
+        (yield* recipeLabelRow(request.orgId, recipe.name, recipe.commit)) === 1;
       const inserted =
         yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id,
           mode, recipe, recipe_commit, inputs_sha256, sensitive,
@@ -301,7 +305,7 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
           ${requester._tag === "agent" && requester.answered !== null ? "person" : null},
           ${requester._tag === "agent" ? (requester.answered?.personId ?? null) : null},
           ${now}, ${now}, ${stableStringify(given)}, ${request.title},
-          ${requester._tag === "owner" ? requester.personId : null}, ${fingerprint})
+          ${requester._tag === "owner" ? requester.personId : (requester.writer.askedBy ?? null)}, ${fingerprint})
         ON CONFLICT (org_id, worker_id) DO NOTHING RETURNING worker_id`;
       if (inserted.length === 0)
         return yield* invalid(`${NOTHING} This request is already being made; ask again.`);

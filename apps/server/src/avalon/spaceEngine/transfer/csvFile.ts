@@ -1,19 +1,13 @@
 import * as Schema from "effect/Schema";
 import {
-  AVALON_CURRENCY_CODES,
   AVALON_IMPORT_MAX_COLUMNS,
   AVALON_IMPORT_MAX_FILE_BYTES,
   AVALON_IMPORT_MAX_ROWS,
-  AVALON_SPOKEN_CURRENCIES,
   AVALON_TEXT_LOCALE,
   AvalonChatError,
-  avalonCurrency,
-  avalonMarkedCurrency,
-  avalonGroupDigits,
   type AvalonImportDateFormat,
-  type AvalonImportMapping,
 } from "@t3tools/contracts";
-import { isCurrency } from "../../work/money.ts";
+import { cutText } from "../../text.ts";
 import { atOnce, type Turns } from "../turns.ts";
 import { readTable, type Csv, type CsvRow } from "./table.ts";
 
@@ -83,8 +77,106 @@ const separatorOf = function* (text: string): Turns<"," | ";" | "\t"> {
       : ",";
 };
 
+const AMOUNT_START = /^[-−(]?\s*(?:\p{L}{0,3}\p{Sc}|rs\.?|[a-z]{3})?\s*[-−]?\d{1,3}$/iu;
+const THOUSANDS = /^\d{3}(?:\.\d+)?\s*(?:\/-|\)|\p{Sc}|[a-z]{3})?$/iu;
+const DECIMALS = /^\d{2}$/u;
+const NUMBERS_HEAD =
+  /\b(?:amount|price|rate|cost|total|fee|value|tax|qty|quantity|paid|due|balance|debit|credit)\b/i;
+const NAMED = 5;
+
+/**
+ * Rows with more cells than headings. "1,200" outside quotes is put back together where nothing else
+ * fits; a row that could be read two ways is left out. A column with no heading is left out alone.
+ */
+const settleWide = (table: Csv, separator: string): Csv => {
+  const width = table.headers.length;
+  const wide = table.rows.filter(({ cells }) => cells.length > width);
+  if (wide.length === 0) return table;
+  const isStart = (cell = "") => cell.length < 40 && AMOUNT_START.test(cell.trim());
+  const splitAt = (cells: ReadonlyArray<string>, next: RegExp) =>
+    separator === ","
+      ? cells.flatMap((cell, i) =>
+          isStart(cell) && next.test(cells[i + 1]?.trim() ?? "") ? [i] : [],
+        )
+      : [];
+  const isSpare = ({ cells }: CsvRow) => cells.slice(width).some((cell) => cell.trim() !== "");
+  // Where some rows run over without a split amount, a longer row proves nothing.
+  const runsOver = wide.some(({ cells }) => splitAt(cells, THOUSANDS).length === 0);
+  const numbers = new Map<number, boolean>();
+  const holdsNumbers = (i: number) => {
+    const had =
+      numbers.get(i) ??
+      (NUMBERS_HEAD.test(table.headers[i] ?? "") ||
+        table.rows.some(
+          ({ cells }) => cells.length <= width && /^\D{0,4}\d[\d.,]*$/u.test(cells[i] ?? ""),
+        ));
+    numbers.set(i, had);
+    return had;
+  };
+  const joined: Array<string> = [];
+  const spare: Array<string> = [];
+  const unclear: Array<string> = [];
+  const leaveOut = ({ cells, line }: CsvRow, why: string) => {
+    unclear.push(`Left out line ${line}, ${why}: ${cutText(cells.join(", "), 80)}`);
+    return [];
+  };
+  const MAY_BE_SPLIT = 'where an amount may be split. Put it in quotes, like "1,200"';
+  // "Rent, 2026": only a comma in words leaves a space after some commas of a line and not others.
+  const hasWordComma = ({ cells }: CsvRow) => {
+    const rest = cells.slice(1).filter((cell) => cell.trim() !== "");
+    return rest.some((cell) => /^\s/u.test(cell)) && !rest.every((cell) => /^\s/u.test(cell));
+  };
+  // A column with no heading stands on every row. On some rows alone, a comma moved the rest along.
+  const isColumn =
+    table.rows.length > 1 &&
+    table.rows.every(
+      (row) => row.cells.length === table.rows[0]!.cells.length && !hasWordComma(row),
+    );
+  // Once a longer row looks split, a row of normal width that looks the same is no safer.
+  const splitLike = [THOUSANDS, DECIMALS].filter((next) =>
+    wide.some((row) => (next === THOUSANDS || isSpare(row)) && splitAt(row.cells, next).length > 0),
+  );
+  const rows = table.rows.flatMap((row) => {
+    const { cells, line } = row;
+    if (cells.length <= width)
+      return splitLike.some((next) => splitAt(cells, next).length > 0)
+        ? leaveOut(row, MAY_BE_SPLIT)
+        : [row];
+    const [i, ...others] = splitAt(cells, THOUSANDS);
+    // "12,50" is only told from two figures by the cell it pushes out.
+    if (i === undefined && !(isSpare(row) && splitAt(cells, DECIMALS).length > 0)) {
+      if (isSpare(row) && !isColumn) return leaveOut(row, "which has more cells than headings");
+      if (isSpare(row))
+        spare.push(
+          `Left out on line ${line}, with no heading: ${cutText(cells.slice(width).join(" ").trim(), 80)}`,
+        );
+      return [{ ...row, cells: cells.slice(0, width) }];
+    }
+    const isClear =
+      i !== undefined &&
+      others.length === 0 &&
+      !runsOver &&
+      cells.slice(width + 1).every((cell) => cell.trim() === "") &&
+      // "1,20,000" is one amount too.
+      !(/\d{2}$/u.test(cells[i]!.trim()) && isStart(cells[i - 1])) &&
+      (isSpare(row) || !holdsNumbers(i + 1));
+    if (!isClear) return leaveOut(row, MAY_BE_SPLIT);
+    const amount = `${cells[i]!.trim()},${cells[i + 1]!.trim()}`;
+    joined.push(`Line ${line} has a comma inside an amount. It is read as ${amount}.`);
+    return [{ ...row, cells: cells.toSpliced(i, 2, amount).slice(0, width) }];
+  });
+  const notes = [unclear, joined, spare].flatMap((some) => [
+    ...some.slice(0, NAMED),
+    ...(some.length > NAMED ? [`${some.length - NAMED} more lines like these.`] : []),
+  ]);
+  return { ...table, rows, notes };
+};
+
 /** RFC 4180 with any of three separators; a quoted field may hold separators and line breaks. */
-export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatError> {
+export const readingCsv = function* (
+  bytes: Uint8Array,
+  numberColumns?: ReadonlyArray<ReadonlyArray<number>>,
+): Turns<Csv | AvalonChatError> {
   if (bytes.length > AVALON_IMPORT_MAX_FILE_BYTES) return invalid(TOO_BIG);
   const text = decodeText(bytes);
   if (isAvalonError(text)) return text;
@@ -93,6 +185,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   let cells: Array<string> = [];
   let cell = "";
   let quoted = false;
+  let quoteLine = 0;
   let line = 1;
   let startLine = 1;
   let dataRows = 0;
@@ -101,7 +194,11 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
     cells.push(cell);
     cell = "";
     if (cells.some((one) => one.trim() !== "")) {
-      records.push({ line: startLine, cells });
+      records.push({
+        line: startLine,
+        cells,
+        ...(numberColumns ? { numeric: numberColumns[records.length] } : {}),
+      });
       if (records.length > 1) dataRows += 1;
     }
     cells = [];
@@ -125,6 +222,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
       continue;
     }
     if (char === '"' && cell.trim() === "") {
+      quoteLine = line;
       quoted = true;
       cell = "";
     } else if (char === separator) {
@@ -142,6 +240,7 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
         );
     } else cell += char;
   }
+  if (quoted) return invalid(`Close the quote opened on line ${quoteLine}.`);
   if (cell !== "" || cells.length > 0) endRecord();
   if (dataRows > AVALON_IMPORT_MAX_ROWS)
     return invalid(
@@ -151,121 +250,14 @@ export const readingCsv = function* (bytes: Uint8Array): Turns<Csv | AvalonChatE
   if (table === undefined) return invalid("The file is empty.");
   if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
-  return table;
+  const settled = settleWide(table, separator);
+  return settled.rows.length > 0
+    ? settled
+    : invalid(
+        `Line ${table.rows[0]!.line} has more cells than headings. Put an amount or words with a comma in quotes, like "1,200", or name every column.`,
+      );
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));
-
-/** Symbols that name one currency only: `€`, `£`, `S$`; never a bare `$` or `¥`, which many use. */
-const SYMBOLS: ReadonlyArray<readonly [string, string]> = (() => {
-  const named = new Map<string, Array<string>>();
-  for (const code of AVALON_CURRENCY_CODES) {
-    const { symbol } = avalonCurrency(code);
-    if (symbol === code || symbol.includes(" ") || symbol === "$" || symbol === "¥") continue;
-    named.set(symbol, [...(named.get(symbol) ?? []), code]);
-  }
-  return [...named.entries()]
-    .flatMap(([symbol, codes]) => (codes.length === 1 ? [[symbol, codes[0]!] as const] : []))
-    .toSorted(([a], [b]) => b.length - a.length);
-})();
-
-/** The import engine takes bare exact decimals. Only strip a separator if the
- * whole part really is grouped, including a nonzero first group. */
-const amountReading = (text: string, mark: "." | ",") => {
-  const [whole, fraction, extra] = text.split(mark, 3);
-  if (!whole || extra !== undefined || (fraction !== undefined && !/^\d{1,6}$/.test(fraction)))
-    return undefined;
-  const digits = whole.replace(/[.,]/g, "");
-  if (!digits || digits.length > 15) return undefined;
-  if (whole !== digits) {
-    const grouped = whole.replaceAll(".", ",");
-    if (
-      digits.startsWith("0") ||
-      (grouped !== avalonGroupDigits(digits, "western") &&
-        grouped !== avalonGroupDigits(digits, "indian"))
-    )
-      return undefined;
-  }
-  return fraction === undefined ? digits : digits + "." + fraction;
-};
-
-/** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
-const moneyReadings = (raw: string) => {
-  // A spreadsheet's text marker ('12,500) is not part of the amount.
-  // Nor is the "/-" that says there are no paise.
-  let text = raw.trim().replace(/^'\s*|\s*\/-$/g, "");
-  let currency: string | undefined;
-  let said: string | undefined;
-  for (const [word, named] of AVALON_SPOKEN_CURRENCIES) {
-    const without = text.replace(word, "").trim();
-    if (without !== text) [currency, said] = [named, text.match(word)?.[0]];
-    text = without;
-  }
-  if (text === "") return undefined;
-  const code = /^([A-Za-z]{3})\s*|\s*([A-Za-z]{3})$/.exec(text);
-  if (code !== null) {
-    const found = (code[1] ?? code[2] ?? "").toUpperCase();
-    if (!isCurrency(found) || (currency !== undefined && currency !== found)) return undefined;
-    currency = found;
-    text = text.replace(code[0], "");
-  }
-  for (const [symbol, named] of SYMBOLS)
-    if (text.includes(symbol)) {
-      if (currency !== undefined && currency !== named) return undefined;
-      currency = named;
-      text = text.replace(symbol, "");
-    }
-  // Real space or apostrophe grouping leaves four or more digits before the mark. Anything
-  // shorter is a stray character, and the cell is as ambiguous as it is without it.
-  text = text.replace(/[$¥\s']/g, "");
-  const mark = /^[1-9]\d{0,2}([.,])\d{3}$/.exec(text)?.[1];
-  if (mark === "." || mark === ",")
-    return {
-      currency,
-      said,
-      mark,
-      decimal: text.replace(",", "."),
-      grouped: text.replace(mark, ""),
-    };
-
-  if (!/^\d[\d.,]*$/.test(text)) return undefined;
-  const dot = amountReading(text, ".");
-  const comma = amountReading(text, ",");
-  if (dot === undefined && comma === undefined) return undefined;
-  if (dot === comma) return { currency, said, amount: dot };
-  // A leading zero reads both ways; only the reading with a fraction is an amount.
-  if (dot !== undefined && (comma === undefined || dot.includes(".")))
-    return { currency, said, amount: dot };
-  return { currency, said, amount: comma };
-};
-
-type MoneyOptions = Pick<AvalonImportMapping, "currency" | "decimalMark">;
-
-const readMoney = (readings: ReturnType<typeof moneyReadings>, options: MoneyOptions) => {
-  if (!readings) return undefined;
-  // "Rs" is each of several countries' money: the one the column would be in anyway.
-  const currency =
-    readings.currency === undefined || readings.said === undefined
-      ? (readings.currency ?? options.currency)
-      : avalonMarkedCurrency(readings.currency, readings.said, options.currency ?? "");
-  if (!readings.mark) return { amount: readings.amount, currency };
-  const { mark, decimal, grouped } = readings;
-  if (!currency) return { amount: grouped, currency };
-  if (avalonCurrency(currency).decimals !== 3) {
-    // Told that this mark starts the decimals, "246.915" is too fine for the currency, never 246,915.
-    return { amount: options.decimalMark === mark ? decimal : grouped, currency };
-  }
-  const chosen = options.decimalMark;
-  if (chosen) return { amount: chosen === mark ? decimal : grouped, currency };
-  if (mark === ".") return { amount: decimal, currency };
-  return { amount: undefined, currency };
-};
-
-export const parseMoneyCell = (raw: string, options: MoneyOptions = {}) => {
-  const result = readMoney(moneyReadings(raw), options);
-  return result?.amount === undefined
-    ? undefined
-    : { amount: result.amount, currency: result.currency };
-};
 
 const DATE = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T].*)?$/;
 

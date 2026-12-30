@@ -2,6 +2,7 @@ import {
   AVALON_SETTINGS_PAGE_TITLES,
   AVALON_SETTINGS_SUBPAGE_TITLES,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -164,23 +165,29 @@ export function AvalonAiAccountsPanel({ environmentId }: AvalonSettingsTarget) {
 }
 
 function AvalonAiAccounts() {
+  const m = useMessages();
   const { environment, scope } = useSettingsScope();
   const instanceId = Option.getOrUndefined(decodeInstanceId(useFind()));
   if (!environment) return null;
   if (AVALON_WEB_ONLY) return <AvalonProvidersPage environment={environment} />;
   return (
-    <ProviderSettingsPanel
-      environmentId={environment.environmentId}
-      {...(instanceId === undefined ? {} : { instanceId })}
-      projectIds={
-        scope.kind === "project" || scope.kind === "checkout"
-          ? scope.members
-              .filter((member) => member.environmentId === environment.environmentId)
-              .map((member) => member.id)
-          : []
-      }
-      scoped
-    />
+    <>
+      <p className="mx-auto w-full max-w-3xl shrink-0 px-5 pt-4 text-xs text-muted-foreground sm:px-6">
+        {m(AVALON_MODEL_COST.signIns)}
+      </p>
+      <ProviderSettingsPanel
+        environmentId={environment.environmentId}
+        {...(instanceId === undefined ? {} : { instanceId })}
+        projectIds={
+          scope.kind === "project" || scope.kind === "checkout"
+            ? scope.members
+                .filter((member) => member.environmentId === environment.environmentId)
+                .map((member) => member.id)
+            : []
+        }
+        scoped
+      />
+    </>
   );
 }
 

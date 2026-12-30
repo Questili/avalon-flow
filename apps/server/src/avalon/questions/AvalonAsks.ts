@@ -49,7 +49,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
@@ -136,8 +136,6 @@ type Open = {
   readonly agentId: AvalonAgentId;
   readonly to: Recipient;
   readonly about: ReadonlyArray<string>;
-  /** Keys Avalon adds from the turn's task; a confined turn replaces only its own chat's asks on them. */
-  readonly taskKeys?: ReadonlyArray<string>;
   readonly dueAt?: number;
   readonly clientId: string;
 } & (
@@ -166,11 +164,6 @@ type Open = {
       readonly askedFor?: true;
       /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
-      /**
-       * On a card Avalon asks for itself: the one agent told when a person answers it, in the card's
-       * home chat, as an agent's ask is answered. Never of due, expiry, moot or the host's close.
-       */
-      readonly tellOnAnswer?: AvalonAgentId;
       /** Trusted server renderer: no turn payload may be captured here. */
       readonly render: () => CardContent;
     } & { readonly [K in keyof CardContent]?: never })
@@ -222,7 +215,7 @@ export type MootInput = {
 type AskRow = {
   orgId: AvalonOrgId;
   /** Who made it: an agent's tool, the host for an agent, or Avalon for itself (`avalon`). */
-  source: "agent" | "host" | typeof STORED_ID.self | typeof STORED_ID.toldSource;
+  source: "agent" | "host" | typeof STORED_ID.self;
   clientId: string;
   askId: AvalonAskId;
   agentId: AvalonAgentId;
@@ -261,7 +254,7 @@ const notFound = new AvalonChatError({
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const notAllowed = new AvalonChatError({
   reason: "not_allowed",
-  message: "This ask is not for you.",
+  message: "This question is not for you.",
 });
 const notSaid = new AvalonChatError({
   reason: "not_allowed",
@@ -400,12 +393,7 @@ type ToolRequest = Request & AgentSource & { readonly toolInput: unknown };
 const avalonOwn = (input: Open | ToolRequest) =>
   input.source === "host" && input.askerChatId === undefined;
 /** Who made an ask: an agent's tool, the host for an agent, or Avalon for itself. */
-const makerOf = (input: Open | ToolRequest) =>
-  avalonOwn(input)
-    ? "tellOnAnswer" in input && input.tellOnAnswer !== undefined
-      ? STORED_ID.toldSource
-      : STORED_ID.self
-    : input.source;
+const makerOf = (input: Open | ToolRequest) => (avalonOwn(input) ? STORED_ID.self : input.source);
 /** Asks an agent's context lists: its own and the host's for it, never Avalon's own cards. */
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Avalon's that tell it. */
@@ -431,6 +419,11 @@ const personName = Effect.fn("AvalonAsks.personName")(function* (
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   return person?.name;
+});
+
+const noLongerTheirs = new AvalonChatError({
+  reason: "widget_changed",
+  message: "You can no longer decide this.",
 });
 
 const mayAnswerRole = Effect.fn("AvalonAsks.mayAnswerRole")(function* (
@@ -686,11 +679,7 @@ const make = Effect.gen(function* () {
     // No agent asked Avalon's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
     // record changed (which record, by whom), as when a person changes it in Tasks; never the card.
-    if (
-      row.source === STORED_ID.self ||
-      (row.source === STORED_ID.toldSource && ending !== "answered")
-    )
-      return;
+    if (row.source === STORED_ID.self) return;
     if (Option.isNone(queue)) return yield* unavailable;
     const { enqueue } = queue.value;
     const outside = yield* storedStamp(row.orgId, askStampKey(row.askId));
@@ -1058,11 +1047,8 @@ const make = Effect.gen(function* () {
     },
   ) {
     const { state, blocks } = yield* buildCard(card, where);
-    for (const attachmentId of [
-      ...blocks.show.flatMap((one) => ("attachmentId" in one ? [one.attachmentId] : [])),
-      ...(state.image === undefined ? [] : [state.image.attachmentId]),
-    ]) {
-      const attachment = yield* repo.attachmentChat(attachmentId);
+    if (state.image !== undefined) {
+      const attachment = yield* repo.attachmentChat(state.image.attachmentId);
       if (
         Option.isNone(attachment) ||
         attachment.value.orgId !== where.orgId ||
@@ -1134,12 +1120,6 @@ const make = Effect.gen(function* () {
     const avalon = avalonOwn(input);
     if (input.source !== "agent" && (input.source !== "host" || typeof input.render !== "function"))
       return yield* notAllowed;
-    // Only Avalon's own card names an agent to tell, and only the one whose chat holds the card.
-    const tell = "tellOnAnswer" in input ? input.tellOnAnswer : undefined;
-    if (tell !== undefined && (!avalon || tell !== agentId))
-      return yield* invalid(
-        "Only the agent whose chat holds Avalon Flow's own card is told its answer.",
-      );
     const { outside, barred, privatePerson } =
       input.source === "agent"
         ? yield* agentSource(input)
@@ -1148,7 +1128,7 @@ const make = Effect.gen(function* () {
     const about = [
       ...new Set(
         yield* Effect.forEach(
-          [...input.about, ...(input.taskKeys ?? [])].filter((one) => one.trim() !== ""),
+          input.about.filter((one) => one.trim() !== ""),
           (one) => aboutName(orgId, one),
         ),
       ),
@@ -1239,9 +1219,7 @@ const make = Effect.gen(function* () {
       WHERE p.org_id = avalon_asks.org_id AND p.widget_id = avalon_asks.widget_id
         AND json_extract(p.plan_json, '$.kind') = 'mail_send')`;
     // An ask replaces only asks made the same way: no agent's ask replaces a host-made card.
-    const sameMaker = avalon
-      ? sql`AND json_extract(request_key, '$[0]') IN (${STORED_ID.self}, ${STORED_ID.toldSource})`
-      : sql`AND json_extract(request_key, '$[0]') = ${makerOf(input)}`;
+    const sameMaker = sql`AND json_extract(request_key, '$[0]') = ${makerOf(input)}`;
     // Only a dismissal the caller may know of answers it: anything else is as if it never was.
     if (about.length > 0) {
       const [dismissed] = yield* sql<{ until: number }>`SELECT ended_at + ${7 * DAY_MS} AS until
@@ -1633,33 +1611,6 @@ const make = Effect.gen(function* () {
   }, transaction);
 
   /**
-   * The host ends one of its own open asks by id, in its own short line: Avalon's own card, which no
-   * agent asked, so no agent is told. An ask an agent asked, by its tool or through the host for it
-   * (it is in that agent's lines and wakes it), is that agent's, never the host's to end.
-   */
-  const close = Effect.fn("AvalonAsks.close")(function* (input: {
-    readonly orgId: AvalonOrgId;
-    readonly askId: AvalonAskId;
-    readonly text: string;
-  }) {
-    const text = input.text.trim();
-    if (text === "") return yield* invalid("Say why it is closed.");
-    const [row] = yield* byId(input.orgId, input.askId);
-    if (row === undefined) return yield* notFound;
-    if (row.source !== STORED_ID.self && row.source !== STORED_ID.toldSource)
-      return yield* notAllowed;
-    yield* end(
-      row,
-      "withdrawn",
-      yield* Clock.currentTimeMillis,
-      { title: "Closed", text },
-      {
-        retiring: true,
-      },
-    );
-  }, transaction);
-
-  /**
    * An ask's card closed from outside the ask (its record closed, or a newer card replaced it):
    * the ask ends with it. Avalon's own card tells no agent; an agent's own ask tells its agent, as
    * any other ending of that ask does.
@@ -1678,9 +1629,7 @@ const make = Effect.gen(function* () {
       yield* Clock.currentTimeMillis,
       input.outcome ?? { title: "Replaced", text: "Replaced by a newer question." },
       {
-        ...(row.source === STORED_ID.self || row.source === STORED_ID.toldSource
-          ? { retiring: true as const }
-          : {}),
+        ...(row.source === STORED_ID.self ? { retiring: true as const } : {}),
         ...(input.replacedBy === undefined ? {} : { replacedBy: input.replacedBy }),
       },
     );
@@ -1769,7 +1718,24 @@ const make = Effect.gen(function* () {
 
   const answer = Effect.fn("AvalonAsks.answer")(function* (input: Answer) {
     const [row] = yield* byId(input.orgId, input.askId);
-    if (row === undefined || !(yield* mayAnswerRole(row, input.personId))) return yield* notAllowed;
+    if (row === undefined) return yield* notAllowed;
+    if (!(yield* mayAnswerRole(row, input.personId))) {
+      if (
+        input.via !== "tap" ||
+        row.ending !== null ||
+        row.recipient !== "person" ||
+        row.personId !== input.personId ||
+        (yield* personName(row.orgId, input.personId)) === undefined
+      )
+        return yield* notAllowed;
+      // Asked of them alone, who may no longer decide: any tap puts it away.
+      yield* end(row, "moot", yield* Clock.currentTimeMillis, {
+        title: "Closed",
+        text: noLongerTheirs.message,
+        refused: true,
+      });
+      return noLongerTheirs;
+    }
     const readable =
       row.protected !== 0 ||
       row.recipient !== "person" ||
@@ -1837,20 +1803,9 @@ const make = Effect.gen(function* () {
       Object.keys(input.values ?? {}).some(
         (key) => !blocks.ask.some((one) => one.type === "value" && "id" in one && one.id === key),
       ) ||
-      (input.words !== undefined && !blocks.ask.some((one) => one.type === "words")) ||
-      (input.attachmentId !== undefined && !blocks.ask.some((one) => one.type === "attach"))
+      (input.words !== undefined && !blocks.ask.some((one) => one.type === "words"))
     )
       return yield* invalid("Those answers aren't on this card.");
-    if (input.attachmentId !== undefined) {
-      const attachment = yield* repo.attachmentChat(input.attachmentId);
-      if (
-        input.via !== "tap" ||
-        Option.isNone(attachment) ||
-        attachment.value.orgId !== row.orgId ||
-        attachment.value.chatId !== row.chatId
-      )
-        return yield* notFound;
-    }
     if (
       sealed !== undefined &&
       (input.via !== "tap" || sealed.plan === undefined || sealed.ran !== null)
@@ -1930,7 +1885,6 @@ const make = Effect.gen(function* () {
       ...(values === undefined
         ? {}
         : { values: yield* fieldsAsked(row.orgId, widget.messageId, values) }),
-      ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
     const awaitSend =
@@ -2117,7 +2071,6 @@ const make = Effect.gen(function* () {
   return {
     open,
     revise,
-    close,
     endWithCard,
     tellSend,
     tellAsker,
@@ -2284,7 +2237,7 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
     (row.recipient === "owner_level"
       ? yield* ownerLevel(row.orgId, targetPerson)
       : targetPerson === row.personId &&
-        (yield* hiddenSpaceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
+        (yield* hiddenChoiceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
   const fullAllowed =
     (row.chatId === input.chatId &&
       (directPerson === undefined || directPerson === row.personId) &&

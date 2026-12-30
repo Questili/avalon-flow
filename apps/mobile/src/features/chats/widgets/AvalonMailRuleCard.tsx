@@ -93,7 +93,7 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
         textRole="footnote"
         className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
       >
-        {status.notice.text}
+        {m(status.notice.text)}
       </Text>
     );
   const body = (

@@ -40,6 +40,19 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
     return result.stdout.trim();
   });
 
+const preview = Effect.fn("test.preview")(function* (
+  org: AvalonOrgId,
+  workerId: AvalonWorkerId,
+  recipe: string,
+) {
+  const change = yield* (yield* Workspace.AvalonWorkspace).previewRecipeChange(org, {
+    workerId,
+    recipe,
+  });
+  if (change._tag !== "checked") return assert.fail(change._tag);
+  return change;
+});
+
 it.layer(layer)("AvalonWorkspace", (it) => {
   it.effect("starts with the starter recipes", () =>
     Effect.gen(function* () {
@@ -89,7 +102,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
         workerId,
         recipe: "quote",
         agentId,
-        verify: () => Effect.undefined,
+        tree: (yield* preview(orgId, workerId, "quote")).commit,
       });
       assert.strictEqual(change._tag === "refused" ? change.reason : change._tag, "committed");
       assert.deepStrictEqual(change._tag === "committed" ? [...change.left].sort() : [], [
@@ -124,12 +137,16 @@ it.layer(layer)("AvalonWorkspace", (it) => {
           const workerId = AvalonWorkerId.make(`wk-${name}`);
           const job = yield* workspace.prepare(orgId, workerId, {});
           yield* plant(job.worktree);
-          const change = yield* workspace.applyRecipeChange(orgId, {
-            workerId,
-            recipe: "report",
-            agentId,
-            verify: () => Effect.undefined,
-          });
+          const check = yield* workspace.previewRecipeChange(orgId, { workerId, recipe: "report" });
+          const change =
+            check._tag === "checked"
+              ? yield* workspace.applyRecipeChange(orgId, {
+                  workerId,
+                  recipe: "report",
+                  agentId,
+                  tree: check.commit,
+                })
+              : check;
           yield* workspace.discard(orgId, workerId);
           return change._tag === "refused" ? change.reason : change._tag;
         });
@@ -192,7 +209,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       }),
   );
 
-  it.effect("keeps a change only once its sample renders, and undoes and redoes it", () =>
+  it.effect("keeps only the change that was previewed, and undoes and redoes it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const workspace = yield* Workspace.AvalonWorkspace;
@@ -206,7 +223,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       );
       assert.match(starter._tag === "refused" ? starter.reason : starter._tag, /nothing to undo/);
       const samples: Array<string | undefined> = [];
-      const change = (n: number, rendered: string | undefined) =>
+      const change = (n: number) =>
         Effect.gen(function* () {
           const workerId = AvalonWorkerId.make(`wk-gate-${n}`);
           const job = yield* workspace.prepare(changing, workerId, {});
@@ -218,12 +235,15 @@ it.layer(layer)("AvalonWorkspace", (it) => {
               `description: Change ${n}.`,
             ),
           );
+          const checked = yield* preview(changing, workerId, "report");
+          samples.push(checked.sample);
+          if (n === 1)
+            yield* fs.writeFileString(md, (yield* fs.readFileString(md)) + "Another edit.");
           const result = yield* workspace.applyRecipeChange(changing, {
             workerId,
             recipe: "report",
             agentId,
-            verify: ({ sample }) =>
-              Effect.sync(() => samples.push(sample)).pipe(Effect.as(rendered)),
+            tree: checked.commit,
           });
           yield* workspace.discard(changing, workerId);
           return result;
@@ -231,14 +251,11 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       const described = (name: string) =>
         Effect.map(workspace.recipes(changing), (all) => all.find((one) => one.name === name));
       const original = (yield* described("report"))!.description;
-      const refused = yield* change(1, "report.pdf: template.typ:4:1: error: unknown variable");
-      assert.match(
-        refused._tag === "refused" ? refused.reason : refused._tag,
-        /^report\.pdf: template\.typ:4:1: error: unknown variable/,
-      );
+      const refused = yield* change(1);
+      assert.match(refused._tag === "refused" ? refused.reason : refused._tag, /changed meanwhile/);
       assert.strictEqual(samples[0], STARTER_FILES["recipes/report/sample.json"]);
       assert.strictEqual((yield* described("report"))!.description, original);
-      assert.strictEqual((yield* change(2, undefined))._tag, "committed");
+      assert.strictEqual((yield* change(2))._tag, "committed");
       assert.strictEqual((yield* described("report"))!.description, "Change 2.");
       // An undo is checked as a change is: what it would bring back must render from its sample.
       const unrendered = yield* workspace.undoRecipe(
@@ -284,7 +301,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
         workerId: making,
         recipe: "quote",
         agentId,
-        verify: () => Effect.undefined,
+        tree: (yield* preview(changing, making, "quote")).commit,
       });
       assert.strictEqual(made._tag, "committed");
       yield* workspace.discard(changing, making);

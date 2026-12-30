@@ -20,9 +20,11 @@ import { companyFacts } from "../service/companyFacts.ts";
 import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
+import { alsoUnmatched, takingMatches } from "../service/payment.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { SOME_STAY, toldOf } from "../service/told.ts";
 import { readCatalog } from "../store/catalog.ts";
+import { filesNamedFor } from "../store/held.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import { seenChanges, underOf, type SeenChange } from "./changes.ts";
 import { requestKey } from "../store/requestKey.ts";
@@ -142,7 +144,7 @@ export const makeSpaceHistory = () => {
       const [titles, people, files, wakeups, keys] = yield* Effect.all([
         viewer.titles(refs.records),
         one.people([...refs.people]),
-        one.store.files(one.org, [...refs.files]),
+        filesNamedFor(one.org, one.who, [...refs.files]),
         resolveWakeups(one.org, [...refs.wakeups]),
         resolveKeys(one.org, [...refs.keys]),
       ]);
@@ -308,8 +310,13 @@ export const makeSpaceHistory = () => {
             ask.before === undefined
               ? (yield* linesOf(viewer, one, about, { under: false, limit: 1 })).lines[0]?.change
               : undefined;
+          const superseded =
+            !one.who.owner &&
+            latest !== undefined &&
+            (yield* sql`SELECT 1 FROM avalon_engine_changes WHERE org_id = ${one.org} AND rid = ${about.rid} AND seq > ${latest.seq} AND owner_only = 1 AND by_id <> ${one.who.id} LIMIT 1`)
+              .length > 0;
           const brought = yield* broughtBy(viewer, one, about.row, latest);
-          return { company, viewer, about: about.row, latest, brought, ...page };
+          return { company, viewer, about: about.row, latest, superseded, brought, ...page };
         }),
       ),
     );
@@ -326,12 +333,12 @@ export const makeSpaceHistory = () => {
       limit: Math.min(MAX_LIMIT, Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT))),
     });
     if (found === undefined) return yield* notTheirs;
-    const { company, viewer, about, latest, brought, lines, left, before } = found;
+    const { company, viewer, about, latest, superseded, brought, lines, left, before } = found;
 
     let undo: AvalonEngineUndoOffer | undefined;
     if (input.before === undefined) {
       const nowMs = yield* Clock.currentTimeMillis;
-      const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs });
+      const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs, superseded });
       const paused = isPausedFor(company, one.who, about.kind);
       if (plan.ok) {
         if (paused !== undefined) {
@@ -344,12 +351,14 @@ export const makeSpaceHistory = () => {
         } else {
           let dry: Outcome | undefined;
           for (const { commands } of triesOf(plan, brought)) {
-            dry = yield* one.store.act(one.org, one.who, {
-              requestId: `dry-undo:${about.id}:${plan.seq}`,
-              via: `undo:${plan.seq}`,
-              commands,
-              dry: true,
-            });
+            dry = yield* takingMatches(one, commands, (now) =>
+              one.store.act(one.org, one.who, {
+                requestId: `dry-undo:${about.id}:${plan.seq}`,
+                via: `undo:${plan.seq}`,
+                commands: now,
+                dry: true,
+              }),
+            );
             if ("ok" in dry) break;
           }
           undo =
@@ -426,7 +435,7 @@ export const makeSpaceHistory = () => {
         : yield* notTheirs;
     if (before !== undefined) return before;
 
-    const { company, viewer, about, latest, brought } = found;
+    const { company, viewer, about, latest, superseded, brought } = found;
     const paused = isPausedFor(company, one.who, about.kind);
     if (paused !== undefined) {
       return {
@@ -443,6 +452,7 @@ export const makeSpaceHistory = () => {
       row: about,
       latest,
       nowMs,
+      superseded,
       requestedSeq: input.seq,
     });
     if (!plan.ok)
@@ -454,20 +464,24 @@ export const makeSpaceHistory = () => {
 
     let refused: Exclude<Outcome, { readonly ok: true }> | undefined;
     for (const { commands, stays } of triesOf(plan, brought)) {
-      const outcome = yield* one.store.act(one.org, one.who, {
-        requestId: input.requestId,
-        via: `undo:${plan.seq}`,
-        commands,
-      });
-      if ("ok" in outcome)
+      const outcome = yield* takingMatches(one, commands, (now) =>
+        one.store.act(one.org, one.who, {
+          requestId: input.requestId,
+          via: `undo:${plan.seq}`,
+          commands: now,
+        }),
+      );
+      if ("ok" in outcome) {
+        const also = alsoUnmatched(commands, outcome.wrote);
         return {
           _tag: "undone",
           seq: outcome.seq,
           wrote: toldOf(outcome.wrote).map(({ id, kind, rev }) => ({ id, kind, rev })),
-          say: plan.say,
+          say: also === undefined ? plan.say : `${plan.say} ${also}`,
           ...(stays.length === 0 ? {} : { stays: yield* staysWords(viewer, stays) }),
           ...(brought.unseen ? { stayed: SOME_STAY } : {}),
         } satisfies AvalonEngineUndoResult;
+      }
       refused = outcome;
     }
     return {

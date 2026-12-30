@@ -149,6 +149,7 @@ function ViewerPage(
           onTab: props.onTab,
         };
   const host: EngineHost = {
+    visit: space,
     target,
     scope: props.viewer ?? undefined,
     me: names.me ?? "",

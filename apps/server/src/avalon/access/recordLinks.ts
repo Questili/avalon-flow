@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { columnOf, readCatalog, tableOf } from "../spaceEngine/store/catalog.ts";
-import { linkingTo } from "../spaceEngine/store/linking.ts";
 
 const asJson = (value: unknown) => JSON.stringify(value);
 
@@ -32,12 +31,4 @@ export const linksFrom = Effect.fn("AvalonScopes.linksFrom")(function* (
       )),
     );
   return found;
-});
-
-/** Every record that links to this one. */
-export const linksInto = Effect.fn("AvalonScopes.linksInto")(function* (
-  orgId: AvalonOrgId,
-  id: string,
-) {
-  return [...(yield* linkingTo(orgId, yield* readCatalog(orgId), [id]))];
 });

@@ -242,15 +242,16 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   know, the agent looks again: it waits longer, asks in other words or closes the question. The card
   stays open for a week after that day. Another agent won't ask you the same thing while it is
   open. Tap an answer, or answer in words in the chat it asked in.
-- **It remembers.** Ask it to remember something and it keeps it. "Keep this between us" keeps it
-  for the owner alone.
+- **It remembers.** Ask it to remember something and it keeps it. When you ask an agent to keep a
+  company memory between you, other owners and co-owners can still read it.
 - **It comes back later.** "Remind me Friday at 10" or "check on this in two hours" sets a reminder,
   and "every weekday at 9, tell me what's late" sets a repeating one, shown as a card you can **Run
   now**, **Pause**, **Edit** or **Delete**. Anyone can set either in their own direct chat with an
   agent, and it arrives there, at that time, for them alone. Ask in the same chat to pause one,
   start it again or run it now ("pause the Monday report"); a pause names who set it up and when, and
-  how to start it again. Check-ins work the same way. One set up right after the agent read your
-  own mailbox is yours alone: anyone else sees only that it exists, whose it is and when it runs.
+  how to start it again. Check-ins work the same way. A repeating one set up right after the agent
+  read your own mailbox is yours alone: anyone else sees only that it exists, whose it is and when
+  it runs. Other owners can still read the words of a one-time reminder, so leave private details out.
   If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
   paused, the chat says it is running late and why, and it still runs once it can. A repeating
   one never piles up: a time that comes round while the last run is still waiting joins that run.
@@ -481,9 +482,11 @@ compare versions. Owners can restore an older version as a new one.
 Anyone on a project can restore versions they can see of text docs filed under it now.
 That excludes money docs, playbooks, **What we sell**, agent characters and docs saved as files.
 
-**Before sharing a written doc**, check its history. New readers can see earlier versions too,
-including text you removed. If the old wording is private, share a new doc instead. Pictures can
-have different readers for each version.
+**Sharing a private doc.** Versions saved from this update on while a doc (or the client or
+project it sits under) was kept to owners stay private to owners after it is shared. New readers
+see the current doc and future edits, without earlier versions or earlier titles. Versions written
+while a doc was open (or saved before this update) stay visible. Pictures can have different
+readers for each version.
 
 **Uploads.** Open **Versions** to see who saved each version. You must be able to open the file now.
 Unless you're an owner, you also have to be on the list of readers saved with that
@@ -561,7 +564,7 @@ Anything an agent would pass on from someone's own mailbox to anyone else (a tea
 shared chat) waits on one **Send** card in that person's own chat, showing the exact words and where
 they go.
 What an agent remembers from someone's own mailbox is kept private to that person, even from the
-owners.
+owners. A one-time reminder isn't: other owners can read its words.
 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
 company already has one for a mail app (a Google client, or a Microsoft app with a Web redirect and
@@ -788,16 +791,22 @@ enables discretionary work limits (`AVALON_AGENT_WORK_LIMITS=true`; they are off
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
 **Settings → Agents → Stop all agents** (owners; on the phone, under
-**Settings → Advanced**) stops every agent at once,
-for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
-nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
-agents are stopped. If some work can't be stopped, Settings and those chats name what is still
-running until it ends; **Try again** stops it again. **Resume** starts them again.
+**Settings → Advanced**) stops agents for everyone: work in progress stops, scheduled work due
+while they are stopped is skipped, automatic mail reading, digests and bill reading wait, held
+agent posts and pending agent reminders wait, and nothing an agent prepared can be sent until an
+owner resumes. Something already being sent may still go out. A waiting send card needs a new tap
+after Resume and can still expire while agents are stopped. After a long stop, your own mail
+summary starts again from the newest mail, as it does after the computer was off. Messages to
+agents wait until an owner resumes (unattended background events expire after a day), and every
+chat with an agent says the agents are stopped. Your team's own messages, reminders people set,
+repeating records and notifications carry on. If some work can't be stopped, Settings and those
+chats name what is still running until it ends; **Try again** stops it again. **Resume** starts
+them again.
 
 ## Memory
 
 **Settings → Memory** (owners) shows what your agents have learned working with you: preferences,
-decisions and lasting facts. Each item is **Only you**, **The team can know**, or **Waiting for your
+decisions and lasting facts. Each item is **Owners only**, **The team can know**, or **Waiting for your
 yes** when an agent thinks the team could know it. Anything about access, money or client terms
 stays with owners. **Forget** an item and agents stop using it; bring it back from **Forgotten**.
 
@@ -809,7 +818,7 @@ copies separately. Changing the old repository won't update your agents' memory.
 
 Agents use what the team can know in chats with teammates only while **Agents use team memory in
 chats with teammates** is on, at the top of the page. It starts off when your team's Avalon Flow is new, and a change applies from the
-next reply. Nothing under **Only you** reaches a teammate's chat either way.
+next reply. Nothing under **Owners only** reaches a teammate's chat either way.
 
 ### Standing rules
 
@@ -826,7 +835,7 @@ remove it here and save. Saving an empty list withdraws every rule.
 ### Finding a decision again
 
 Avalon Flow keeps a decision as soon as it's made: when you or an owner answer an agent's question card
-(a plan, a choice). It is saved in the card's own words, with who decided and when, and is **Only you** until you let the team know.
+(a plan, a choice). It is saved in the card's own words, with who decided and when, and is **Owners only**. An owner can share it with the team.
 
 To find one months later, open **Search** and type a word from it. Decisions show as **Remembered**;
 open one to see it in Settings → Memory. Teammates use the same search: it finds the records, docs

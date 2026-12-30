@@ -29,5 +29,5 @@ export const filesForTurn = Effect.fn("AvalonFiles.forTurn")(function* (
     wakeupId: lead.wakeupId,
     chatId: chat?.chatId,
   } satisfies FilesActor;
-  return { files, actor };
+  return { files, actor, audience };
 });

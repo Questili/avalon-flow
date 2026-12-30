@@ -4,8 +4,6 @@ import {
   type AvalonEngineActResult,
   type AvalonEngineCommand,
   AvalonEngineLiveEvent,
-  AvalonEngineSightChangeResult,
-  AvalonEngineSightResult,
   AvalonOrgId,
   AvalonPersonId,
 } from "@t3tools/contracts";
@@ -31,8 +29,6 @@ const TODAY = "2026-12-22";
 const sources = starterSources();
 const readAct = Schema.decodeEffect(AvalonEngineActInput);
 const encodeLiveEvent = Schema.encodeEffect(AvalonEngineLiveEvent);
-const encodeSight = Schema.encodeEffect(AvalonEngineSightResult);
-const encodeSightChange = Schema.encodeEffect(AvalonEngineSightChangeResult);
 
 const makeTestLayer = () =>
   SpaceLive.layer.pipe(
@@ -473,126 +469,6 @@ describe("SpaceLive (E4, E14)", () => {
   );
 
   it.effect(
-    "E14: who can see this (respecting reach limits) and who loses sight before a change",
-    () =>
-      Effect.gen(function* () {
-        const { client, app, api, secret } = yield* seed;
-        const live = yield* SpaceLive.SpaceLive;
-
-        // 1) Owner checks who can see `api`: sees Rhea (Owner), Dev (Named as Owner), Nita (On its Project), Mira (Included in With / On its Project).
-        const ownerSight = yield* live.sight(as("rhea"), { orgId, space: "tasks", record: api });
-        yield* encodeSight(ownerSight);
-        assert.sameMembers(
-          ownerSight.people.map((p) => p.id),
-          ["rhea", "dev", "nita", "mira"],
-        );
-        const rheaEntry = ownerSight.people.find((p) => p.id === "rhea")!;
-        assert.strictEqual(rheaEntry.why, "Owner");
-        assert.isTrue(rheaEntry.owner);
-        const devEntry = ownerSight.people.find((p) => p.id === "dev")!;
-        assert.strictEqual(devEntry.why, "Assigned to");
-
-        // 2) Dev checks who can see `api`: Mira is reach-limited (`apart`) from Dev, so Mira MUST NOT appear!
-        const devSight = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
-        yield* encodeSight(devSight);
-        assert.sameMembers(
-          devSight.people.map((p) => p.id),
-          ["rhea", "dev", "nita"],
-        );
-        assert.notInclude(JSON.stringify(devSight), "Mira");
-
-        // 3) Owner checks who can see `secret` (private task): ONLY Rhea!
-        const secretSight = yield* live.sight(as("rhea"), {
-          orgId,
-          space: "tasks",
-          record: secret,
-        });
-        assert.deepEqual(
-          secretSight.people.map((p) => p.id),
-          ["rhea"],
-        );
-
-        // 4) Dev cannot ask who can see `secret`: exact same error as a nonexistent record.
-        const deniedSecret = yield* Effect.flip(
-          live.sight(as("dev"), { orgId, space: "tasks", record: secret }),
-        );
-        const deniedMissing = yield* Effect.flip(
-          live.sight(as("dev"), { orgId, space: "tasks", record: "tasks:does-not-exist" }),
-        );
-        assert.strictEqual(deniedSecret.message, deniedMissing.message);
-
-        // 5) Pre-change sight loss: marking `api` private hides it from Nita (who only sees it via the project),
-        //    and also reassigning owner/with hides it from Dev and Mira too — without mutating DB!
-        const beforePrivateOnly = yield* live.sightChange(as("rhea"), {
-          orgId,
-          commands: [{ do: "edit", id: api, with: { private: "yes" } }],
-        });
-        yield* encodeSightChange(beforePrivateOnly);
-        assert.deepEqual(
-          beforePrivateOnly.loses.map((one) => one.personId),
-          ["nita"],
-        );
-
-        const beforePrivate = yield* live.sightChange(as("rhea"), {
-          orgId,
-          commands: [{ do: "edit", id: api, with: { private: "yes", owner: "rhea", with: [] } }],
-        });
-        yield* encodeSightChange(beforePrivate);
-        assert.sameMembers(
-          beforePrivate.loses.map((one) => one.personId),
-          ["dev", "nita", "mira"],
-        );
-        assert.isEmpty(beforePrivate.gains);
-        // Confirm DB was NOT modified by the preview: Dev still sees `api`.
-        const stillVisible = yield* live.sight(as("rhea"), { orgId, space: "tasks", record: api });
-        assert.include(
-          stillVisible.people.map((p) => p.id),
-          "dev",
-        );
-
-        // 6) Pre-change sight loss on parent project: removing Nita from `app`'s people loses `app` AND counts linked task `api`!
-        const beforeProjectEdit = yield* live.sightChange(as("rhea"), {
-          orgId,
-          commands: [{ do: "edit", id: app, with: { people: ["mira"] } }],
-        });
-        yield* encodeSightChange(beforeProjectEdit);
-        assert.deepEqual(
-          beforeProjectEdit.loses.map((one) => one.personId),
-          ["nita"],
-        );
-        assert.strictEqual(beforeProjectEdit.loses[0]!.alsoCount, 1);
-
-        // 7) Dev previews removing Mira & Nita by setting private+with=[]: Mira is reach-limited from Dev, so Mira is NOT in Dev's `loses`!
-        const devPreview = yield* live.sightChange(as("dev"), {
-          orgId,
-          commands: [{ do: "edit", id: api, with: { private: "yes", with: [] } }],
-        });
-        assert.include(
-          devPreview.loses.map((one) => one.personId),
-          "nita",
-        );
-        assert.notInclude(
-          devPreview.loses.map((one) => one.personId),
-          "mira",
-        );
-
-        // 8) Cross-Space sight loss: making `client` private warns that Dev/Nita/Mira lose sight of `app` (even though they never saw `client`)!
-        const beforeClientPrivate = yield* live.sightChange(as("rhea"), {
-          orgId,
-          commands: [{ do: "edit", id: client, with: { private: "yes" } }],
-        });
-        assert.include(
-          beforeClientPrivate.loses.map((one) => one.personId),
-          "dev",
-        );
-        assert.strictEqual(
-          beforeClientPrivate.loses.find((one) => one.personId === "dev")!.recordId,
-          app,
-        );
-      }).pipe(Effect.provide(makeTestLayer())),
-  );
-
-  it.effect(
     "E4 record-page narrowing, indirect parent sight loss, reversals, and removed-person termination",
     () =>
       Effect.gen(function* () {
@@ -726,34 +602,19 @@ describe("SpaceLive (E4, E14)", () => {
       }).pipe(Effect.provide(makeTestLayer())),
   );
 
-  it.effect("WAL reader pool: live, sight, and sightChange run read-only on file SQLite", () =>
+  it.effect("WAL reader pool: live runs read-only on file SQLite", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_797_919_200_000);
       const { api } = yield* seed;
       const live = yield* SpaceLive.SpaceLive;
 
-      // Write on the writer, then read on the WAL reader pool (`live`, `sight`, `sightChange`).
+      // Write on the writer, then read on the WAL reader pool (`live`).
       yield* act("rhea", [{ do: "edit", id: api, with: { what: "WAL reader test" } }]);
 
       const [first] = yield* live
         .live(as("dev"), { orgId, space: "tasks" })
         .pipe(Stream.take(1), Stream.runCollect);
       assert.strictEqual(first?._tag, "ready");
-
-      const who = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
-      assert.include(
-        who.people.map((p) => p.id),
-        "dev",
-      );
-
-      const preview = yield* live.sightChange(as("rhea"), {
-        orgId,
-        commands: [{ do: "edit", id: api, with: { private: "yes" } }],
-      });
-      assert.deepEqual(
-        preview.loses.map((one) => one.personId),
-        ["nita"],
-      );
     }).pipe(
       Effect.provide(
         SpaceLive.layer.pipe(
@@ -802,11 +663,18 @@ kinds:
       open_to: { type: person }
     values:
       double: "amount * 2"
+      written: "count(notes)"
+      twice: "written * 2"
     stages: { full: {}, empty: {} }
     moves:
       pour: { from: [full], to: empty }
       fill: { from: [empty], to: full, asks: [name] }
   drops:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      pot: { type: link, to: pots }
+  notes:
     title: name
     fields:
       name: { type: text, need: true }
@@ -823,7 +691,7 @@ roles:
       - { see: "keeper = me", show: [name, amount], do: [] }
     drops: { see: "pot.open_to = me", do: [] }
   counter:
-    pots: { see: all, show: [name, double], in_full: [double], do: [] }
+    pots: { see: all, show: [name, double, twice], in_full: [double, written], do: [] }
 screens:
   home:
     all: { list: cards, show: [name] }
@@ -885,29 +753,20 @@ describe("SpaceLive over a made-up Space", () => {
     return heard;
   });
 
-  it.effect(
-    "hears of the one card lost behind hundreds that stay, and counts every card lost",
-    () =>
-      Effect.gen(function* () {
-        const { board } = yield* floorSeed;
-        yield* cards(520, { board, keeper: "dev" });
-        yield* cards(260, { board, keeper: "rhea" });
-        const live = yield* SpaceLive.SpaceLive;
-        const commands: ReadonlyArray<AvalonEngineCommand> = [
-          { do: "edit", id: board, with: { crew: [] } },
-        ];
-        const { loses } = yield* live.sightChange(as("rhea"), { orgId, commands });
-        assert.lengthOf(loses, 1);
-        assert.strictEqual(loses[0]!.personId, "dev");
-        assert.strictEqual(loses[0]!.kind, "cards");
-        assert.strictEqual(loses[0]!.alsoCount, 259);
-
-        const heard = yield* watch("dev");
-        yield* act("rhea", commands);
-        yield* flushBursts;
-        assert.lengthOf(heard, 2);
-        assert.deepStrictEqual(heard[1]?._tag === "changed" && heard[1].kinds, ["cards"]);
-      }).pipe(Effect.provide(makeTestLayer())),
+  it.effect("hears of the one card lost behind hundreds that stay", () =>
+    Effect.gen(function* () {
+      const { board } = yield* floorSeed;
+      yield* cards(520, { board, keeper: "dev" });
+      yield* cards(260, { board, keeper: "rhea" });
+      const commands: ReadonlyArray<AvalonEngineCommand> = [
+        { do: "edit", id: board, with: { crew: [] } },
+      ];
+      const heard = yield* watch("dev");
+      yield* act("rhea", commands);
+      yield* flushBursts;
+      assert.lengthOf(heard, 2);
+      assert.deepStrictEqual(heard[1]?._tag === "changed" && heard[1].kinds, ["cards"]);
+    }).pipe(Effect.provide(makeTestLayer())),
   );
 
   it.effect("hears of a card won or lost two links up", () =>
@@ -922,15 +781,6 @@ describe("SpaceLive over a made-up Space", () => {
       yield* act("rhea", [{ do: "edit", id: made.floor, with: { boss: "mira" } }]);
       yield* flushBursts;
       assert.lengthOf(heard, 2);
-      const live = yield* SpaceLive.SpaceLive;
-      const { loses } = yield* live.sightChange(as("rhea"), {
-        orgId,
-        commands: [{ do: "edit", id: made.floor, with: { boss: "dev" } }],
-      });
-      assert.deepStrictEqual(
-        loses.map((one) => [one.personId, one.recordTitle]),
-        [["mira", "Card 0"]],
-      );
     }).pipe(Effect.provide(makeTestLayer())),
   );
 
@@ -978,6 +828,11 @@ describe("SpaceLive over a made-up Space", () => {
         yield* heard({ do: "move", id: pot, by: "fill", with: { name: "Green" } }),
         [["pots"], ["pots"]],
       );
+      // What she reads counts records she can't open: her page reloads, without a word on which.
+      const before = mira.length;
+      const note = { name: "Pay", pot };
+      assert.deepStrictEqual(yield* heard({ do: "add", kind: "notes", with: note }), [[], []]);
+      assert.lengthOf(mira, before + 1);
     }).pipe(Effect.provide(makeTestLayer())),
   );
 
@@ -1009,104 +864,6 @@ describe("SpaceLive over a made-up Space", () => {
         ["cards"],
         undefined,
       ]);
-    }).pipe(Effect.provide(makeTestLayer())),
-  );
-
-  it.effect("tells someone who can open a record but not change it only that they may not", () =>
-    Effect.gen(function* () {
-      const { board } = yield* floorSeed;
-      const made = yield* act("rhea", [
-        { do: "add", kind: "cards", as: "card", with: { name: "Card", keeper: "mira", board } },
-      ]);
-      const commands: ReadonlyArray<AvalonEngineCommand> = [
-        { do: "edit", id: idOf(made, "card"), with: { keeper: "rhea" } },
-      ];
-      const live = yield* SpaceLive.SpaceLive;
-      const asked = yield* live.sightChange(as("dev"), { orgId, commands });
-      const done = yield* act("dev", commands);
-      assert.deepStrictEqual(asked, {
-        loses: [],
-        gains: [],
-        refused: done._tag === "refused" ? done.say : "",
-      });
-      const owner = yield* live.sightChange(as("rhea"), { orgId, commands });
-      assert.deepStrictEqual(
-        owner.loses.map((one) => one.personId),
-        ["mira"],
-      );
-    }).pipe(Effect.provide(makeTestLayer())),
-  );
-
-  it.effect("never explains someone's sight by a field the asker can't read on that record", () =>
-    Effect.gen(function* () {
-      yield* floorSeed;
-      const made = yield* act("rhea", [
-        { do: "add", kind: "slips", as: "slip", with: { name: "Slip", keeper: "mira" } },
-      ]);
-      const live = yield* SpaceLive.SpaceLive;
-      const whyMira = (asker: string) =>
-        Effect.map(
-          live.sight(as(asker), { orgId, space: "floor", record: idOf(made, "slip") }),
-          ({ people }) => people.find((one) => one.id === "mira")?.why,
-        );
-      assert.strictEqual(yield* whyMira("rhea"), "Keeper");
-      assert.strictEqual(yield* whyMira("dev"), "Role in Floor");
-    }).pipe(Effect.provide(makeTestLayer())),
-  );
-});
-
-describe("who may ask what a change would do to sight", () => {
-  it.effect("answers only those who could make the change, and saves nothing", () =>
-    Effect.gen(function* () {
-      const { api, secret } = yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const live = yield* SpaceLive.SpaceLive;
-      const engine = yield* SpaceEngine.SpaceEngine;
-      const hide = (id: string): ReadonlyArray<AvalonEngineCommand> => [
-        { do: "edit", id, with: { private: "yes" } },
-      ];
-      const ask = (name: string, commands: ReadonlyArray<AvalonEngineCommand>) =>
-        live.sightChange(as(name), { orgId, commands });
-      const saved = sql`SELECT
-        (SELECT COUNT(*) FROM avalon_engine_changes) AS changes,
-        (SELECT COUNT(*) FROM avalon_engine_requests) AS requests,
-        (SELECT COUNT(*) FROM avalon_engine_ids) AS ids`;
-      const before = yield* saved;
-
-      // The owner and the person whose task it is may make this change, so they are told.
-      for (const name of ["rhea", "dev"])
-        assert.include(
-          (yield* ask(name, hide(api))).loses.map((one) => one.personId),
-          "nita",
-        );
-      // Dev can't open the secret task, so it answers as one that isn't there.
-      const hidden = yield* ask("dev", hide(secret));
-      const missing = yield* ask("dev", hide("tasks:99999"));
-      assert.deepStrictEqual(hidden, missing);
-      assert.isEmpty(hidden.loses);
-      assert.isEmpty(hidden.gains);
-      assert.deepStrictEqual(yield* saved, before);
-      const done = yield* act("dev", hide(secret));
-      assert.strictEqual(done._tag === "refused" && done.say, hidden.refused);
-
-      yield* engine.pause(as("rhea"), { orgId, space: "tasks", paused: true });
-      const paused = yield* act("rhea", hide(api));
-      assert.deepStrictEqual(yield* ask("rhea", hide(api)), {
-        loses: [],
-        gains: [],
-        refused: paused._tag === "refused" ? paused.say : "",
-      });
-
-      // Someone removed, and someone from nowhere, get no answer.
-      yield* sql`UPDATE avalon_people SET removed_at = ${`${TODAY}T01:00:00.000Z`}
-        WHERE person_id = 'dev'`;
-      for (const name of ["dev", "stranger"]) {
-        const refused = yield* Effect.flip(ask(name, hide(api)));
-        assert.strictEqual(refused._tag, "AvalonChatError");
-        assert.notStrictEqual(refused.reason, "unavailable");
-      }
-      const outside = yield* Effect.flip(live.sightChange([], { orgId, commands: hide(api) }));
-      assert.notStrictEqual(outside.reason, "unavailable");
     }).pipe(Effect.provide(makeTestLayer())),
   );
 });

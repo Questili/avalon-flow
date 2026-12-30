@@ -54,16 +54,20 @@ interface Candidate {
 
 /** `avalon_people.morning_json`: the page as its person set it, since `since` (epoch ms). */
 const StoredMorning = Schema.Struct({
-  at: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
-  days: Schema.Array(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(6)),
-  ).check(Schema.isMinLength(1)),
+  at: Schema.optional(Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/))),
+  days: Schema.optional(
+    Schema.Array(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(6)),
+    ).check(Schema.isMinLength(1)),
+  ),
   on: Schema.Boolean,
   since: Schema.optional(Schema.Number),
 });
 export type StoredMorning = typeof StoredMorning.Type;
 const decodeMorning = Schema.decodeUnknownOption(Schema.fromJsonString(StoredMorning));
 export const morningJson = Schema.encodeSync(Schema.fromJsonString(StoredMorning));
+export const decodeStoredMorning = (raw: string | null) =>
+  raw === null ? undefined : Option.getOrUndefined(decodeMorning(raw));
 
 /**
  * When a person's page comes: as they set it, else at their working hours' start on their working
@@ -74,12 +78,18 @@ export const morningOf = (
   morningJson: string | null,
   companyDays: ReadonlyArray<number>,
 ) => {
-  const set = morningJson === null ? undefined : Option.getOrUndefined(decodeMorning(morningJson));
-  if (set !== undefined) return set;
+  const set = decodeStoredMorning(morningJson);
   const hours = storedWorkHours(hoursJson);
-  return hours === undefined || hours.days.length === 0
-    ? { at: DEFAULT_AT, days: companyDays, on: true }
-    : { at: hours.start, days: hours.days, on: true };
+  const base =
+    hours === undefined || hours.days.length === 0
+      ? { at: DEFAULT_AT, days: companyDays }
+      : { at: hours.start, days: hours.days };
+  return {
+    at: set?.at ?? base.at,
+    days: set?.days ?? base.days,
+    on: set?.on ?? true,
+    ...(set?.since === undefined ? {} : { since: set.since }),
+  };
 };
 
 /** The page due for this person at `at`: its day and the minute it was set for, else undefined. */
@@ -205,7 +215,12 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
     if (done !== undefined) continue;
     // Their own page minute may lie outside their hours; quiet hours and being away still stand.
     const hold = yield* personHoldNow(orgId, PersonId.make(person.personId), at);
-    if (hold !== undefined && (hold !== "off" || person.morning === null)) continue;
+    const set = decodeStoredMorning(person.morning);
+    if (
+      hold !== undefined &&
+      (hold !== "off" || (set?.at === undefined && set?.days === undefined))
+    )
+      continue;
 
     const personId = PersonId.make(person.personId);
     const owner = yield* ownerLevel(orgId, personId);

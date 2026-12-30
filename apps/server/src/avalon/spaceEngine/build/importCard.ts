@@ -31,6 +31,7 @@ import {
   readyImport,
   saveImport,
 } from "../transfer/importSave.ts";
+import { confirming } from "../types.ts";
 import { undoBeside, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";
@@ -284,8 +285,8 @@ const nothing = (text: string): Answered => ({
 const GONE = "This was already added, or a newer card took its place.";
 
 /**
- * All of a tap that takes long, done as whoever taps and with their rights: the check again, held to
- * what the card said. It writes nothing, so it runs before the tap's transaction, and
+ * All of a tap that takes long, done for the person who asked: the check again, held to what the
+ * card said. It writes nothing, so it runs before the tap's transaction, and
  * `importFromCard` finds it in `TapAhead`.
  */
 export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
@@ -306,7 +307,8 @@ export const importAhead = Effect.fn("SpaceImportCard.ahead")(function* (
   if (sealed.file !== undefined && !(yield* isFileAsItWas(orgId, personId, sealed.file)))
     return found("The file changed after this card. Ask again to add what it says now.");
   const store = yield* resolveSpaceStore;
-  const asker = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  const tapper = yield* askerIn(store, [{ _tag: "person", orgId, personId }], orgId);
+  const asker = { ...tapper, who: confirming(tapper.who, sealed.personId) };
   return yield* readyImport(asker, {
     ...sealed.input,
     orgId,

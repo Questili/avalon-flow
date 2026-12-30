@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import { billingHint, isCandidateBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
-  AGENDA_PAGE,
   SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   isPrimaryAccount,
@@ -18,7 +17,6 @@ import {
   MAYBE_DRAFT,
   UNSEEN_DRAFT,
   savesGuests,
-  type MailAgendaEvent,
   type MailArrival,
   type MailAuthResults,
   type MailCalendarEvent,
@@ -29,13 +27,10 @@ import {
   type OutgoingFile,
   type OutgoingMail,
 } from "./MailProvider.ts";
-import { htmlToText } from "./MailText.ts";
+import { htmlToText, isPicture } from "./MailText.ts";
 import { calendarTimes } from "./calendarTimes.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import {
-  agendaPages,
-  agendaTime,
-  agendaZone,
   answeredWith,
   attachmentBinaryLimit,
   attachmentBytes,
@@ -219,6 +214,8 @@ const ITEM = "#microsoft.graph.itemAttachment";
 const LISTED = "id,name,contentType,size,isInline";
 /** A file inside a forwarded mail: Graph names it only within that mail's attachment. */
 const NESTED = "#";
+const isInline = (file: unknown) =>
+  field(file, "isInline") === true && isPicture(text(field(file, "contentType")) ?? "");
 /**
  * A mail's attachment as the tools list it: a file, or a forwarded mail (an Outlook item), each
  * with its id; a link to a cloud file has none, since the mail holds no copy.
@@ -234,7 +231,7 @@ const graphFile = (file: unknown, within?: string) => {
     type: item ? "message/rfc822" : mailFileMimeType(text(field(file, "contentType"))),
     bytes: typeof size === "number" ? size : null,
     ...(readable ? { attachmentId: within === undefined ? id : `${within}${NESTED}${id}` } : {}),
-    ...(field(file, "isInline") === true ? { inline: true as const } : {}),
+    ...(isInline(file) ? { inline: true as const } : {}),
     ...(kind === "#microsoft.graph.referenceAttachment" ? { link: true as const } : {}),
   };
 };
@@ -507,31 +504,6 @@ const eventOf = (event: unknown): MailCalendarEvent => {
     notifiesGuests: field(event, "isOrganizer") === true,
   };
 };
-const agendaBoundary = (value: unknown, allDay: boolean) =>
-  agendaTime(
-    allDay ? text(field(value, "dateTime"))?.split("T")[0] : (instant(value) ?? undefined),
-    allDay,
-  );
-
-const agendaEvent = (event: unknown): ReadonlyArray<MailAgendaEvent> => {
-  const id = text(field(event, "id"));
-  const allDay = field(event, "isAllDay") === true;
-  const start = agendaBoundary(field(event, "start"), allDay);
-  if (!id || start === null || field(event, "isCancelled") === true) return [];
-  const recurrence = recurrenceOf(event);
-  return [
-    {
-      id,
-      title: text(field(event, "subject")) ?? null,
-      start,
-      end: agendaBoundary(field(event, "end"), allDay),
-      allDay,
-      zone: agendaZone(text(field(event, "originalStartTimeZone"))),
-      link: httpsLink(text(field(event, "webLink"))),
-      repeats: recurrence === "occurrence" || recurrence === "series",
-    },
-  ];
-};
 
 const EVENT_FIELDS =
   "id,subject,start,end,isAllDay,location,organizer,attendees,isCancelled,bodyPreview,type,seriesMasterId";
@@ -544,6 +516,23 @@ const calendarBase = (calendarId: string | undefined) =>
 /** The agent's page token is the link Graph gave; anything else starts at the first page. */
 const pageOr = (pageToken: string | undefined, first: string) =>
   pageToken === undefined ? { url: first, first: true } : { url: pageToken, first: false };
+const calendarPageUrl = (pageToken: string) => {
+  try {
+    const parsed = new URL(pageToken);
+    if (
+      parsed.origin !== "https://graph.microsoft.com" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      !parsed.pathname.startsWith("/v1.0/") ||
+      !parsed.pathname.toLowerCase().endsWith("/calendarview")
+    ) {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Reads paginated Graph collections, failing on repeated links or page-cap truncation. */
 const pagedValues = Effect.fn("AvalonMicrosoft.pagedValues")(function* (
@@ -859,7 +848,7 @@ const arrivalOf = Effect.fn("AvalonMicrosoft.arrival")(function* (
   const hasBillFile = list(field(attachments, "value")).some(
     (part) =>
       field(part, "@odata.type") === "#microsoft.graph.fileAttachment" &&
-      field(part, "isInline") !== true &&
+      !isInline(part) &&
       isCandidateBillFile(text(field(part, "name")), text(field(part, "contentType")), {
         automated: billing.automated,
         subject: arrival.subject,
@@ -1503,30 +1492,11 @@ const microsoft: MailVendor = {
   attachment: attachmentOf,
   message: singleMessage,
   thread: conversation,
-  agenda: (context, { from, to }) =>
-    agendaPages((next) =>
-      api(context, next ?? `${GRAPH}/calendarView`, {
-        prefer: UTC,
-        ...(next === null
-          ? {
-              params: {
-                startDateTime: from,
-                endDateTime: to,
-                $top: String(AGENDA_PAGE),
-                $select:
-                  "id,subject,start,end,isAllDay,type,webLink,isCancelled,originalStartTimeZone",
-              },
-            }
-          : {}),
-      }).pipe(
-        Effect.map((page) => ({
-          events: list(field(page, "value")).flatMap(agendaEvent),
-          next: nextPage(page),
-        })),
-      ),
-    ),
   events: (context, query) => {
-    const at = pageOr(query.pageToken, `${calendarBase(query.calendarId)}/calendarView`);
+    const pageUrl = query.pageToken === undefined ? undefined : calendarPageUrl(query.pageToken);
+    if (query.pageToken !== undefined && pageUrl === undefined)
+      return failure("protocol", "That page link isn't one Avalon Flow gave.");
+    const at = pageOr(pageUrl, `${calendarBase(query.calendarId)}/calendarView`);
     return api(context, at.url, {
       params: at.first
         ? {

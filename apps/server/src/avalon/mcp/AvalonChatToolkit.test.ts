@@ -930,6 +930,12 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       assert.include(refused, "or ask the owner to share it with them");
     }
     yield* to("theirs", "Two thousand users signed up after the launch.", "nudge-count");
+    yield* to(
+      "theirs",
+      "4 thousand users and 2 million views in 2026; call 9876543210.",
+      "nudge-count-2",
+    );
+    yield* to("theirs", "They quoted 1.5 million for the site.", "nudge-count-3");
     assert.include(yield* Effect.flip(to("room", "How did the call go?", "nudge-3")), {
       reason: "not_allowed",
       message: PRIVATE_DESTINATION,
@@ -939,6 +945,8 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       [
         { body: "How did Wednesday's call with Meera go?" },
         { body: "Two thousand users signed up after the launch." },
+        { body: "4 thousand users and 2 million views in 2026; call 9876543210." },
+        { body: "They quoted 1.5 million for the site." },
       ],
     );
   }).pipe(Effect.provide(layer)),

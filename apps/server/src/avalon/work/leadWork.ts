@@ -22,7 +22,7 @@ import {
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { toolRefusal } from "../lead/SharedTools.ts";
 import { rememberRefused, isCountryFirst } from "./companyProfile.ts";
-import { personMiss, personNamed } from "../people/personNamed.ts";
+import { personOrAgentNamed } from "../people/personNamed.ts";
 import { keyEventSql, typedSql } from "../chat/keySent.ts";
 import type { Writer } from "../docs/writer.ts";
 import { isSensitiveRefusal, sensitiveShown, showsSensitive } from "./sensitiveReads.ts";
@@ -46,12 +46,12 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 const isAvalonChatError = Schema.is(AvalonChatError);
 
 /**
- * Who the turn's events came from, by stored author: the owner only when every one is the owner's.
+ * Credit one person only when every event is their own, by stored author.
  * Being put on a task (`joined`) is nobody's ask: it counts for no one.
  */
 export const askedBy = Effect.fn("AvalonWorkTools.askedBy")(function* (lead: Lead) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ person: string | null; owner: string }>`
+  const rows = yield* sql<{ person: string | null }>`
     SELECT CASE
         WHEN json_extract(e.json, '$.origin.personId') IS NOT NULL THEN NULL
         -- What a coding agent's key sent or wrote is nobody's own ask.
@@ -61,17 +61,17 @@ export const askedBy = Effect.fn("AvalonWorkTools.askedBy")(function* (lead: Lea
         WHEN e.tag IN ('chat.reaction', 'record.changed')
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           THEN json_extract(e.json, '$.provenance.personId')
-        ELSE NULL END AS person, a.owner_person_id AS owner
-    FROM avalon_events e JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
+        ELSE NULL END AS person
+    FROM avalon_events e
     LEFT JOIN avalon_messages m ON m.org_id = e.org_id AND e.tag IN ('chat.message', 'widget.action')
       AND m.message_id = json_extract(e.json, '$.messageId')
       AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${lead.wakeupId}
       AND NOT (e.tag = 'record.changed' AND json_extract(e.json, '$.reason') IS 'joined')
     ORDER BY e.event_id`;
-  const owner = rows[0]?.owner;
-  return owner !== undefined && rows.every((row) => row.person === owner)
-    ? AvalonPersonId.make(owner)
+  const person = rows[0]?.person;
+  return person != null && rows.every((row) => row.person === person)
+    ? AvalonPersonId.make(person)
     : null;
 });
 
@@ -129,23 +129,14 @@ export const resolveWho = Effect.fn("AvalonWorkTools.resolveWho")(function* (
       personId: AvalonPersonId.make(row.owner),
     } satisfies AvalonWorkPrincipal;
   }
-  const [agent] = yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
-    WHERE org_id = ${lead.orgId} AND retired_at IS NULL
-      AND (agent_id = ${who} OR lower(display_name) = lower(${who})
-        OR lower(display_name) = lower(${tag === "agent" ? read!.name : who}))
-    ORDER BY agent_id = ${who} DESC, lower(display_name) = lower(${who}) DESC, agent_id LIMIT 1`;
-  if (agent !== undefined && agent.id !== who)
-    return { _tag: "agent", agentId: AvalonAgentId.make(agent.id) } satisfies AvalonWorkPrincipal;
-  if (agent === undefined) {
-    const person = yield* personNamed(lead.orgId, who);
-    if (person._tag === "found")
-      return { _tag: "person", personId: person.item.id } satisfies AvalonWorkPrincipal;
-    return yield* new AvalonChatError({
-      reason: person._tag === "ambiguous" ? "invalid_state" : "not_found",
-      message: personMiss(who, person),
-    });
-  }
-  return { _tag: "agent", agentId: AvalonAgentId.make(who) } satisfies AvalonWorkPrincipal;
+  const [directAgent] = yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
+    WHERE org_id = ${lead.orgId} AND retired_at IS NULL AND agent_id = ${who} LIMIT 1`;
+  if (directAgent !== undefined)
+    return {
+      _tag: "agent",
+      agentId: AvalonAgentId.make(directAgent.id),
+    } satisfies AvalonWorkPrincipal;
+  return yield* personOrAgentNamed(lead.orgId, who, "not_found");
 });
 
 export const namer = (lead: Lead) => leadNamer(lead.orgId, lead.agentId);

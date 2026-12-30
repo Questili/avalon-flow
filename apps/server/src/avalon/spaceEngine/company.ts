@@ -247,6 +247,7 @@ export function compileSources(
 } {
   const unread: Problem[] = [];
   const defs: Def[] = [];
+  const keptSpaces = new Set<string>();
   for (const source of sources) {
     const { space } = source;
     try {
@@ -260,6 +261,7 @@ export function compileSources(
       // A legacy date alone never scheduled anything. Keep that behaviour while its Space stays live.
       const kept =
         inUse || published.some((old) => old.space === space && old.body === source.body);
+      if (kept) keptSpaces.add(space);
       if (
         kept &&
         Object.values(def.kinds ?? {}).some((kind) => typeof kind?.repeats === "string")
@@ -273,7 +275,7 @@ export function compileSources(
       unread.push(new Problem(space, (e as Error).message));
     }
   }
-  const { c, problems } = compile(defs, inUse);
+  const { c, problems } = compile(defs, inUse, keptSpaces);
   return {
     defs,
     c: unread.length === 0 ? c : { ...c, unruled: true },

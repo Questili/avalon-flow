@@ -67,7 +67,6 @@ import * as Floor from "../floor/AvalonFloor.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Routines from "../triggers/routines.ts";
-import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { ghApiLayer, AvalonGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
@@ -350,7 +349,6 @@ const make = Effect.gen(function* () {
   const refreshHub = Option.getOrUndefined(yield* Effect.serviceOption(AvalonRefreshHub));
   // A held mail rule run shows in Settings; a turn's own fiber may not carry the observer.
   const refresh = yield* AvalonRefreshObserver;
-  const ownerCheck = yield* Effect.serviceOption(OwnerCheck.OwnerCheck);
   const care = yield* Effect.serviceOption(AvalonHostCare);
   const refusals = yield* Effect.serviceOption(AvalonRefusedModels);
   const claimedEvents = Effect.fn("WakeupRunner.claimedEvents")(function* (
@@ -1644,10 +1642,6 @@ const make = Effect.gen(function* () {
           notBefore: now,
           countAttempt: false,
         });
-        yield* sql`UPDATE avalon_wakeups SET event_ids = (
-          SELECT COALESCE(json_group_array(value), '[]') FROM json_each(event_ids)
-          WHERE value NOT IN ${sql.in(eventIds)}
-        ) WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'`;
         // Splitting one claimed human batch across wake-ups keeps a reply grant on the open run so
         // the next wake-up can still post its reply after this one consumes its own grant.
         for (const chatId of personChats) {
@@ -1663,6 +1657,42 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  const finishStaged = Effect.fn("WakeupRunner.finishStaged")(function* (
+    row: typeof RunningRow.Type,
+    interrupted: boolean,
+  ) {
+    // An interrupted wake-up lands what it staged: the agent may already have said it saved it,
+    // and its events may be done. Otherwise, staged changes are dropped.
+    if (Option.isSome(writer)) {
+      const memory = writer.value;
+      const landed =
+        interrupted &&
+        !(yield* wasStopped(row)) &&
+        !(yield* paused(row.orgId)) &&
+        !(yield* isAborted(row)) &&
+        (!(yield* sharedTurn(row)) ||
+          (yield* recordedAudience(row).pipe(provideSql)) === "shared") &&
+        (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
+          ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
+              Effect.tap((saved) => recordMemory(row, saved)),
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logError("Avalon couldn't land a stopped wake-up's memory", {
+                  orgId: row.orgId,
+                  agentId: row.agentId,
+                  wakeupId: row.wakeupId,
+                  cause,
+                }).pipe(
+                  // The agent may have said it saved this; the chat it answered hears it didn't.
+                  Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
+                  Effect.as(false),
+                ),
+              ),
+            )
+          : false;
+      if (!landed) yield* memory.discard(row.orgId, row.wakeupId).pipe(Effect.ignore);
+    }
+  });
   const wait = Effect.fn("WakeupRunner.wait")(
     function* (
       row: typeof RunningRow.Type,
@@ -1675,15 +1705,17 @@ const make = Effect.gen(function* () {
       const threadId = row.threadId;
       const runId = row.runId;
       const { orgId, agentId, wakeupId } = row;
-      // Recovery resumes the count from the thread, so steer ids stay stable. T3's table has no
-      // org; the thread is this wake-up's own.
+      // A crash can leave a number reserved on an event before the thread has its message.
+      // Reusing it would count the next question as confirmation of the missing one.
       const steerPrefix = AvalonIdentity.steerMessagePrefix(wakeupId);
       const [steerHistory] = yield* sql<{
         count: number;
         framed: number | null;
         background: number | null;
       }>`
-        SELECT COUNT(*) AS count,
+        SELECT MAX(COALESCE(MAX(CAST(substr(message_id, ${steerPrefix.length + 1}) AS INTEGER)), 0),
+          COALESCE((SELECT MAX(json_extract(json, '$._reply.steer')) FROM avalon_events
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}), 0)) AS count,
           MAX(instr(json_extract(payload_json, '$.text'), ${STEER_CLOSING}) > 0) AS framed,
           (SELECT json_extract(carry_json, '$.background') FROM avalon_wakeups
             WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}) AS background
@@ -1751,6 +1783,10 @@ const make = Effect.gen(function* () {
         }
         return false;
       });
+      const canDeliver = Effect.gen(function* () {
+        if (yield* wasStopped(row)) return false;
+        return !(yield* AvalonEventQueue.hasTerminalReplyReceipt(row).pipe(provideSql));
+      });
       const deliverMessageChange = Effect.fn("WakeupRunner.deliverMessageChange")(function* (
         input: SteerMessageChangeInput,
       ) {
@@ -1774,7 +1810,7 @@ const make = Effect.gen(function* () {
         const messageId = MessageId.make(AvalonIdentity.steerMessageId(wakeupId, n));
         const deliver = Effect.gen(function* () {
           yield* holdFloor();
-          if (yield* wasStopped(row)) return false;
+          if (!(yield* canDeliver)) return false;
           return yield* threads
             .sendToThread({
               commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
@@ -1832,7 +1868,12 @@ const make = Effect.gen(function* () {
       });
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
         if (!steering.open || (yield* Deferred.isDone(steering.turnEnded))) return false;
-        let events = yield* queue.steer({ orgId, agentId, wakeupId });
+        let events = yield* queue.steer({
+          orgId,
+          agentId,
+          wakeupId,
+          ...(Option.isSome(bridge) ? { n: steering.nextOrdinal } : {}),
+        });
         if (events.length === 0) return false;
         for (const group of (yield* admitEvents(orgId, agentId, events)).held) {
           const ids = new Set(group.events.map((event) => event.eventId));
@@ -1901,14 +1942,17 @@ const make = Effect.gen(function* () {
             ),
           });
           yield* holdFloor();
-          if (yield* wasStopped(row)) return;
-          if (fileShown) yield* markFileRead(row, "file").pipe(provideSql);
-          if (attachments.some(shownAsPicture)) yield* markFileRead(row, "photo").pipe(provideSql);
-          if (Option.isSome(bridge))
-            yield* bridge.value.steered(orgId, wakeupId, {
+          if (yield* wasStopped(row)) return false;
+          if (
+            Option.isSome(bridge) &&
+            !(yield* bridge.value.steered(orgId, wakeupId, {
               n,
               eventIds: events.map((event) => event.eventId),
-            });
+            }))
+          )
+            return false;
+          if (fileShown) yield* markFileRead(row, "file").pipe(provideSql);
+          if (attachments.some(shownAsPicture)) yield* markFileRead(row, "photo").pipe(provideSql);
           const send = (mode: "steer" | "queue") =>
             threads.sendToThread({
               commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:${mode}`),
@@ -1921,19 +1965,23 @@ const make = Effect.gen(function* () {
               createdBy: "system",
               creationSource: "server",
             });
+          if (!(yield* canDeliver)) return false;
           // Past its turn, the steer starts a run this wake-up adopts.
-          yield* send("steer").pipe(
+          return yield* send("steer").pipe(
+            Effect.as(true),
             Effect.catchTags({
               ThreadManagementNoSteerableRunError: () =>
-                wasStopped(row).pipe(
-                  Effect.flatMap((stopped) => (stopped ? Effect.void : send("queue"))),
+                canDeliver.pipe(
+                  Effect.flatMap((ok) =>
+                    ok ? send("queue").pipe(Effect.as(true)) : Effect.succeed(false),
+                  ),
                 ),
             }),
           );
         });
         // Once the run ends, only a persisted steer can still be delivered by T3.
         const delivered = yield* Effect.raceFirst(
-          deliver.pipe(Effect.as(true)),
+          deliver,
           Deferred.await(steering.turnEnded).pipe(Effect.as(false)),
         ).pipe(
           Effect.catch((error) =>
@@ -2239,6 +2287,12 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => false)));
       if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
         yield* writer.value.discard(row.orgId, row.wakeupId);
+      else if (
+        !personStopped &&
+        !stopped &&
+        (result.run?.status === "interrupted" || result.run?.status === "cancelled")
+      )
+        yield* finishStaged(row, true);
       else if (Option.isSome(writer)) {
         const saved = yield* writer.value.commitWakeup(
           row.orgId,
@@ -2284,11 +2338,6 @@ const make = Effect.gen(function* () {
     },
     (effect, row) =>
       effect.pipe(
-        Effect.onExit((exit) =>
-          Exit.isFailure(exit) && Option.isSome(writer)
-            ? writer.value.discard(row.orgId, row.wakeupId).pipe(Effect.ignore)
-            : Effect.void,
-        ),
         Effect.ensuring(endQuietWait(row)),
         Effect.ensuring(endReply(row)),
         Effect.ensuring(
@@ -2325,32 +2374,7 @@ const make = Effect.gen(function* () {
       failure: unknown = null,
       snapshot?: PendingSnapshot,
     ) {
-      // An interrupted wake-up lands what it staged: the agent may already have said it saved it,
-      // and its events may be done. Otherwise, staged changes are dropped.
-      if (Option.isSome(writer)) {
-        const memory = writer.value;
-        const landed =
-          interrupted &&
-          (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
-            ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
-                Effect.tap((saved) => recordMemory(row, saved)),
-                Effect.as(true),
-                Effect.catchCause((cause) =>
-                  Effect.logError("Avalon couldn't land a stopped wake-up's memory", {
-                    orgId: row.orgId,
-                    agentId: row.agentId,
-                    wakeupId: row.wakeupId,
-                    cause,
-                  }).pipe(
-                    // The agent may have said it saved this; the chat it answered hears it didn't.
-                    Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
-                    Effect.as(false),
-                  ),
-                ),
-              )
-            : false;
-        if (!landed) yield* memory.discard(row.orgId, row.wakeupId).pipe(Effect.ignore);
-      }
+      yield* finishStaged(row, interrupted !== false);
       yield* endReply(row);
       const [running] =
         yield* sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND status = 'running'`;
@@ -2786,32 +2810,6 @@ const make = Effect.gen(function* () {
             for (const group of admitted.held) {
               {
                 const deferred = new Set(group.events.map((item) => item.eventId));
-                // A brief can't wait for tomorrow's budget: Avalon sends its own line, saying so.
-                if (Option.isSome(routineContent))
-                  for (const event of events) {
-                    if (!deferred.has(event.eventId) || !RoutineContent.isRoutineContent(event))
-                      continue;
-                    const sent = yield* routineContent.value
-                      .post(
-                        agentId,
-                        event,
-                        `(Today's budget is used up, so Avalon Flow sent this instead of ${current.name}.)`,
-                      )
-                      .pipe(
-                        Effect.as(true),
-                        Effect.catch((error) =>
-                          Effect.logWarning("Avalon routine fallback failed", {
-                            orgId,
-                            eventId: event.eventId,
-                            cause: error.cause,
-                          }).pipe(Effect.as(false)),
-                        ),
-                      );
-                    if (sent) {
-                      deferred.delete(event.eventId);
-                      events = events.filter((item) => item.eventId !== event.eventId);
-                    }
-                  }
                 const waits = events.filter((event) => deferred.has(event.eventId));
                 yield* deferEvents({
                   orgId,
@@ -2928,64 +2926,7 @@ const make = Effect.gen(function* () {
                 ),
               );
             const preparedAt = yield* Clock.currentTimeMillis;
-            // The owner check is retired (K145) and posts no card: a fire that lands is dropped.
-            if (Option.isSome(ownerCheck)) {
-              events = events.filter(
-                (event) => event._tag !== "routine" || event.routine !== "owner_check",
-              );
-              if (events.length === 0) {
-                yield* queue.finish({ orgId, wakeupId, status: "completed" });
-                return;
-              }
-            }
-            // The lead writes briefs and summaries from the server's facts; the server attaches
-            // their card to its message, or posts its own line when the lead can't.
             const routineFacts = new Map<string, string>();
-            if (Option.isSome(routineContent)) {
-              const deliveries = yield* Effect.serviceOption(LeadDelivery.AvalonLeadDelivery);
-              for (const event of events) {
-                if (!RoutineContent.isRoutineContent(event)) continue;
-                const content = routineContent.value;
-                const prepared = yield* Effect.gen(function* () {
-                  const ready = yield* content.prepare(agentId, event);
-                  if (ready === null || Option.isNone(deliveries)) {
-                    yield* content.post(agentId, event);
-                    return null;
-                  }
-                  yield* deliveries.value.track({
-                    orgId,
-                    eventId: event.eventId,
-                    kind: "routine",
-                    agentId,
-                    chatId: ready.chatId,
-                    widget: { widgetId: ready.widgetId, type: "routine", state: ready.state },
-                    fallbackBody: `${ready.body}\n\n(${current.name} couldn't write this one, so Avalon Flow sent it.)`,
-                    deadlineAt: row.startedAt + LeadDelivery.DELIVERY_DEADLINE_MS.routine,
-                  });
-                  return ready;
-                }).pipe(
-                  // A failed brief retries on its own; the rest of the batch still runs.
-                  Effect.catch((error) =>
-                    Effect.logWarning("Avalon routine content failed", {
-                      orgId,
-                      eventId: event.eventId,
-                      cause: error.cause,
-                    }).pipe(
-                      Effect.andThen(
-                        queue.release({
-                          orgId,
-                          wakeupId,
-                          eventIds: [event.eventId],
-                          countAttempt: true,
-                        }),
-                      ),
-                      Effect.as(null),
-                    ),
-                  ),
-                );
-                if (prepared !== null) routineFacts.set(event.eventId, prepared.body);
-              }
-            }
             // The morning check-in carries the retired morning brief's sections as facts. Alone in
             // its turn and with nothing to tell, it is one line without a page.
             let quietMorning = false;
@@ -3058,11 +2999,7 @@ const make = Effect.gen(function* () {
                 } else if (facts !== "") routineFacts.set(event.eventId, facts);
               }
             if (Option.isSome(routineContent)) {
-              events = events.filter(
-                (event) =>
-                  !dropped.has(event.eventId) &&
-                  (!RoutineContent.isRoutineContent(event) || routineFacts.has(event.eventId)),
-              );
+              events = events.filter((event) => !dropped.has(event.eventId));
               if (events.length === 0) {
                 yield* queue.finish({ orgId, wakeupId, status: "completed" });
                 return;

@@ -20,7 +20,7 @@ export class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsabl
   {},
 ) {}
 
-export const smallModelPrompt = (instruction: string, label: string, json: string) =>
+const smallModelPrompt = (instruction: string, label: string, json: string) =>
   `${instruction}\n\n${label} (JSON data):\n${json}`;
 
 export type SmallModelAsk<S extends Schema.Decoder<unknown>> = {

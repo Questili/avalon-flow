@@ -3,7 +3,6 @@ import {
   AVALON_RECORD_CHANGES_CAP,
   type AvalonDocDetail,
   type AvalonDocLatestSlim,
-  type AvalonProjectPage,
   type AvalonRecordId,
   avalonWhenFormat,
 } from "@t3tools/contracts";
@@ -218,21 +217,6 @@ function readBeforeLook(lookedAt: string | null, lookedBefore: string | null): b
   return lookedAt === null || Date.parse(lookedAt) < Date.parse(lookedBefore);
 }
 
-export interface AvalonPinnedEntryLook {
-  readonly recordId: AvalonRecordId;
-  readonly lookedAt: string | null;
-}
-
-export function pinEntryLookedAt(
-  held: AvalonPinnedEntryLook | null,
-  recordId: AvalonRecordId,
-  lookedAt: string | null | undefined,
-): AvalonPinnedEntryLook | null {
-  if (lookedAt === undefined) return held?.recordId === recordId ? held : null;
-  if (held !== null && held.recordId === recordId) return held;
-  return { recordId, lookedAt };
-}
-
 export interface AvalonPinnedDocLook {
   readonly recordId: AvalonRecordId;
   readonly lookedAt: string | null;
@@ -301,75 +285,5 @@ export function mergePinnedDocSinceLooked(
     lastSinceLooked: sinceLooked,
     base: nextBase,
     sinceLooked: combineDocSinceLooked(nextBase, sinceLooked),
-  };
-}
-
-export interface AvalonPinnedProjectLook {
-  readonly recordId: AvalonRecordId;
-  readonly lookedAt: string | null;
-  readonly lastMark: string | null;
-  /** The last server `sinceLooked` seen, so repeated renders return the same reference. */
-  readonly lastSinceLooked: AvalonProjectPage["sinceLooked"];
-  /** Accumulated summary up to `lastMark` when `lastMark` moved past `lookedAt`. */
-  readonly base: AvalonProjectPage["sinceLooked"];
-  readonly sinceLooked: AvalonProjectPage["sinceLooked"];
-}
-
-function combineProjectSinceLooked(
-  base: AvalonProjectPage["sinceLooked"],
-  incoming: AvalonProjectPage["sinceLooked"],
-): AvalonProjectPage["sinceLooked"] {
-  if (incoming === undefined || incoming.items.length === 0) return base;
-  if (base === undefined || base.items.length === 0) return incoming;
-  const seen = new Set(base.items.map((item) => item.seq));
-  const added = incoming.items.filter((item) => !seen.has(item.seq));
-  if (added.length === 0) return base;
-  return {
-    total: base.total + incoming.total,
-    items: [...added, ...base.items].slice(0, 3),
-  };
-}
-
-export function mergePinnedProjectSinceLooked(
-  held: AvalonPinnedProjectLook | null,
-  recordId: AvalonRecordId,
-  lookedAt: string | null | undefined,
-  sinceLooked: AvalonProjectPage["sinceLooked"],
-  lookedBefore: string | null = null,
-): AvalonPinnedProjectLook | null {
-  if (lookedAt === undefined) return held?.recordId === recordId ? held : null;
-  if (held === null || held.recordId !== recordId) {
-    if (readBeforeLook(lookedAt, lookedBefore)) return null;
-    return {
-      recordId,
-      lookedAt,
-      lastMark: lookedAt,
-      lastSinceLooked: sinceLooked,
-      base: sinceLooked,
-      sinceLooked,
-    };
-  }
-  if (held.lookedAt === null) return held;
-  if (lookedAt === held.lastMark) {
-    if (sinceLooked === held.lastSinceLooked) return held;
-    if (lookedAt === held.lookedAt) {
-      return { ...held, lastSinceLooked: sinceLooked, base: sinceLooked, sinceLooked };
-    }
-    return {
-      ...held,
-      lastSinceLooked: sinceLooked,
-      sinceLooked: combineProjectSinceLooked(held.base, sinceLooked),
-    };
-  }
-  const prevMs = held.lastMark === null ? Number.NEGATIVE_INFINITY : Date.parse(held.lastMark);
-  const nextMs = lookedAt === null ? Number.NEGATIVE_INFINITY : Date.parse(lookedAt);
-  if (nextMs <= prevMs) return held;
-  const nextBase = held.sinceLooked;
-  return {
-    ...held,
-    lastMark: lookedAt,
-    lastSinceLooked: sinceLooked,
-    base: nextBase,
-    sinceLooked: combineProjectSinceLooked(nextBase, sinceLooked),
   };
 }

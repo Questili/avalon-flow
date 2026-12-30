@@ -685,88 +685,6 @@ const CASES: ReadonlyArray<
       }),
   ],
   [
-    "reads only Dates fields, retaining all-day dates, exclusive ends and valid links",
-    ({ provider, fake, http, token, requests }) =>
-      Effect.gen(function* () {
-        const link =
-          provider.preset === "google"
-            ? "https://calendar.google.com/calendar/event?eid=trip"
-            : "https://outlook.office.com/calendar/item/trip";
-        const event = {
-          account: OWNER,
-          id: "trip",
-          title: "Tidewater Freight trip",
-          start: Date.parse("2026-11-27T00:00:00Z"),
-          end: Date.parse("2026-11-30T00:00:00Z"),
-          updated: NOW,
-          guests: ["zoya@tidewater.example"],
-          notes: "Private trip notes",
-          location: "Private trip location",
-        };
-        fake.putEvent({ ...event, allDay: true, zone: "Asia/Kolkata", link, repeats: 2 });
-        fake.putEvent({ ...event, id: "cancelled", state: "cancelled" });
-        fake.putEvent({
-          ...event,
-          id: "timed",
-          title: "Tidewater Freight check-in",
-          start: event.start,
-          end: event.start + HOUR,
-          link: "http://calendar.example/timed",
-        });
-        fake.putEvent({
-          ...event,
-          id: "credentials",
-          start: event.start + 3 * HOUR,
-          link: "https://rhea:secret@calendar.example/trip",
-        });
-        const agenda = yield* provider.agenda(http, token, {
-          from: "2026-11-26T00:00:00.000Z",
-          to: "2026-12-02T00:00:00.000Z",
-        });
-        assert.deepStrictEqual(agenda, [
-          {
-            id: "trip_0",
-            title: event.title,
-            start: "2026-11-27",
-            end: "2026-11-30",
-            allDay: true,
-            zone: "Asia/Kolkata",
-            link,
-            repeats: true,
-          },
-          {
-            id: "timed",
-            title: "Tidewater Freight check-in",
-            start: "2026-11-27T00:00:00.000Z",
-            end: "2026-11-27T01:00:00.000Z",
-            allDay: false,
-            zone: null,
-            link: null,
-            repeats: false,
-          },
-          {
-            id: "credentials",
-            title: event.title,
-            start: "2026-11-27T03:00:00.000Z",
-            end: "2026-11-30T00:00:00.000Z",
-            allDay: false,
-            zone: null,
-            link: null,
-            repeats: false,
-          },
-        ]);
-        const projection = requests[0]?.searchParams.get(
-          provider.preset === "google" ? "fields" : "$select",
-        );
-        assert.strictEqual(
-          projection,
-          provider.preset === "google"
-            ? "nextPageToken,items(id,summary,start(date,dateTime,timeZone),end(date,dateTime),htmlLink,recurringEventId,status)"
-            : "id,subject,start,end,isAllDay,type,webLink,isCancelled,originalStartTimeZone",
-        );
-      }),
-  ],
-  [
     "reports new mail and changed, cancelled, deleted and recurring events since a time",
     ({ provider, fake, http, token }) =>
       Effect.gen(function* () {
@@ -1137,33 +1055,6 @@ it.effect("reads and clears a provider failure from another fake using the same 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("reads a Google agenda to its last page, soonest first", () =>
-  run(MAIL_PROVIDERS.google, ({ provider, fake, http, token, requests }) =>
-    Effect.gen(function* () {
-      for (let index = 499; index >= 0; index--) {
-        const start = NOW + index * 60_000;
-        fake.putEvent({
-          account: OWNER,
-          id: `event_tidewater_${index}`,
-          title: "Tidewater Freight",
-          start,
-          end: start + 60_000,
-          updated: NOW,
-        });
-      }
-      const agenda = yield* provider.agenda(http, token, {
-        from: "2026-11-16T00:00:00Z",
-        to: "2026-11-17T00:00:00Z",
-      });
-      assert.lengthOf(requests, 5);
-      assert.deepStrictEqual(
-        agenda.map(({ id }) => id),
-        Array.from({ length: 500 }, (_, index) => `event_tidewater_${index}`),
-      );
-    }),
-  ),
-);
-
 it.effect("an Outlook mail whose only file is inline still lists it", () =>
   run(MAIL_PROVIDERS.microsoft, ({ fake, call }) =>
     Effect.gen(function* () {
@@ -1201,6 +1092,7 @@ it.effect("an Outlook cloud link is listed without an id and its read says what 
         files: [
           { name: "Statement.xlsx", mimeType: "application/vnd.ms-excel", data: "", link: true },
           { name: "logo.png", mimeType: "image/png", data: "iVBORw0K", inline: true },
+          { name: "terms.pdf", mimeType: "application/pdf", data: "iVBORw0K", inline: true },
         ],
       });
       const thread = yield* call(MAIL_TOOL.read, { threadId: mail.threadId });
@@ -1212,6 +1104,13 @@ it.effect("an Outlook cloud link is listed without an id and its read says what 
           bytes: 6 + OUTLOOK_LISTS_OVER,
           attachmentId: `${mail.id}-a1`,
           inline: true,
+        },
+        // Apple Mail marks a PDF inline too: it is still a file.
+        {
+          name: "terms.pdf",
+          type: "application/pdf",
+          bytes: 6 + OUTLOOK_LISTS_OVER,
+          attachmentId: `${mail.id}-a2`,
         },
       ]);
       const refused = yield* provider

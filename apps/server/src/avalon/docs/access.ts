@@ -15,10 +15,10 @@ import {
   docPictureOrigin,
   docPictureVersionSeen,
   docPlaceOn,
+  docVersionOpen,
 } from "./docRules.ts";
 
 export {
-  docClientMoneySeen,
   docFileClosed,
   docFileGone,
   docFilesKeptToOwners,
@@ -28,10 +28,11 @@ export {
   docMoneyDoc,
   docMoneyDocsOf,
   docOwnMoneyDraft,
-  docPictureOrigin,
+  docOwnerOnlyNow,
   docPictureVersionSeen,
   docSensitiveNow,
   docsKeptByThemselves,
+  docVersionOpen,
 } from "./docRules.ts";
 
 const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
@@ -88,8 +89,11 @@ const docVersionSeen = (
   personId: AvalonPersonId | Statement.Fragment,
   keptImages?: ReadonlyArray<string>,
 ) =>
-  sql`(${docOpen(sql, personId, keptImages)} AND (NOT ${docPictureOrigin(sql)}
-    OR ${docPictureVersionSeen(sql, personId, { keptImages })}))`;
+  sql`(${docOpen(sql, personId, keptImages)} AND (${docVersionOpen(sql, personId)}
+    OR pv.version = (SELECT MAX(lv.version) FROM avalon_doc_versions lv
+      WHERE lv.org_id = pv.org_id AND lv.record_id = pv.record_id))
+    AND (NOT ${docPictureOrigin(sql)}
+      OR ${docPictureVersionSeen(sql, personId, { keptImages })}))`;
 
 export const docFileServed = (
   sql: SqlClient.SqlClient,

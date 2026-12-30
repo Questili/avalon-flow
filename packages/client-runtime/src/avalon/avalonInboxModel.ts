@@ -26,13 +26,10 @@ import { mSource, msg, type M } from "gt-i18n";
 import { formatCompactRelativeElapsed } from "../relativeTime.ts";
 
 import {
-  applyAvalonDraft,
   applyAvalonLiveBacklog,
   applyAvalonPresence,
   avalonHeldAskCards,
   avalonWaitingAskHeld,
-  AvalonHeldDraft,
-  settleAvalonDrafts,
 } from "./avalonLive.ts";
 import { applyAvalonReaction, mergeAvalonReactions } from "./avalonReactions.ts";
 import { avalonJumpWindow } from "./avalonChatJump.ts";
@@ -582,8 +579,6 @@ export const AvalonChatState = Schema.Struct({
       "floor_closed",
     ]),
   ),
-  /** Streaming replies, oldest first; hub-only, never cached. */
-  drafts: Schema.Array(AvalonHeldDraft).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** What each working agent is doing; hub-only, never cached. */
   presence: Schema.Array(AvalonPresence).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** Live reactions on held messages; a backlog that carries them replaces the set. */
@@ -614,7 +609,6 @@ export const emptyAvalonChat: AvalonChatState = {
   clearedSeq: 0,
   left: false,
   closed: null,
-  drafts: [],
   presence: [],
   reactions: [],
   memberChanges: 0,
@@ -631,12 +625,29 @@ function mergeReads(
   let next: Record<string, number> | null = null;
   for (const mark of incoming) {
     const held = (next ?? current)[mark.memberId] ?? 0;
-    if (mark.seq > held) {
+    if (mark.seq !== held) {
       next ??= { ...current };
       next[mark.memberId] = mark.seq;
     }
   }
   return next ?? current;
+}
+
+// Mark unread can rewind the committed mark. Checkpoints omit these opening snapshots.
+function openingMarks(
+  state: AvalonChatState,
+  event: Extract<AvalonChatStreamEvent, { _tag: "backlog" | "reset" }>,
+) {
+  const seen = event.reads === undefined ? state.seen : mergeReads(NO_SEEN, event.reads);
+  const same =
+    Object.keys(seen ?? NO_SEEN).length === Object.keys(state.seen ?? NO_SEEN).length &&
+    mergeReads(state.seen ?? NO_SEEN, event.reads) === (state.seen ?? NO_SEEN);
+  return {
+    readSeq: event.readSeq ?? state.readSeq,
+    reads:
+      event.readSeq === undefined || Object.keys(state.reads).length === 0 ? state.reads : NO_SEEN,
+    seen: same ? state.seen : seen,
+  };
 }
 
 function omitKey(
@@ -738,18 +749,17 @@ export function applyAvalonChatEvent(
       const contiguousSeq = advanceContiguous(messages, filled);
       // Only a fully applied backlog moves it; live events keep this snapshot cursor.
       const changeSeq = event.lastChangeSeq ?? state.changeSeq;
-      const live = applyAvalonLiveBacklog(state, event, messages, now);
+      const live = applyAvalonLiveBacklog(state, event);
       // The host sends the chat's live reactions in full; a backlog without them keeps ours.
       const reactions = event.reactions ?? state.reactions;
       const clearedSeq = event.clearedSeq ?? state.clearedSeq;
-      const readSeq =
-        event.readSeq === undefined ? state.readSeq : Math.max(event.readSeq, state.readSeq ?? 0);
-      const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
+      const marks = openingMarks(state, event);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
         state.typing === undefined &&
-        readSeq === state.readSeq &&
-        seen === (state.seen ?? NO_SEEN) &&
+        marks.readSeq === state.readSeq &&
+        marks.reads === state.reads &&
+        marks.seen === state.seen &&
         clearUpdates === state.clearUpdates &&
         clearedSeq === state.clearedSeq &&
         reactions === state.reactions &&
@@ -757,7 +767,6 @@ export function applyAvalonChatEvent(
         widgets === state.widgets &&
         contiguousSeq === state.contiguousSeq &&
         changeSeq === state.changeSeq &&
-        (live.drafts === state.drafts || (live.drafts.length === 0 && state.drafts.length === 0)) &&
         (live.presence === state.presence ||
           (live.presence.length === 0 && state.presence.length === 0))
       ) {
@@ -770,8 +779,7 @@ export function applyAvalonChatEvent(
         contiguousSeq,
         changeSeq,
         clearedSeq,
-        ...(seen === NO_SEEN ? {} : { seen }),
-        readSeq,
+        ...marks,
         reactions,
         clearUpdates,
         ...live,
@@ -782,6 +790,7 @@ export function applyAvalonChatEvent(
     case "reset":
       return {
         ...state,
+        ...openingMarks(state, event),
         typing: undefined,
         messages: [],
         widgets: [],
@@ -790,9 +799,8 @@ export function applyAvalonChatEvent(
         needsHistoryReload: true,
         clearedSeq: event.clearedSeq ?? state.clearedSeq,
         presence: event.presence ?? state.presence,
-        // A cleared chat keeps nothing that hung on its messages; a draft's later deltas no
-        // longer line up, so its reply shows when it lands.
-        ...(event.cleared === true ? { reactions: [], drafts: [] } : {}),
+        // A cleared chat keeps nothing that hung on its messages.
+        reactions: event.reactions ?? (event.cleared === true ? [] : state.reactions),
       };
     case "message": {
       const messages = mergeMessages(state.messages, [event.message], streamFloor(state));
@@ -808,7 +816,6 @@ export function applyAvalonChatEvent(
         messages,
         ...(typing === undefined ? {} : { typing }),
         contiguousSeq: advanceContiguous(messages, state.contiguousSeq),
-        drafts: settleAvalonDrafts(state.drafts, [event.message]),
       };
     }
     case "widget": {
@@ -833,8 +840,7 @@ export function applyAvalonChatEvent(
         ? { ...state, memberChanges: state.memberChanges + 1 }
         : { ...state, left: true };
     case "read": {
-      const held = state.reads[event.memberId] ?? 0;
-      if (event.seq <= held) return state;
+      if (state.reads[event.memberId] === event.seq) return state;
       return { ...state, reads: { ...state.reads, [event.memberId]: event.seq } };
     }
     case "reads": {
@@ -856,23 +862,11 @@ export function applyAvalonChatEvent(
       typing[event.memberId] = nowMs + AVALON_TYPING_TTL_MS;
       return { ...state, typing };
     }
-    case "draft": {
-      const drafts = applyAvalonDraft(state.drafts, state.messages, event, now);
-      return drafts === state.drafts ? state : { ...state, drafts };
-    }
+    case "draft":
+      return state;
     case "presence": {
       const presence = applyAvalonPresence(state.presence, event);
-      // A run that ended without its durable message can't finish its draft.
-      const drafts =
-        event.presence === null
-          ? state.drafts.filter((draft) => draft.agentId !== event.agentId)
-          : state.drafts;
-      if (presence === state.presence && drafts.length === state.drafts.length) return state;
-      return {
-        ...state,
-        presence,
-        drafts: drafts.length === state.drafts.length ? state.drafts : drafts,
-      };
+      return presence === state.presence ? state : { ...state, presence };
     }
     case "reaction": {
       const reactions = applyAvalonReaction(state.reactions, event.reaction);
@@ -918,7 +912,6 @@ export function trimAvalonChatForCache(state: AvalonChatState): AvalonChatState 
     left: false,
     closed: null,
     readSeq: null,
-    drafts: [],
     presence: [],
     memberChanges: 0,
     typing: undefined,

@@ -1,15 +1,6 @@
 import type { WhyWindow } from "./AvalonWhy.ts";
 
-export function pushSources({
-  sql,
-  input,
-  orgId,
-  chatId,
-  messageId,
-  wakeupId,
-  match,
-  source,
-}: WhyWindow) {
+export function pushSources({ sql, input, orgId, chatId, match, source }: WhyWindow) {
   return [
     source(
       "push",
@@ -28,8 +19,7 @@ export function pushSources({
       sql`avalon_push_outcomes p LEFT JOIN avalon_messages m ON m.org_id = p.org_id
     AND m.chat_id = p.chat_id AND m.message_id = p.message_id`,
       sql`AND p.org_id = ${orgId} ${match(sql`p.chat_id`, chatId)}
-    ${match(sql`p.person_id`, input.personId)} ${match(sql`m.source_wakeup_id`, wakeupId)}
-    ${messageId === undefined ? sql`` : sql`AND (p.message_id = ${messageId} OR m.reply_to = ${messageId})`}`,
+    ${match(sql`p.person_id`, input.personId)}`,
     ),
   ];
 }

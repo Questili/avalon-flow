@@ -10,8 +10,6 @@ import * as Stream from "effect/Stream";
  * fails as readonly); `readRpcs.test.ts` runs each on a database with readers.
  */
 const READS = [
-  "avalon.pulse.read",
-  "avalon.pulse.subscribe",
   "avalon.people.list",
   "avalon.access.me",
   // What a teammate's screens should read again.

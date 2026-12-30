@@ -8,6 +8,7 @@ import {
   AvalonPersonId,
   AvalonRecordId,
   AvalonWidgetId,
+  type AvalonDocCardState,
   type AvalonMessage,
   type AvalonWidget,
 } from "@t3tools/contracts";
@@ -185,6 +186,68 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
     yield* sql`UPDATE avalon_docs SET marked_by_person_id = ${ownerId}
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.notProperty((yield* seenBy(mateId)).widgets[0]!.state, "draft");
+
+    // Stored ref/card pointing at an owner-only version shows PRIVATE_DOC even after sharing,
+    // without leaking the old title, section, summary, draft, file, or previousVersion;
+    // a teammate's own priced draft still keeps its full card while it remains theirs.
+    yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, title, kind, summary,
+        operations_json, actor_kind, actor_id, via, audience, origin_key, created_at, owner_only)
+      VALUES (${orgId}, 'doc-plan', 1, 'Invented plan', 'created', 'Secret summary', '[]',
+        'agent', 'lead', 'lead', 'shared', 'v1-priv', 0, 1)`;
+    yield* sql`UPDATE avalon_docs SET marked_by_person_id = NULL WHERE org_id = ${orgId} AND key = 'D-1'`;
+    assert.deepStrictEqual(yield* seenBy(mateId), page);
+    assert.include((yield* seenBy(otherId)).widgets[0]!.state, { title: PRIVATE_DOC });
+    assert.notProperty((yield* seenBy(otherId)).widgets[0]!.state, "draft");
+
+    yield* sql`UPDATE avalon_docs SET title = 'Team update', sensitive = 0, category = 'other',
+        fields_json = '{}', marked_by_person_id = NULL WHERE org_id = ${orgId} AND key = 'D-1'`;
+    const afterShare = yield* seenBy(mateId);
+    assert.deepStrictEqual(afterShare.messages[0]!.refs, [
+      {
+        _tag: "doc",
+        key: "D-1",
+        version: 1,
+        section: null,
+        title: PRIVATE_DOC,
+        sectionTitle: null,
+      },
+    ]);
+    assert.include(afterShare.widgets[0]!.state, { title: PRIVATE_DOC, previousVersion: null });
+    assert.notInclude(JSON.stringify(afterShare), "Invented plan");
+    assert.notInclude(JSON.stringify(afterShare), "Pricing");
+    assert.notInclude(JSON.stringify(afterShare), "starter plan");
+    assert.notProperty(afterShare.widgets[0]!.state, "draft");
+    assert.notProperty(afterShare.widgets[0]!.state, "file");
+    // Shared turns also get PRIVATE_DOC for marked versions.
+    const sharedTurn = yield* docsForViewer(orgId, { sharedTurn: true }, page);
+    assert.strictEqual(sharedTurn.messages[0]!.refs![0]!.title, PRIVATE_DOC);
+    assert.include(sharedTurn.widgets[0]!.state, { title: PRIVATE_DOC, previousVersion: null });
+    // Owner still sees the saved ref and card as sent.
+    assert.deepStrictEqual(yield* seenBy(ownerId), page);
+    // First public edit card after an owner-only version drops its dead previousVersion link.
+    const v2Card = {
+      ...page.widgets[0]!,
+      state: {
+        ...(page.widgets[0]!.state as AvalonDocCardState),
+        title: "Team update",
+        version: 2,
+        previousVersion: 1,
+        change: {
+          ...(page.widgets[0]!.state as AvalonDocCardState).change,
+          summary: "Public edit",
+        },
+      },
+    };
+    const seenV2 = yield* docsForViewer(
+      orgId,
+      { personId: mateId },
+      { messages: [], widgets: [v2Card] },
+    );
+    assert.include(seenV2.widgets[0]!.state, {
+      title: "Team update",
+      version: 2,
+      previousVersion: null,
+    });
   }).pipe(Effect.provide(layer)),
 );
 

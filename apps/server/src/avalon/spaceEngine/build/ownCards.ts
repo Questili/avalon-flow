@@ -16,6 +16,7 @@ const spaceCards = Effect.fn("SpaceOwnCards.all")(function* (
   orgId: AvalonOrgId,
   agentId: AvalonAgentId,
   chatId: AvalonChatId,
+  openLimit?: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<{ widgetId: AvalonWidgetId; question: string; open: number }>`SELECT
@@ -25,10 +26,11 @@ const spaceCards = Effect.fn("SpaceOwnCards.all")(function* (
     JOIN avalon_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
     WHERE w.org_id = ${orgId} AND w.chat_id = ${chatId} AND w.type = 'choice'
       AND m.author_agent_id = ${agentId} AND json_extract(w.state_json, '$.askId') IS NULL
+      ${openLimit === undefined ? sql`` : sql`AND w.closed_at IS NULL`}
       AND EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = w.org_id
         AND p.widget_id = w.widget_id AND json_extract(p.plan_json, '$.kind')
           IN ('space_act', 'space_import', 'space_publish', 'space_manage', 'print_look'))
-    ORDER BY m.seq DESC LIMIT 50`;
+    ORDER BY m.seq DESC ${openLimit === undefined ? sql`` : sql`LIMIT ${openLimit}`}`;
 });
 
 /** What the agent is told still waits for a tap here. */
@@ -38,8 +40,8 @@ export const openCardLines = Effect.fn("SpaceOwnCards.openLines")(function* (inp
   readonly chatId: AvalonChatId;
 }) {
   const { orgId, agentId, chatId } = input;
-  const open = (yield* spaceCards(orgId, agentId, chatId)).filter((one) => one.open === 1);
-  return yield* Effect.forEach(open.slice(0, SHOWN), ({ widgetId, question }) =>
+  const open = yield* spaceCards(orgId, agentId, chatId, SHOWN);
+  return yield* Effect.forEach(open, ({ widgetId, question }) =>
     Effect.map(canChatAudienceReadWidget({ orgId, chatId, widgetId }), (readable) =>
       readable
         ? `${cardRef(widgetId)}: your card "${question}" waits for a tap.`

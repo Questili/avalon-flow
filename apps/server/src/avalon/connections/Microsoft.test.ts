@@ -185,6 +185,17 @@ const fakeGraph = (mail: ReadonlyArray<GraphMessage> = messages) => {
       if (path === "/messages/m1/reply" || path === "/messages/d1/send")
         return new Response(null, { status: 202 });
       if (path === "/calendar") return json({ id: "primary-opaque", name: "Invented work" });
+      if (path === "/calendarView" || url.pathname === "/v1.0/users('u1')/calendarView")
+        return json({
+          value: [
+            {
+              id: "ev-page-2",
+              subject: "Standup",
+              start: { dateTime: "2026-11-20T09:00:00", timeZone: "UTC" },
+              end: { dateTime: "2026-11-20T09:30:00", timeZone: "UTC" },
+            },
+          ],
+        });
       if (path === "/events") return json({ id: "ev-1" }, 201);
       return json({ error: { code: "ErrorItemNotFound" } }, 404);
     },
@@ -246,6 +257,33 @@ describe("Microsoft mail", () => {
         .pipe(Effect.flip);
       assert.include(refused.message, "page link");
       assert.isFalse(graph.seen.some((one) => one.url.host === "evil.example"));
+
+      // Calendar paging accepts only Graph /calendarView links, never mail collections.
+      const seenBefore = graph.seen.length;
+      const mailLink = yield* microsoftMail
+        .call(
+          http,
+          TOKEN,
+          mailbox,
+          MAIL_TOOL.events,
+          { pageToken: `${ME}/messages?$select=id,subject,bodyPreview` },
+          0,
+        )
+        .pipe(Effect.flip);
+      assert.include(mailLink.message, "page link");
+      assert.strictEqual(graph.seen.length, seenBefore);
+
+      const validCalendarPage = resultJson(
+        yield* microsoftMail.call(
+          http,
+          TOKEN,
+          mailbox,
+          MAIL_TOOL.events,
+          { pageToken: "https://graph.microsoft.com/v1.0/users('u1')/calendarView?$skip=50" },
+          0,
+        ),
+      );
+      assert.strictEqual(validCalendarPage.events[0].summary, "Standup");
     }).pipe(Effect.provide(graph.layer));
   });
 

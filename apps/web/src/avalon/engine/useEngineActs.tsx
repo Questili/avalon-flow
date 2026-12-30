@@ -1,4 +1,8 @@
-import { avalonAdded, avalonUndoSays } from "@t3tools/client-runtime/avalon/engine/added";
+import {
+  avalonAdded,
+  avalonAlso,
+  avalonUndoSays,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import {
   avalonActIdle,
   avalonActLooks,
@@ -29,7 +33,7 @@ import type {
   AvalonEnginePageView,
   AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
@@ -37,7 +41,7 @@ import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
-import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoHow, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal, type EngineFormBegun } from "./EngineFormDialog";
 import { EngineGiveAccessDialog } from "./EngineGiveAccessDialog";
@@ -98,18 +102,18 @@ export function useEngineActs(input: {
 }) {
   const { host } = input;
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [refused, setRefused] = useState<{
-    readonly title: string;
-    readonly answer: AvalonRefusal;
-  } | null>(null);
+  const [refused, setRefused] = useState<Array<{ title: string; answer: AvalonRefusal }>>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
   const place = engineUndoPlace({ target: host.target, me: host.undoPersonId ?? host.me });
   const access = useAvalonTaskAccess(host.letIn, host.me);
 
   const { page } = input;
+  const isLive = host.saved !== undefined;
+  const visit = host.visit ?? input.space;
   const may = host.online && host.may && host.made !== true && !page.space.paused;
   const stageOf = (row: AvalonEngineRow) => {
     const stood =
@@ -126,7 +130,7 @@ export function useEngineActs(input: {
   /** Sends what a person does. A step that adds many keeps the one way back for all of them. */
   const act: EngineHost["act"] = async (commands, uploads) => {
     const [command] = commands;
-    if (command?.do !== "move" || !host.online) return host.act(commands, uploads);
+    if (!isLive || command?.do !== "move" || !host.online) return host.act(commands, uploads);
     const { answer, undo } = await takeStep(command);
     stepUndo.current = undo;
     if (answer._tag === "done") host.saved?.();
@@ -147,6 +151,7 @@ export function useEngineActs(input: {
     commands: ReadonlyArray<AvalonEngineCommand>,
     row: AvalonEngineRow | undefined,
     ran?: AvalonEngineDoable,
+    toastSpace: string = visit,
   ) => {
     const [command, another] = commands;
     if (answer._tag !== "done") return;
@@ -158,10 +163,10 @@ export function useEngineActs(input: {
         : page.space.kinds.find((one) => one.kind === row.kind)?.stages.find((one) => one.id === to)
             ?.label;
     if (ran?.adds !== undefined) {
-      const undo = stepUndo.current;
+      const undo = isLive ? stepUndo.current : null;
       const stage = stageAt(ran.to);
       return toastAvalonUndo({
-        space: input.space,
+        space: toastSpace,
         title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
         timeout: ENGINE_UNDO_FOR,
         place,
@@ -187,19 +192,25 @@ export function useEngineActs(input: {
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
-        space: input.space,
+        space: toastSpace,
         title: gt`Added`,
         timeout: ENGINE_UNDO_FOR,
         place,
         undone: gt`Removed`,
-        undo: back === undefined ? null : async () => (await engineTakeBack(host, back, m)).why,
+        undo:
+          back === undefined
+            ? null
+            : async () => {
+                const { why, also } = await engineTakeBack(host, back, m);
+                return engineUndoHow(why, also);
+              },
       });
       return;
     }
     if (row === undefined) return;
     if (command.do === "reverse") {
       if (page.about?.row.id === row.id) host.open(null);
-      toastAvalonDone(gt`Removed`, null);
+      toastAvalonDone(gt`Removed`, null, avalonAlso(answer, m) ?? "");
       return;
     }
     const can = [
@@ -240,7 +251,7 @@ export function useEngineActs(input: {
     // The page shows what it holds now, so with no way back there is nothing to say.
     if (undo === null && stage === undefined) return;
     toastAvalonUndo({
-      space: input.space,
+      space: toastSpace,
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: ENGINE_UNDO_FOR,
       place,
@@ -261,13 +272,19 @@ export function useEngineActs(input: {
                 refocus();
               });
               ownSaved(commands, said);
-              return avalonUndoSays(said, m);
+              return engineUndoHow(avalonUndoSays(said, m), avalonAlso(said, m));
             },
     });
   };
   // A record's saves go one after another. The next may have been made on the page from before the
   // last one landed: what this person just saved is not somebody else's change.
   const { saving, own } = ahead.saves;
+  const over = useRef(new Map<string, number>());
+  const overKey = (c: AvalonEngineCommand) => {
+    if (c.do !== "edit") return "";
+    const names = Object.keys(c.with);
+    return names.length === 1 ? `${c.id}:${names[0]}` : "";
+  };
   const inTurn = <A,>(id: string, run: () => Promise<A>): Promise<A> => {
     const before = saving.get(id);
     const sent = before === undefined ? run() : before.then(run);
@@ -285,13 +302,16 @@ export function useEngineActs(input: {
     for (const command of commands) {
       if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined) continue;
       const rev = revOf(answer, command.id);
-      if (rev !== undefined && rev > command.rev) own.set(`${command.id}@${command.rev}`, rev);
+      if (rev !== undefined && rev === command.rev + 1)
+        own.set(`${command.id}@${command.rev}`, rev);
+      if (answer._tag === "done") over.current.delete(overKey(command));
     }
   };
   const sinceOwn = (command: AvalonEngineCommand): AvalonEngineCommand => {
     if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined)
       return command;
-    let rev = command.rev;
+    const told = over.current.get(overKey(command));
+    let rev = told !== undefined && told > command.rev ? told : command.rev;
     for (let next; (next = own.get(`${command.id}@${rev}`)) !== undefined;) rev = next;
     return rev === command.rev ? command : { ...command, rev };
   };
@@ -325,13 +345,23 @@ export function useEngineActs(input: {
     if (isShown === undefined) setBusy(row.id);
     // It may change place before it is saved, as a card does, and takes the keyboard along.
     else refocus();
+    const toastSpace = visit;
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     if (isShown === undefined) setBusy(null);
     ownSaved(commands, answer);
-    saved(answer, commands, row, ran);
+    saved(answer, commands, row, ran, toastSpace);
     void access.saved(answer, commands);
-    if (answer._tag === "refused" && !(typed !== undefined && askWhole(row, 1, { typed, answer })))
-      setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
+    if (answer._tag === "refused") {
+      const { over: hit } = answer;
+      if (hit)
+        for (const name of Object.keys(hit.cells)) over.current.set(`${row.id}:${name}`, hit.rev);
+      if (!(typed !== undefined && askWhole(row, 1, { typed, answer }))) {
+        const look = { now: host.now, zone: host.zone, locale, m };
+        const fields = hit && { asks: input.columns(row.kind) };
+        const refusal = avalonRefusal(answer, fields, m, row.id, look);
+        setRefused((h) => [...h, { title: row.title, answer: refusal }]);
+      }
+    }
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
     refocus();
     return answer;
@@ -358,7 +388,7 @@ export function useEngineActs(input: {
     row: AvalonEngineRow | undefined,
     says?: string,
   ): Promise<boolean> => {
-    if (avalonActLooks(can) && row !== undefined) {
+    if (isLive && avalonActLooks(can) && row !== undefined) {
       setBusy(row.id);
       const now = await stepNow(
         environmentId,
@@ -411,18 +441,21 @@ export function useEngineActs(input: {
             asking.can.id === "edit" && askWhole(asking.row, asking.can.asks.length, begun)
           }
           currency={avalonRowCurrency(asking.row ?? input.about) ?? host.currency}
-          onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can)}
+          onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can, visit)}
           onClose={() => setAsking(null)}
         />
       )}
       {/* Asked once the form is gone: it may stay for another. */}
       {asking === null ? <EngineGiveAccessDialog access={access} /> : null}
-      {refused === null ? null : (
-        <AvalonSettingsDialog title={refused.title} onClose={() => setRefused(null)}>
+      {refused[0] === undefined ? null : (
+        <AvalonSettingsDialog
+          title={refused[0].title}
+          onClose={() => setRefused((h) => h.slice(1))}
+        >
           <Refusal
-            answer={refused.answer}
+            answer={refused[0].answer}
             onOpen={(row) => {
-              setRefused(null);
+              setRefused([]);
               host.open(row);
             }}
           />

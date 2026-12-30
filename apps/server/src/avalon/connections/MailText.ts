@@ -373,6 +373,24 @@ const attachmentIdOf = (part: Part) =>
     isForwarded(part))
     ? `part:${part.partId}`
     : undefined;
+const headerOf = (headers: unknown, name: string) => {
+  if (!Array.isArray(headers)) return undefined;
+  const found = headers.find(
+    (entry: { readonly name?: unknown }) =>
+      typeof entry?.name === "string" && entry.name.toLowerCase() === name.toLowerCase(),
+  ) as { readonly value?: unknown } | undefined;
+  return typeof found?.value === "string" ? found.value : undefined;
+};
+export const isPicture = (type: string) => /^\s*image\//i.test(type);
+/** A picture shown within the text. Apple Mail calls every file inline, and a PDF is still a file. */
+export const isInlinePart = (part: unknown) => {
+  const { headers, mimeType } = (part ?? {}) as Part;
+  if (typeof mimeType !== "string" || !isPicture(mimeType)) return false;
+  const disposition = headerOf(headers, "Content-Disposition");
+  return disposition !== undefined
+    ? /^\s*inline\b/i.test(disposition)
+    : headerOf(headers, "Content-ID") !== undefined;
+};
 const isAttachment = (part: Part) => typeof part.filename === "string" && part.filename !== "";
 const fileOf = (part: Part) => {
   const attachmentId = attachmentIdOf(part);
@@ -381,6 +399,7 @@ const fileOf = (part: Part) => {
     type: typeof part.mimeType === "string" ? part.mimeType : "unknown",
     bytes: typeof part.body?.size === "number" ? part.body.size : null,
     ...(attachmentId === undefined ? {} : { attachmentId }),
+    ...(isInlinePart(part) ? { inline: true as const } : {}),
   };
 };
 export const attachmentPart = (payload: unknown, id: string) => {
@@ -406,13 +425,7 @@ export const forwardedPart = (payload: unknown, id: string) => {
   );
   if (part === undefined) return undefined;
   const inner = (part.parts as ReadonlyArray<Part>)[0]!;
-  const header = (name: string) => {
-    const found = (Array.isArray(inner.headers) ? inner.headers : []).find(
-      (one: { readonly name?: unknown }) =>
-        typeof one?.name === "string" && one.name.toLowerCase() === name.toLowerCase(),
-    ) as { readonly value?: unknown } | undefined;
-    return typeof found?.value === "string" ? found.value : null;
-  };
+  const header = (name: string) => headerOf(inner.headers, name) ?? null;
   return {
     name: String(part.filename),
     from: header("From"),
@@ -443,28 +456,129 @@ export const forwardedAround = (payload: unknown, id: string) => {
   return around;
 };
 
+/** Shorter than this, with far more in the HTML beside it, a plain text only says to open the HTML. */
+const STUB_CHARS = 300;
+/** What the sender wrote, in order; a mail within it only when there is nothing else. */
+const textOf = (part: Part, depth = 0): string => {
+  if (depth > 12 || typeof part !== "object" || part === null || isAttachment(part)) return "";
+  const type = String(part.mimeType ?? "")
+    .split(";", 1)[0]!
+    .trim()
+    .toLowerCase();
+  if (!Array.isArray(part.parts)) {
+    if (typeof part.body?.data !== "string") return "";
+    const body = fromBase64Url(part.body.data);
+    return type === "text/plain" ? tidy(body) : type === "text/html" ? htmlToText(body) : "";
+  }
+  const parts = (part.parts as ReadonlyArray<Part>)
+    .map((child) => ({ type: String(child?.mimeType ?? ""), text: textOf(child, depth + 1) }))
+    .filter((child) => child.text !== "");
+  if (type === "multipart/alternative") {
+    const plain = parts.find((child) => /^text\/plain\b/i.test(child.type));
+    const rich = parts.findLast((child) => child !== plain)?.text ?? "";
+    return plain === undefined ||
+      (plain.text.length < STUB_CHARS && rich.length > 3 * plain.text.length)
+      ? rich
+      : plain.text;
+  }
+  const own = parts.filter((child) => !/^message\//i.test(child.type));
+  return (own.length > 0 ? own : parts).map((child) => child.text).join("\n\n");
+};
+
 /** A message payload's text, and the attachments it names (never fetched). */
 export const messageBody = (payload: unknown) => {
   const parts: Array<Part> = [];
   walk(payload, parts);
-  const data = (part: Part) =>
-    typeof part.body?.data === "string" ? fromBase64Url(part.body.data) : undefined;
-  let text = "";
-  for (const mime of ["text/plain", "text/html"]) {
-    for (const part of parts) {
-      if (
-        typeof part.mimeType !== "string" ||
-        part.mimeType.split(";", 1)[0]!.trim().toLowerCase() !== mime ||
-        isAttachment(part)
-      )
-        continue;
-      const body = data(part);
-      if (!body) continue;
-      text = mime === "text/plain" ? tidy(body) : htmlToText(body);
-      if (text) break;
-    }
-    if (text) break;
+  return { text: textOf(payload as Part), attachments: parts.filter(isAttachment).map(fileOf) };
+};
+
+type MailWords = { readonly subject: string; readonly text: string };
+/** How much of one header block or one text part of a mail file is read. */
+const HEAD_CHARS = 16_000;
+const PART_CHARS = 200_000;
+
+const inCharset = (bytes: Uint8Array, charset = "utf-8") => {
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
   }
-  const attachments = parts.filter(isAttachment).map(fileOf);
-  return { text, attachments };
+};
+const unpacked = (raw: string, how: string) =>
+  how === "base64"
+    ? Buffer.from(raw, "base64")
+    : Buffer.from(
+        how === "quoted-printable"
+          ? raw
+              .replace(/=\r?\n/g, "")
+              .replace(/=([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+          : raw,
+        "latin1",
+      );
+const subjectIn = (raw: string) =>
+  inCharset(Buffer.from(raw.slice(0, 2_000), "latin1"))
+    .replace(/\?=\s+=\?/g, "?==?")
+    .replace(/=\?([^?*]+)(?:\*[^?]*)?\?([bq])\?([^?]*)\?=/gi, (_, charset, how, said) =>
+      /b/i.test(how)
+        ? inCharset(unpacked(said, "base64"), charset)
+        : inCharset(unpacked(said.replaceAll("_", " "), "quoted-printable"), charset),
+    );
+
+/** An Outlook .msg keeps its words as runs of text between binary, those of attached mails too. */
+const msgWords = (file: Buffer): ReadonlyArray<MailWords> => {
+  const wide = file.toString("utf16le").match(/[\t\r\n -\u2e7f]{4,20000}/g) ?? [];
+  const narrow = file.toString("latin1").match(/[\t\r\n -~\u00a0-\u00ff]{12,20000}/g) ?? [];
+  const text = [...wide, ...narrow]
+    // Names of the file's own parts, and the mail's transport headers, are nobody's words.
+    .filter((run) => !/^(?:__|Root Entry|[\w-]+: .*\r?\n[\w-]+: )/.test(run))
+    .map((run) =>
+      /<(?:html|body|div|p)\b/i.test(run) ? htmlToText(run.slice(0, PART_CHARS)) : run,
+    )
+    .join("\n")
+    .slice(0, PART_CHARS);
+  // The guard looks at a mail's opening, and here any place may be one.
+  return Array.from({ length: Math.ceil(text.length / 1_000) }, (_, at) => ({
+    subject: "",
+    text: text.slice(at * 1_000, at * 1_000 + 2_000),
+  }));
+};
+
+/** The words of a mail saved as a file (.eml or .msg), and of each mail attached in it. */
+export const mailFileWords = (file: Uint8Array): ReadonlyArray<MailWords> => {
+  const found: Array<MailWords> = [];
+  let left = 1_000;
+  const read = (raw: string, within: string | undefined, depth: number) => {
+    if (left-- <= 0 || depth > 10) return;
+    if (raw.startsWith("\u00d0\u00cf\u0011\u00e0")) {
+      found.push(...msgWords(Buffer.from(raw, "latin1")));
+      return;
+    }
+    const at = raw.search(/^\r?\n|\r?\n\r?\n/);
+    const head = raw.slice(0, at < 0 ? HEAD_CHARS : Math.min(at, HEAD_CHARS));
+    const body = at < 0 ? "" : raw.slice(at).replace(/^(?:\r?\n){1,2}/, "");
+    const lines = head.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/);
+    const header = (name: string) =>
+      lines
+        .find((line) => line.toLowerCase().startsWith(`${name}:`))
+        ?.slice(name.length + 1)
+        .trim() ?? "";
+    const subject = within ?? subjectIn(header("subject"));
+    if (within === undefined) found.push({ subject, text: "" });
+    const type = header("content-type");
+    const how = header("content-transfer-encoding").toLowerCase();
+    const boundary = /\bboundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+    const name = /name\*?="?([^";]+)/i.exec(`${header("content-disposition")};${type}`)?.[1] ?? "";
+    if (/^multipart\//i.test(type) && boundary !== null)
+      for (const part of body.split(`--${boundary[1] ?? boundary[2]}`, left + 1).slice(1))
+        read(part.replace(/^[ \t]*\r?\n/, ""), subject, depth + 1);
+    else if (/^message\/rfc822/i.test(type) || /\.(?:eml|msg)\s*$/i.test(name))
+      read(unpacked(body, how).toString("latin1"), undefined, depth + 1);
+    else if (type === "" || /^text\//i.test(type)) {
+      const charset = /\bcharset="?([^";\s]+)/i.exec(type)?.[1];
+      const text = inCharset(unpacked(body.slice(0, PART_CHARS), how), charset);
+      found.push({ subject, text: /^text\/html/i.test(type) ? htmlToText(text) : text });
+    }
+  };
+  read(Buffer.from(file).toString("latin1"), undefined, 0);
+  return found;
 };

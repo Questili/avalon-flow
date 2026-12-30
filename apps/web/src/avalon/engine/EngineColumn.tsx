@@ -119,12 +119,7 @@ export function EngineColumn(props: {
         ?.focus(),
     );
   });
-  const unit =
-    column.type._tag === "number"
-      ? column.type.unit
-      : column.type._tag === "money"
-        ? host.currency
-        : undefined;
+  const unit = column.type._tag === "number" ? column.type.unit : undefined;
   return (
     <section
       className="flex w-full max-w-2xl min-w-0 flex-col gap-3"
@@ -198,6 +193,7 @@ export function EngineColumn(props: {
                     value={box.value}
                     may={box.may}
                     problem={box.problem}
+                    currency={box.currency}
                     moved={box.moved}
                     onPut={onPut}
                     onKey={onKey}
@@ -235,7 +231,7 @@ function ColumnRow(
   const note = problem ?? (moved === null ? null : AVALON_WORK_COPY.nowSays(moved || gt`nothing`));
   const control = {
     disabled: !props.may,
-    "aria-labelledby": `${id}-name`,
+    "aria-labelledby": props.currency ? `${id}-name ${id}-currency` : `${id}-name`,
     "aria-describedby": note === null ? undefined : `${id}-note`,
     "aria-invalid": problem !== null || undefined,
     "data-column-box": "",
@@ -256,10 +252,18 @@ function ColumnRow(
     >
       <span
         id={`${id}-name`}
-        className="line-clamp-2 min-w-0 flex-1 basis-0 text-sm font-medium wrap-anywhere text-foreground"
+        className={cn(
+          "min-w-0 flex-1 basis-0 text-sm font-medium wrap-anywhere text-foreground",
+          !props.currency && "line-clamp-2",
+        )}
       >
         {row.title.trim() || m(AVALON_ENGINE_COPY.untitled)}
       </span>
+      {props.currency && (
+        <span id={`${id}-currency`} className="shrink-0 text-xs font-medium text-muted-foreground">
+          {props.currency}
+        </span>
+      )}
       <span
         className={cn(
           "shrink-0",

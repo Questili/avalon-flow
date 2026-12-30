@@ -76,11 +76,27 @@ it.effect(
   "LeadPrompt registers declarative context providers in deterministic priority order across registration shuffles",
   () =>
     Effect.gen(function* () {
-      const regA = yield* makeLeadContextRegistry(LEAD_CONTEXT_PROVIDERS);
-      const regB = yield* makeLeadContextRegistry([...LEAD_CONTEXT_PROVIDERS].toReversed());
+      const allScopes = Object.values(LEAD_CONTEXT_SCOPES);
+      const stub = LEAD_CONTEXT_PROVIDERS.map((provider) => ({
+        ...provider,
+        entries: () => Effect.succeed([]),
+      }));
+      const regA = yield* makeLeadContextRegistry(stub);
+      const regB = yield* makeLeadContextRegistry([...stub].toReversed());
+      const dummyContext = {} as Parameters<typeof regA.assemble>[0]["context"];
 
-      const listA = yield* regA.list();
-      const listB = yield* regB.list();
+      const listA = (yield* regA.assemble({
+        context: dummyContext,
+        allowedScopes: allScopes,
+        maxStaticChars: 100_000,
+        maxDynamicChars: 100_000,
+      })).admittedProviderIds;
+      const listB = (yield* regB.assemble({
+        context: dummyContext,
+        allowedScopes: allScopes,
+        maxStaticChars: 100_000,
+        maxDynamicChars: 100_000,
+      })).admittedProviderIds;
       expect(listA).toEqual(listB);
       expect(listA.length).toBe(LEAD_CONTEXT_PROVIDERS.length);
       expect(listA.indexOf("seat.character")).toBeLessThan(listA.indexOf("memory.standing-rules"));
@@ -164,12 +180,10 @@ it.effect(
       expect(ownerAdmitted).toContain("memory.index");
       expect(ownerAdmitted).toContain("work.open");
       expect(ownerAdmitted).not.toContain("memory.team-can-know");
-      expect(ownerAdmitted).not.toContain("chat.declined");
       expect(ownerAdmitted).not.toContain("confined.events");
 
       // Shared turns strictly omit every owner-only provider.
       expect(sharedAdmitted).toContain("memory.team-can-know");
-      expect(sharedAdmitted).toContain("chat.declined");
       expect(sharedAdmitted).not.toContain("memory.standing-rules");
       expect(sharedAdmitted).not.toContain("memory.index");
       expect(sharedAdmitted).not.toContain("work.open");

@@ -23,9 +23,9 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import * as Pulse from "../pulse/people.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { choiceCardState } from "../widgets/choiceCard.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
 
 // Invented company, people, tasks and money only: Ambermill.
@@ -62,6 +62,10 @@ const task = (
 ) =>
   addTask(orgId, rhea, { title, ownerId: holder, dueAt, ...(also === undefined ? {} : { also }) });
 
+const readyCard = choiceCardState({
+  question: "Ready?",
+  options: [{ label: "Yes" }, { label: "No" }],
+});
 /** A card in a chat waiting on `person`; foreign keys are off while these are seeded. */
 const waiting = Effect.fn("test.waiting")(function* (input: {
   readonly id: string;
@@ -72,10 +76,15 @@ const waiting = Effect.fn("test.waiting")(function* (input: {
   readonly createdAt?: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role, kind,
+      body, mentions_json, status, created_at)
+    VALUES (${`m-${input.id}`}, ${orgId}, ${input.chat}, (SELECT COUNT(*) + 1 FROM avalon_messages), 'agent',
+      'chief', ${rhea}, 'thread', 'bot-member', 'member', 'text', '', '[]', 'posted', ${stamp})`;
   yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
       revision, state_json, awaiting_json, updated_at)
     VALUES (${`g-${input.id}`}, ${orgId}, ${input.chat}, ${`m-${input.id}`}, 'native', 'choice', 1,
-      ${JSON.stringify(input.state ?? {})}, '[]', ${stamp})`;
+      ${JSON.stringify({ ...readyCard, ...input.state })}, '[]', ${stamp})`;
   yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id,
       widget_id, reason, created_at)
     VALUES (${input.id}, ${orgId}, ${input.person}, ${input.chat}, NULL, ${`g-${input.id}`},
@@ -339,7 +348,6 @@ it.effect("a question about one record stands for it, so the two are one row", (
 it.effect("Later and Undo change only the reader's reminders and badge, not the record", () =>
   Effect.gen(function* () {
     yield* seed;
-    const as = (personId: AvalonPersonId) => [{ _tag: "person", orgId, personId }] as const;
     const record = "tasks:3";
     const about = (read: AvalonOpenRead) =>
       read.rows.filter((row) => JSON.stringify(row.item).includes(`${record}"`));
@@ -354,22 +362,38 @@ it.effect("Later and Undo change only the reader's reminders and badge, not the 
     assert.notDeepEqual(ownerBefore.rows.slice(0, hers.length), hers);
     const cut = yield* open(rhea, true, hers.length);
     assert.deepStrictEqual(cut, { ...ownerBefore, rows: hers });
-    const until = "2026-11-20";
-    const set = { orgId, action: "set", record, until } as const;
-    const held = yield* Pulse.aside(as(arjun), set);
-    assert.include(held.aside, { mine: true, liftable: true, byYou: true });
+    const aside = (
+      personId: AvalonPersonId,
+      ownerLevel: boolean,
+      action: "set" | "lift",
+      until: number | null = null,
+    ) =>
+      AvalonPulse.aside({
+        orgId,
+        at: NOW,
+        viewer: ownerLevel ? { _tag: "owner" } : { _tag: "people", people: [personId] },
+        by: { _tag: "person", personId },
+        recordKey: record,
+        action,
+        until,
+        note: null,
+        holding: { _tag: "may", forPersonId: personId, onWordOf: null },
+      });
+    const until = Date.UTC(2026, 10, 20);
+    const held = yield* aside(arjun, true, "set", until);
+    assert.include(held ?? {}, { mine: true, liftable: true, byYou: true });
     assert.lengthOf(about(yield* open(arjun, true)), 0);
     assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
     assert.deepStrictEqual(yield* open(meera), before);
 
-    yield* Pulse.aside(as(meera), set);
+    yield* aside(meera, false, "set", until);
     const mine = yield* open(meera);
     assert.lengthOf(about(mine), 0);
     assert.strictEqual(mine.counts.needsYou, before.counts.needsYou - 1);
     assert.strictEqual(mine.counts.spaceWaits, before.counts.spaceWaits! - 1);
     const service = yield* AvalonPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
     assert.isTrue(service.facts.some((one) => one.key === fact.fact.key));
-    yield* Pulse.aside(as(meera), { orgId, record, action: "lift" });
+    yield* aside(meera, false, "lift");
     assert.deepStrictEqual(yield* open(meera), before);
     // His ends on its day.
     const later = yield* AvalonOpen.compute({

@@ -18,6 +18,7 @@ import {
   avalonAmountCurrency,
   avalonFormAmount,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormMark,
   avalonFormParts,
   avalonFormSave,
@@ -115,9 +116,11 @@ export function EngineFormDialog(props: {
   const locale = useLocale();
   const start = avalonFormStart(can, row, locale);
   const [typed, setTyped] = useState<AvalonEngineDraft>(begun?.typed ?? {});
+  // Practice ids can collide with live records, so never resolve them against live Space reads.
+  const liveCan = host.saved === undefined ? { ...can, asks: [] } : can;
   const told = avalonLocalDraft(
     can,
-    useAvalonEngineTold(host.target, can, { ...start, ...typed }, row),
+    useAvalonEngineTold(host.target, liveCan, { ...start, ...typed }, row),
     locale,
   );
   const country = useAvalonCountryFirst(host.target);
@@ -160,8 +163,8 @@ export function EngineFormDialog(props: {
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
-  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale });
-  const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
+  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale, typed });
+  const unseen = useAvalonEngineUnseen(host.target, liveCan, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
   const markOf = avalonFormMark(shown, m);
@@ -188,9 +191,10 @@ export function EngineFormDialog(props: {
   const first = begin?.name ?? can.asks[0]?.name ?? "";
   const undoLast = async (one: AvalonAdded) => {
     setBusy(true);
-    const { gone, why } = await engineTakeBack(host, one, m);
+    const { gone, why, also } = await engineTakeBack(host, one, m);
     setBusy(false);
     if (why !== null) toastAvalonDone("", why);
+    else if (also !== null) toastAvalonDone(gt`Removed`, null, also);
     if (!gone) return;
     setRounds((held) => avalonAddTakenBack(held, one));
     announce(gt`Removed`);
@@ -265,6 +269,10 @@ export function EngineFormDialog(props: {
     // Its own form says what stood in the way.
     setAdding({ field, add, can: avalonPickAddForm(add, words) });
   };
+  const sharedNote =
+    row && start["private"] === "yes" && draft["private"] === "no"
+      ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
+      : null;
   return (
     <AvalonSettingsFormDialog
       title={can.label}
@@ -366,7 +374,12 @@ export function EngineFormDialog(props: {
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
-            note={field.type._tag === "person" ? unseen(field.name, m) : null}
+            note={
+              field.type._tag === "person"
+                ? unseen(field.name, m)
+                : (field.name === "private" && sharedNote) ||
+                  avalonFormKept(can, start, draft, field.name, m)
+            }
             mark={markOf(field)}
             // Until the country is chosen nobody knows what the amount is in.
             currency={

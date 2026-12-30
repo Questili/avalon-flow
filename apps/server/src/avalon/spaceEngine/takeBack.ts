@@ -17,7 +17,8 @@ export type TakenBack = {
 /**
  * A record goes only as it was added: nobody changed it, nothing that stays links to it, and every rule
  * still holds without it. Records that break a rule together stay together. One that came in locked may
- * go again; what it is part of holds it only when that stays.
+ * go again; what it is part of holds it only when that stays. One that came in beside a record stays
+ * with it: a kept invoice keeps its payments.
  */
 export function takeBack(
   c: C,
@@ -70,6 +71,16 @@ export function takeBack(
     }
   }
 
+  const mainOf = new Map(asked.map(({ id, of }) => [id, of]));
+  const isBesideKept = (rec: Rec) => {
+    const main = mainOf.get(rec.id);
+    if (main === undefined || main === rec.kind) return false;
+    return Object.values(c.kinds[rec.kind]!.fields).some((field) => {
+      const to = field.ty.t === "link" ? all.get(String(rec.f[field.name])) : undefined;
+      return to?.kind === main && mainOf.has(to.id) && !to.undone && !going.has(to.id);
+    });
+  };
+
   const said = (): ReadonlyArray<Stayed> =>
     [...stayed].map(([id, why]) => {
       const from = why === "linked" ? (linkedFrom.get(id) ?? []) : [];
@@ -87,6 +98,7 @@ export function takeBack(
       else if (closedBy(c, state, all.get(id))) keep.set(id, "rule");
       else if (from.length > 0)
         keep.set(id, from.some((rec) => showsLink(e, rec, id)) ? "linked" : "rule");
+      else if (isBesideKept(all.get(id)!)) keep.set(id, "rule");
     }
     const gone = new Map(
       [...going].map((id) => {

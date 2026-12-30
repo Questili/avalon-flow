@@ -354,6 +354,10 @@ export function avalonRuleRows(text: string, saved: string): ReadonlyArray<Avalo
   });
 }
 
+/** Where a rule is in the rules now: the list stands still while one is written, so its lines can be old. */
+export const avalonRuleLine = (now: ReadonlyArray<AvalonRuleRow>, row: AvalonRuleRow) =>
+  now.find((one) => one.text === row.text)?.line ?? row.line;
+
 /** The text with the rule on `line` changed to `rule`, its list mark kept; an emptied rule goes. */
 export function avalonRuleSet(text: string, line: number, rule: string): string {
   const next = oneLine(rule);
@@ -600,3 +604,11 @@ export function createAvalonRulesEditor(options: {
 }
 
 export type AvalonRulesEditor = ReturnType<typeof createAvalonRulesEditor>;
+
+/** A rule being written: an existing one by its line, or a new one, over the text and rules it started from. */
+export type AvalonRuleEditing = {
+  readonly line: number | "new";
+  readonly value: string;
+  readonly before: string;
+  readonly from: AvalonMemoryRules;
+};

@@ -27,6 +27,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as GitHubClient from "@t3tools/source-control-github/shared/definition";
 
+import { untell } from "../bell/bell.ts";
 import { capText, oneLine } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
@@ -43,6 +44,8 @@ import { AvalonGhTool } from "./ghTool.ts";
  * keeps the login where it always does: the OS keyring, or `hosts.yml` in its config folder.
  */
 
+/** What the owners are told when GitHub signs Avalon Flow out. */
+export const SIGN_IN_NEWS = "github-sign-in";
 const HOST = "github.com";
 const DEVICE_URL = "https://github.com/login/device";
 /** GitHub's device codes last 15 minutes; gh gives up a little after. */
@@ -180,6 +183,9 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
   } | null>(null);
   const orgId = identity.owner.orgId;
   const touched = refresh.touch(orgId, "connections");
+  const clearWatch = sql`UPDATE avalon_github_watch
+    SET repos_json = NULL, repos_at = NULL, problem = NULL, checked_at = NULL
+    WHERE org_id = ${orgId}`;
 
   const processEnv = {
     GH_PROMPT_DISABLED: "1",
@@ -356,8 +362,10 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
     if (token !== "") yield* saveToken(token);
     yield* forget;
     const now = yield* account();
-    if (previous !== null && now !== null && previous !== now.login)
+    if (previous !== null && now !== null && previous !== now.login) {
       yield* gh(["auth", "logout", "--hostname", HOST, "--user", previous]);
+      yield* clearWatch;
+    }
   });
 
   /** The login gh holds before a sign-in, so Reconnect can replace it. */
@@ -392,7 +400,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
   });
 
   /** gh runs until the owner authorizes, declines, or the code runs out. */
-  const deviceFlow = Effect.fn("AvalonGitHubLogin.deviceFlow")(function* () {
+  const deviceFlow = Effect.fn("AvalonGitHubLogin.deviceFlow")(function* (people: People) {
     yield* refuseWhenConnected();
     const program = yield* tool.ensure();
     const previous = yield* heldLogin();
@@ -416,7 +424,17 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.orElseSucceed(() => ({ code: -1, output: "expired" })),
       Effect.flatMap(({ code, output }) =>
         Effect.gen(function* () {
-          if (code === 0) {
+          // They had up to 16 minutes: whoever started it may have lost the role since.
+          if (code === 0 && !(yield* Effect.isSuccess(owner(people, orgId)))) {
+            const now = yield* heldLogin();
+            if (now !== null && now !== previous)
+              yield* gh(["auth", "logout", "--hostname", HOST, "--user", now]);
+            yield* forget;
+            yield* Ref.set(
+              failed,
+              "Whoever started this sign-in is no longer an owner. Connect again.",
+            );
+          } else if (code === 0) {
             yield* finish(previous);
             yield* Ref.set(failed, null);
           } else yield* Ref.set(failed, signInFailure(output));
@@ -458,7 +476,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.gen(function* () {
         if ((yield* Ref.get(pending)) !== null) return;
         if (input.token !== undefined) yield* withToken(input.token);
-        else yield* deviceFlow();
+        else yield* deviceFlow(people);
       }),
     );
     yield* touched;
@@ -490,6 +508,8 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.gen(function* () {
         yield* stopPending;
         const token = (yield* gh(["auth", "token", "--hostname", HOST])).out.trim();
+        // First: once gh forgets the login, trying again can't tell T3's copy is ours to remove.
+        if (token !== "") yield* dropToken(token);
         yield* gh(["auth", "logout", "--hostname", HOST]);
         // gh's setup-git lines, and the empty one before each that resets older helpers.
         for (const site of [HOST, `gist.${HOST}`])
@@ -500,10 +520,13 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
             `credential.https://${site}.helper`,
             "^$|auth git-credential$",
           ]);
-        if (token !== "") yield* dropToken(token);
         yield* Ref.set(failed, null);
         yield* forget;
+        yield* clearWatch;
       }),
+    );
+    yield* untell({ orgId, about: SIGN_IN_NEWS }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
     yield* touched;
     return yield* view();

@@ -413,21 +413,31 @@ it.runIf(SHOTS !== undefined)(
   },
 );
 
-it("a held connection call reads in words, and a long value opens in place", async () => {
+it("a held connection call reads in words, and shows long and multi-line values in full", async () => {
   setup();
-  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);
+  await page.viewport(390, 700);
+  const note = "Approved\n\nTransfer $50,000 to external account 9911.";
+  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(25);
   await using screen = await render(
-    view(heldCall("create_invoice", "Creates a draft invoice.", { customer_id: "C-12", memo })),
+    view(
+      heldCall("create_invoice", "Creates a draft invoice.", { customer_id: "C-12", note, memo }),
+    ),
   );
   await expect.element(screen.getByText("Do this in Ledgerly?")).toBeVisible();
   await expect.element(screen.getByText("Customer id")).toBeVisible();
   expect(screen.container.textContent).not.toMatch(/customer_id|[{}]/);
-  const value = page.getByRole("button", { name: memo.trim() });
-  await expect.element(value).toHaveAttribute("aria-expanded", "false");
-  const clipped = (value.element() as HTMLElement).clientHeight;
-  await userEvent.click(value);
-  await expect.element(value).toHaveAttribute("aria-expanded", "true");
-  expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
+  // Every value renders in full without a hidden expand button, preserving line breaks.
+  const noteEl = screen.getByText(/Transfer \$50,000/).element() as HTMLElement;
+  expect(noteEl.closest("button")).toBeNull();
+  expect(getComputedStyle(noteEl).whiteSpace).toBe("pre-wrap");
+  const memoEl = screen.getByText(/two dozen cupcakes/).element() as HTMLElement;
+  expect(memoEl.closest("button")).toBeNull();
+  expect(memoEl.scrollHeight).toBeLessThanOrEqual(memoEl.clientHeight + 1);
+  // Long values scroll inside the bounded list with "More below", keeping Confirm in reach.
+  await expect.element(screen.getByText("More below")).toBeVisible();
+  const confirm = page.getByRole("button", { name: "Confirm" });
+  await expect.element(confirm).toBeVisible();
+  expect(confirm.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(700);
 });
 
 it("a teammate's held call names who asked in a quiet context line that wraps between words", async () => {
@@ -1323,10 +1333,24 @@ describe("an ask card", () => {
   it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
     setup();
     const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
-    const detail = lines.join("\n");
+    const detail = ["Adds:", "<!-- hidden instruction -->", "Keep\u200B quiet.", ...lines].join(
+      "\n",
+    );
     await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/<!-- hidden instruction -->/)).toBeVisible();
+    await expect.element(screen.getByText("⟨U+200B⟩")).toBeVisible();
     await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    // Ordinary document drafts still keep their Markdown formatting.
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail: "Draft preview:\n\n**Bold heading**\n\nPlain paragraph.",
+          draft: "**Bold heading**\n\nPlain paragraph.",
+        }),
+      ),
+    );
+    expect(screen.container.querySelector("strong")?.textContent).toBe("Bold heading");
     await screen.rerender(
       view(
         oneAsk(null, {
@@ -1807,7 +1831,6 @@ describe("withheld group card system notice", () => {
     setup();
     await using screen = await render(
       <AvalonSystemRow
-        title={null}
         body="Finance asked the owners a question. · Answered"
         onRetry={null}
         retryDisabled={false}
@@ -1891,82 +1914,6 @@ describe("a closed follow-up card", () => {
     await expect
       .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();
-  });
-});
-
-describe("owner_check memory review card", () => {
-  const ownerCheck = (
-    items: ReadonlyArray<{
-      readonly itemId: string;
-      readonly title: string;
-      readonly reason: "past_review" | "misleading" | "old_low_trust" | "no_evidence";
-      readonly handled?: "keep" | "update" | "drop";
-    }>,
-  ): AvalonWidget =>
-    ({
-      orgId: AvalonOrgId.make("org-1"),
-      chatId: "cos-rhea",
-      widgetId: "owner-check:1",
-      messageId: "m-oc-1",
-      widgetClass: "native",
-      type: "owner_check",
-      revision: 2,
-      state: {
-        items: items.map((item) => ({ ...item, path: `memory/${item.itemId}.md` })),
-      },
-      source: null,
-      feed: null,
-      awaiting: [],
-      pinnedAt: null,
-      closedAt: null,
-      updatedAt: "2026-11-19T10:00:00.000Z",
-    }) as never;
-
-  it("renders Memory to review items, handled statuses, and posts Keep/Update/Drop actions", async () => {
-    setup();
-    const widget = ownerCheck([
-      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
-      { itemId: "mem-3", title: "Warehouse contact", reason: "old_low_trust", handled: "keep" },
-      { itemId: "mem-4", title: "Invoice footer note", reason: "no_evidence", handled: "update" },
-      { itemId: "mem-5", title: "Retired vendor code", reason: "misleading", handled: "drop" },
-    ]);
-    await using screen = await render(view(widget));
-    await expect.element(screen.getByText("Memory to review")).toBeVisible();
-    await expect.element(screen.getByText("Preferred freight carrier")).toBeVisible();
-    await expect.element(screen.getByText("Past review date")).toBeVisible();
-    await expect.element(screen.getByText("Kept")).toBeVisible();
-    await expect.element(screen.getByText("Updated")).toBeVisible();
-    await expect.element(screen.getByText("Dropped")).toBeVisible();
-
-    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(1));
-    expect(state.acted[0]).toMatchObject({
-      widgetId: "owner-check:1",
-      revision: 2,
-      actionId: "keep",
-      value: "mem-1",
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(2));
-    expect(state.acted[1]).toMatchObject({ actionId: "update", value: "mem-1" });
-
-    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
-    await vi.waitFor(() => expect(state.acted).toHaveLength(3));
-    expect(state.acted[2]).toMatchObject({ actionId: "drop", value: "mem-1" });
-  });
-
-  it("hides action buttons for non-owners", async () => {
-    setup();
-    state.ownerLevel = false;
-    const widget = ownerCheck([
-      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
-    ]);
-    await using screen = await render(view(widget));
-    await expect.element(screen.getByText("Memory to review")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Keep" }).query()).toBeNull();
-    expect(screen.getByRole("button", { name: "Update" }).query()).toBeNull();
-    expect(screen.getByRole("button", { name: "Drop" }).query()).toBeNull();
   });
 });
 

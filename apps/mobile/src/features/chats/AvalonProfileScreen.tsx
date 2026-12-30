@@ -21,12 +21,19 @@ import {
   avalonPersonSeed,
   avalonProfileChanges,
   avalonProfileDraft,
+  avalonProfileKeys,
+  avalonProfileLabels,
   avalonQuietLine,
   avalonQuietSource,
   avalonSetQuietOn,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
+import {
+  AVALON_FORM_MERGED,
+  avalonDraftClash,
+  rebaseAvalonDraft,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   EnvironmentId,
   AvalonOrgId,
@@ -59,11 +66,14 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
+import { sayAvalonEngineDone } from "./engine/engineDone";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { avalonClient } from "./state/avalonClient";
 import {
   avalonMissingEntityState,
   avalonProfileEditReady,
   useAvalonFormLatch,
+  useAvalonFormLatest,
 } from "./state/avalonFormLatch";
 import { pickAvalonPicture } from "./state/avalonPicture";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
@@ -85,6 +95,7 @@ import {
   AvalonFoldSection,
   AvalonGateView,
   AvalonWorkFieldBox,
+  AvalonWorkFrame,
   AvalonWorkStaleNotice,
   AvalonWorkToggleRow,
 } from "./components/AvalonWorkPieces";
@@ -157,6 +168,8 @@ function Frame(props: {
   readonly onClose?: () => void;
   readonly actions?: ComponentProps<typeof AppBar>["actions"];
   readonly confirm?: ComponentProps<typeof AppBar>["confirm"];
+  /** Floats over the page, such as what was just saved. */
+  readonly over?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
@@ -181,6 +194,7 @@ function Frame(props: {
           {props.children}
         </AvalonScrollView>
       </ScreenContent>
+      {props.over}
     </View>
   );
 }
@@ -315,7 +329,14 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
       ]
     : undefined;
   return (
-    <Frame title={title} onBack={back} actions={editActions}>
+    <Frame
+      title={title}
+      onBack={back}
+      actions={editActions}
+      over={
+        <EngineDoneToast target={{ environmentId: target.environmentId, orgId: target.orgId }} />
+      }
+    >
       {target.stale ? (
         <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={target.refresh} />
       ) : null}
@@ -670,6 +691,7 @@ export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfi
   // Once loaded, keep the form mounted across background refreshes and reconnects so typed fields
   // are never unmounted or overwritten.
   const latched = useAvalonFormLatch(key, liveReady);
+  const latest = useAvalonFormLatest(key, liveReady);
   if (latched !== null) {
     return (
       <ProfileForm
@@ -677,7 +699,7 @@ export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfi
         environmentId={latched.environmentId}
         orgId={latched.orgId}
         profile={latched.profile}
-        livePictureId={profile?.pictureId ?? latched.profile.pictureId}
+        liveProfile={latest?.profile ?? latched.profile}
         mine={target.viewerKnown ? target.mine : latched.mine}
         quietOnly={quietOnly}
         holding={latched.holding}
@@ -728,7 +750,7 @@ function ProfileForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly profile: AvalonPersonProfile;
-  readonly livePictureId: AvalonPersonProfile["pictureId"];
+  readonly liveProfile: AvalonPersonProfile;
   /** Only the person sets how they like to be spoken to and when alerts stay silent. */
   readonly mine: boolean;
   readonly quietOnly: boolean;
@@ -744,7 +766,7 @@ function ProfileForm(props: {
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   // Compare the draft to what this sheet opened with, not a later update from another device.
   const [opened] = useState({ profile, holding: props.holding });
-  const [initial] = useState(() => avalonProfileDraft(opened.profile, opened.holding));
+  const [initial, setInitial] = useState(() => avalonProfileDraft(opened.profile, opened.holding));
   const [draft, setDraft] = useState<AvalonProfileDraft>(initial);
   const { zone } = useAvalonWorkZone(
     props,
@@ -787,9 +809,29 @@ function ProfileForm(props: {
     update({ environmentId, input: { orgId, personId: profile.personId, ...changes } });
 
   const save = async () => {
+    let base = opened.profile;
+    let next = draft;
+    let merged = false;
+    if (!props.quietOnly) {
+      if (!dirty) {
+        saved.current = true;
+        return navigation.goBack();
+      }
+      const live = avalonProfileDraft(props.liveProfile);
+      const moved = rebaseAvalonDraft(initial, draft, live, avalonProfileKeys(props.mine));
+      if (moved.changed && moved.clashes.length > 0) {
+        setInitial(moved.opened);
+        setDraft(moved.draft);
+        return setProblem(avalonDraftClash(live, moved.clashes, avalonProfileLabels(m), m));
+      }
+      merged = moved.changed;
+      base = props.liveProfile;
+      const typed = moved.changed ? moved.draft : draft;
+      next = props.mine ? typed : { ...typed, talkStyle: live.talkStyle };
+    }
     const checked = avalonProfileChanges(
-      opened.profile,
-      draft,
+      base,
+      next,
       props.quietOnly ? { ...opened.holding, mine: props.mine } : undefined,
     );
     if (!checked.ok) return setProblem(checked.problem);
@@ -816,6 +858,7 @@ function ProfileForm(props: {
         ),
       );
     saved.current = true;
+    if (merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
     navigation.goBack();
   };
 
@@ -904,7 +947,9 @@ function ProfileForm(props: {
       </Frame>
     );
   return (
-    <Frame
+    <AvalonWorkFrame
+      form
+      showTop={problem}
       title={AVALON_PROFILE_COPY.edit}
       onClose={() => navigation.goBack()}
       guardBack={dirty || busy !== null}
@@ -920,7 +965,7 @@ function ProfileForm(props: {
       <ListSection>
         <ListActionRow
           label={
-            props.livePictureId === null
+            props.liveProfile.pictureId === null
               ? AVALON_PROFILE_COPY.pictureAdd
               : AVALON_PROFILE_COPY.pictureChange
           }
@@ -929,7 +974,7 @@ function ProfileForm(props: {
           disabled={busy !== null}
           onPress={() => void changePicture()}
         />
-        {props.livePictureId === null ? null : (
+        {props.liveProfile.pictureId === null ? null : (
           <View className="border-t border-border-subtle">
             <ListActionRow
               label={AVALON_PROFILE_COPY.pictureRemove}
@@ -1048,7 +1093,7 @@ function ProfileForm(props: {
           </ListSection>
         ) : null}
       </AvalonPageFold>
-    </Frame>
+    </AvalonWorkFrame>
   );
 }
 

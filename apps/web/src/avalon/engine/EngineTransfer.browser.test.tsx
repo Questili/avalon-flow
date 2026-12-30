@@ -495,6 +495,7 @@ describe("a Space's import and export", () => {
         return { ...held, state: "made", why: null, same: [], record: "entries:9" };
       },
     };
+    const typedChanges: Array<boolean> = [];
     await using screen = await render(
       <div className="flex flex-col gap-6 bg-background p-4 text-foreground">
         <EngineMailFeeds
@@ -507,6 +508,7 @@ describe("a Space's import and export", () => {
           senders={["alerts@lark.example"]}
           acts={acts}
           refresh={() => undefined}
+          onTyped={(next) => typedChanges.push(next)}
         />
       </div>,
     );
@@ -561,6 +563,22 @@ describe("a Space's import and export", () => {
       },
     ]);
     expect(turned).toEqual([{ to: "on", mark: "mark-2" }]);
+    expect(typedChanges.at(-1)).toBe(false);
+
+    // Leaving unsaved mail-plan typing asks before discarding.
+    await screen.getByRole("button", { name: "Add a sender" }).click();
+    await screen.getByLabelText("Sender's address").fill("draft@lark.example");
+    expect(typedChanges.at(-1)).toBe(true);
+    await screen.getByRole("button", { name: "All senders" }).click();
+    await expect.element(page.getByText("Discard what you typed?")).toBeVisible();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Keep editing" }).click();
+    await expect
+      .element(screen.getByLabelText("Sender's address"))
+      .toHaveValue("draft@lark.example");
+    await screen.getByRole("button", { name: "All senders" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Discard" }).click();
+    await expect.element(screen.getByRole("button", { name: "Add a sender" })).toBeVisible();
+    expect(typedChanges.at(-1)).toBe(false);
   });
 
   it("sets up one's own mail with a sender alone, and asks once whom it was paid for", async () => {
@@ -745,6 +763,7 @@ describe("a Space's import and export", () => {
           currency: "INR",
           rough: true,
           left: 2,
+          balancesDiffer: true,
           seen: ["ride"],
           lines: [
             line(1, "Figma", 126_850, { said: "yes" }),
@@ -830,6 +849,7 @@ describe("a Space's import and export", () => {
     // Only the shop they always say yes to is ticked, and not where it may be there already.
     await expect.element(screen.getByText("Some names may look rough.")).toBeVisible();
     await expect.element(screen.getByText(/^Lines left out, .*: 2$/)).toBeVisible();
+    await expect.element(screen.getByText(/^The balances in this file don't agree/)).toBeVisible();
     await expect
       .element(screen.getByText("May be already there: Notes, $15, Nov 30, 2020"))
       .toBeVisible();

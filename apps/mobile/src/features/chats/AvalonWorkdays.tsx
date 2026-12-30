@@ -1,13 +1,17 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
-import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonFormTyped,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_WORKDAYS,
   avalonClockText,
   avalonWorkdaysDraftOf,
+  avalonWorkdaysGroups,
   avalonWorkdaysInput,
+  avalonWorkdaysLabels,
   avalonWorkdaysRead,
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
@@ -19,15 +23,13 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { TimeField } from "../../components/ui/TimeField";
-import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { AvalonCompanyEditing } from "./AvalonCompanyForm";
-import { avalonClient } from "./state/avalonClient";
-import { avalonSaveBaselineWithRev } from "./state/avalonFormLatch";
-import { avalonHostConnected } from "./state/useAvalonHost";
+import { sayAvalonEngineDone } from "./engine/engineDone";
+import { useAvalonCompanySave } from "./state/useAvalonMoney";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 /** Which days the company works, under Company details. */
@@ -83,7 +85,7 @@ export function AvalonWorkdaysFormScreen({ route }: StaticScreenProps<AvalonWork
 function WorkdaysForm(
   props: AvalonWorkTarget & {
     readonly profile: AvalonCompanyProfile;
-    readonly latestRev: number;
+    readonly latestProfile: AvalonCompanyProfile;
     readonly refresh: () => void;
   },
 ) {
@@ -91,30 +93,40 @@ function WorkdaysForm(
   const locale = useLocale();
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
-  const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
-  const [opened] = useState(() => avalonWorkdaysDraftOf(profile));
+  const saveOver = useAvalonCompanySave(props);
+  const [base, setBase] = useState(profile);
+  const opened = avalonWorkdaysDraftOf(base);
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const dirty = avalonFormTyped(opened, draft);
   const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
   const save = async () => {
-    const baseline = avalonSaveBaselineWithRev(profile, { rev: props.latestRev });
-    const checked = avalonWorkdaysInput(orgId, baseline, draft, m);
-    setProblem(checked.ok ? null : checked.problem);
-    if (!checked.ok) return;
-    const { input } = checked;
-    if (input !== null) {
-      setSaving(true);
-      const outcome = await avalonListSend({
-        online: () => avalonHostConnected(environmentId),
-        send: () => set({ environmentId, input }),
-      });
-      setSaving(false);
-      props.refresh();
-      if (!outcome.ok)
-        return setProblem(outcome.changed ? AVALON_COMPANY.changed : outcome.problem);
+    if (!dirty) {
+      leave();
+      return navigation.goBack();
     }
+    setProblem(null);
+    setSaving(true);
+    const done = await saveOver({
+      base,
+      draft,
+      live: props.latestProfile,
+      draftOf: avalonWorkdaysDraftOf,
+      groups: avalonWorkdaysGroups,
+      check: (latest, typed) => avalonWorkdaysInput(orgId, latest, typed, m),
+      saved: (one) => ({ live: avalonWorkdaysDraftOf(one), labels: avalonWorkdaysLabels(m) }),
+      m,
+    });
+    setSaving(false);
+    if (done._tag === "invalid") return setProblem(done.checked.problem);
+    props.refresh();
+    if (done._tag === "clash") {
+      setBase(done.base);
+      setDraft(done.draft);
+    }
+    if (done._tag !== "saved") return setProblem(done.problem);
+    if (done.merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
     leave();
     navigation.goBack();
   };

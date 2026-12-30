@@ -14,6 +14,7 @@ import {
   AvalonMemoryItemId,
   AvalonMessageId,
   AvalonOrgId,
+  AvalonPersonId,
   type AvalonCardAsker,
   type AvalonReminderCard,
   type AvalonTriggerFired,
@@ -186,7 +187,29 @@ export const makeDeferralReads = Effect.gen(function* () {
       record: skippedRecord,
     });
   });
-  return { readRun, readCommitted, cardChat, recordSetAside, skipSetAside };
+  // Undefined is company work. Null means a private chat is no longer safe, never an owner fallback.
+  const failureRecipient = Effect.fn("AvalonHandler.failureRecipient")(function* (
+    orgId: AvalonOrgId,
+    itemId: AvalonMemoryItemId,
+    snapshot: DeferralSnapshot,
+  ) {
+    const source = snapshot.source?.sourceEvent ?? snapshot.setFrom;
+    if (source === undefined) return;
+    const [turn] = yield* sql<{ person: string }>`SELECT p.person_id AS person FROM avalon_events e
+      JOIN avalon_private_turns p ON p.org_id = e.org_id AND p.wakeup_id = e.wakeup_id
+      WHERE e.org_id = ${orgId} AND e.event_id = ${source}`;
+    const person = turn?.person ?? (yield* personalSetter(sql, orgId, itemId, "deferral", source));
+    if (person === undefined) return;
+    const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+    if (
+      row?.chatId == null ||
+      row.agentId === null ||
+      !(yield* privateDirectChat(sql, orgId, row.chatId, person, row.agentId))
+    )
+      return null;
+    return { chatId: AvalonChatId.make(row.chatId), personId: AvalonPersonId.make(person) };
+  });
+  return { readRun, readCommitted, cardChat, recordSetAside, skipSetAside, failureRecipient };
 });
 
 export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* () {
@@ -198,7 +221,7 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
   const deliveries = yield* LeadDelivery.AvalonLeadDelivery;
   const budget = yield* AvalonBudget.AvalonBudget;
   const queue = yield* AvalonEventQueue;
-  const { readRun, readCommitted, cardChat, recordSetAside, skipSetAside } =
+  const { readRun, readCommitted, cardChat, recordSetAside, skipSetAside, failureRecipient } =
     yield* makeDeferralReads;
 
   /**
@@ -573,7 +596,7 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
       if (
-        scheduled?.setupMissing ||
+        scheduled?.setupMissing === 1 ||
         (personal === undefined &&
           item?.trust === "member" &&
           item.for_chat !== true &&
@@ -713,23 +736,12 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
       (title ?? payload.subject.itemId).replace(/\s+/g, " ").trim() || payload.subject.itemId;
     const snapshot = yield* decodeSnapshot(run.snapshot);
     const itemId = payload.subject.itemId;
-    const personal = yield* personalSetter(
-      sql,
-      orgId,
-      itemId,
-      "deferral",
-      snapshot?.source?.sourceEvent,
-    );
-    if (personal !== undefined) {
-      const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
-      if (
-        row?.chatId != null &&
-        row.agentId !== null &&
-        (yield* privateDirectChat(sql, orgId, row.chatId, personal, row.agentId))
-      )
+    const recipient = yield* failureRecipient(orgId, itemId, snapshot);
+    if (recipient !== undefined) {
+      if (recipient !== null)
         yield* notice(
           orgId,
-          AvalonChatId.make(row.chatId),
+          recipient.chatId,
           fire.fireId,
           `Reminder "${name}" did not run.`,
           now,
@@ -738,7 +750,10 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
       return;
     }
     const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
-    if (row?.setupMissing || (row === undefined && snapshot.source?.sourceEvent !== undefined))
+    if (
+      row?.setupMissing === 1 ||
+      (row === undefined && snapshot.source?.sourceEvent !== undefined)
+    )
       return;
     yield* episodeNotice(
       orgId,

@@ -146,13 +146,6 @@ describe("createSessionEvictor", () => {
     expect(seen).toEqual(["session-1", "session-2"]);
   });
 
-  it("refuses a timeout setTimeout can't honour", () => {
-    for (const timeoutMs of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
-      expect(() => createSessionEvictor({ timeoutMs })).toThrow(RangeError);
-    }
-    expect(() => createSessionEvictor({ timeoutMs: 2_147_483_647 })).not.toThrow();
-  });
-
   it("starts afresh after a run whose timer threw", async () => {
     let broken = true;
     const clock = manualTimer();

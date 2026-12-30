@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 
 import { namesSomeoneReal } from "../docs/homes.ts";
 import { readProfile } from "../work/companyProfile.ts";
-import { chatFiles, fileNamed, readStoredFile, sniffImage } from "./brand.ts";
+import { chatFiles, readStoredFile, sniffImage } from "./brand.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
 import { svgProblem } from "./svgCheck.ts";
 
@@ -78,18 +78,16 @@ export const checkReferences = Effect.fn("AvalonDocReferences.check")(function* 
   orgId: AvalonOrgId,
   chatId: string | undefined,
   ids: ReadonlyArray<string>,
+  shared: boolean,
 ) {
   if (ids.length === 0) return [];
   if (ids.length > REFERENCE_CAPS.files)
     return yield* invalid(`Give at most ${REFERENCE_CAPS.files} references. ${NOTHING}`);
-  const found = yield* chatFiles(orgId, chatId, ids);
+  const found = yield* chatFiles(orgId, chatId, ids, shared);
   const taken = new Set<string>();
   const references: Array<Reference> = [];
   for (const [index, id] of ids.entries()) {
-    const file = fileNamed(
-      found.map((one) => ({ ...one, id: one.attachmentId })),
-      id,
-    );
+    const file = found[index];
     if (file === undefined)
       return yield* invalid(
         `${id} is not a file in this chat. Use the id of a file the owner sent in the chat you are answering. ${NOTHING}`,

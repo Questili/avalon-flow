@@ -35,8 +35,6 @@ import {
   type AvalonPeopleSetGithubLoginInput,
   type AvalonPeopleSetAccessInput,
   type AvalonPeopleSetPlacesInput,
-  type AvalonScopeTransferInput,
-  type AvalonScopeTransferResult,
   AvalonPersonPlaceSwitches,
   type AvalonPersonPlaces,
   type AvalonAccessMeInput,
@@ -318,14 +316,6 @@ export class AvalonPeople extends Context.Service<
       session: AuthenticatedSession,
       input: AvalonPeopleSetPlacesInput,
     ) => Effect.Effect<AvalonPersonPlaces, Failure>;
-    /**
-     * A person moves a chat to another scope with their own tap (`AvalonScopes.transferScope`): only
-     * who runs its scope, only to a scope they are in themselves, never to one person alone.
-     */
-    readonly transferScope: (
-      session: AuthenticatedSession,
-      input: AvalonScopeTransferInput,
-    ) => Effect.Effect<AvalonScopeTransferResult, Failure>;
     readonly accessMe: (
       session: AuthenticatedSession,
       input: AvalonAccessMeInput,
@@ -2011,7 +2001,7 @@ export const make = Effect.gen(function* () {
             if (clashes.length)
               return yield* new AvalonChatError({
                 reason: "not_allowed",
-                message: "That GitHub login is already linked to someone.",
+                message: "That GitHub username is already linked to someone.",
               });
           }
           const pending = !isOwner && githubLogin !== null && githubLogin !== current.githubLogin;
@@ -2248,46 +2238,6 @@ export const make = Effect.gen(function* () {
         }),
       )
       .pipe(Effect.mapError(sqlError("AvalonPeople.setPlaces")));
-  });
-  const transferScope = Effect.fn("AvalonPeople.transferScope")(function* (
-    session: AuthenticatedSession,
-    input: AvalonScopeTransferInput,
-  ) {
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          // Read here, so a removal or demotion that lands first counts.
-          const caller = yield* callerIn(session, input.orgId);
-          // A signed-in person's own request is their tap; no agent's turn reaches this.
-          const moved = yield* scopes
-            .transferScope(
-              input.orgId,
-              { _tag: "person", personId: caller.personId, ownTap: true },
-              { table: "avalon_chats", entityId: input.chatId, nextScopeId: input.scopeId },
-            )
-            .pipe(Effect.mapError(sqlError("AvalonPeople.transferScope")));
-          // A turn built for the owners alone must not finish in a chat others now read.
-          if (moved.widened) {
-            const turns = yield* abortChatTurns({
-              orgId: input.orgId,
-              chatId: input.chatId,
-              personId: null,
-            }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.transferScopeTurns")),
-            );
-            if (turns.length > 0 && Option.isSome(stop))
-              yield* sql.afterCommit(
-                stop.value.abortTurns(
-                  input.orgId,
-                  turns.map((turn) => AvalonWakeupId.make(turn.wakeupId)),
-                ),
-              );
-          }
-          return moved;
-        }),
-      )
-      .pipe(Effect.mapError(sqlError("AvalonPeople.transferScope")));
   });
   const profileRows = Effect.fn("AvalonPeople.profileRows")(
     function* (orgId: AvalonOrgId, personId?: AvalonPersonId) {
@@ -2553,7 +2503,6 @@ export const make = Effect.gen(function* () {
   return AvalonPeople.of({
     setAccess,
     setPlaces,
-    transferScope,
     accessMe,
     profiles,
     updateProfile,

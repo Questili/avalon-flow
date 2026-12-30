@@ -1,3 +1,5 @@
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+
 /**
  * What changed between two versions of a doc, as a document to read rather than a patch: whole
  * blocks that stayed, came or went (drawn by the clients' own markdown renderers), and for an
@@ -146,8 +148,7 @@ function blocksOf(body: string): ReadonlyArray<Block> {
 /** A block's words without the marks that format them, which is what a reader compares. */
 const plain = (text: string) =>
   text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(AVALON_MARKDOWN_LINK, "$1")
     .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
     .replace(/(^|[\s(])([*_])(?=\S)(.+?)\2(?=$|[\s).,;:!?])/g, "$1$3")
     .replace(/`([^`]+)`/g, "$1");

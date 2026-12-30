@@ -37,7 +37,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { AvalonAvatar } from "./components/AvalonAvatar";
-import { AvalonOtherProvidersSection } from "./components/AvalonOtherProvidersSection";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { ListRow } from "../../components/ui/ListRow";
@@ -228,7 +227,6 @@ function AvalonAgentsBody(props: {
           {m(AVALON_SET_UP_ON_COMPUTER.agents)}
         </Text>
       ) : null}
-      <AvalonOtherProvidersSection environmentId={environmentId} />
     </AvalonAgentsFrame>
   );
 }

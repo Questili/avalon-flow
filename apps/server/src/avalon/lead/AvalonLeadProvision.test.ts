@@ -11,6 +11,7 @@ import {
   type AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonWakeupId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -44,7 +45,9 @@ import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import * as Provision from "./AvalonLeadProvision.ts";
-import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
+import { askAgentCard } from "./characterCard.ts";
+import { ownerLevelAgentPage, ownerLevelSetCharacter, ownerLevelUndoChange } from "./agentPage.ts";
+import { createDoc, updateDoc } from "../docs/store.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
 import { AvalonLevelGate, layer as levelGateLayer } from "./LevelGate.ts";
@@ -1323,6 +1326,114 @@ describe("AvalonLeadProvision", () => {
     }).pipe(Effect.provide(paired)),
   );
   it.effect(
+    "switching a troubled agent to another account bypasses its old provider hold once, preserves the new account's retry delay, and refreshes the failing instance on repeat failure",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const care = yield* HostCare.AvalonHostCare;
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const { owner } = yield* AvalonIdentity;
+        const orgId = owner.orgId;
+        const lead = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Finance",
+          domain: "finance",
+          model: { instanceId: ProviderInstanceId.make("work"), model: "claude-sonnet-4-6" },
+        })).lead;
+        const now = yield* Clock.currentTimeMillis;
+        const later = now + 15 * 60_000;
+        const eventId = AvalonEventId.make("ev-held-1");
+        const eventJson = JSON.stringify({
+          _tag: "chat.message",
+          eventId,
+          orgId,
+          agentId: lead.agentId,
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: owner.personId, memberId: "m-owner" },
+          chatId: lead.ownerChatId,
+          messageId: "msg-held-1",
+        });
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, not_before, budget_deferred)
+          VALUES (${eventId}, ${orgId}, ${lead.agentId}, 'chat.message', 'P0', ${eventJson},
+            ${now}, ${now}, 'queued', ${later}, 0)`;
+        yield* care.failed({
+          orgId,
+          agentId: lead.agentId,
+          cause: "model",
+          eventIds: [eventId],
+        });
+        // Held behind backoff on instance "work": not ready now.
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: later },
+        ]);
+
+        // Switch agent to working account -> queued hold is immediately ready at read time.
+        yield* Provision.update({
+          editor: owner,
+          orgId,
+          agentId: lead.agentId,
+          fields: {
+            model: { instanceId: ProviderInstanceId.make("mine"), model: "gpt-5.4" },
+          },
+        });
+        const readyAfterSwitch = yield* queue.readyLeads(orgId);
+        assert.lengthOf(readyAfterSwitch, 1);
+        assert.strictEqual(readyAfterSwitch[0]!.agentId, lead.agentId);
+        assert.isAtMost(readyAfterSwitch[0]!.readyAt, now + 1_000);
+
+        // Claiming consumes the old account hold so a quick retry on the new account keeps its own backoff.
+        yield* TestClock.adjust("1 second");
+        const afterClaimClock = yield* Clock.currentTimeMillis;
+        const wakeupId = AvalonWakeupId.make("w-mine-1");
+        const claimed = yield* queue.claim({
+          orgId,
+          agentId: lead.agentId,
+          wakeupId,
+          model: "gpt-5.4",
+        });
+        assert.deepStrictEqual(
+          claimed.map((e) => e.eventId),
+          [eventId],
+        );
+        const failed = yield* queue.finish({ orgId, wakeupId, status: "failed" });
+        assert.isAbove(failed.retryInMs, 0);
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: afterClaimClock + failed.retryInMs },
+        ]);
+
+        // Repeat same-cause failure refreshes instance_id to the new selection ("mine").
+        yield* sql`UPDATE avalon_events SET not_before = ${later} WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+        yield* care.failed({
+          orgId,
+          agentId: lead.agentId,
+          cause: "model",
+          eventIds: [eventId],
+        });
+        const [afterRepeat] = yield* sql<{ instanceId: string | null }>`
+          SELECT instance_id AS "instanceId" FROM avalon_trouble_agents
+          WHERE org_id = ${orgId} AND agent_id = ${lead.agentId}`;
+        assert.strictEqual(afterRepeat?.instanceId, "mine");
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: later },
+        ]);
+      }).pipe(
+        Effect.provide(
+          HostCare.layer.pipe(
+            Layer.provideMerge(levelGateLayer),
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(paired),
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "avalon-model-switch-" }),
+            ),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
+  it.effect(
     "changes an agent's model and the company default, pauses and resumes it, and refuses a teammate",
     () =>
       Effect.gen(function* () {
@@ -1583,7 +1694,6 @@ describe("AvalonLeadProvision", () => {
         const priyaId = AvalonPersonId.make("priya");
         const priya = { _tag: "person", orgId: finance.orgId, personId: priyaId } as const;
         const on = { editor: owner, orgId: finance.orgId, agentId: finance.agentId };
-        const her = { ...on, personId: priyaId };
         const member = (chatId: AvalonChatId) =>
           repo
             .listMembers({ orgId: finance.orgId, chatId })
@@ -1670,7 +1780,7 @@ describe("AvalonLeadProvision", () => {
         );
         // Letting her when nothing restricts her, or her asking again, gives the same chat.
         const before = yield* counts;
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.strictEqual((yield* chats.createDirect(priya, finance)).chatId, contact.chatId);
         assert.deepStrictEqual(yield* counts, before);
         // Any other lead is hers to message too.
@@ -1692,25 +1802,9 @@ describe("AvalonLeadProvision", () => {
         // Only the owner, and only for a live lead of theirs and a person of the org.
         const teammate = { _tag: "person", personId: priyaId } as const;
         for (const editor of [teammate, session(AuthStandardClientScopes.slice(1))]) {
-          assert.strictEqual(
-            yield* refusal(Provision.allow({ ...her, editor, personId: sam })),
-            "not_owner",
-          );
           assert.strictEqual(yield* refusal(setReach(priyaId, true, editor)), "not_owner");
         }
-        for (const target of [
-          { ...her, agentId: AvalonAgentId.make("lead-nowhere") },
-          { ...her, orgId: AvalonOrgId.make("org-b") },
-          { ...her, personId: AvalonPersonId.make("nobody") },
-          { ...her, personId: finance.ownerPersonId },
-        ])
-          assert.strictEqual(yield* refusal(Provision.allow(target)), "not_found");
-        // A lead someone else owns is not the owner's to share.
         yield* sql`UPDATE avalon_agents SET owner_person_id = 'sam' WHERE agent_id = ${tech.agentId}`;
-        assert.strictEqual(
-          yield* refusal(Provision.allow({ ...her, agentId: tech.agentId })),
-          "not_found",
-        );
 
         // Restricted before she wrote anything: the chat leaves her list, both ways.
         yield* setReach(priyaId, true);
@@ -1722,7 +1816,7 @@ describe("AvalonLeadProvision", () => {
           reason: "not_allowed",
         });
         // Lifted: the same chat, hers to write in.
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.strictEqual(
           (yield* Provision.contacts(priya)).find((one) => one.agentId === finance.agentId)?.chatId,
           contact.chatId,
@@ -1755,7 +1849,7 @@ describe("AvalonLeadProvision", () => {
         assert.isTrue(
           (yield* Provision.contacts(priya)).every((one) => one.agentId !== finance.agentId),
         );
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.include(yield* member(contact.chatId), { role: "member", leftAt: null });
         yield* say("three");
 
@@ -2039,6 +2133,369 @@ describe("AvalonLeadProvision", () => {
           domain: "chief",
         });
         assert.strictEqual(yield* Provision.teamAgent(orgId), specialist.agentId);
+      }).pipe(
+        Effect.provide(
+          levelGateLayer.pipe(
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(paired),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "an Agents holder sees and undoes what an agent changed, except what they can't open",
+    () => {
+      const fileLayer = Provision.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+        Layer.provideMerge(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("work")]: { driver: ProviderDriverKind.make("claudeAgent") },
+              [ProviderInstanceId.make("mine")]: { driver: ProviderDriverKind.make("codex") },
+            },
+          }),
+        ),
+      );
+      const filePaired = Layer.effectDiscard(pairSession("phone")).pipe(
+        Layer.provideMerge(fileLayer),
+      );
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { owner: hostOwner } = yield* AvalonIdentity;
+        const orgId = hostOwner.orgId;
+        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const bobId = AvalonPersonId.make("bob");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES (${bobId}, ${orgId}, 'bob', 'Bob', '2026-11-09T00:00:00.000Z')`;
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${bobId}, 'agents', '', ${hostOwner.personId}, 1)`;
+        const bob = { _tag: "person", personId: bobId } as const;
+
+        const agentWriter = {
+          actor: { _tag: "agent", agentId: tech.agentId },
+          via: "lead",
+          askedBy: hostOwner.personId,
+        } as const;
+        const ownerWriter = {
+          actor: { _tag: "person", personId: hostOwner.personId },
+          via: "owner",
+          askedBy: hostOwner.personId,
+        } as const;
+
+        // Sensitive owner-only doc edited by the agent.
+        const secretDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:secret-board-payroll",
+          title: "Board Payroll Secret",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          sensitive: true,
+        })).row;
+        yield* updateDoc(orgId, agentWriter, secretDoc.key, {
+          title: "Board Payroll Revised",
+        });
+
+        // Sensitive owner-only doc edited by the agent and later scrubbed + shared with the team.
+        const openedSecretDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:scrubbed-secret-doc",
+          title: "Secret Acquisition Target",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          sensitive: true,
+        })).row;
+        yield* updateDoc(orgId, agentWriter, openedSecretDoc.key, {
+          title: "Clean Team Brief",
+        });
+        yield* updateDoc(orgId, ownerWriter, openedSecretDoc.key, {
+          sensitive: false,
+          team: true,
+        });
+
+        // Visible team doc edited by the agent.
+        const openDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:team-notes",
+          title: "Team Notes",
+          owner: { _tag: "person", personId: bobId },
+        })).row;
+        yield* updateDoc(orgId, agentWriter, openDoc.key, {
+          title: "Team Notes Updated",
+        });
+
+        // Sensitive owner-only playbook and team-visible playbook.
+        yield* createDoc(orgId, ownerWriter, {
+          originKey: "manual:secret-playbook",
+          title: "Secret M&A Playbook",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          category: "playbook",
+          sensitive: true,
+        });
+        const openPlaybook = (yield* createDoc(orgId, ownerWriter, {
+          originKey: "manual:open-playbook",
+          title: "Team Standup Playbook",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          category: "playbook",
+        })).row;
+        yield* updateDoc(orgId, ownerWriter, openPlaybook.key, { team: true });
+
+        // Live company connection (owner-only; Bob has no connections handover yet).
+        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
+            url, url_host, auth, reach, teammates_allowed, state, account_label, created_at, updated_at)
+          VALUES (${orgId}, 'conn-bank', 'google', 'Secret Bank', 'builtin', NULL,
+            'gmail.googleapis.com', 'oauth', 'closed', 0, 'active', 'ceo-private@example.com', 1, 1),
+          (${orgId}, 'conn-stats', 'posthog', 'PostHog', 'remote', 'https://stats.example/mcp',
+            'stats.example', 'none', 'open', 1, 'active', NULL, 2, 2)`;
+
+        const [secretSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId} AND kind = 'updated'
+          ORDER BY seq DESC LIMIT 1`;
+        const [openSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${openDoc.recordId} AND kind = 'updated'
+          ORDER BY seq DESC LIMIT 1`;
+        const [scrubbedSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${openedSecretDoc.recordId}
+            AND actor_kind = 'agent' AND kind = 'updated' ORDER BY seq DESC LIMIT 1`;
+
+        // Owner sees everything (including old/new title fields) and can undo.
+        const ownerPage = yield* ownerLevelAgentPage({ by: owner, orgId, agentId: tech.agentId });
+        assert.include(
+          ownerPage.changed.map((c) => c.key),
+          secretDoc.key,
+        );
+        assert.isTrue(ownerPage.changed.find((c) => c.key === secretDoc.key)?.undo);
+        const ownerOpenedChange = ownerPage.changed.find(
+          (c) => c.key === openedSecretDoc.key && c.kind === "updated",
+        );
+        assert.deepStrictEqual(ownerOpenedChange?.fields, [
+          { field: "title", from: "Secret Acquisition Target", to: "Clean Team Brief" },
+        ]);
+        assert.include(
+          ownerPage.playbooks.map((p) => p.title),
+          "Secret M&A Playbook",
+        );
+        assert.strictEqual(ownerPage.connections.length, 2);
+
+        // Bob (Agents handover only) sees all of it but what he can't open.
+        const bobPage = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
+        assert.notInclude(
+          bobPage.changed.map((c) => c.key),
+          secretDoc.key,
+        );
+        const bobOpenedChange = bobPage.changed.find(
+          (c) => c.key === openedSecretDoc.key && c.kind === "updated",
+        );
+        assert.isDefined(bobOpenedChange);
+        assert.strictEqual(bobOpenedChange?.title, "Clean Team Brief");
+        assert.isEmpty(bobOpenedChange?.fields);
+        assert.isFalse(bobOpenedChange?.undo);
+        assert.notInclude(JSON.stringify(bobPage), "Secret Acquisition Target");
+        const bobOpenChange = bobPage.changed.find(
+          (c) => c.key === openDoc.key && c.kind === "updated",
+        );
+        assert.isDefined(bobOpenChange);
+        assert.deepStrictEqual(bobOpenChange?.fields, [
+          { field: "title", from: "Team Notes", to: "Team Notes Updated" },
+        ]);
+        assert.isTrue(bobOpenChange?.undo);
+        assert.notInclude(
+          bobPage.playbooks.map((p) => p.title),
+          "Secret M&A Playbook",
+        );
+        assert.include(
+          bobPage.playbooks.map((p) => p.title),
+          "Team Standup Playbook",
+        );
+        assert.deepStrictEqual(
+          bobPage.connections.map((one) => one.label),
+          ["PostHog"],
+        );
+
+        // Bob undoes the open doc's change, and neither the secret doc's nor the scrubbed one's.
+        const undoSecret = yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: secretSeq!.seq,
+        }).pipe(Effect.flip);
+        assert.propertyVal(undoSecret, "reason", "not_found");
+        const undoScrubbed = yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: scrubbedSeq!.seq,
+        }).pipe(Effect.flip);
+        assert.propertyVal(undoScrubbed, "reason", "not_allowed");
+        yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: openSeq!.seq,
+        });
+        const titles = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id IN (${openDoc.recordId}, ${openedSecretDoc.recordId})
+          ORDER BY title`;
+        assert.deepStrictEqual(
+          titles.map((one) => one.title),
+          ["Clean Team Brief", "Team Notes"],
+        );
+
+        const [afterRefused] = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId}`;
+        assert.strictEqual(afterRefused?.title, "Board Payroll Revised");
+
+        // Granting Connections handover lets Bob see connections on the agent page, still no secret docs.
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${bobId}, 'connections', '', ${hostOwner.personId}, 2)`;
+        const bobWithConns = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
+        assert.strictEqual(bobWithConns.connections.length, 2);
+
+        // Owner can still undo the secret doc edit.
+        yield* ownerLevelUndoChange({
+          by: owner,
+          orgId,
+          agentId: tech.agentId,
+          seq: secretSeq!.seq,
+        });
+        const [afterOwnerUndo] = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId}`;
+        assert.strictEqual(afterOwnerUndo?.title, "Board Payroll Secret");
+      }).pipe(
+        Effect.provide(
+          levelGateLayer.pipe(
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(filePaired),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "retiring an agent closes its sealed approval choices and model-change cards targeting it, even after restore",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const chat = yield* ChatService.AvalonChatService;
+        const repo = yield* Repository.AvalonChatRepository;
+        const { owner } = yield* AvalonIdentity;
+        const orgId = owner.orgId;
+        const finance = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Finance",
+          domain: "finance",
+        })).lead;
+        const tech = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Tech",
+          domain: "tech",
+        })).lead;
+        const threadOf = (id: string) => `${STORED_ID.host}${id}` as never;
+        for (const lead of [finance, tech]) {
+          yield* sql`INSERT INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at)
+            VALUES (${threadOf(lead.agentId)}, ${orgId}, ${lead.agentId}, '2026-11-01T00:00:00.000Z')`;
+        }
+        yield* sql`UPDATE avalon_leads SET thread_id = ${STORED_ID.host} || agent_id WHERE org_id = ${orgId}`;
+        // 1. Sealed approval card issued by Finance (create another agent).
+        yield* askAgentCard(
+          {
+            orgId,
+            agentId: finance.agentId,
+            ownerPersonId: owner.personId,
+            threadId: threadOf(finance.agentId),
+          },
+          owner.personId,
+          {
+            clientMessageId: "test:retire:create",
+            question: "Create Legal?",
+            detail: "Finance wants to create Legal.",
+            whileOpen: "Nothing changes until you choose.",
+            plans: [
+              {
+                kind: "agent_create",
+                request: "w-1:create",
+                name: "Legal",
+                domain: "legal",
+                charter: "Legal",
+                create: true,
+              },
+              {
+                kind: "agent_create",
+                request: "w-1:create",
+                name: "Legal",
+                domain: "legal",
+                charter: "Legal",
+                create: false,
+              },
+            ],
+            actions: [
+              { label: "Create", line: "Legal is created" },
+              { label: "Not now", line: "No new agent" },
+            ],
+          },
+        );
+        // 2. Model-change card issued by Tech targeting Finance.
+        yield* askAgentCard(
+          {
+            orgId,
+            agentId: tech.agentId,
+            ownerPersonId: owner.personId,
+            threadId: threadOf(tech.agentId),
+          },
+          owner.personId,
+          {
+            clientMessageId: "test:retire:model",
+            question: "Run Finance on another model?",
+            detail: "Change model for Finance.",
+            whileOpen: "Nothing changes until you choose.",
+            plans: [
+              {
+                kind: "agent_create",
+                request: "w-2:model",
+                name: "Finance",
+                domain: "finance",
+                charter: "",
+                agentId: finance.agentId,
+                model: tech.model,
+                create: true,
+              },
+              {
+                kind: "agent_create",
+                request: "w-2:model",
+                name: "Finance",
+                domain: "finance",
+                charter: "",
+                agentId: finance.agentId,
+                model: tech.model,
+                create: false,
+              },
+            ],
+            actions: [
+              { label: "Change", line: "Model changed" },
+              { label: "Not now", line: "Stays as is" },
+            ],
+          },
+        );
+        const before = yield* repo.listOpenWaiting(owner);
+        assert.lengthOf(before, 2);
+
+        yield* Provision.retire({ by: owner, orgId, agentId: finance.agentId });
+
+        // Both sealed approval choices closed and removed from Waiting.
+        assert.lengthOf(yield* repo.listOpenWaiting(owner), 0);
+        const openWidgets = yield* sql`SELECT widget_id FROM avalon_widgets
+          WHERE org_id = ${orgId} AND closed_at IS NULL AND type = 'choice'`;
+        assert.lengthOf(openWidgets, 0);
+        // Stale taps fail even after restore.
+        yield* Provision.restore({ by: owner, orgId, agentId: finance.agentId });
+        for (const item of before) {
+          const result = yield* chat
+            .act(owner, {
+              widgetId: item.widgetId!,
+              revision: 1,
+              actionId: "choose",
+              value: "option-1",
+              clientActionId: `stale:${item.widgetId}`,
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(result._tag, "AvalonChatError");
+        }
       }).pipe(
         Effect.provide(
           levelGateLayer.pipe(

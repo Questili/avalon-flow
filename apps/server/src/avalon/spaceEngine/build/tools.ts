@@ -1451,7 +1451,9 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         `${changes.length - HISTORY_SHOWN} older changes. Read them with space_find(${toJson({ id: row.id, history: true, cursor: next })}).`,
       );
     const history =
-      changes === undefined ? undefined : yield* formatHistory(store, orgId, who, c, row, changes);
+      changes === undefined
+        ? undefined
+        : yield* formatHistory(store, orgId, who, c, row, changes, others);
     return {
       rows,
       count: 1,
@@ -1505,7 +1507,10 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         }`,
       );
     }
-  const typeOf = (name: string) => held.values[name]?.node.ty ?? held.fields[name]?.ty;
+  const typeOf = (name: string) =>
+    name === "stage" && held.stages.length > 0
+      ? ({ t: "choice", of: held.stages } as const)
+      : (held.values[name]?.node.ty ?? held.fields[name]?.ty);
   const isLink = (name: string) => ["link", "links"].includes(typeOf(name)?.t ?? "");
   // The order of linked ids would show which records share one this person can't open.
   if (sort !== undefined && isLink(sort))
@@ -1519,6 +1524,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       const values = yield* filterValuesOf(
         orgId,
         who,
+        name,
         ty,
         Array.isArray(value) ? value : [value],
         asker.home,
@@ -1828,7 +1834,6 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
               who,
               turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
               files: fromChat(files),
-              tapped: call.tapped === true,
             }),
           ),
         );
@@ -1943,6 +1948,11 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     wordsOnly: true,
     lead,
   };
+  // A shared chat and an approved draft both save in a transaction, which can't set Files up.
+  yield* resolveSpaceFiles.pipe(
+    Effect.flatMap(({ warm }) => warm(orgId)),
+    Effect.ignore,
+  );
   if (turn.others?.length) {
     const sql = yield* SqlClient.SqlClient;
     // Recheck membership and grants under the write lock. No private failure details or

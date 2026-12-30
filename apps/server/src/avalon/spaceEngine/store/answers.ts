@@ -14,10 +14,12 @@ export const toRow = (
   row: Row,
 ): { readonly rid: number; readonly row: RawRow } => {
   const cells: Record<string, Raw> = {};
+  const currencies: Record<string, string> = {};
   for (const { name, ty, at } of asked.columns) {
     if (`g${at}` in row && row[`g${at}`] !== 1) continue;
     const value = fromSql(ty, row[`c${at}`]);
     const currency = row[`k${at}`];
+    if (typeof currency === "string") currencies[name] = currency;
     cells[name] =
       typeof currency === "string" && typeof value === "number" ? { [currency]: value } : value;
   }
@@ -31,6 +33,7 @@ export const toRow = (
       stage: typeof cells.stage === "string" ? cells.stage : null,
       currency: c.kinds[kind]!.cur === "home" ? null : (row.cur as string),
       cells,
+      ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
       ...(closed.length > 0 ? { closed } : {}),
       ...(who.owner
         ? {}

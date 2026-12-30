@@ -352,6 +352,58 @@ it.effect("lists only recently removed rules and reads history after mailbox rem
   }).pipe(Effect.provide(fixture)),
 );
 
+it.effect(
+  "marks a rule's mailbox unavailable while paused, disconnected or removed, and clears it on resume",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.AvalonMailRules;
+      const made = yield* rules.createFromTap(owners, tap);
+      const ref = { orgId, ruleId: made.ruleId };
+      const read = () =>
+        rules.list(owners, { orgId }).pipe(Effect.map(({ rules: list }) => list[0]));
+
+      // Active company mailbox: available.
+      assert.isUndefined((yield* read())?.mailboxUnavailable);
+
+      // Paused mailbox while rule is on: Run now and Preview fail while limits, Pause and history work.
+      yield* sql`UPDATE avalon_connections SET paused_at = 100 WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      assert.strictEqual(
+        (yield* rules.runNow(owners, ref).pipe(Effect.flip)).reason,
+        "invalid_state",
+      );
+      assert.strictEqual(
+        (yield* rules.preview(owners, ref).pipe(Effect.flip)).reason,
+        "invalid_state",
+      );
+      assert.strictEqual(
+        (yield* rules.setLimit(owners, { ...ref, monthlyCap: 40 })).monthlyCap,
+        40,
+      );
+      assert.isArray((yield* rules.history(owners, ref)).entries);
+
+      // Paused rule on a paused mailbox: Resume also fails.
+      yield* rules.pause(owners, ref);
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      assert.strictEqual(
+        (yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "r-1" }).pipe(Effect.flip))
+          .reason,
+        "invalid_state",
+      );
+
+      // Resumed mailbox: available again.
+      yield* sql`UPDATE avalon_connections SET paused_at = NULL WHERE connection_id = 'mail'`;
+      assert.isUndefined((yield* read())?.mailboxUnavailable);
+
+      // Disconnected (not active) and removed mailboxes: unavailable.
+      yield* sql`UPDATE avalon_connections SET state = 'error' WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      yield* sql`UPDATE avalon_connections SET state = 'active', removed_at = 200 WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+    }).pipe(Effect.provide(fixture)),
+);
+
 it.effect.each([true, false])("mail rule cap enabled = %s", (limited) =>
   Effect.gen(function* () {
     const sql = yield* seed();
@@ -1108,7 +1160,7 @@ it.effect(
       });
       assert.deepStrictEqual(yield* rules.runNow(owners, { orgId, ruleId: missed.ruleId }), {
         status: "no_match",
-        message: "No mail in the last 30 days matches this rule.",
+        message: "None of the newest 50 emails match this rule. Older ones weren't checked.",
       });
       assert.deepStrictEqual(calls.slice(1).flat(), [
         "m-202",
@@ -1163,16 +1215,30 @@ it.effect(
         FROM avalon_events`,
         [{ agent_id: agentId, tag: "pulse", chat_id: chatId, rule_id: rule.ruleId, manual: 1 }],
       );
+      yield* sql`DELETE FROM avalon_arrivals WHERE arrival_id LIKE 'a-%' AND noticed_at <= 152`;
+      assert.deepStrictEqual(yield* rules.runNow(owners, { orgId, ruleId: missed.ruleId }), {
+        status: "no_match",
+        message: "No matching mail found.",
+      });
     }).pipe(withWorkLimitsForTest(true), Effect.provide(sqlLayer)),
 );
 
 it.effect.each([
-  ["live failure", "passed", liveFail, true, "no_match"],
-  ["two live results", "passed", { ...livePass, results: [dmarcPass, dmarcPass] }, true, "queued"],
-  ["live pass", "not checked", livePass, true, "queued"],
-  ["unreadable mail", "passed", null, true, "unavailable"],
-  ["no sender filter", "not checked", null, false, "queued"],
-] as const)("Run now with %s", ([, stored, authResults, namesSender, expected]) =>
+  ["live failure", "passed", liveFail, true, false, "no_match"],
+  [
+    "two live results",
+    "passed",
+    { ...livePass, results: [dmarcPass, dmarcPass] },
+    true,
+    false,
+    "queued",
+  ],
+  ["live pass", "not checked", livePass, true, false, "queued"],
+  ["unreadable mail", "passed", null, true, false, "unavailable"],
+  ["no sender filter", "not checked", null, false, false, "queued"],
+  ["unreadable subject mail", "not checked", null, false, true, "queued"],
+  ["gone subject mail", "not checked", "gone", false, true, "queued"],
+] as const)("Run now with %s", ([, stored, authResults, namesSender, subjectOnly, expected]) =>
   Effect.gen(function* () {
     const sql = yield* seed();
     const calls: Array<string> = [];
@@ -1181,9 +1247,10 @@ it.effect.each([
         Effect.sync(() =>
           ids.map((id) => {
             calls.push(id);
-            return authResults === null
-              ? { _tag: "unreadable", messageId: id }
-              : readRuleMail(id, authResults);
+            if (id === "older") return readRuleMail(id, livePass);
+            if (authResults === null) return { _tag: "unreadable", messageId: id };
+            if (authResults === "gone") return { _tag: "gone", messageId: id };
+            return readRuleMail(id, authResults);
           }),
         ),
     });
@@ -1192,12 +1259,21 @@ it.effect.each([
       MailRules.layer.pipe(Layer.provide(Layer.mergeAll(headers, EventQueue.layer, chats))),
     );
     yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id, from_address,
-      noticed_at, class, state, sender_check, has_file)
+      received_at, noticed_at, class, state, sender_check, has_file)
       VALUES ('org', 'invoice', 'mail', 'message', 'bill@juniper.example',
-        0, 'known_biller', 'settled', ${stored}, 1)`;
+        200, 200, 'known_biller', 'settled', ${stored}, 1)`;
+    if (subjectOnly)
+      yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id, from_address,
+        received_at, noticed_at, class, state, sender_check, has_file)
+        VALUES ('org', 'older-invoice', 'mail', 'older', 'bill@juniper.example',
+          100, 100, 'known_biller', 'settled', 'not checked', 1)`;
     const rule = yield* rules.createFromTap(owners, {
       ...tap,
-      match: namesSender ? match : { ...match, from: [], withFile: true },
+      match: namesSender
+        ? match
+        : subjectOnly
+          ? { ...match, from: [], subjectHas: ["invoice"] }
+          : { ...match, from: [], withFile: true },
     });
     const result = yield* rules.runNow(owners, { orgId, ruleId: rule.ruleId }).pipe(
       Effect.match({
@@ -1208,10 +1284,45 @@ it.effect.each([
     assert.strictEqual(result.status, expected);
     if (result.status === "unavailable" && "message" in result)
       assert.strictEqual(result.message, "Avalon Flow couldn't read that mail.");
-    assert.deepStrictEqual(calls, namesSender ? ["message"] : []);
+    assert.deepStrictEqual(
+      calls,
+      namesSender ? ["message"] : subjectOnly ? ["message", "older"] : [],
+    );
+    if (subjectOnly) {
+      const preview = yield* rules.preview(owners, { orgId, ruleId: rule.ruleId }).pipe(
+        Effect.match({
+          onFailure: ({ reason, message }) => ({ status: reason, message }),
+          onSuccess: (outcome) => ({ status: "ok" as const, outcome }),
+        }),
+      );
+      const isUnread = authResults === null;
+      assert.strictEqual(
+        "message" in result ? result.message : undefined,
+        isUnread ? "Queued. A newer email couldn't be read, so this uses an older one." : undefined,
+      );
+      assert.strictEqual(preview.status, "ok");
+      if (preview.status === "ok") {
+        assert.strictEqual(preview.outcome.partial, isUnread);
+        assert.deepStrictEqual(
+          preview.outcome.matches.map((m) => m.arrivalId),
+          ["older-invoice"],
+        );
+      }
+    }
     const count = expected === "queued" ? 1 : 0;
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_events`, count);
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_mail_rule_runs`, count);
+    if (subjectOnly) {
+      const isUnread = authResults === null;
+      yield* sql`DELETE FROM avalon_arrivals WHERE arrival_id = 'older-invoice'`;
+      const alone = yield* rules.runNow(owners, { orgId, ruleId: rule.ruleId });
+      assert.deepStrictEqual(alone, {
+        status: "no_match",
+        message: `No matching mail found.${isUnread ? " 1 email couldn't be read." : ""}`,
+      });
+      const none = yield* Effect.exit(rules.preview(owners, { orgId, ruleId: rule.ruleId }));
+      assert.strictEqual(none._tag, isUnread ? "Failure" : "Success");
+    }
   }).pipe(Effect.provide(sqlLayer)),
 );
 
@@ -1391,17 +1502,27 @@ it.effect(
       assert.deepStrictEqual([resumed.state, resumed.saidBy], ["on", zoya]);
       assert.isArray((yield* rules.history(teammates, zoyaRef)).entries);
       // An owner's pause and resume leave it Zoya's: hers to list, in her chat, run as her.
-      yield* rules.pause(owners, zoyaRef);
-      const ownerResumed = yield* rules.resume(owners, {
-        ...zoyaRef,
-        agentId,
-        chatId,
-        tapId: "owner-resume",
-      });
-      assert.deepStrictEqual(
-        [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
-        ["on", zoya, zoyaChat],
-      );
+      // Its last editor left or lost the mailbox, which no longer holds it back once resumed.
+      yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, created_at, access)
+        VALUES ('org', 'ravi', 'ravi', 'Ravi', '2026-11-27', 'member')`;
+      for (const editor of ["gone", "ravi"]) {
+        yield* rules.pause(owners, zoyaRef);
+        yield* sql`UPDATE avalon_mail_rules SET edited_by = ${editor} WHERE rule_id = ${zoyaRef.ruleId}`;
+        const ownerResumed = yield* rules.resume(owners, {
+          ...zoyaRef,
+          agentId,
+          chatId,
+          tapId: `owner-resume-${editor}`,
+        });
+        assert.deepStrictEqual(
+          yield* sql`SELECT edited_by AS "editedBy" FROM avalon_mail_rules WHERE rule_id = ${zoyaRef.ruleId}`,
+          [{ editedBy: null }],
+        );
+        assert.deepStrictEqual(
+          [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
+          ["on", zoya, zoyaChat],
+        );
+      }
       assert.deepStrictEqual(
         (yield* rules.list(teammates, { orgId })).rules.map(({ ruleId }) => ruleId),
         [theirs.ruleId],
@@ -1699,6 +1820,26 @@ it.effect(
       // A setter with no profile left is the leaver's pause to tell, as the wake holds it `setter_left`.
       yield* sql`UPDATE avalon_mail_rules SET said_by = 'person_9c1e2a'`;
       assert.notProperty((yield* rules.list(rheas, { orgId })).rules[0], "setterDemoted");
+
+      // Meera stays a member. Rhea turns her rule off and on again: from then on it runs as Rhea.
+      yield* sql`UPDATE avalon_mail_rules SET said_by = ${meera}`;
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${meera}`;
+      const rheaChat = AvalonChatId.make("rhea-finance");
+      yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+        VALUES ('org', ${rheaChat}, 'direct', 'rhea:finance', 0, '2026-11-27')`;
+      yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES ('org', ${rheaChat}, 'person', 'rhea', 'rhea-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES ('org', ${rheaChat}, 'agent', 'finance', 'rhea-fin-m', 'member', '2026-11-27')`;
+      yield* rules.pause(rheas, ref);
+      const taken = yield* rules.resume(rheas, {
+        ...ref,
+        agentId,
+        chatId: rheaChat,
+        tapId: "rhea-resume",
+      });
+      assert.deepStrictEqual([taken.state, taken.saidBy, taken.chatId], ["on", rhea, rheaChat]);
+      assert.notProperty(taken, "setterDemoted");
     }).pipe(Effect.provide(fixture)),
 );
 

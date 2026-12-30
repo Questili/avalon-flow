@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { liveConnections } from "../connections/ConnectionRows.ts";
+import { connectionAllowsTeammates, liveConnections } from "../connections/ConnectionRows.ts";
 import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import { playbookForSeat } from "../work/playbookSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -26,9 +26,12 @@ import { avalonPartFor, setCharacter, wholeCharacter } from "./characters.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 import { ownerLevelUndoAgentChange } from "./agentChanges.ts";
 import { agentChanges } from "./changeRows.ts";
-import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { docSeenBy } from "../docs/access.ts";
 import { agentAfterOutsideSql } from "../docs/docs.ts";
+import { ownerLevel } from "../people/AvalonAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 
 const CHARACTER_ORIGIN = STORED_ID.character;
 const decodeQuiet = Schema.decodeUnknownOption(
@@ -98,12 +101,25 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
     FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`.pipe(
     Effect.mapError(persistence),
   );
+  const isOwner = by === null || (yield* ownerLevel(orgId, by));
+  const viewer = isOwner ? AVALON_OWNER_LEVEL : viewerOfPeople([by]);
+  const seesConnections = isOwner || (yield* holds(orgId, by, "connections"));
   const playbooks = yield* sql<{ key: string; title: string; originKey: string | null }>`
     SELECT r.key, r.title, r.origin_key AS "originKey"
     FROM avalon_docs r WHERE r.org_id = ${orgId}
       AND r.category = 'playbook' AND r.state <> 'dropped'
+      AND ${docSeenBy(sql, viewer)}
     ORDER BY r.created_at, r.key`.pipe(Effect.mapError(persistence));
-  const connections = yield* liveConnections(orgId).pipe(Effect.mapError(persistence));
+  const connections = yield* liveConnections(orgId).pipe(
+    Effect.flatMap(
+      Effect.filter((row) =>
+        seesConnections || by === null || connectionAllowsTeammates(row)
+          ? Effect.succeed(true)
+          : holds(orgId, by, "mailbox", row.connectionId),
+      ),
+    ),
+    Effect.mapError(persistence),
+  );
   const team = yield* LeadAccess.teamAgent(orgId).pipe(Effect.mapError(persistence));
   return {
     profile: yield* profileIn(lead, by ?? lead.ownerPersonId),
@@ -124,9 +140,7 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
     playbooks: playbooks
       .filter((row) => playbookForSeat(row.originKey, lead.domain))
       .map((row) => ({ key: AvalonRecordKey.make(row.key), title: row.title })),
-    changed: yield* agentChanges(AVALON_OWNER_LEVEL, orgId, agentId).pipe(
-      Effect.mapError(persistence),
-    ),
+    changed: yield* agentChanges(viewer, orgId, agentId).pipe(Effect.mapError(persistence)),
   } satisfies AvalonAgentPage;
 });
 

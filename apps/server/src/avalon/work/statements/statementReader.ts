@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { AvalonNumberColumns } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -39,7 +40,7 @@ export const READER_LIMITS: ReaderLimits = { heapMb: 512, timeoutMs: 30_000, res
 const CPU_SECONDS = 60;
 // Only where no systemd scope holds it: V8 and the allocator reserve far more than they touch.
 const ADDRESS_SPACE_KIB = 8 * 1024 * 1024;
-// 20,000 rows of 500-character narrations is under 16 MB of JSON; a PDF's page text about as much again.
+// 20,000 rows of 500-character narrations is under 16 MB of JSON; raw sheet previews can be larger.
 const OUTPUT_BYTES = 40 * 1024 * 1024;
 // `--pages` caps text at 650,000 chars: <= 2 MB in 3-byte UTF-8, <= 3.9 MB worst-case JSON escapes.
 const PDF_TEXT_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -57,15 +58,9 @@ const StatementOut = Schema.Struct({
   kind: Schema.Literals(["account", "card"]),
   bank: Schema.NullOr(Short),
   account: Schema.NullOr(Short),
-  accountNumber: Schema.optionalKey(
-    Schema.NullOr(Schema.String.check(Schema.isPattern(/^\d{8,30}$/))),
-  ),
   currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
-  from: Schema.NullOr(Day),
-  to: Schema.NullOr(Day),
   openingMinor: Schema.NullOr(Minor),
   closingMinor: Schema.NullOr(Minor),
-  balanceStep: Schema.optionalKey(Schema.Literals([1, -1])),
   rows: Schema.Array(
     Schema.Struct({
       index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -88,37 +83,18 @@ const StatementOut = Schema.Struct({
   currencyChoice: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))).check(Schema.isMaxLength(20)),
   ),
-  dateOrder: Schema.optionalKey(Schema.Literals(["dmy", "mdy"])),
   left: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  balancesDiffer: Schema.optionalKey(Schema.Literal(true)),
 });
 const Reason = Schema.String.check(Schema.isMaxLength(1_000));
-// 300 pages of a dense statement's text is a few megabytes; a page past this is not a statement's.
-const Pages = Schema.Array(
-  Schema.Struct({
-    text: Schema.String.check(Schema.isMaxLength(60_000)),
-    dated: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  }),
-).check(Schema.isMaxLength(300));
-const {
-  rows: _rows,
-  check: _check,
-  currency: _currency,
-  currencyChoice: _choice,
-  dateOrder: _order,
-  balanceStep: _step,
-  left: _left,
-  ...factFields
-} = StatementOut.fields;
 const Outcome = Schema.Union([
   Schema.TaggedStruct("read", {
     statement: StatementOut,
     sheet: Schema.optionalKey(Short),
     sheets: Schema.optionalKey(Schema.Array(Short).check(Schema.isMaxLength(500))),
-    format: Schema.Literals(["csv", "xlsx", "xls", "html", "pdf"]),
-    pages: Schema.optional(Pages),
   }),
-  Schema.TaggedStruct("pages", { pages: Pages, facts: Schema.Struct(factFields) }),
   Schema.TaggedStruct("sheet", {
+    numberColumns: Schema.optionalKey(AvalonNumberColumns),
     rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(20_000)),
     sheet: Schema.NullOr(Short),
     sheets: Schema.Array(Short).check(Schema.isMaxLength(500)),

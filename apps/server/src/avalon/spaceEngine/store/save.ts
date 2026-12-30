@@ -15,6 +15,7 @@ import {
   type Column,
   type KindTable,
 } from "./catalog.ts";
+import { ANCHOR_DAY } from "./logged.ts";
 
 /** Values in one statement: well under what SQLite takes, so no statement is a long wait by itself. */
 const MOST_BOUND = 8_000;
@@ -135,6 +136,8 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     readonly via: string;
     /** Those added with a number they already had. */
     readonly numbered?: ReadonlySet<string> | undefined;
+    /** Records kept to owners just before or just after the write. */
+    readonly ownerOnly?: ReadonlySet<string> | undefined;
     readonly at: number;
     /** The row of every record the change read. New ones are added here. */
     readonly rids: Map<string, number>;
@@ -260,14 +263,17 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
   // That the next one of a record was made is kept on it, and is no change anybody made to it.
   const told = changed.filter(({ was, now }) => was?.rev !== now.rev);
   const said = told.map(({ was, now, columns }) => {
-    const values = (rec: Rec | undefined) =>
+    const on = c.kinds[now.kind]?.repeat?.on;
+    const keepAnchor = was && (was.anchorDay !== now.anchorDay || (on && was.f[on] !== now.f[on]));
+    const values = (rec: Rec | undefined, isWas: boolean) =>
       JSON.stringify({
         ...(rec?.stage === was?.stage && rec?.stage === now.stage
           ? {}
           : { stage: rec?.stage || null }),
+        ...(isWas && keepAnchor ? { [ANCHOR_DAY]: was.anchorDay ?? null } : {}),
         ...Object.fromEntries(columns.map((column) => [column.field, rec?.f[column.name] ?? null])),
       });
-    return { was: values(was), became: values(now) };
+    return { was: values(was, true), became: values(now, false) };
   });
   const lines = yield* overRows<{ seq: number; rid: number; rev: number }>(
     told.map(({ was, now, table, rid }, at) => [
@@ -282,9 +288,10 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
       about.definition,
       said[at]!.was,
       said[at]!.became,
+      about.ownerOnly?.has(now.id) ? 1 : 0,
     ]),
     (values) => `INSERT INTO avalon_engine_changes
-        (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
+        (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became, owner_only)
       VALUES ${values} RETURNING seq, rid, rev`,
   );
   const seqs = new Map(lines.map(({ seq, rid, rev }) => [`${rid} ${rev}`, seq]));

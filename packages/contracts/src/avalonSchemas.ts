@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const avalonEntityId = <Brand extends string>(
   brand: Parameters<typeof Schema.brand<Brand>>[0],
@@ -17,9 +17,3 @@ export const AvalonPageInputFields = {
   ),
 };
 export const AvalonNextPageCursor = Schema.NullOr(Schema.String);
-export const AvalonWorkPageFields = {
-  total: NonNegativeInt,
-  nextCursor: AvalonNextPageCursor,
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-};

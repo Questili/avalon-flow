@@ -58,6 +58,7 @@ import * as AttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { turnWords } from "../chat/turnWords.ts";
+import { waitingFor } from "../chat/AvalonChatService.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
@@ -96,6 +97,7 @@ import {
   wakeupId,
   zoya,
 } from "./AvalonAsks.testkit.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
@@ -443,6 +445,60 @@ it.effect("a card that named a client is closed to someone who can no longer ope
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a question about a record leaves every list of someone who can no longer open it", () =>
+  Effect.gen(function* () {
+    const { open, hosted, chat, sql, direct } = yield* seed();
+    yield* addClients(orgId, rhea.personId, ["Harbourline Hotels"], [zoya.personId]);
+    const lead = yield* askTurn("Ask Zoya", direct.chatId, rhea);
+    const ask = (question: string, about?: ReadonlyArray<string>) => {
+      const answers = [{ label: "Yes" }, { label: "No" }];
+      const input = { to: "Zoya", question, answers, ...(about === undefined ? {} : { about }) };
+      return inAskTurn(lead, "avalon_ask", input, (turn, chatId) =>
+        askQuestion(turn, chatId, input),
+      );
+    };
+    const asked = yield* ask("Are the terms signed?", ["clients:1"]);
+    yield* ask("Did clients:1 pay?");
+    const { chatId } = yield* chat.readAsk([zoya], asked.askId);
+    yield* open({ clientId: "other", question: "Is the van ready?", about: ["clients:999"] });
+    const waiting = waitingFor(zoya).pipe(
+      Effect.map((items) => items.map((item) => item.question)),
+    );
+    const due = askTurnText({ orgId, agentId, chatId, askId: asked.askId, ending: "due" });
+    assert.sameMembers(
+      [...(yield* waiting)],
+      ["Are the terms signed?", "Did Harbourline Hotels pay?", "Is the van ready?"],
+    );
+    assert.include(yield* due, "Are the terms signed?");
+
+    yield* (yield* spaceStore()).setRoles(orgId, {
+      space: "clients",
+      person: zoya.personId,
+      roles: [],
+      by: rhea.personId,
+    });
+    assert.deepStrictEqual(yield* waiting, ["Is the van ready?"]);
+    assert.notInclude(yield* due, "Are the terms signed?");
+    assert.deepStrictEqual(yield* dismissAllQuestions(zoya, chat), { dismissed: 1, skipped: 0 });
+
+    // The owner's bill question reaches whoever keeps the books, who isn't in the owner's chat.
+    yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+    yield* hosted({
+      clientId: "bill",
+      to: { holders: "books" },
+      askerChatId: direct.chatId,
+      question: "Are these two bills the same?",
+      options: [{ label: "Keep both" }, { label: "Not now" }],
+      plans: [{ plan: payment, label: "Keep both", line: "Keep both bills" }],
+    });
+    assert.deepStrictEqual(
+      (yield* waitingFor(zoya, { others: true })).map((item) => item.question),
+      ["Are these two bills the same?"],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a stored ask gives a turn back only the ids everyone behind it may open now", () =>
   Effect.gen(function* () {
     const { chat, sql, direct } = yield* seed();
@@ -518,12 +574,6 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       title: "Plan the Juniper move",
       ownerId: agentId,
     });
-    // The turn touched its own task, as a task's turn does.
-    yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
-        received_at, queued_at, state, wakeup_id)
-      VALUES ('probe-changed', ${orgId}, ${agentId}, 'record.changed', 'P2',
-        ${JSON.stringify({ recordId: task, reason: "updated" })},
-        ${started}, ${started}, 'claimed', ${lead.wakeupId})`;
     const call = (input: Parameters<typeof askQuestion>[2]) =>
       inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
     const toMeera = yield* call({
@@ -532,9 +582,9 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       answers: [{ label: "Monday" }, { label: "Tuesday" }],
     });
     const toRhea = yield* call({
-      to: "Rhea",
       question: "Is the cold room free on Monday?",
       answers: [{ label: "Yes" }, { label: "No" }],
+      about: [task],
     });
     // The turn's reply still posts as its own message rather than joining the card.
     assert.isNull(yield* repo.replyCard({ ...lead, chatId: direct.chatId }));
@@ -1110,6 +1160,33 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
       files: ["contract.pdf"],
     }).pipe(Effect.flip);
     assert.include(noSuch.message, "They sent no file “contract.pdf”");
+    // A file sent more than 50 attachment messages ago is still found by name.
+    const oldest = yield* store.storeUpload({
+      bytes: new Uint8Array([37, 80, 68, 70, 45]),
+      name: "oldest-contract.pdf",
+      mimeType: "application/pdf",
+    });
+    yield* chat.send(zoya, {
+      chatId: hers.chatId,
+      body: "Oldest contract",
+      clientMessageId: "oldest-contract",
+      preStoredAttachments: [oldest],
+    });
+    const filler = yield* photo(6);
+    for (let i = 1; i <= 50; i += 1) {
+      yield* chat.send(zoya, {
+        chatId: hers.chatId,
+        body: `Attachment ${i}`,
+        clientMessageId: `filler-${i}`,
+        preStoredAttachments: [{ ...filler, id: `${filler.id}-${i}`, name: `file-${i}.png` }],
+      });
+    }
+    const older = yield* call(later, {
+      ...input,
+      question: "Approve the older contract?",
+      files: ["oldest-contract.pdf"],
+    });
+    assert.include(older.note, "with their file");
     // One mail read as well, and it asks nobody but her.
     const asked = sql`SELECT 1 FROM avalon_asks`;
     const before = (yield* asked).length;
@@ -1578,11 +1655,6 @@ const taskTurn = Effect.fn("test.taskTurn")(function* (id: string) {
   const { chat, sql, direct } = yield* seed();
   const lead = yield* askTurn(id, direct.chatId, rhea);
   const task = yield* addTask(orgId, rhea.personId, { title: id, ownerId: agentId });
-  yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
-      received_at, queued_at, state, wakeup_id)
-    VALUES (${id + "-changed"}, ${orgId}, ${agentId}, 'record.changed', 'P2',
-      ${JSON.stringify({ recordId: task, reason: "updated" })},
-      ${started}, ${started}, 'claimed', ${lead.wakeupId})`;
   const call = (input: Parameters<typeof askQuestion>[2]) =>
     inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
   return { chat, sql, lead, task, call };
@@ -1607,7 +1679,11 @@ it.effect("a confined task turn can still ask its own person", () =>
       about: [task],
     });
     yield* markOutside(lead, "connection:mail");
-    const result = yield* call({ question: "Can we load today?", answers }).pipe(Effect.result);
+    const result = yield* call({
+      question: "Can we load today?",
+      answers,
+      about: [task],
+    }).pipe(Effect.result);
     assert.strictEqual(
       result._tag,
       "Success",
@@ -1617,7 +1693,11 @@ it.effect("a confined task turn can still ask its own person", () =>
     // Confined, it learns nothing of asks in chats it can't read: Meera's open one about the task
     // neither refuses nor is replaced by its written link, and the dismissal elsewhere gives no date.
     const written = yield* call({ question: "Can we load tomorrow?", answers, about: [task] });
-    const van = yield* call({ question: "Is the van booked yet?", answers, about: ["VAN-2"] });
+    const van = yield* call({
+      question: "Is the van booked yet?",
+      answers,
+      about: [task, "VAN-2"],
+    });
     assert.isNull((yield* chat.readAsk([meera], meeras.askId)).widget.closedAt);
     // Each of Rhea's replaced the one before it here, as the task's key is on all three.
     for (const [old, next] of [
@@ -2877,94 +2957,6 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "the host ends its own ask by id in its own words, waking no agent; an agent's ask it cannot end",
-  () =>
-    Effect.gen(function* () {
-      const { asks, open, direct, sql } = yield* seed();
-      const told = sql<{ key: string }>`SELECT dedupe_key AS key FROM avalon_events
-        WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%' ORDER BY rowid`;
-      const avalon = yield* avalonCard(asks, { clientId: "avalon-close" });
-      const telling = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        to: zoya.personId,
-        about: ["P-31"],
-        clientId: "avalon-told-close",
-        tellOnAnswer: agentId,
-        render: () => ({
-          question: "Is P-31 still on track?",
-          options: [{ label: "Yes" }, { label: "No" }],
-        }),
-      });
-      // A host card an agent asked for is that agent's ask: its lines list it, so the host can't end it.
-      const forAgent = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        askerChatId: direct.chatId,
-        to: zoya.personId,
-        about: [],
-        clientId: "host-close",
-        render: () => ({
-          question: "Does the Juniper truck still leave Monday?",
-          options: [{ label: "Yes" }, { label: "No" }],
-        }),
-      });
-      assert.isTrue(
-        (yield* openAskLines({ orgId, agentId, chatId: direct.chatId })).some((line) =>
-          line.startsWith(`${forAgent.askId}:`),
-        ),
-      );
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: forAgent.askId, text: "Settled." })),
-        "reason",
-        "not_allowed",
-      );
-      assert.isNull((yield* asks.read(forAgent.askId, [zoya])).widget.closedAt);
-      for (const { askId } of [avalon, telling]) {
-        yield* asks.close({ orgId, askId, text: "Juniper rebooked by phone." });
-        const card = decode((yield* asks.read(askId, [zoya])).widget.state);
-        assert.deepStrictEqual(card.outcome, {
-          title: "Closed",
-          text: "Juniper rebooked by phone.",
-        });
-        assert.propertyVal(
-          yield* Effect.flip(asks.close({ orgId, askId, text: "Again." })),
-          "reason",
-          "widget_changed",
-        );
-      }
-      assert.deepStrictEqual(yield* told, []);
-      // An agent's ask is not the host's to end.
-      const agents = yield* open({ clientId: "agents-own" });
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: agents.askId, text: "Closed." })),
-        "reason",
-        "not_allowed",
-      );
-      assert.isNull((yield* asks.read(agents.askId, [zoya])).widget.closedAt);
-      // Its line is the host's own, as long as it needs; an empty one is refused.
-      const another = yield* avalonCard(asks, { clientId: "avalon-long", about: ["P-30"] });
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: another.askId, text: "" })),
-        "reason",
-        "invalid_state",
-      );
-      const why =
-        `Juniper rebooked by phone. ${"The invented depot moved the pickup again. ".repeat(8)}`.trim();
-      yield* asks.close({ orgId, askId: another.askId, text: why });
-      assert.deepStrictEqual(
-        decode((yield* asks.read(another.askId, [zoya])).widget.state).outcome,
-        {
-          title: "Closed",
-          text: why,
-        },
-      );
-    }).pipe(Effect.provide(layer)),
-);
-
 it.effect("a host-made ask may state its own expiry, however far ahead; an agent's may not", () =>
   Effect.gen(function* () {
     const { asks, open, sql } = yield* seed();
@@ -3006,77 +2998,6 @@ it.effect("a host-made ask may state its own expiry, however far ahead; an agent
     );
     assert.lengthOf(yield* sql`SELECT 1 FROM avalon_asks`, 3);
   }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "a card Avalon asks may tell one agent of an answer, in its home chat only, and of nothing else",
-  () =>
-    Effect.gen(function* () {
-      const { asks, chat, open, direct, sql } = yield* seed();
-      const told = sql<{ key: string; chatId: string | null }>`SELECT dedupe_key AS key,
-          json_extract(json, '$.chatId') AS "chatId" FROM avalon_events
-        WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%' ORDER BY rowid`;
-      const telling = (about: string, clientId: string, more: object = {}) =>
-        asks.open({
-          source: "host",
-          orgId,
-          agentId,
-          to: zoya.personId,
-          about: [about],
-          clientId,
-          tellOnAnswer: agentId,
-          ...more,
-          render: () => ({
-            question: `Is ${about} still on track?`,
-            options: [{ label: "Yes" }, { label: "No" }],
-          }),
-        });
-      const answered = yield* telling("P-40", "answered");
-      const mooted = yield* telling("P-41", "mooted");
-      const lapsed = yield* telling("P-42", "lapsed");
-      const closed = yield* telling("P-43", "closed");
-      const { chatId: home, widget } = yield* asks.read(answered.askId, [zoya]);
-      const [times] = yield* sql<{ due: number; expires: number }>`SELECT due_at AS due,
-          expires_at AS expires FROM avalon_asks WHERE ask_id = ${lapsed.askId}`;
-      // Due, a moot, an expiry and the host's own close tell nobody.
-      yield* asks.due(orgId, times!.due);
-      yield* asks.moot({ orgId, reason: { kind: "record", key: "P-41", state: "done" } });
-      yield* asks.close({ orgId, askId: closed.askId, text: "Settled by phone." });
-      yield* asks.expire(orgId, times!.expires - 1);
-      assert.deepStrictEqual(yield* told, []);
-      // Her answer wakes Finance once, in her chat with it, with what an answer carries.
-      yield* chat.act(zoya, tap(widget));
-      assert.deepStrictEqual(yield* told, [
-        { key: `ask:${answered.askId}:answered`, chatId: home },
-      ]);
-      assert.strictEqual(
-        yield* askTurnText({
-          orgId,
-          agentId,
-          askId: answered.askId,
-          chatId: home,
-          ending: "answered",
-        }),
-        `Zoya answered "Is P-40 still on track?": Yes.`,
-      );
-      yield* asks.expire(orgId, times!.expires);
-      assert.lengthOf(yield* told, 1);
-      // Still Avalon's own: not in the agent's lines, and not found by its tools.
-      assert.deepStrictEqual(yield* openAskLines({ orgId, agentId, chatId: home }), []);
-      // Only the agent whose chat holds it, only on a card no agent asked, only from the host.
-      for (const more of [{ tellOnAnswer: "another-agent" }, { askerChatId: direct.chatId }])
-        assert.propertyVal(
-          yield* Effect.flip(telling("P-44", `refused-${JSON.stringify(more)}`, more)),
-          "reason",
-          "invalid_state",
-        );
-      assert.propertyVal(
-        yield* Effect.flip(open({ clientId: "agent-tells", tellOnAnswer: agentId } as never)),
-        "reason",
-        "invalid_state",
-      );
-      void mooted;
-    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -5078,6 +4999,34 @@ it.effect("an owner's no to a change to a Space lets the agent draft nothing", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("someone who lost the role a question needs can still put its card away", () =>
+  Effect.gen(function* () {
+    const { asks, chat, sql, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Ask me about photos.", direct.chatId, rhea);
+    const input = {
+      question: "Add a photo to tasks?",
+      about: ["build:tasks.kinds.tasks.fields.photo"],
+      answers: [
+        { label: "Yes", kind: "yes" as const },
+        { label: "No", kind: "no" as const },
+      ],
+    };
+    const asked = yield* inAskTurn(lead, "avalon_ask", input, (turn, here) =>
+      askQuestion(turn, here, input),
+    );
+    const { widget } = yield* asks.read(asked.askId as AvalonAskId, [rhea]);
+    yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${rhea.personId}`;
+    const refused = yield* Effect.flip(chat.act(rhea, { ...tap(widget), value: "option-2" }));
+    assert.include(refused, { message: "You can no longer decide this." });
+    assert.deepStrictEqual(
+      yield* sql`SELECT ending, (SELECT COUNT(*) FROM avalon_waiting w WHERE w.widget_id = a.widget_id
+          AND w.resolved_at IS NULL) AS waiting FROM avalon_asks a WHERE ask_id = ${asked.askId}`,
+      [{ ending: "moot", waiting: 0 }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an agent takes back its own Space card before anyone taps it, and no other", () =>
   Effect.gen(function* () {
     const { chat, sql, direct } = yield* seed();
@@ -5153,6 +5102,47 @@ it.effect("an agent takes back its own Space card before anyone taps it, and no 
       yield* openCardLines({ orgId, agentId: AvalonAgentId.make("other"), chatId: direct.chatId }),
       [],
     );
+    // An older still-open Space card stays visible and withdrawable behind 50+ newer closed cards.
+    const fillerTask = yield* addTask(orgId, rhea.personId, { title: "Check stock" });
+    const fillerCard = yield* prepareActCard({
+      orgId,
+      askerId: rhea.personId,
+      owner: true,
+      draw: { ...drawnFor(rhea), wakeupId: lead.wakeupId },
+      commands: [{ do: "move", id: fillerTask, by: "finish" }],
+    });
+    for (let i = 1; i <= 50; i += 1) {
+      const card = yield* chat.ask(
+        { ...lead, hostPosted: true },
+        {
+          chatId: direct.chatId,
+          clientMessageId: `closed-space-${i}`,
+          question: `Closed space card ${i}?`,
+          detail: fillerCard.detail,
+          options: [
+            { label: fillerCard.button, kind: "yes" },
+            { label: "Not now", kind: "no" },
+          ],
+          actions: [{ label: fillerCard.button, line: fillerCard.line }, undefined],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId: direct.chatId,
+        widgetId: card.widgetId,
+        now: started,
+        plans: [{ optionId: "option-1", plan: fillerCard.plan }],
+      });
+      yield* sql`UPDATE avalon_widgets SET closed_at = ${started} WHERE widget_id = ${card.widgetId}`;
+    }
+    assert.deepStrictEqual(yield* lines, [
+      `${cardRef(again.widget.widgetId)}: your card "${again.question}" waits for a tap.`,
+    ]);
+    assert.include(
+      (yield* Effect.flip(close(cardRef(wrong.widget.widgetId)))).message,
+      "already tapped or closed",
+    );
+    assert.include((yield* close(cardRef(again.widget.widgetId))).note, "Took back");
   }).pipe(Effect.provide(layer)),
 );
 

@@ -168,7 +168,7 @@ export const makeMailFeed = <LiveError, ToolsError, TokenError>({
       ...read,
       floor: cursor.at - MAIL_FEED_WINDOW.marginMs,
       changes: page.changes,
-      cursor: { position: page.position, at: now },
+      cursor: { position: page.position, at: page.more ? cursor.at : now },
       more: page.more,
       gap: null,
     };

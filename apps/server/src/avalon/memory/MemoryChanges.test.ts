@@ -6,14 +6,10 @@ import {
   AuthAvalonTasksScope,
   AvalonOrgId,
   AuthStandardClientScopes,
-  AVALON_MEMORY_CHANGES_CARD,
   AvalonAgentId,
   AvalonChatId,
-  AvalonMemoryChangeCard,
   AvalonMemoryItemId,
-  AvalonMessageId,
   AvalonPersonId,
-  AvalonWidgetId,
   MemoryItemHead,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -31,13 +27,12 @@ import * as Chat from "../chat/layer.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
-import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import * as Avalon from "../layer.ts";
 import { dormantLeadDependencies } from "../lead/layer.testkit.ts";
 import { makeAvalonHandlers } from "../rpcHandlers.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
-import { AvalonMemoryChanges, type AvalonMemoryUndo } from "./MemoryChanges.ts";
+import { AvalonMemoryChanges } from "./MemoryChanges.ts";
 import { authorise, fingerprint } from "./sensitivity.ts";
 
 const session = {
@@ -53,8 +48,6 @@ const root = Avalon.layer.pipe(
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
   Layer.provideMerge(makeMigratedSqliteLayer()),
 );
-const decodeCard = Schema.decodeUnknownSync(AvalonMemoryChangeCard);
-const encodeCard = Schema.encodeSync(AvalonMemoryChangeCard);
 const decodeHead = Schema.decodeUnknownSync(MemoryItemHead);
 
 it.effect.each([
@@ -161,7 +154,6 @@ it.effect.each([
             return { ...book, text: input.text, changedBy: name };
           }),
         ),
-      undo: () => Effect.die("Unused"),
       relabel: () => Effect.die("Unused"),
       retire: () => Effect.die("Unused"),
       restore: () => Effect.die("Unused"),
@@ -214,130 +206,6 @@ it.effect.each([
       assert.strictEqual((yield* save.pipe(Effect.exit))._tag, "Failure");
       assert.strictEqual(writes, 0);
     }
-  }).pipe(Effect.scoped, Effect.provide(root)),
-);
-
-it.effect("a private memory change card can be undone only by its chat owner", () =>
-  Effect.gen(function* () {
-    const avalon = yield* Avalon.AvalonServer;
-    const services = Option.getOrThrow(avalon.services);
-    const identity = Context.get(services, AvalonIdentity);
-    const repo = yield* Repository.AvalonChatRepository;
-    const sql = yield* SqlClient.SqlClient;
-    yield* pairSession(session.sessionId);
-    const [owner] = yield* identity.resolve(session);
-    assert.isDefined(owner);
-    const { orgId } = owner;
-    yield* repo.insertAgent({
-      orgId,
-      agentId,
-      displayName: "Lead",
-      role: "lead",
-      ownerPersonId: owner.personId,
-      createdAt: "1970-01-01T00:00:00.000Z",
-    });
-    const direct = yield* Context.get(services, AvalonChatService).createDirect(owner, {
-      orgId,
-      agentId,
-    });
-    yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id)
-      VALUES (${agentId}, ${orgId}, 'Lead', 'L0', 0, '{}', '[]', ${direct.chatId})`;
-
-    // Cards are no longer posted; ones already in a chat keep their Undo.
-    const widgetId = AvalonWidgetId.make("memory-changes:lead:wake-1");
-    const { message } = yield* Context.get(services, AvalonChatService).notice({
-      audience: "chat",
-      orgId,
-      chatId: direct.chatId,
-      messageId: AvalonMessageId.make(widgetId),
-      body: "Memory: 2 changes, including You prefer short replies",
-    });
-    yield* repo.insertWidget({
-      audience: "chat",
-      orgId,
-      chatId: direct.chatId,
-      widgetId,
-      messageId: message.messageId,
-      widgetClass: "native",
-      type: AVALON_MEMORY_CHANGES_CARD,
-      state: encodeCard({
-        agentId,
-        wakeupId: "wake-1",
-        branch: "kin/shadow/lead",
-        base: "a".repeat(40),
-        commit: "b".repeat(40),
-        items: [
-          {
-            itemId: AvalonMemoryItemId.make("short"),
-            path: "claims/short.md",
-            title: "You prefer short replies",
-            change: "created",
-            undo: null,
-          },
-          {
-            itemId: AvalonMemoryItemId.make("repo"),
-            path: "claims/repo.md",
-            title: "Main repo is GLDRoger/t3code",
-            change: "updated",
-            undo: null,
-          },
-        ],
-        more: 0,
-      }),
-      source: null,
-      feed: null,
-      awaiting: [],
-      pinnedAt: null,
-      closedAt: null,
-      updatedAt: "1970-01-01T00:00:00.000Z",
-    });
-
-    const memory = Context.get(services, AvalonMemoryChanges);
-    const undone: Array<Parameters<AvalonMemoryUndo>[1]> = [];
-    yield* memory.attachWriter({
-      undo: (_org, input) =>
-        Effect.sync(() => {
-          undone.push(input);
-          return input.itemId === "short"
-            ? { _tag: "undone" as const, commit: "c".repeat(40) }
-            : { _tag: "stale" as const };
-        }),
-      relabel: () => Effect.die("Unused"),
-      retire: () => Effect.die("Unused"),
-      restore: () => Effect.die("Unused"),
-      recordDecision: () => Effect.die("Unused"),
-      items: () => Effect.succeed([]),
-    });
-    const member = [{ _tag: "person" as const, orgId, personId: AvalonPersonId.make("priya") }];
-    const input = { orgId, widgetId, itemId: AvalonMemoryItemId.make("short") };
-    assert.include(yield* memory.undo(member, input).pipe(Effect.flip), {
-      reason: "not_allowed",
-    });
-    const coOwner = AvalonPersonId.make("fixture-co-owner");
-    yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, created_at, access)
-      VALUES (${orgId}, ${coOwner}, 'birch', 'Birch', '1970-01-01T00:00:00.000Z', 'co_owner')`;
-    assert.include(
-      yield* memory.undo([{ _tag: "person", orgId, personId: coOwner }], input).pipe(Effect.flip),
-      { reason: "not_allowed", message: "Only the agent's owner can undo its memory changes." },
-    );
-    assert.deepStrictEqual(undone, []);
-
-    const { card } = yield* memory.undo([owner], input);
-    assert.strictEqual(card.items[0]?.undo, "undone");
-    assert.deepInclude(undone[0], { itemId: input.itemId, branch: "kin/shadow/lead" });
-    // A second tap is answered from the card, not the writer.
-    yield* memory.undo([owner], input);
-    assert.strictEqual(undone.length, 1);
-
-    const staleInput = { ...input, itemId: AvalonMemoryItemId.make("repo") };
-    assert.include(yield* memory.undo([owner], staleInput).pipe(Effect.flip), {
-      reason: "conflict",
-    });
-    const marked = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
-    assert.deepStrictEqual(
-      decodeCard(marked.state).items.map(({ undo }) => undo),
-      ["undone", "stale"],
-    );
   }).pipe(Effect.scoped, Effect.provide(root)),
 );
 
@@ -401,7 +269,6 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     const restored: Array<string> = [];
     const memory = Context.get(services, AvalonMemoryChanges);
     yield* memory.attachWriter({
-      undo: () => Effect.die("Unused"),
       retire: (_org, input) =>
         Effect.sync(() => {
           retired.push(input);
@@ -656,7 +523,6 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
       VALUES (${teammate.personId}, ${orgId}, 'zoya', 'Zoya', '1970-01-01T00:00:00.000Z')`;
     let unreadable = true;
     yield* memory.attachWriter({
-      undo: () => Effect.die("Unused"),
       retire: () => Effect.die("Unused"),
       restore: () => Effect.die("Unused"),
       recordDecision: () => Effect.die("Unused"),
@@ -786,7 +652,6 @@ it.effect(
       ];
       const memory = Context.get(services, AvalonMemoryChanges);
       yield* memory.attachWriter({
-        undo: () => Effect.die("Unused"),
         retire: () => Effect.die("Unused"),
         restore: () => Effect.die("Unused"),
         recordDecision: () => Effect.die("Unused"),
@@ -826,60 +691,4 @@ it.effect(
         reason: "not_allowed",
       });
     }).pipe(Effect.scoped, Effect.provide(root)),
-);
-
-it.effect("the Memory page's read says how many items the last landed night left out", () =>
-  Effect.gen(function* () {
-    const avalon = yield* Avalon.AvalonServer;
-    const services = Option.getOrThrow(avalon.services);
-    const sql = yield* SqlClient.SqlClient;
-    yield* pairSession(session.sessionId);
-    const [owner] = yield* Context.get(services, AvalonIdentity).resolve(session);
-    assert.isDefined(owner);
-    const { orgId } = owner;
-    const memory = Context.get(services, AvalonMemoryChanges);
-    yield* memory.attachWriter({
-      undo: () => Effect.die("Unused"),
-      retire: () => Effect.die("Unused"),
-      restore: () => Effect.die("Unused"),
-      recordDecision: () => Effect.die("Unused"),
-      relabel: () => Effect.die("Unused"),
-      items: () => Effect.succeed([]),
-    });
-    const insertRun = (ownerDate: string, status: "succeeded" | "failed", failure: string | null) =>
-      sql`INSERT INTO avalon_dream_runs (org_id, owner_date, dream_id, full, status, branch, head,
-          material_from, material_until, failure, started_at, ended_at)
-        VALUES (${orgId}, ${ownerDate}, ${`dream_${ownerDate}`}, 0, ${status}, ${`dream/${ownerDate}`},
-          ${status === "succeeded" ? "abc" : null}, 0, 1, ${failure}, 1, 2)`;
-    const list = () => memory.list([owner], { orgId });
-
-    assert.notProperty(yield* list(), "nightlyLeftOut");
-    yield* insertRun(
-      "2026-11-23",
-      "succeeded",
-      ["claims/rate.md", "claims/delivery.md"]
-        .map(
-          (path) =>
-            `${DREAM_LEFT_OUT_PREFIX}${path}: an item from an edit quotes only what the person typed in it`,
-        )
-        .join("\n"),
-    );
-    const nightlyLeftOut = { ownerDate: "2026-11-23", count: 2 };
-    assert.deepInclude(yield* list(), { nightlyLeftOut });
-    assert.deepInclude(yield* memory.list([owner], { orgId, forgotten: true }), { nightlyLeftOut });
-
-    yield* insertRun("2026-11-24", "failed", "Memory update failed.");
-    assert.deepInclude(yield* list(), { nightlyLeftOut });
-
-    yield* insertRun("2026-11-25", "succeeded", null);
-    assert.notProperty(yield* list(), "nightlyLeftOut");
-
-    const personId = AvalonPersonId.make("zoya");
-    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-      VALUES (${personId}, ${orgId}, 'zoya', 'Zoya', '2026-11-23T00:00:00.000Z')`;
-    const member = { _tag: "person" as const, orgId, personId };
-    assert.include(yield* memory.list([member], { orgId }).pipe(Effect.flip), {
-      reason: "not_allowed",
-    });
-  }).pipe(Effect.scoped, Effect.provide(root)),
 );

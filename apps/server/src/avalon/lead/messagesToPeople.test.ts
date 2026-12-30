@@ -49,7 +49,16 @@ import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AvalonGroups } from "../chat/AvalonGroups.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
-import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import {
+  authorityLayer,
+  authorityLayerWithDatabase,
+  startAgentWakeup,
+} from "../chat/WakeupAuthority.testkit.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { markOutside } from "./OutsideContent.ts";
+import { markPrivate } from "../connections/privateTurn.ts";
+import { PRIVATE_HELD_WRITE } from "../connections/privateReach.ts";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Avalon from "../layer.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -151,7 +160,7 @@ const avalonServices = (journal: string[]) =>
   );
 /** What an agent's sends copied out of Files, in order. */
 const storedCopies: Array<{ readonly name: string; readonly text: string }> = [];
-const makeLayer = (journal: string[] = []) =>
+const makeLayer = (journal: string[] = [], storage: "memory" | "file" = "memory") =>
   Layer.mergeAll(
     McpHttpServer.toolkitRegistration(AvalonLeadToolkit, leadHandlers),
     McpHttpServer.toolkitRegistration(AvalonPulseToolkit, pulseHandlers),
@@ -164,6 +173,7 @@ const makeLayer = (journal: string[] = []) =>
       Layer.mock(ThreadManagement.ThreadManagementService)({
         streamDomainEvents: Stream.empty,
         getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), providerInstanceId }),
+        getThreadRecords: () => Effect.succeed({ runs: [], turnItems: [], messages: [] } as never),
       }),
     ),
     Layer.provideMerge(
@@ -193,7 +203,15 @@ const makeLayer = (journal: string[] = []) =>
         Layer.provideMerge(environment),
       ),
     ),
-    Layer.provideMerge(authorityLayer),
+    Layer.provideMerge(
+      storage === "file"
+        ? authorityLayerWithDatabase(
+            AvalonPersistence.layer.pipe(
+              Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+            ),
+          )
+        : authorityLayer,
+    ),
     Layer.provideMerge(avalonSecretsTest),
     Layer.provide(withoutBackgroundLoops),
   );
@@ -2419,4 +2437,91 @@ it.effect.each(["member", "owner"] as const)(
         ["Call notes.md", "Rates.md"],
       ]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "pulse_nudge is refused after reading someone's own mailbox, and sends one a day after reading outside words",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 10, 0)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
+        const identity = Context.get(services, AvalonIdentity);
+        const chats = Context.get(services, AvalonChatService);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [owner] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const { orgId } = owner!;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
+          access, time_zone)
+        VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner!.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner!, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+          worker_projects_json, owner_chat_id, domain)
+        VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+          'chief-of-staff')`;
+        yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
+        VALUES (${orgId}, ${chief}, ${owner!.personId}, 0)`;
+        yield* lateCopy(orgId, owner!.personId);
+
+        const openTurn = Effect.fn("test.openNudgeTurn")(function* (body: string) {
+          const message = yield* chats.send(owner!, {
+            chatId: ownerChat,
+            body,
+            clientMessageId: body,
+          });
+          return yield* startAgentWakeup({ orgId, agentId: chief, threadId, message });
+        });
+
+        yield* openTurn("Check what is overdue.");
+        const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
+        const late = facts.find((fact) => fact.key.startsWith("space_wait"));
+        assert.isDefined(late, JSON.stringify(facts));
+
+        // After reading someone's own mailbox: refused before a chat opens or the day's slot goes.
+        const privateWake = yield* openTurn("Check my mailbox and chase Zoya.");
+        yield* markPrivate({ orgId, wakeupId: privateWake }, owner!.personId);
+        const afterPrivate = yield* call("pulse_nudge", {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "Invented: private salary note from mailbox.",
+        });
+        assert.isFalse(afterPrivate.ok, JSON.stringify(afterPrivate.value));
+        assert.strictEqual(afterPrivate.value.message, PRIVATE_HELD_WRITE);
+
+        // Nothing was opened, claimed, held or sent.
+        assert.isEmpty(
+          yield* sql`SELECT 1 FROM avalon_chats c JOIN avalon_chat_members m
+          ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND m.person_id = 'zoya'`,
+        );
+        assert.isEmpty(yield* sql`SELECT 1 FROM avalon_pulse_nudges WHERE org_id = ${orgId}`);
+        assert.isEmpty(yield* sql`SELECT 1 FROM avalon_held_posts WHERE org_id = ${orgId}`);
+
+        // After reading outside text one goes, and no turn sends that person a second that day.
+        const outsideWake = yield* openTurn("Nudge Zoya about the late copy.");
+        yield* markOutside({ orgId, wakeupId: outsideWake }, "mail-1");
+        const nudge = {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "The Invented late copy is past its date: is anything blocking it?",
+        };
+        const first = yield* call("pulse_nudge", nudge);
+        assert.isTrue(first.ok, JSON.stringify(first.value));
+        const again = yield* call("pulse_nudge", nudge);
+        assert.isFalse(again.ok, JSON.stringify(again.value));
+        assert.include(again.value.message, "already nudged today");
+        const sent = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${orgId} AND author_kind = 'agent' AND body LIKE '%anything blocking it?%'`;
+        assert.lengthOf(sent, 1);
+      }).pipe(Effect.provide(makeLayer([], "file"))),
+    ),
 );

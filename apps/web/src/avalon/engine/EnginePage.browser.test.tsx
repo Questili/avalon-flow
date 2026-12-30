@@ -720,7 +720,8 @@ describe("EnginePage", () => {
       undoPersonId: me,
       act: async (commands) => {
         sent.push(...commands);
-        return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }] };
+        const also = commands[0]?.do === "reverse" ? "Also removed the bank match." : undefined;
+        return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }], also };
       },
     } satisfies Partial<EngineHost>;
     const show = (loading: boolean, saves: number) => (
@@ -739,6 +740,7 @@ describe("EnginePage", () => {
     await screen.rerender(show(false, 1));
     await undo.click();
     await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Also removed the bank match.")).toBeVisible();
     expect(sent.at(-1)).toEqual({ do: "reverse", id: "items:7" });
   });
 
@@ -973,6 +975,183 @@ describe("EnginePage", () => {
     ]);
   });
 
+  it("asks per field on concurrent edits, keeps both drafts, and handles offline and disjoint saves", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    const withRev = (rev: number, cells: Record<string, string>) => {
+      const row = { ...view.about!.row, rev, cells };
+      return {
+        ...view,
+        about: { ...view.about!, row },
+        blocks: [{ ...view.blocks[0]!, row } as (typeof view.blocks)[number]],
+      };
+    };
+    await using screen = await render(<Screen view={view} host={{ act }} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const shelf = screen.getByRole("textbox", { name: "Shelf" });
+
+    // Two fields conflict at once: both keep their typed drafts and each asks in turn.
+    await name.fill("Red thread");
+    await shelf.fill("C3");
+    await expect.poll(() => sent.length).toBe(1);
+    await screen.rerender(
+      <Screen view={withRev(2, { name: "Green thread", shelf: "Z9" })} host={{ act }} />,
+    );
+    await userEvent.keyboard("{Enter}");
+    expect(sent[0]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { name: "Red thread" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { name: "Green thread" } },
+    });
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { shelf: "C3" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { shelf: "Z9" } },
+    });
+    const alert = () => page.getByRole("dialog").getByRole("alert");
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “Green thread” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “Z9” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(name).toHaveValue("Red thread");
+    await expect.element(shelf).toHaveValue("C3");
+
+    // Re-saving Name sends rev 2; a third change (rev 3) asks again before rev 3 saves.
+    await name.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent[2]).toEqual({ do: "edit", id: "items:1", rev: 2, with: { name: "Red thread" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 3, by: "Arjun Patel", cells: { name: "Gold thread" } },
+    });
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Arjun Patel changed this to “Gold thread” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await name.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(4);
+    expect(sent[3]).toEqual({ do: "edit", id: "items:1", rev: 3, with: { name: "Red thread" } });
+    answer({ _tag: "done", seq: 421, wrote: [{ id: "items:1", kind: "items", rev: 4 }] });
+
+    // Escape in Shelf puts the saved value back without saving.
+    await shelf.click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(shelf).toHaveValue("Z9");
+
+    // Offline failure keeps the draft and does not move rev, so a later conflict still asks.
+    await screen.rerender(
+      <Screen view={withRev(4, { name: "Red thread", shelf: "Z9" })} host={{ act }} />,
+    );
+    await shelf.fill("D4");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(5);
+    expect(sent[4]).toEqual({ do: "edit", id: "items:1", rev: 4, with: { shelf: "D4" } });
+    answer({ _tag: "unsent", say: "Offline.", retry: true });
+    await expect.element(shelf).toHaveValue("D4");
+    await screen.rerender(
+      <Screen view={withRev(5, { name: "Red thread", shelf: "E5" })} host={{ act }} />,
+    );
+    await shelf.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(6);
+    expect(sent[5]).toEqual({ do: "edit", id: "items:1", rev: 4, with: { shelf: "D4" } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 5, by: "Zoya Khan", cells: { shelf: "E5" } },
+    });
+    await expect
+      .element(alert())
+      .toHaveTextContent(
+        "Zoya Khan changed this to “E5” since you opened it. Save again to keep yours.",
+      );
+    await userEvent.keyboard("{Escape}");
+
+    // Disjoint-field save merges quietly; a server-merged jump (rev 5 -> 7) does not advance queued edits.
+    await screen.rerender(
+      <Screen view={withRev(5, { name: "Red thread", shelf: "E5" })} host={{ act }} />,
+    );
+    await name.fill("Blue thread");
+    await shelf.fill("F6");
+    await expect.poll(() => sent.length).toBe(7);
+    await userEvent.keyboard("{Enter}");
+    answer({ _tag: "done", seq: 422, wrote: [{ id: "items:1", kind: "items", rev: 7 }] });
+    await expect.poll(() => sent.length).toBe(8);
+    expect(sent[7]).toEqual({ do: "edit", id: "items:1", rev: 5, with: { shelf: "F6" } });
+  });
+
+  it("keeps a German quantity 1,234 as 1.234 across a conflict retry", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    const row = { ...view.about!.row, cells: { quantity: 1.25 } };
+    const item: AvalonEnginePageView = {
+      ...view,
+      about: { ...view.about!, row },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            {
+              name: "quantity",
+              label: "Quantity",
+              type: { _tag: "number", places: 3 },
+              editable: true,
+              worked: false,
+            },
+          ],
+        },
+      ],
+    };
+    await using screen = await render(<Screen view={item} host={{ act }} />, { locale: "de" });
+    const qty = screen.getByRole("textbox", { name: "Quantity" });
+    await qty.fill("1,234");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ do: "edit", id: "items:1", rev: 1, with: { quantity: 1.234 } });
+    answer({
+      _tag: "refused",
+      say: "This changed since you opened it.",
+      step: 0,
+      fix: [],
+      over: { rev: 2, by: "Zoya Khan", cells: { quantity: 1.45 } },
+    });
+    await expect
+      .element(page.getByRole("dialog").getByRole("alert"))
+      .toHaveTextContent(
+        "Zoya Khan hat das nach dem Öffnen auf “1,45” geändert. Speichere noch einmal, um deine Fassung zu behalten.",
+      );
+    await userEvent.keyboard("{Escape}");
+    await expect.element(qty).toHaveValue("1,234");
+    await qty.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ do: "edit", id: "items:1", rev: 2, with: { quantity: 1.234 } });
+  });
+
   it("folds a record's blank fields, keeps one button beside its menu, and leads back on a phone", async () => {
     const opened: Array<string | null> = [];
     const text = (name: string, label: string) => ({
@@ -1068,5 +1247,193 @@ describe("EnginePage", () => {
 
     await screen.getByRole("button", { name: /^Back to / }).click();
     expect(opened).toEqual([null]);
+  });
+
+  it("shows Saved with Undo when editing a record opened from another Space at wide and narrow widths", async () => {
+    const { view } = typedRecord();
+    const row = view.about!.row;
+    const hostSpace = "invoices";
+    const linkedRecord: AvalonEnginePageView = {
+      ...view,
+      space: { ...view.space, space: "clients", name: "Clients" },
+      about: {
+        row,
+        can: [
+          {
+            id: "edit",
+            kind: "items",
+            label: "Edit",
+            asks: [
+              {
+                name: "name",
+                label: "Name",
+                type: { _tag: "text" },
+                need: true,
+                start: "Blue thread",
+              },
+              { name: "shelf", label: "Shelf", type: { _tag: "text" }, need: false, start: "A1" },
+            ],
+            confirm: false,
+          },
+        ],
+      },
+    };
+    const homeView: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      space: { ...AVALON_ENGINE_SAMPLES.emptySpace.space, space: hostSpace, name: "Invoices" },
+    };
+    const sent: Array<AvalonEngineCommand> = [];
+    avalonUndoIn({
+      environmentId: "env" as EnvironmentId,
+      orgId: AvalonOrgId.make("org"),
+      personId: "person_rhea",
+    });
+    function LinkedScreen() {
+      useAvalonUndoSpace(hostSpace);
+      return (
+        <ToastProvider>
+          <div className="flex h-dvh flex-col bg-background text-foreground">
+            <EnginePage
+              state={ready(homeView)}
+              record={ready(linkedRecord)}
+              host={makeHost({
+                visit: hostSpace,
+                saved: () => undefined,
+                act: async (commands) => {
+                  sent.push(...commands);
+                  return {
+                    _tag: "done",
+                    seq: 500 + sent.length,
+                    wrote: [{ id: row.id, kind: row.kind, rev: 1 + sent.length }],
+                  };
+                },
+              })}
+              main={false}
+            />
+          </div>
+        </ToastProvider>
+      );
+    }
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 844],
+    ] as const) {
+      await page.viewport(width, height);
+      await using screen = await render(<LinkedScreen />);
+      const input = screen.getByRole("textbox", { name: "Name" });
+      await input.fill(`Acme ${width}`);
+      await screen.getByRole("textbox", { name: "Shelf" }).click();
+      await expect.element(page.getByText("Saved", { exact: true })).toBeVisible();
+      const undo = page.getByRole("button", { name: "Undo", exact: true });
+      await expect.element(undo).toBeVisible();
+      await undo.click();
+      await expect.element(page.getByText("Put back", { exact: true })).toBeVisible();
+    }
+    expect(sent.filter((c) => c.do === "edit")).toHaveLength(4);
+  });
+
+  it("keeps practice steps with adds or look-up inside the draft sandbox without calling live RPCs", async () => {
+    const sent: Array<AvalonEngineCommand> = [];
+    const row = {
+      id: "items:1",
+      kind: "items",
+      rev: 1,
+      title: "Blue thread",
+      cells: { name: "Blue thread" },
+      can: ["fan_out", "finish_look"],
+    };
+    const addsStep: AvalonEngineDoable = {
+      id: "fan_out",
+      kind: "items",
+      label: "Fan out",
+      asks: [],
+      confirm: false,
+      to: "done",
+      adds: { what: "2 items", count: 2 },
+    };
+    const lookStep: AvalonEngineDoable = {
+      id: "finish_look",
+      kind: "items",
+      label: "Finish now",
+      asks: [],
+      confirm: true,
+      to: "done",
+      blanks: {},
+    };
+    const draftView: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      space: {
+        ...AVALON_ENGINE_SAMPLES.emptySpace.space,
+        space: "stock",
+        name: "Stock",
+        kinds: [
+          {
+            kind: "items",
+            one: "Item",
+            many: "Items",
+            stages: [
+              { id: "open", label: "Open" },
+              { id: "done", label: "Done", done: true },
+            ],
+          },
+        ],
+      },
+      about: { row, stage: "open", can: [addsStep, lookStep] },
+      screen: { id: "item", title: "Blue thread" },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            {
+              name: "name",
+              label: "Name",
+              type: { _tag: "text" as const },
+              worked: false,
+              editable: true,
+            },
+          ],
+        },
+      ],
+    };
+    function PracticeScreen() {
+      useAvalonUndoSpace("draft-stock");
+      return (
+        <ToastProvider>
+          <div className="flex h-dvh flex-col bg-background text-foreground">
+            <EnginePage
+              state={ready(AVALON_ENGINE_SAMPLES.emptySpace)}
+              record={ready(draftView)}
+              host={makeHost({
+                // Practice host: no `saved` callback, visit is the draftId.
+                visit: "draft-stock",
+                scope: "practice-draft",
+                act: async (commands) => {
+                  sent.push(...commands);
+                  return {
+                    _tag: "done",
+                    seq: 600 + sent.length,
+                    wrote: [{ id: row.id, kind: row.kind, rev: 2 }],
+                  };
+                },
+              })}
+              main={false}
+            />
+          </div>
+        </ToastProvider>
+      );
+    }
+    await page.viewport(1280, 800);
+    await using screen = await render(<PracticeScreen />);
+    // Clicking an `adds` step in practice goes directly through host.act, not live manyCalls.
+    await screen.getByRole("button", { name: "Fan out · 2 items", exact: true }).click();
+    await expect.element(page.getByText("Done: Blue thread", { exact: true })).toBeVisible();
+    expect(sent).toEqual([{ do: "move", id: "items:1", by: "fan_out", rev: 1 }]);
+
+    // Clicking a `looks: true` step in practice does not hit live stepNow; it opens the form directly.
+    await screen.getByRole("button", { name: "More for Blue thread" }).click();
+    await page.getByRole("menuitem", { name: "Finish now", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 });

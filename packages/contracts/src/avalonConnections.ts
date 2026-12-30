@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId, AvalonSendTry } from "./avalonChat.ts";
 import {
   AvalonConnectionToolAudience,
@@ -495,42 +495,6 @@ export const AvalonMyMailboxRemoveInput = Schema.Struct({
   connectionId: Schema.optional(AvalonConnectionId),
 });
 export type AvalonMyMailboxRemoveInput = typeof AvalonMyMailboxRemoveInput.Type;
-export const AvalonMineCalendarInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  from: IsoDateTime,
-  to: IsoDateTime,
-  fresh: Schema.optional(Schema.Boolean),
-});
-export type AvalonMineCalendarInput = typeof AvalonMineCalendarInput.Type;
-
-export const AvalonCalendarSource = Schema.Struct({
-  connectionId: AvalonConnectionId,
-  service: Schema.Literals(["google", "microsoft"]),
-  account: Schema.NullOr(Schema.String),
-  company: Schema.Boolean,
-  status: Schema.Literals(["ok", "no_calendar_permission", "signed_out", "unreachable", "busy"]),
-});
-export type AvalonCalendarSource = typeof AvalonCalendarSource.Type;
-
-export const AvalonCalendarEvent = Schema.Struct({
-  connectionId: AvalonConnectionId,
-  id: Schema.String.check(Schema.isMaxLength(200)),
-  title: Schema.NullOr(Schema.String.check(Schema.isMaxLength(300))),
-  start: Schema.String,
-  end: Schema.NullOr(Schema.String),
-  allDay: Schema.Boolean,
-  zone: Schema.NullOr(Schema.String),
-  link: Schema.NullOr(Schema.String),
-  repeats: Schema.Boolean,
-});
-export type AvalonCalendarEvent = typeof AvalonCalendarEvent.Type;
-
-export const AvalonMineCalendarResult = Schema.Struct({
-  sources: Schema.Array(AvalonCalendarSource),
-  events: Schema.Array(AvalonCalendarEvent),
-  more: Schema.Boolean,
-});
-export type AvalonMineCalendarResult = typeof AvalonMineCalendarResult.Type;
 
 export const AvalonConnectionSignInStart = Schema.Struct({
   signInId: Schema.String,
@@ -1055,11 +1019,6 @@ export const AvalonConnectionRpcs = [
     success: AvalonMyMailbox,
     error: AvalonError,
   }),
-  Rpc.make("avalon.connections.mineCalendar", {
-    payload: AvalonMineCalendarInput,
-    success: AvalonMineCalendarResult,
-    error: AvalonError,
-  }),
   Rpc.make("avalon.connections.mineSignInStart", {
     payload: AvalonMyMailboxSignInStartInput,
     success: AvalonConnectionSignInStart,
@@ -1174,7 +1133,6 @@ export const AVALON_CONNECTION_RPC_SCOPES = {
   "avalon.connections.sendEdited": AuthAvalonChatScope,
   "avalon.connections.saveEdited": AuthAvalonChatScope,
   "avalon.connections.mine": AuthAvalonChatScope,
-  "avalon.connections.mineCalendar": AuthAvalonChatScope,
   "avalon.connections.mineSignInStart": AuthAvalonChatScope,
   "avalon.connections.mineSignInFinish": AuthAvalonChatScope,
   "avalon.connections.mineRemove": AuthAvalonChatScope,

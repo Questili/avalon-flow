@@ -117,16 +117,17 @@ function RulePage(props: {
   const [saved, setSaved] = useState<AvalonMailRule | null>(null);
   const rule =
     listed !== null && saved !== null && saved.ruleId === listed.ruleId
-      ? saved.updatedAt >= listed.updatedAt
+      ? saved.updatedAt > listed.updatedAt
         ? saved
         : listed
       : listed;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
   const actions = rule === null ? null : avalonMailRuleActions(rule, can, limitsOn);
-  const historyAtom = avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
-  const history = useAtomValue(
-    actions?.history === true ? historyAtom : AVALON_MAIL_RULE_HISTORY_IDLE,
-  );
+  const historyAtom =
+    actions?.history === true
+      ? avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } })
+      : AVALON_MAIL_RULE_HISTORY_IDLE;
+  const history = useAtomValue(historyAtom);
   const reloadHistory = useAtomRefresh(historyAtom);
   const connection = Option.getOrNull(
     AsyncResult.value(

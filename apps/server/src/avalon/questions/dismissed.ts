@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { hiddenChoiceCards } from "../chat/privateCards.ts";
 import { sealedOptions } from "../widgets/cardPlans.ts";
 import { openFor, readQuestion } from "./openQuestions.ts";
 
@@ -117,6 +118,11 @@ export const dismissAllQuestions = Effect.fn("AvalonQuestionDismissed.dismissAll
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const open = yield* repo.listOpenWaiting(person);
+      const hidden = yield* hiddenChoiceCards(
+        person.orgId,
+        person.personId,
+        open.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+      );
       const now = yield* Clock.currentTimeMillis;
       const seen = new Set<string>();
       let dismissed = 0;
@@ -159,7 +165,7 @@ export const dismissAllQuestions = Effect.fn("AvalonQuestionDismissed.dismissAll
           if (!counted) dismissed += 1;
           continue;
         }
-        if (seen.has(item.widgetId)) continue;
+        if (seen.has(item.widgetId) || hidden.has(item.widgetId)) continue;
         seen.add(item.widgetId);
         const widget = Option.getOrUndefined(
           yield* repo.getWidget({

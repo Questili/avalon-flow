@@ -1,10 +1,8 @@
 import { mSource, msg } from "gt-i18n";
 import type { AvalonCardBar, AvalonCardRow } from "./avalonCardBar.ts";
-import { avalonFailureText } from "./avalonAnswers.ts";
+import { avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import {
   AVALON_AGENT_PAUSED_REFUSAL_END,
-  AVALON_NO_ADDRESS_REFUSAL,
-  AVALON_ASKER_ONLY_REFUSAL,
   AVALON_SETTER_LEFT_REFUSAL,
   AVALON_START_AGAIN_REACH_REFUSAL,
   AVALON_START_AGAIN_REFUSAL,
@@ -524,16 +522,14 @@ export function avalonActionFailureNotice(
   cause: unknown,
   actionId?: AvalonDeferralActionId,
 ): AvalonCardNotice {
-  if (!isAvalonChatError(cause))
-    return { kind: "error", text: avalonFailureText(cause, AVALON_SEND_FAILED_TEXT) };
-  if (actionId === "undo" && cause.reason === "invalid_state")
-    return { kind: "stale", text: AVALON_UNDO_TOO_LATE_TEXT };
-  switch (cause.reason) {
-    case "widget_changed":
-      return { kind: "stale", text: AVALON_STALE_CARD_TEXT };
-    case "not_allowed":
-      if (cause.message === AVALON_ASKER_ONLY_REFUSAL)
-        return { kind: "error", text: AVALON_ASKER_ONLY_REFUSAL };
+  if (isAvalonChatError(cause)) {
+    if (cause.reason === "widget_changed") return { kind: "stale", text: AVALON_STALE_CARD_TEXT };
+    if (cause.reason === "invalid_state") {
+      if (actionId === "undo") return { kind: "stale", text: AVALON_UNDO_TOO_LATE_TEXT };
+      if (cause.message.endsWith(AVALON_AGENT_PAUSED_REFUSAL_END))
+        return { kind: "error", text: cause.message };
+    }
+    if (cause.reason === "not_allowed") {
       if (cause.message === AVALON_START_AGAIN_REFUSAL)
         return {
           kind: "error",
@@ -555,24 +551,9 @@ export function avalonActionFailureNotice(
             msg("You can't start this again: it runs with an agent you don't work with."),
           ),
         };
-      return {
-        kind: "error",
-        text: mSource(
-          msg("Avalon Flow didn't take that answer. Tell your agent in the chat instead."),
-        ),
-      };
-    case "invalid_state":
-      return {
-        kind: "error",
-        text:
-          cause.message === AVALON_NO_ADDRESS_REFUSAL ||
-          cause.message.endsWith(AVALON_AGENT_PAUSED_REFUSAL_END)
-            ? cause.message
-            : mSource(msg("This card can't take that answer any more.")),
-      };
-    default:
-      return { kind: "error", text: avalonFailureText(cause, AVALON_SEND_FAILED_TEXT) };
+    }
   }
+  return { kind: "error", text: avalonFailureText(cause, AVALON_SEND_FAILED_TEXT) };
 }
 
 export type AvalonActionOutcome =
@@ -584,13 +565,6 @@ export type AvalonActionOutcome =
       /** The host says the card on screen is behind it: read it again, never leave it answerable. */
       readonly behind?: true;
     };
-
-/**
- * A refusal that means the card was settled or changed since this screen drew it. Any other refusal
- * leaves the card answerable: the person may try again.
- */
-const avalonCardBehindHost = (cause: unknown) =>
-  isAvalonChatError(cause) && cause.reason === "widget_changed";
 
 /**
  * Posts card taps one at a time: a tap while another is in flight is ignored, so a double
@@ -627,21 +601,22 @@ export function createAvalonCardActions<
     const key = `${view.widgetId}\u0000${view.revision}\u0000${actionId}`;
     const clientActionId = unsettled?.key === key ? unsettled.clientActionId : options.newId();
     unsettled = null;
-    const transportFailure = (): AvalonActionOutcome => {
-      unsettled = { key, clientActionId };
-      return { status: "failed", notice: avalonActionFailureNotice(undefined) };
+    const sendFailure = (cause: unknown): AvalonActionOutcome => {
+      const failure = avalonFailure(cause, AVALON_SEND_FAILED_TEXT);
+      if (failure.kind === "offline") unsettled = { key, clientActionId };
+      return { status: "failed", notice: { kind: "error", text: failure.text } };
     };
     try {
       onStart?.();
       const result = await options.post(options.toInput(view, actionId, clientActionId));
       if (result.ok) return { status: "sent" };
-      if (!isAvalonChatError(result.cause)) return transportFailure();
+      if (!isAvalonChatError(result.cause)) return sendFailure(result.cause);
       const notice = failureNotice(result.cause, actionId);
-      return avalonCardBehindHost(result.cause)
+      return result.cause.reason === "widget_changed"
         ? { status: "failed", notice, behind: true }
         : { status: "failed", notice };
-    } catch {
-      return transportFailure();
+    } catch (cause) {
+      return sendFailure(cause);
     } finally {
       busy = false;
     }

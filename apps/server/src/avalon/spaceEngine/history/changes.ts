@@ -3,7 +3,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { ANY } from "../lang.ts";
 import type { Query } from "../sql.ts";
-import { readLogged } from "../store/logged.ts";
+import { readLoggedPair } from "../store/logged.ts";
 import type { Held, Viewer } from "../store/viewer.ts";
 import type { Change, RawRow } from "../types.ts";
 
@@ -137,6 +137,7 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
           FROM json_each(${q.bind(listed(ask.under))})) under
         CROSS JOIN avalon_engine_changes h ON h.rid = under.rid
       WHERE ${ask.before === undefined ? "1" : `h.seq < ${q.bind(ask.before)}`}
+        ${viewer.who.owner ? "" : `AND (h.owner_only = 0 OR h.by_id = ${q.bind(viewer.who.id)})`}
         AND (h.op IN ('add', 'reverse') OR h.via GLOB 'undo:*:back' OR under.keys IS NULL OR EXISTS (
           SELECT 1 FROM json_each(h.became) moved
           WHERE moved.key IN (SELECT value FROM json_each(under.keys))))
@@ -154,14 +155,8 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
     const row = held.get(rid);
     if (row === undefined) return [];
     const table = kindOf.get(kind)!;
-    const readable = (text: string) => readLogged(table, viewer.who, row.cells, text);
-    return [
-      {
-        row,
-        own: rid === about.rid,
-        change: { ...change, id: row.id, was: readable(was), became: readable(became) },
-      },
-    ];
+    const pair = readLoggedPair(table, viewer.who, row.cells, was, became);
+    return [{ row, own: rid === about.rid, change: { ...change, id: row.id, ...pair } }];
   });
   return { items, left: rows[0]?.left ?? 0 };
 });

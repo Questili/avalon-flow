@@ -10,6 +10,7 @@ import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { chatShared } from "../../chat/sharing.ts";
 import { ownsAgent } from "../../people/AvalonAccess.ts";
+import type { AvalonBudget } from "../../lead/AvalonBudget.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
 import type { BillSenderPlan } from "../../widgets/cardPlans.ts";
 import { dayIn } from "../../work/money.ts";
@@ -18,7 +19,6 @@ import { billReader } from "../billReader.ts";
 import { orgOwner } from "../../work/toolNames.ts";
 import { checkHeld } from "./billSenderArrivals.ts";
 import { decisionLabel, decisionLine } from "./billSenders.ts";
-import { turnThreadSql } from "../../lead/turnThread.ts";
 
 const DAILY_CARDS = 3;
 
@@ -78,11 +78,12 @@ const domainResembles = (candidate: string, approved: string) => {
 export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
   orgId: AvalonOrgId,
   now: number,
+  budget?: AvalonBudget["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const chat = yield* AvalonChatService;
   if (yield* isOrgPaused(orgId)) return;
-  yield* checkHeld(orgId, now);
+  yield* checkHeld(orgId, now, budget);
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const zone = yield* ownerZone(orgId);
@@ -159,13 +160,12 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
       if (reader === undefined || ownerId === null || !ownsAgent(reader, ownerId)) return;
       const chatId = reader.ownerChatId;
       if (yield* chatShared(sql, { orgId, chatId })) return;
-      const [thread] = yield* sql<{ threadId: string }>`SELECT
-        ${turnThreadSql(sql, "l", sql`l.owner_chat_id`)} AS "threadId"
-      FROM avalon_leads l JOIN avalon_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
-      WHERE l.org_id = ${orgId} AND l.agent_id = ${reader.agentId} AND l.thread_id IS NOT NULL
+      const [open] =
+        yield* sql`SELECT 1 FROM avalon_leads l JOIN avalon_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
+      WHERE l.org_id = ${orgId} AND l.agent_id = ${reader.agentId}
         AND c.kind = 'direct' AND c.archived_at IS NULL
         AND c.direct_key = ${`${reader.ownerPersonId}:${reader.agentId}`}`;
-      if (thread === undefined) return;
+      if (open === undefined) return;
       const approvedSenders = (yield* sql<{
         address: string;
       }>`SELECT address FROM avalon_bill_senders

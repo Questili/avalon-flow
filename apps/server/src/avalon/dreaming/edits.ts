@@ -10,7 +10,7 @@ import { isKeyRequest } from "../chat/keySent.ts";
 import { confirmedOf, PreparedJson } from "../connections/Sending.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
-import { docSensitiveNow } from "../docs/docRules.ts";
+import { docFileGone, docSensitiveNow } from "../docs/docRules.ts";
 import { keptToOwners } from "../docs/homes.ts";
 
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
@@ -167,6 +167,7 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
       ${docSensitiveNow(sql)} AS private, COALESCE(from_versions.value, 0) AS "fromVersion"
     FROM avalon_doc_versions v
     JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
+      AND NOT ${docFileGone(sql)}
     LEFT JOIN avalon_people p ON p.org_id = v.org_id AND p.person_id = v.actor_id
       AND v.actor_kind = 'person'
     LEFT JOIN from_versions ON from_versions.key = v.record_id

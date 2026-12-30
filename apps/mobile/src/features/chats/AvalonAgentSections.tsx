@@ -66,6 +66,7 @@ export function AvalonAgentSections(props: {
 }) {
   const gt = useGT();
   const { environmentId, orgId, lead } = props;
+  const seesConnections = useAtomValue(avalonClient.connectionAdd.permissionAtom(environmentId));
   const caps = useAvalonChatCaps(avalonHookApp, environmentId, lead, useMessages());
   const pageAtom = avalonClient.agentPage({
     environmentId,
@@ -123,7 +124,7 @@ export function AvalonAgentSections(props: {
             page={page}
             checkIns={checkIns ?? []}
           />
-          <Reach page={page} />
+          {seesConnections || page.connections.length > 0 ? <Reach page={page} /> : null}
           <Playbooks environmentId={environmentId} orgId={orgId} page={page} />
         </>
       )}

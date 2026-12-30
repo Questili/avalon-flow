@@ -135,7 +135,10 @@ export function avalonPageGist(body: string): string {
   return lines.find((line) => !HEADING.test(line)) ?? lines[0]?.replace(/^#{1,6}\s+/, "") ?? "";
 }
 
-const THREAD_LINK = /(?<!!)\[([^\]]*)\]\(\s*<?t3-thread:[^)]*\)/gi;
+/** Simple links and images: don't scan past a new label, or split a URL like Pune_(city). */
+export const AVALON_MARKDOWN_LINK = /!?\[([^[\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g;
+
+const THREAD_LINK = /(?<!!)\[([^[\]]*)\]\(\s*<?t3-thread:[^()]*\)/gi;
 const BARE_THREAD_LINK = /<?t3-thread:[^\s<>()]*[^\s<>().,;:!?'"]>?/gi;
 
 function isHorizontalSpace(char: string): boolean {
@@ -217,7 +220,7 @@ export function avalonPlainTables(markdown: string): string {
 /** Message markdown as one plain line. */
 export function avalonPreviewText(body: string): string {
   return avalonPlainTables(avalonThreadLinksAsWords(body))
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(AVALON_MARKDOWN_LINK, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/```[^\s`]*/g, "")
     .replace(/(\*\*|__|~~|`)/g, "")

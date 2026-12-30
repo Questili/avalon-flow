@@ -333,8 +333,7 @@ const strandedEvent = (sql: SqlClient.SqlClient) =>
 const unreadableEvent = (sql: SqlClient.SqlClient) =>
   sql`e.state = 'failed' AND ${sql.literal(AvalonEventQueue.unreadableEvent("e"))}`;
 /** Runs again only when a person asks: another turn's success proves nothing about it. */
-const manualEvent = (sql: SqlClient.SqlClient) =>
-  sql`((${strandedEvent(sql)}) OR (${unreadableEvent(sql)}))`;
+const manualEvent = (sql: SqlClient.SqlClient) => sql`e.state = 'failed'`;
 
 /** In the retirement transaction, close troubles with no other agent still stopped. */
 export const closeRetiredTroubles = Effect.fn("AvalonHostCare.closeRetiredTroubles")(function* (
@@ -945,7 +944,8 @@ const make = Effect.gen(function* () {
       SELECT ${troubleId}, l.org_id, l.agent_id, l.name,
         COALESCE(json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider'))
       FROM avalon_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-      ON CONFLICT (trouble_id, agent_id) DO UPDATE SET worked_at = NULL`;
+      ON CONFLICT (trouble_id, agent_id) DO UPDATE SET worked_at = NULL,
+        name = excluded.name, instance_id = excluded.instance_id`;
 
   const spaceFailed = Effect.fn("AvalonHostCare.spaceFailed")(
     function* (orgId: AvalonOrgId, agentId: AvalonAgentId) {

@@ -206,13 +206,6 @@ export const avalonJoinNeedsNewLink = (problem: string | null) =>
   problem !== AVALON_JOIN_UPDATE_APP &&
   problem !== AVALON_JOIN_FAILED;
 
-/** The one banner on Chats right after joining: the name the team gave, to keep or change. */
-export const AVALON_JOINED = {
-  banner: (name: string) => `Joined as ${name}`,
-  keep: "Keep this name",
-  change: "Change name",
-} as const;
-
 /** First-join setup prompt: confirm name and add a photo before landing in Chats. */
 export const AVALON_JOIN_SETUP = {
   title: msg("Set up your profile"),

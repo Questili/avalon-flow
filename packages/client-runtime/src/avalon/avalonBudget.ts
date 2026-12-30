@@ -112,8 +112,15 @@ const share = (used: number, limit: number | null) =>
  */
 export function avalonDailyLimitUsed(budget: AvalonBudget | null): string | null {
   if (budget === null) return null;
-  return `agents ${share(budget.leadUnits, budget.limits.leadUnits)}, tasks they started ${share(
-    budget.workerUnits,
-    budget.limits.workerUnits,
-  )}`;
+  const { leadUnits, workerUnits, teammateUnits = null } = budget.limits;
+  const teammates = budget.teammateUnits ?? 0;
+  const owner = leadUnits === null ? budget.leadUnits : (budget.ownerUnits ?? budget.leadUnits);
+  const parts = [`agents ${share(owner, leadUnits)}`];
+  if (teammates > 0 || teammateUnits !== null) {
+    if (teammateUnits !== null) parts.push(`teammates ${share(teammates, teammateUnits)}`);
+    else if (leadUnits !== null)
+      parts.push(`combined for teammates ${share(budget.leadUnits, leadUnits)}`);
+  }
+  parts.push(`tasks they started ${share(budget.workerUnits, workerUnits)}`);
+  return parts.join(", ");
 }

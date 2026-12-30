@@ -310,10 +310,12 @@ const identity = Layer.effect(
   ),
 );
 
-const makeLayer = () => {
+const makeLayer = (storage?: "memory" | "file") => {
   const base = AvalonChat.layerWithWork.pipe(
     Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(makeMigratedSqliteLayer()),
+    Layer.provideMerge(
+      makeMigratedSqliteLayer(storage === "file" ? { storage: "file" } : undefined),
+    ),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-waits-" })),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -518,6 +520,143 @@ roles:
         "Orbit 2027-03-24",
       ]);
     }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "keeps repeating after editing an overdue expense while keeping main's rules for imports, backdated entries, month-end shifts, and tasks",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        const store = yield* SpaceRecords.SpaceRecords;
+        const owner: Who = { id: rhea, owner: true, roles: [] };
+        const duesFor = (what: string) =>
+          Effect.map(store.list(orgId, owner, { kind: "expenses", size: 200 }), (page) =>
+            (page?.rows ?? [])
+              .filter((row) => row.cells.what === what)
+              .map((row) => String(row.cells.due))
+              .toSorted(),
+          );
+
+        // 1. Overdue repeating rent of Jan 31 (created Jan 1) edited in April still goes on.
+        yield* TestClock.setTime(Date.UTC(2027, 0, 1, 10, 0));
+        const { wrote } = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "expenses",
+            as: "rent",
+            with: { what: "Office rent", amount: 5000, due: "2027-01-31", repeat_every: "month" },
+          },
+        ]);
+        const rentId = wrote.find((row) => row.as === "rent")!.id;
+        yield* TestClock.setTime(Date.UTC(2027, 3, 10, 10, 0));
+        yield* actAs(rhea, [{ do: "edit", id: rentId, with: { notes: "Updated landlord note" } }]);
+        yield* sweepOrg(orgId);
+        assert.deepStrictEqual(yield* duesFor("Office rent"), [
+          "2027-01-31",
+          "2027-02-28",
+          "2027-03-31",
+          "2027-04-30",
+        ]);
+
+        // 2. Backdated lone entry added in April does NOT backfill missed months (as on main).
+        yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Studio lease", amount: 8000, due: "2027-02-15", repeat_every: "month" },
+          },
+        ]);
+        yield* sweepOrg(orgId);
+        assert.deepStrictEqual(yield* duesFor("Studio lease"), ["2027-02-15"]);
+
+        // 3. Astra case 1: 24 monthly rents (Jan 2025-Dec 2026) with a 1-cent rent increase halfway,
+        // added on Jan 15, 2027: stays 24 rows (no extra catch-up rows spawned).
+        yield* TestClock.setTime(Date.UTC(2027, 0, 15, 10, 0));
+        const rent24 = Array.from({ length: 24 }, (_, idx) => {
+          const year = 2025 + Math.floor(idx / 12);
+          const month = String((idx % 12) + 1).padStart(2, "0");
+          return {
+            do: "add" as const,
+            kind: "expenses",
+            with: {
+              what: "Historical rent",
+              amount: idx < 12 ? 5000 : 5001,
+              due: `${year}-${month}-10`,
+              repeat_every: "month",
+            },
+          };
+        });
+        yield* actAs(rhea, rent24);
+        yield* sweepOrg(orgId);
+        assert.lengthOf(yield* duesFor("Historical rent"), 24);
+
+        // 4. Astra case 2: Oct 31, Dec 1 (Nov 30 + 1 business day), Dec 31 -> one Jan 31, one Feb 28.
+        yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Shifted rent", amount: 5000, due: "2026-10-31", repeat_every: "month" },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Shifted rent", amount: 5000, due: "2026-12-01", repeat_every: "month" },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Shifted rent", amount: 5000, due: "2026-12-31", repeat_every: "month" },
+          },
+        ]);
+        yield* sweepOrg(orgId);
+        yield* TestClock.setTime(Date.UTC(2027, 1, 15, 10, 0));
+        yield* sweepOrg(orgId);
+        assert.deepStrictEqual(yield* duesFor("Shifted rent"), [
+          "2026-10-31",
+          "2026-12-01",
+          "2026-12-31",
+          "2027-01-31",
+          "2027-02-28",
+        ]);
+
+        // 5. Astra case 3: monthly 'Site visit' at HQ Dec 10 09:00 + one-off 'Site visit' at Warehouse
+        // Jan 10 16:00 keeps BOTH January appointments (3 tasks total).
+        const visitAdded = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "hq",
+            with: {
+              what: "Site visit",
+              type: "meeting",
+              place: "HQ",
+              due: "2026-12-10T09:00",
+              repeat_every: "month",
+            },
+          },
+          {
+            do: "add",
+            kind: "tasks",
+            with: {
+              what: "Site visit",
+              type: "meeting",
+              place: "Warehouse",
+              due: "2027-01-10T16:00",
+            },
+          },
+        ]);
+        const hqId = visitAdded.wrote.find((row) => row.as === "hq")!.id;
+        yield* actAs(rhea, [{ do: "move", id: hqId, by: "finish" }]);
+        const visits = (yield* store.list(orgId, owner, { kind: "tasks", size: 50 }))!.rows
+          .filter((row) => row.cells.what === "Site visit")
+          .map((row) => `${row.cells.place}@${row.cells.due}`)
+          .toSorted();
+        assert.deepStrictEqual(visits, [
+          "HQ@2026-12-10T09:00",
+          "HQ@2027-01-10T09:00",
+          "Warehouse@2027-01-10T16:00",
+        ]);
+      }).pipe(Effect.provide(makeLayer("file"))),
   );
 });
 
@@ -1406,6 +1545,15 @@ kinds:
           assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
           assert.deepStrictEqual(yield* lists(zoya), []);
         }
+
+        // An agent's own work is no person's until it is retired.
+        yield* actAs(rhea, [
+          { do: "add", kind: "tasks", with: { what: "Its", owner: chief, due: "2026-12-20" } },
+        ]);
+        assert.notInclude(yield* lists(rhea), "Its");
+        yield* sql`UPDATE avalon_agents SET retired_at = '2026-12-22T09:00:00.000Z'
+          WHERE org_id = ${orgId} AND agent_id = ${chief}`;
+        assert.include(yield* lists(rhea), "Its");
       }).pipe(Effect.provide(makeLayer())),
   );
 });

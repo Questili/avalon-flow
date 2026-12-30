@@ -937,6 +937,9 @@ describe("a bill not read cleanly, fixed and kept", () => {
       ok: true,
       entered: { currency: "KWD", amount: "1.234", tax: "0.125" },
     });
+    expect(
+      avalonBillFixInput({ ...local, currency: "INR", amount: "2 cr", tax: "" }, "en-IN"),
+    ).toMatchObject({ ok: true, entered: { currency: "INR", amount: "20000000.00" } });
     expect(avalonBillFixInput(local)).toMatchObject({
       ok: false,
       field: "amount",

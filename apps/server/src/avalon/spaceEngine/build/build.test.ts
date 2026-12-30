@@ -66,7 +66,7 @@ import { makeMemoryStore } from "../service/memoryStore.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
-import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
+import { CATALOGUE, drawsHold, runTap } from "../../widgets/actionCatalogue.ts";
 import type { ImportPlan, SpaceActPlan } from "../../widgets/cardPlans.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { outsideRead } from "../../lead/OutsideContent.ts";
@@ -277,7 +277,6 @@ const getThreadShell: ThreadManagementService["Service"]["getThreadShell"] = (id
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(
     Layer.succeed(ThreadManagementService, {
       getThreadShell,
@@ -298,10 +297,12 @@ const toolkit = Toolkit.make(
   Tools.spaceDoTool,
   Tools.spaceImportTool,
 );
-const layer = Layer.mergeAll(
+const host = Layer.mergeAll(
   AvalonToolGate.layer,
   registerLeadToolkit(toolkit, McpToolAccess.toLayer(toolkit, Tools.spaceEngineHandlers)),
 ).pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer), Layer.provideMerge(base));
+const layer = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+const onDisk = host.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })));
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -2028,6 +2029,12 @@ roles:
       // 2. space_find with person name filter, parts on id read, and history.
       const byName = yield* callLocal("space_find", { kind: "accounts", is: { owner: "Zoya" } });
       assert.strictEqual(byName.json.count, 1, byName.text);
+      // Unknown stage, choice or wrong-type filter value is refused, never answered with count 0.
+      const badStage = yield* callLocal("space_find", { kind: "accounts", is: { stage: "Open" } });
+      assert.strictEqual(badStage.json.reason, "invalid_state", badStage.text);
+      assert.include(badStage.text, "active, closed", badStage.text);
+      const badNum = yield* callLocal("space_find", { kind: "payments", is: { amount: "nope" } });
+      assert.strictEqual(badNum.json.reason, "invalid_state", badNum.text);
       const full = yield* callLocal("space_find", { id: acc.id, history: true });
       assert.lengthOf(full.json.parts, 1, full.text);
       assert.strictEqual(full.json.parts[0].title, "Retainer");
@@ -2048,6 +2055,38 @@ roles:
       assert.strictEqual(byAgent.json.rows[0]?.fields.helper, "Chief of staff", byAgent.text);
       const owned = yield* naming("owner");
       assert.include(owned.text, "No one called chief of staff", owned.text);
+
+      // A bare name matching both a person and an agent (or ambiguous people + an agent) refuses on
+      // agents-enabled fields with ids, while marked/id forms and person-only fields keep working.
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-12-20T09:00:00.000Z";
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('p-alex', ${orgId}, 'alex', 'Alex', ${at}, 'member'),
+          ('p-sam-c', ${orgId}, 'samc', 'Sam Chen', ${at}, 'member'),
+          ('p-sam-r', ${orgId}, 'samr', 'Sam Rao', ${at}, 'member')`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+        VALUES ('a-alex', ${orgId}, 'Alex', 'lead', ${rhea}, ${at}, NULL),
+          ('a-sam', ${orgId}, 'Sam', 'lead', ${rhea}, ${at}, NULL)`;
+      const alexMixed = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Alex" } }],
+      });
+      assert.strictEqual(alexMixed.json.reason, "invalid_state", alexMixed.text);
+      assert.include(alexMixed.text, "p-alex");
+      assert.include(alexMixed.text, "a-alex");
+      const alexMarked = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Alex (agent)" } }],
+      });
+      assert.isTrue(alexMarked.json.ok, alexMarked.text);
+      const alexPersonOnly = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { owner: "Alex" } }],
+      });
+      assert.isTrue(alexPersonOnly.json.ok, alexPersonOnly.text);
+      const samAmbig = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { helper: "Sam" } }],
+      });
+      assert.strictEqual(samAmbig.json.reason, "invalid_state", samAmbig.text);
+      assert.include(samAmbig.text, "p-sam-c");
+      assert.include(samAmbig.text, "a-sam");
 
       // 3. E16: editing tap: true field posts a tap card and saves ONLY after tap!
       const beforeCards = posted.length;
@@ -2220,10 +2259,12 @@ roles:
     orders: {see: all, show: [title, ref, amount, tax_id, note, paid, owed], do: [add, edit, approve]}
     receipts: {see: all, show: [order, amount, note], do: [add, reverse]}
 `;
-      const actStore = makeMemoryStore({
+      const actStore = yield* spaceStore();
+      yield* actStore.publish(orgId, {
         sources: [{ space: "orders", version: 1, body: ORDERS_V1 }],
-        today: () => "2026-12-22",
-        home: "INR",
+        over: 0,
+        checkId: "check",
+        by: rhea,
       });
       const actBuild = makeSpaceBuild({
         store: actStore,
@@ -2450,11 +2491,18 @@ kinds:
       name: {type: text, need: true}
       note: {type: text}
       margin: {type: money}
+      asked_by: {type: person, start: "me", words: Asked by}
+      buyer: {type: link, to: buyers}
     stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
     moves:
       send: {words: Send, from: [draft], to: sent, tap: true}
     values: {total: {is: "sum(quote_lines.price)"}}
     done: "stage = 'sent'"
+  buyers:
+    title: name
+    words: {one: Buyer, many: Buyers}
+    fields:
+      name: {type: text, need: true}
   quote_lines:
     title: item
     currency: quote
@@ -2474,14 +2522,16 @@ kinds:
       note: {type: text}
 roles:
   writer:
-    quotes: {see: all, show: [name, note], do: [add, edit]}
+    quotes: {see: all, show: [name, note, asked_by, buyer], do: [add, edit, send]}
 screens:
   quote: {of: quotes, info: {record: [name, total], lead: [total]}}
 `;
-      const multiStore = makeMemoryStore({
+      const multiStore = actStore;
+      yield* multiStore.publish(orgId, {
         sources: [{ space: "quotes", version: 1, body: MULTI_CUR }],
-        today: () => "2026-12-22",
-        home: "INR",
+        over: (yield* multiStore.company(orgId)).definition,
+        checkId: "check-quotes",
+        by: rhea,
       });
       const multiBuild = makeSpaceBuild({
         store: multiStore,
@@ -2554,8 +2604,6 @@ screens:
       }).pipe(withMulti);
       assert.include(sent.prepared.detail, "Total: $400");
 
-      // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
-      // owner (wider sight: sees `margin` and `stage`) taps it cleanly with zero false stale diff.
       const rheaMultiWho = yield* multiStore.who(orgId, { id: rhea, owner: true });
       const draftQ = yield* multiStore.act(orgId, rheaMultiWho, {
         requestId: "seed-q2",
@@ -2575,12 +2623,42 @@ screens:
         askerId: zoya,
         commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
       }).pipe(withMulti);
-      const ownerTapsZoyaCard = yield* tapped(rhea, zoyaCard, multiBuild);
-      assert.strictEqual(
-        ownerTapsZoyaCard.title,
-        "Updated quote “EU Launch”",
-        ownerTapsZoyaCard.text,
+      const ownerTaps = yield* tapped(rhea, zoyaCard, multiBuild);
+      assert.strictEqual(ownerTaps.title, "Updated quote “EU Launch”", ownerTaps.text);
+
+      // An owner confirms what Zoya asked for: "me" stays Zoya, and History names the owner.
+      const zoyaAdds = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "add", kind: "quotes", with: { name: "Zoya's launch" } }],
+      }).pipe(withMulti);
+      assert.include(zoyaAdds.prepared.detail, "Asked by: Zoya");
+      const ownerAdds = yield* tapped(rhea, zoyaAdds, multiBuild);
+      assert.strictEqual(ownerAdds.title, "Added quote “Zoya's launch”", ownerAdds.text);
+      const added = (yield* multiStore.list(orgId, rheaMultiWho, { kind: "quotes" }))!.rows.find(
+        (row) => row.cells.name === "Zoya's launch",
+      )!;
+      assert.strictEqual(added.cells.asked_by, zoya);
+      assert.deepStrictEqual(
+        (yield* multiStore.history(orgId, rheaMultiWho, added.id))!.map((one) => one.by),
+        [rhea],
       );
+
+      // The card stays in Zoya's chat, so what changed is said as she sees it, whoever taps.
+      const zoyaSends = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "move", id: added.id, by: "send" }],
+      }).pipe(withMulti);
+      yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "set-buyer",
+        via: "app",
+        commands: [
+          { do: "add", kind: "buyers", as: "b", with: { name: "Orbit Ltd" } },
+          { do: "edit", id: added.id, with: { buyer: "$b" } },
+        ],
+      });
+      const ownerSends = yield* tapped(rhea, zoyaSends, multiBuild);
+      assert.include(ownerSends.text, "can't open");
+      assert.notInclude(ownerSends.text, "Orbit");
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
       // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
@@ -2637,7 +2715,7 @@ screens:
       assert.strictEqual((yield* findAmount("quotes", { margin: "KWD 12.345" })).json.count, 1);
       assert.strictEqual((yield* findAmount("quotes", { margin: "USD 123.45" })).json.count, 0);
       assert.strictEqual((yield* findAmount("quote_lines", { price: "KWD 12.500" })).json.count, 1);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(onDisk)),
 );
 
 const JOBS = `space: jobs
@@ -2714,7 +2792,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* seed;
-      const { on, client, job, send } = yield* jobs;
+      yield* TestClock.setTime(Date.parse(at));
+      const kept = yield* spaceStore();
+      yield* kept.publish(orgId, { sources: [jobsSource], over: 0, checkId: "check", by: rhea });
+      const { on, client, job, send } = yield* jobsOn(kept);
       const prepare = (commands: ReadonlyArray<Cmd>) =>
         prepareActCard({
           orgId,
@@ -2776,10 +2857,138 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("an act card shows a home-currency field on a foreign record in home currency", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = makeMemoryStore({
+      sources: starterSources(),
+      today: () => "2026-12-22",
+      home: "INR",
+    });
+    const on = makeSpaceBuild({
+      store,
+      drafts: memoryDrafts(),
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    const made = yield* store.act(
+      orgId,
+      { id: rhea, owner: true, roles: [] },
+      {
+        requestId: "seed-client",
+        via: "test",
+        commands: [{ do: "add", kind: "clients", as: "c", with: { name: "Kaveri Foods" } }],
+      },
+    );
+    if (!("ok" in made)) throw new Error(JSON.stringify(made));
+    const client = made.wrote.find((w) => w.as === "c")!.id;
+    const card = yield* prepareActCard({
+      orgId,
+      askerId: rhea,
+      owner: true,
+      draw: {
+        agentId: lead,
+        wakeupId: "wake",
+        ceiling: "owner",
+        people: [rhea],
+        askers: [rhea],
+      },
+      commands: [
+        {
+          do: "add",
+          kind: "advances",
+          with: {
+            currency: "USD",
+            client,
+            amount: 100_000,
+            arrived: 8_300_000,
+            paid_on: "2026-12-22",
+          },
+        },
+      ],
+    }).pipe(Effect.provideService(SpaceBuildHost, on));
+    const shown = JSON.stringify(card.show);
+    assert.include(shown, "$1,000");
+    assert.include(shown, "₹83,000");
+    assert.notInclude(shown, "$83,000");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "issuing an invoice shows nonblank saved billing details on the card and hides the tax flag",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = makeMemoryStore({
+        sources: starterSources(),
+        today: () => "2026-12-22",
+        home: "INR",
+      });
+      const on = makeSpaceBuild({
+        store,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([]),
+        check: () => Stream.empty,
+      });
+      const made = yield* store.act(
+        orgId,
+        { id: rhea, owner: true, roles: [] },
+        {
+          requestId: "seed-issue-card",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "clients",
+              as: "c",
+              with: {
+                name: "Kaveri Foods",
+                address: "Old Road",
+                tax_number: "TX2345",
+              },
+            },
+            {
+              do: "add",
+              kind: "invoices",
+              as: "inv",
+              with: { what: "Retainer", client: "$c", typed_total: 100_000, tax_percent: 0 },
+            },
+          ],
+        },
+      );
+      if (!("ok" in made)) throw new Error(JSON.stringify(made));
+      const inv = made.wrote.find((w) => w.as === "inv")!.id;
+      const card = yield* prepareActCard({
+        orgId,
+        askerId: rhea,
+        owner: true,
+        draw: {
+          agentId: lead,
+          wakeupId: "wake",
+          ceiling: "owner",
+          people: [rhea],
+          askers: [rhea],
+        },
+        commands: [{ do: "move", id: inv, by: "issue", with: { issued: "2026-12-22" } }],
+      }).pipe(Effect.provideService(SpaceBuildHost, on));
+      const shown = JSON.stringify(card.show);
+      assert.include(shown, "Kaveri Foods");
+      assert.include(shown, "Old Road");
+      assert.include(shown, "TX2345");
+      assert.notInclude(shown, "Place of supply");
+      assert.notInclude(shown, "Client pays tax");
+      assert.notInclude(shown, "Headed");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a tap on a move is called off when a part or a linked record changed underneath", () =>
   Effect.gen(function* () {
     yield* seed;
-    const { on, write, client, job, step, send } = yield* jobs;
+    const kept = yield* spaceStore();
+    yield* kept.publish(orgId, { sources: [jobsSource], over: 0, checkId: "check", by: rhea });
+    const { on, write, client, job, step, send } = yield* jobsOn(kept);
     const offer = Effect.gen(function* () {
       const asked = yield* callOn(on, "space_do", send);
       assert.isTrue(asked.json.waiting, asked.text);
@@ -2814,6 +3023,12 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
     const other = yield* tapAct(on, zoya, card.widgetId, card.plan);
     assert.include(other.text, "no longer an owner");
+    assert.strictEqual(
+      yield* drawsHold(orgId, [card.plan.draw]),
+      "someone it was offered for is no longer an owner",
+    );
+    const demoted = yield* tapAct(on, rhea, card.widgetId, card.plan);
+    assert.strictEqual(demoted.title, "Nothing was done");
     yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${rhea}`;
     const last = yield* offer;
     const done = yield* tapAct(on, rhea, last.widgetId, last.plan);
@@ -2829,7 +3044,7 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     });
     assert.include(shared.text, "Others read this chat");
     assert.lengthOf(posted, cards);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(onDisk)),
 );
 
 it.effect("shared adds cannot take over another record or copy from a private default link", () =>
@@ -4396,7 +4611,11 @@ it.effect("a member who takes an import back learns nothing of what they can't o
       `space: ${name}\nname: ${name}\nkinds:\n  ${name}:\n    title: name\n    fields:\n      name: {type: text, need: true}\n`;
     const roles = "roles:\n  packer:\n    boxes: {see: 'blank(shut)', do: [add]}\n";
     const { kept, on, tapOn, asRhea } = yield* importing([
-      { space: "boxes", version: 1, body: `${body("boxes")}      shut: {type: text}\n${roles}` },
+      {
+        space: "boxes",
+        version: 1,
+        body: `${body("boxes")}      shut: {type: text}\n      added_by: {type: person, start: "me"}\n${roles}`,
+      },
       { space: "secrets", version: 1, body: body("secrets") },
     ]);
     yield* kept.setRoles(orgId, { space: "boxes", person: zoya, roles: ["packer"], by: rhea });
@@ -4425,6 +4644,18 @@ it.effect("a member who takes an import back learns nothing of what they can't o
     const { json } = yield* callOn(on, "space_import", { undo: 1 });
     assert.strictEqual(json.card, "Take back the last import?\nSome changes stay.");
     assert.deepStrictEqual(yield* tapOn(zoya), { title: "Taken back", text: "Some changes stay." });
+
+    // An owner adds the rows Zoya asked for: "me" stays Zoya, and History names the owner.
+    yield* callOn(on, "space_import", { kind: "boxes", columns: ["name"], rows: [["B1"]] });
+    assert.include((yield* tapOn(rhea)).title, "Added 1");
+    const b1 = (yield* kept.list(orgId, asRhea, { kind: "boxes" }))!.rows.find(
+      (row) => row.cells.name === "B1",
+    )!;
+    assert.strictEqual(b1.cells.added_by, zoya);
+    assert.deepStrictEqual(
+      (yield* kept.history(orgId, asRhea, b1.id))!.map((one) => one.by),
+      [rhea],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -4555,8 +4786,7 @@ it.effect(
       yield* kept.setRoles(orgId, { space: "rentals", person: zoya, roles: ["desk"], by: rhea });
       const sql = yield* SqlClient.SqlClient;
       yield* callOn(on, "space_import", { ...list, note: "For Rhea" });
-      const hers = yield* Effect.exit(tapOn(zoya));
-      assert.isTrue(Exit.isFailure(hers));
+      assert.propertyVal(yield* Effect.flip(tapOn(zoya)), "reason", "not_allowed");
       yield* askedBy(zoya);
       const refused = yield* callOn(on, "space_import", list);
       assert.isFalse(refused.json.ok, refused.text);
@@ -4579,7 +4809,7 @@ it.effect(
       assert.strictEqual(yield* count, 3 + 3 + 2 + 3);
       const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_events`;
       assert.deepStrictEqual(after, open);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(onDisk)),
 );
 
 const SHOP = {
@@ -4602,6 +4832,7 @@ kinds:
       invoice: {type: link, to: invoices, need: true}
       rate: {type: money}
       amount: {type: money}
+      tax_percent: {type: number, unit: "%", places: 3}
 figures:
   billed: "sum(lines.amount)"
 screens:
@@ -4624,10 +4855,10 @@ it.effect("an import adds up only what the Space does, and names only real guess
     assert.isTrue("ok" in made, JSON.stringify(made));
     const asked = yield* callOn(on, "space_import", {
       kind: "lines",
-      columns: ["what", "invoice", "rate", "amount"],
+      columns: ["what", "invoice", "rate", "amount", "tax_percent"],
       rows: [
-        ["Lights", "NL/26-27/041", 500, 1000],
-        ["Tripod", "NL/26-27/042 Kadam Wedding", 200, 200],
+        ["Lights", "NL/26-27/041", 500, 1000, 19.125],
+        ["Tripod", "NL/26-27/042 Kadam Wedding", 200, 200, 19.0],
       ],
     });
     assert.deepStrictEqual(

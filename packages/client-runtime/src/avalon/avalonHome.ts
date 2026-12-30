@@ -12,6 +12,7 @@ export const AVALON_HOME = {
   all: msg({ context: "filter: everything on the page" })`All`,
   filter: msg("Show"),
   failed: msg("Couldn't load updates"),
+  failedNeeds: msg("Couldn't load what needs you"),
   /** Over the ready-made Spaces, until there is one. */
   start: msg("Choose your first Space"),
   startSays: msg(

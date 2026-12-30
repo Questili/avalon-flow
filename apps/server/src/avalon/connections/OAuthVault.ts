@@ -1,13 +1,7 @@
-import { AvalonChatError, type AvalonOrgId, STORED_ID } from "@t3tools/contracts";
-import * as Context from "effect/Context";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
-import { sha256Hex } from "../shortHash.ts";
 import { canonicalAddress } from "./ConnectionRows.ts";
 import { AvalonConnectionSecrets } from "./ConnectionSecrets.ts";
 
@@ -34,84 +28,46 @@ const needsSignIn = new AvalonChatError({
   message: "That connection needs signing in again, so nothing ran.",
 });
 
-const SAFE_PART = /^[A-Za-z0-9_.-]{1,128}$/;
-// Hashed as a pair: joined with a separator, ("a-b", "c") and ("a", "b-c") would share a file.
-const vaultName = (orgId: AvalonOrgId, key: string) =>
-  SAFE_PART.test(orgId) && SAFE_PART.test(key)
-    ? Effect.succeed(`${STORED_ID.vaultDash}${sha256Hex(JSON.stringify([orgId, key]))}`)
-    : Effect.fail(
-        new AvalonChatError({
-          reason: "invalid_state",
-          message: "That secret name isn't allowed.",
-        }),
-      );
-
 /** What a held action was shown for: the sign-in generation and, when known, the account. */
 export interface ShownAccount {
   readonly signInGen: number;
   readonly accountLabel: string | null;
 }
 
-/**
- * One door to credentials and their sign-in generation. `readForShownAccount` checks the shown
- * account before and after a read; that holds while every writer commits the generation's move
- * before its credential is written or removed, so no rollback leaves a credential under an old one.
- */
-export class OAuthVault extends Context.Service<
-  OAuthVault,
-  {
-    readonly putSecret: (
-      orgId: AvalonOrgId,
-      key: string,
-      value: Redacted.Redacted<string>,
-    ) => Effect.Effect<void, AvalonChatError>;
-    readonly getSecret: (
-      orgId: AvalonOrgId,
-      key: string,
-    ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, AvalonChatError>;
-    readonly removeSecret: (
-      orgId: AvalonOrgId,
-      key: string,
-    ) => Effect.Effect<void, AvalonChatError>;
-    /** The connection's current `sign_in_gen`; fails when it is gone. */
-    readonly generation: (
-      orgId: AvalonOrgId,
-      connectionId: string,
-    ) => Effect.Effect<number, AvalonChatError>;
-    /** The generation and account a proposal seals; fails when the connection is gone. */
-    readonly shownAccount: (
-      orgId: AvalonOrgId,
-      connectionId: string,
-    ) => Effect.Effect<ShownAccount, AvalonChatError>;
-    /**
-     * Refuses unless the connection is live, unpaused, signed in, on the expected generation and,
-     * when one was shown, on the same account.
-     */
-    readonly verifyGeneration: (
-      orgId: AvalonOrgId,
-      connectionId: string,
-      expectedSignInGen: number,
-      expectedAccountLabel?: string | null | undefined,
-    ) => Effect.Effect<void, AvalonChatError>;
-    /** Runs `read` between two `verifyGeneration`s, so its credential is the shown account's. */
-    readonly readForShownAccount: <A, E, R>(
-      orgId: AvalonOrgId,
-      connectionId: string,
-      expected: ShownAccount,
-      read: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E | AvalonChatError, R>;
-    /** Bumps the generation, then forgets the credential, so nothing bound to the old one runs. */
-    readonly revoke: (
-      orgId: AvalonOrgId,
-      connectionId: string,
-    ) => Effect.Effect<void, AvalonChatError>;
-  }
->()("t3/avalon/connections/OAuthVault") {}
-
-type GenerationGate = Pick<
-  OAuthVault["Service"],
-  "generation" | "shownAccount" | "verifyGeneration" | "readForShownAccount" | "revoke"
->;
+export interface GenerationGate {
+  /** The connection's current `sign_in_gen`; fails when it is gone. */
+  readonly generation: (
+    orgId: AvalonOrgId,
+    connectionId: string,
+  ) => Effect.Effect<number, AvalonChatError>;
+  /** The generation and account a proposal seals; fails when the connection is gone. */
+  readonly shownAccount: (
+    orgId: AvalonOrgId,
+    connectionId: string,
+  ) => Effect.Effect<ShownAccount, AvalonChatError>;
+  /**
+   * Refuses unless the connection is live, unpaused, signed in, on the expected generation and,
+   * when one was shown, on the same account.
+   */
+  readonly verifyGeneration: (
+    orgId: AvalonOrgId,
+    connectionId: string,
+    expectedSignInGen: number,
+    expectedAccountLabel?: string | null | undefined,
+  ) => Effect.Effect<void, AvalonChatError>;
+  /** Runs `read` between two `verifyGeneration`s, so its credential is the shown account's. */
+  readonly readForShownAccount: <A, E, R>(
+    orgId: AvalonOrgId,
+    connectionId: string,
+    expected: ShownAccount,
+    read: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | AvalonChatError, R>;
+  /** Bumps the generation, then forgets the credential, so nothing bound to the old one runs. */
+  readonly revoke: (
+    orgId: AvalonOrgId,
+    connectionId: string,
+  ) => Effect.Effect<void, AvalonChatError>;
+}
 
 /**
  * The vault's generation checks alone, over the database and connection secrets: for a service
@@ -186,30 +142,3 @@ export const makeGenerationGate = Effect.gen(function* () {
   };
   return gate;
 });
-
-const make = Effect.gen(function* () {
-  const store = yield* ServerSecretStore.ServerSecretStore;
-  const gate = yield* makeGenerationGate;
-
-  return OAuthVault.of({
-    putSecret: Effect.fn("OAuthVault.putSecret")(function* (orgId, key, value) {
-      const name = yield* vaultName(orgId, key);
-      yield* store
-        .set(name, new TextEncoder().encode(Redacted.value(value)))
-        .pipe(Effect.mapError(() => unavailable));
-    }),
-    getSecret: Effect.fn("OAuthVault.getSecret")(function* (orgId, key) {
-      const name = yield* vaultName(orgId, key);
-      const bytes = yield* store.get(name).pipe(Effect.mapError(() => unavailable));
-      return Option.map(bytes, (value) => Redacted.make(new TextDecoder().decode(value)));
-    }),
-    removeSecret: Effect.fn("OAuthVault.removeSecret")(function* (orgId, key) {
-      const name = yield* vaultName(orgId, key);
-      yield* store.remove(name).pipe(Effect.mapError(() => unavailable));
-    }),
-    ...gate,
-  });
-});
-
-/** Needs the server's secret store and Avalon Flow's connection secrets on the same files. */
-export const layer = Layer.effect(OAuthVault, make);

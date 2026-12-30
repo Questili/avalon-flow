@@ -9,14 +9,12 @@ import {
   type AvalonOrgId,
   type AvalonChatSummary,
   type AvalonPersonProfile,
-  STORED_ID,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { AVALON_RETIRED_LABEL, avalonRetiredDirectAgentId } from "./avalonAgentRetire.ts";
 import { avalonAttachmentSummary } from "./avalonAttachments.ts";
-import { avalonNoAgentNoticeOver } from "./avalonChatFeed.ts";
 import {
   avalonThreadGroups,
   avalonThreadStalledReason,
@@ -36,9 +34,9 @@ import {
   type AvalonChatRowView,
   type AvalonDirectory,
 } from "./avalonScreenState.ts";
-import { AVALON_AGENTS_PAGE, avalonNoticesOnlyChat } from "./avalonLeadPresentation.ts";
+import { avalonNoticesOnlyChat } from "./avalonLeadPresentation.ts";
 import { AVALON_PAUSED_CHAT } from "./avalonPausedChat.ts";
-import { AVALON_STOP, type AvalonPausedAgents } from "./avalonStop.ts";
+import type { AvalonPausedAgents } from "./avalonStop.ts";
 
 export interface AvalonChatListRow {
   readonly chat: AvalonChatSummary;
@@ -73,23 +71,10 @@ const CARD_PREVIEWS: ReadonlyArray<readonly [prefix: string, preview: string]> =
   ["scheduled:", "Scheduled task"],
 ];
 
-function previewOf(
-  chat: AvalonChatSummary,
-  view: AvalonChatRowView,
-  waiting: AvalonInboxView["waiting"],
-  paused: AvalonPausedAgents | null,
-): string {
+function previewOf(chat: AvalonChatSummary, view: AvalonChatRowView): string {
   if (chat.lastLine !== undefined) return view.preview;
   const last = chat.lastMessage;
   if (last === null) return "No messages yet";
-  // The host keeps one notice open per company, maybe in another chat: while it is, none is awake.
-  if (
-    avalonNoAgentNoticeOver(last, waiting) &&
-    !waiting.some(
-      (item) => item.orgId === last.orgId && item.messageId?.startsWith(STORED_ID.noLead) === true,
-    )
-  )
-    return paused?.every === true ? AVALON_AGENTS_PAGE.paused : AVALON_STOP.running;
   if (last.withdrawn !== undefined) return "Withdrew a message";
   if (last.status === "deleted") return view.preview;
   if (last.body.trim() === "" && last.widgetId !== null) {
@@ -162,8 +147,7 @@ export function avalonChatListRows(
       view,
       author: view.author === "You" || row.chat.kind !== "direct" ? view.author : null,
       // Nobody is there to say hello to.
-      preview:
-        retired && fresh ? AVALON_RETIRED_LABEL : previewOf(row.chat, view, inbox.waiting, here),
+      preview: retired && fresh ? AVALON_RETIRED_LABEL : previewOf(row.chat, view),
       needsYou: row.fold === "needsYou",
       mark: row.mark,
       working: workingIn(row.chat, here),

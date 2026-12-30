@@ -102,16 +102,6 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly execute: () => Effect.Effect<A, E, R>;
 }
 
-export interface SettleHeldInput {
-  readonly orgId: AvalonOrgId;
-  readonly opId: string;
-  readonly status: OperationStatus;
-  readonly tappedBy?: string | null | undefined;
-  readonly resultBytes?: number | null | undefined;
-  readonly ms?: number | null | undefined;
-  readonly error?: string | null | undefined;
-}
-
 export interface RecordOperationInput {
   readonly orgId: AvalonOrgId;
   readonly opId?: string | undefined;
@@ -208,7 +198,6 @@ export class Operations extends Context.Service<
       },
     ) => Effect.Effect<void, AvalonChatError | EnvironmentAuthorizationError>;
     readonly record: (input: RecordOperationInput) => Effect.Effect<string>;
-    readonly settleHeld: (input: SettleHeldInput) => Effect.Effect<void>;
   }
 >()("t3/avalon/operations/Operations") {}
 
@@ -276,20 +265,6 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.orDie);
     return opId;
-  });
-
-  const settleHeld = Effect.fn("Operations.settleHeld")(function* (input: SettleHeldInput) {
-    const at = yield* Clock.currentTimeMillis;
-    yield* sql`UPDATE avalon_operations
-      SET status = ${input.status},
-        at = ${at},
-        tapped_by = COALESCE(${input.tappedBy ?? null}, tapped_by),
-        result_bytes = COALESCE(${input.resultBytes ?? null}, result_bytes),
-        ms = COALESCE(${input.ms ?? null}, ms),
-        error = ${input.error ?? null}
-      WHERE org_id = ${input.orgId} AND op_id = ${input.opId} AND status = 'held'`.pipe(
-      Effect.orDie,
-    );
   });
 
   const checkAccess = Effect.fn("Operations.checkAccess")(function* (
@@ -647,7 +622,7 @@ const make = Effect.gen(function* () {
     return { _tag: "done", opId, value: outcome.success };
   });
 
-  return Operations.of({ run, checkAccess, record, settleHeld });
+  return Operations.of({ run, checkAccess, record });
 });
 
 export const layer = Layer.effect(Operations, make);

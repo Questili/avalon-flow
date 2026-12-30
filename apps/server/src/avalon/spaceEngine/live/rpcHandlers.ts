@@ -17,7 +17,7 @@ const disabled = new AvalonChatError({
   message: "Avalon Flow is not running on this host.",
 });
 
-/** Thin transport for `avalon.engine.{live,sight,sightChange}`. */
+/** Thin transport for `avalon.engine.live`. */
 export const makeAvalonEngineLiveHandlers = Effect.fn("makeAvalonEngineLiveHandlers")(function* (
   session: AuthenticatedSession,
 ) {
@@ -39,13 +39,5 @@ export const makeAvalonEngineLiveHandlers = Effect.fn("makeAvalonEngineLiveHandl
           live.live(people, input, build.waitingMoved(input.orgId)),
         ),
       ),
-    "avalon.engine.sight": Effect.fn("SpaceLive.rpc.sight")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.sight(people, input);
-    }),
-    "avalon.engine.sightChange": Effect.fn("SpaceLive.rpc.sightChange")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.sightChange(people, input);
-    }),
   });
 });

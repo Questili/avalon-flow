@@ -19,7 +19,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -159,7 +158,6 @@ export class AvalonIdentity extends Context.Service<
       const rows = yield* repository.listActiveAgentThreads();
       const active = new Set(rows.map((row) => row.threadId));
       const leads = new Set(rows.filter((row) => row.role === "lead").map((row) => row.threadId));
-      const lock = yield* Semaphore.make(1);
       // A session stays paired for its whole life, so a hit never needs reading again.
       const paired = new Set<AuthSessionId>();
       const isPaired = (sessionId: AuthSessionId) =>
@@ -321,7 +319,10 @@ export class AvalonIdentity extends Context.Service<
             );
           },
           Effect.uninterruptible,
-          lock.withPermits(1),
+          sql.withTransaction,
+          Effect.catchTags({
+            SqlError: (cause) => toPersistenceSqlError("AvalonIdentity.registerAgentThread")(cause),
+          }),
         ),
         endAgentThread: Effect.fn("AvalonIdentity.endAgentThread")(
           function* (input) {
@@ -344,7 +345,10 @@ export class AvalonIdentity extends Context.Service<
             return ended;
           },
           Effect.uninterruptible,
-          lock.withPermits(1),
+          sql.withTransaction,
+          Effect.catchTags({
+            SqlError: (cause) => toPersistenceSqlError("AvalonIdentity.endAgentThread")(cause),
+          }),
         ),
         isAgentThread: (threadId) => active.has(threadId),
         isLeadThread: (threadId) => leads.has(threadId),

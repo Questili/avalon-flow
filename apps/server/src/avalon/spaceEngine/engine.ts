@@ -544,7 +544,7 @@ function allowed(
   const sent = cmd.do === "reverse" ? {} : (cmd.with ?? {});
   const at = k.part ? top(c, s, was ?? find(s, sent[k.part.field] as Cell)) : was;
   const grants = at
-    ? made.has(at.id)
+    ? k.part && made.has(at.id)
       ? e.who.roles.flatMap((r) => c.roles[r]?.[at.kind] ?? [])
       : e.through(at)
     : e.who.roles.flatMap((r) => c.roles[r]?.[topKind(c, kind)] ?? []);
@@ -584,12 +584,22 @@ function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined
     return giving.length > 0 && !giving.some((g) => after.includes(g));
   });
 }
+export const freshOnRepeat = (k: CKind, f: Field) => {
+  if (!k.repeat || k.repeat.roll || f.name === k.repeat.on) return false;
+  const optional = ({ d, start, name }: Field) =>
+    !d.need && !start && !d.need_at?.includes(k.stages[0] ?? "") && name !== k.repeat?.every;
+  const { day, payer, payback } = k.d.takes?.bills ?? {};
+  if (f.ty.t === "date") return optional(f) && (!!f.d.need_at?.length || f.name === day);
+  if (f.name !== payer && f.name !== payback) return false;
+  return [payer, payback].every((name) => !name || optional(k.fields[name]!));
+};
 /**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, what the app
  * fills in, and a file or a tick, which were about that time. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
   f.name !== k.repeat?.on &&
+  !freshOnRepeat(k, f) &&
   f.name !== k.d.tick &&
   (f.d.need === true || f.d.type !== "file") &&
   f.d.type !== "serial" &&
@@ -760,7 +770,9 @@ export function draft(
         if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by, had);
     }
-    if (
+    if (cmd.anchorDay !== undefined) {
+      now = { ...now, anchorDay: cmd.anchorDay ?? undefined };
+    } else if (
       k.repeat?.every &&
       (k.repeat.on in vals ||
         (cmd.do === "move" &&
@@ -1134,7 +1146,7 @@ export function* decideInTurns(
     step: number,
     now: Rec,
     as?: string,
-    isLast = false,
+    isLast?: string,
   ): Rec | ReturnType<typeof refusal> | undefined => {
     const k = c.kinds[now.kind]!;
     const { on, every, when } = k.repeat!;
@@ -1229,7 +1241,12 @@ export function* decideInTurns(
           along.push({ from: part, to: next });
         }
       }
-    if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
+    if (
+      isLast &&
+      run(cx(c, { ...after, today: isLast.slice(0, 10), now: isLast }, who.id), when!, spawned) ===
+        true
+    )
+      return undefined;
     s = after;
     if (as) names[as] = spawned.id;
     remember(marked);
@@ -1479,6 +1496,8 @@ export function* decideInTurns(
     const ready = repeating(c, sBeforeStep, s, written);
     written = [];
     for (const id of ready) {
+      // An import replays historical moves on newly added records; it already brings any future rows.
+      if (numbers !== undefined && made.has(id)) continue;
       const before = find(sBeforeStep, id);
       const after = find(s, id)!;
       if (!before || before.undone || after.undone || after.repeated) continue;
@@ -1509,7 +1528,7 @@ export function* decideInTurns(
     sent.set(rec.id, { ...one, rec: again });
   }
   let last = round && find(s, round.id);
-  const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");
+  const from = last && round && last.at > round.since ? last.at : (round?.since ?? "");
   while (last && !last.undone && !last.repeated) {
     const repeat = c.kinds[last.kind]!.repeat;
     if (!repeat?.when || run(cx(c, s, who.id), repeat.when, last) !== true) break;
@@ -1540,7 +1559,7 @@ export function* decideInTurns(
     // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
     const then = { ...s, today: from.slice(0, 10), now: from };
     const isOld = run(cx(c, then, who.id), when, last) === true;
-    const next = comeAgain(0, last, undefined, isOld);
+    const next = comeAgain(0, last, undefined, isOld ? from : undefined);
     if (next && "no" in next) return next;
     last = next;
   }

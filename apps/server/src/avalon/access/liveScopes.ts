@@ -2,8 +2,6 @@ import type { AvalonOrgId, AvalonPersonId, AvalonScopeId } from "@t3tools/contra
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { AvalonScopeActor, AvalonScopeTransfer } from "./AvalonScopes.ts";
-
 // What the writes to people, docs, chats and Spaces ask of `AvalonScopes`, inside their own
 // transactions. `AvalonScopes` asks the Spaces who opens a record, so it loads them; those writers
 // load this instead, and `AvalonScopes` only when one of them first writes.
@@ -35,9 +33,6 @@ export const liveScopes = (sql: SqlClient.SqlClient) => ({
       readonly chatIds: ReadonlyArray<string>;
     },
   ) => Effect.flatMap(over(sql), (scopes) => scopes.turnReach(orgId, turn)),
-  /** `AvalonScopes.transferScope`: one chat, entry or file moved to another scope. */
-  transferScope: (orgId: AvalonOrgId, actor: AvalonScopeActor, transfer: AvalonScopeTransfer) =>
-    Effect.flatMap(over(sql), (scopes) => scopes.transferScope(orgId, actor, transfer)),
   /** `AvalonScopes.chatFactScope`: the scope this chat has by its kind, people and task now. */
   chatFactScope: (orgId: AvalonOrgId, chatId: string) =>
     Effect.flatMap(over(sql), (scopes) => scopes.chatFactScope(orgId, chatId)),

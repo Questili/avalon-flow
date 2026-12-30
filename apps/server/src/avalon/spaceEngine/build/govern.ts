@@ -675,7 +675,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     if (why !== undefined) return yield* invalid(why);
     const left = sleeps ? company.sources : withoutSpace(company.sources, space);
     const along = company.sources.filter((one) => one.space !== space && !left.includes(one));
-    const { problems } = compileSources(left);
+    const { problems } = compileSources(left, false, company.sources);
     if (problems.length)
       return yield* invalid(
         `${def.name} can't be archived: something else needs it. ${problems[0]!.message}`,

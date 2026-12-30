@@ -318,7 +318,7 @@ describe("Scheduled on the phone", () => {
         ["Delete"],
       ],
       ["anyone on a finished reminder", finished("e", "2026-12-05T10:00:00.000Z"), ["Delete"]],
-      ["a viewer the host allows nothing", row("f", { can: none }), []],
+      ["a viewer the host allows nothing", row("native:locked", { can: none }), []],
     ];
     for (const [, item, expected] of cells) {
       const screen = await itemScreen(item);
@@ -389,13 +389,18 @@ describe("Scheduled on the phone", () => {
   it("runs and edits any other item when the host allows it, as the web does", async () => {
     state.sent = [];
     const screen = await itemScreen(
-      row("standup", { can: { ...none, pause: true, runNow: true, edit: true } }),
+      row("native:standup", {
+        title: "standup",
+        can: { ...none, pause: true, runNow: true, edit: true },
+      }),
     );
     expect(buttons(screen)).toEqual(["Pause", "Edit", "Run now"]);
     const tap = (label: string) =>
       [...screen.querySelectorAll("button")].find((one) => one.textContent === label)?.click();
     await act(async () => tap("Run now"));
-    expect(state.sent).toEqual([{ command: "runNow", input: { orgId: "org-1", id: "standup" } }]);
+    expect(state.sent).toEqual([
+      { command: "runNow", input: { orgId: "org-1", id: "native:standup" } },
+    ]);
     expect(screen.textContent).toContain("It runs in a moment");
     await act(async () => tap("Edit"));
     expect(state.asksToLeave).toBe(false);
@@ -408,7 +413,7 @@ describe("Scheduled on the phone", () => {
       command: "edit",
       input: {
         orgId: "org-1",
-        id: "standup",
+        id: "native:standup",
         title: "standup",
         words: "Read the list.",
         every: { at: "09:30", days: [0, 1, 2, 3, 4, 5] },

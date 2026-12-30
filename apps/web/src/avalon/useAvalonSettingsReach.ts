@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonPermission } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { AVALON_OTHER_PROVIDER_AGENTS } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonLimitsOn } from "@t3tools/client-runtime/avalon/avalonLimitsOff";
 import {
   avalonSettingsGroups,
@@ -164,7 +163,6 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
       "avalon-stop": !stop,
       "avalon-agent-model": !model,
       "avalon-talk-to": !teamAgent && !companyChat,
-      "avalon-other-agents": !ownerLevel || !AVALON_OTHER_PROVIDER_AGENTS.available,
       "avalon-who-can-message": !reach,
       "avalon-company-mail": !manages && !ownerLevel,
       "avalon-other-services": !manages && !ownerLevel,

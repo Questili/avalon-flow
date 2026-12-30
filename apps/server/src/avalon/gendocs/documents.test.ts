@@ -51,6 +51,7 @@ import * as LeadDocuments from "./leadDocuments.ts";
 
 import { assembleInputs, parseRecipe } from "./recipe.ts";
 import { labelChange } from "./recipeLabels.ts";
+import { chatFiles } from "./brand.ts";
 import { checkReferences } from "./references.ts";
 import * as Render from "./render.ts";
 import { STARTER_FILES } from "./starter.ts";
@@ -162,7 +163,7 @@ const gate = Layer.unwrap(
     }),
   ),
 );
-const sqlite = makeMigratedSqliteLayer();
+const sqlite = makeMigratedSqliteLayer({ storage: "file" });
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ChatRepository.layer),
@@ -331,7 +332,7 @@ const seed = Effect.gen(function* () {
 const versionsOf = (key: string) =>
   Effect.gen(function* () {
     const doc = yield* Docs.docRow(orgId, { key }, AVALON_OWNER_LEVEL);
-    const history = yield* Docs.history(orgId, doc.recordId, { limit: 10 });
+    const history = yield* Docs.history(orgId, doc.recordId, AVALON_OWNER_LEVEL, { limit: 10 });
     return { doc, history };
   });
 const latestData = () => rendered.at(-1)!.data as Record<string, any>;
@@ -392,6 +393,39 @@ const writeQuote = (n: number, sensitive = 0, own: Parameters<typeof editQuote>[
   });
 
 describe("recipe documents", () => {
+  it.effect("a co-owner asking in their own chat is credited on both kinds of file", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`UPDATE avalon_chats SET direct_key = 'meera:lead' WHERE chat_id = 'lead-chat'`;
+      yield* sql`UPDATE avalon_chat_members SET person_id = 'meera' WHERE member_id = 'lead-chat-owner'`;
+      yield* sql`UPDATE avalon_messages SET author_person_id = 'meera' WHERE message_id = 'msg-3'`;
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$.provenance.personId', 'meera') WHERE event_id = 'event-3'`;
+      const request = { title: "Plan", sourceEventId: "event-3" };
+      yield* LeadDocuments.make(scope, {
+        ...request,
+        recipe: "report",
+        inputs: { body: "Plan.", title: "Plan" },
+      });
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-agent-file-" });
+      const file = `${dir}/Plan.pdf`;
+      yield* fs.writeFileString(file, "%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n");
+      yield* AgentFiles.fileDocument(scope, { ...request, file });
+      assert.deepStrictEqual(
+        yield* sql`SELECT j.asked_by_person_id AS job, d.asked_by_person_id AS doc
+        FROM avalon_doc_jobs j JOIN avalon_doc_versions v ON v.worker_id = j.worker_id
+        JOIN avalon_docs d ON d.record_id = v.record_id WHERE j.org_id = ${orgId} ORDER BY d.key`,
+        [
+          { job: "meera", doc: "meera" },
+          { job: "meera", doc: "meera" },
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("reuses document jobs across missing and undefined optional inputs", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -503,6 +537,145 @@ describe("recipe documents", () => {
       );
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "making a document from another doc respects the chat's viewer rights, not owner level",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const mateId = AvalonPersonId.make("zoya");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_docs)
+          VALUES (${mateId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member', 1)`;
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${mateId}, 'files', '', ${ownerId}, 0)`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('zoya-chat', ${orgId}, 'direct', ${`${mateId}:${lead}`}, 1, ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('zoya-chat-zoya', ${orgId}, 'zoya-chat', 'person', ${mateId}, 'member', ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES ('zoya-chat-lead', ${orgId}, 'zoya-chat', 'agent', ${lead}, 'member', ${at})`;
+
+        // Owner-only confidential text doc, owner-only file doc, and a shared text doc Zoya can see.
+        const ownerSecret = yield* Docs.create(
+          orgId,
+          { actor: { _tag: "system" }, via: "import" },
+          {},
+          {
+            title: "Invented: Founder salary plan",
+            body: "# Salaries\n\nConfidential owner figures.\n",
+            owner: { _tag: "person", personId: ownerId },
+            summary: "Created",
+            sensitive: true,
+            originKey: "test:owner-secret",
+          },
+        );
+        const ownerPdf = yield* OwnerDocs.render(people, {
+          orgId,
+          recipe: "report",
+          doc: ownerSecret.row.key,
+          title: "Owner PDF",
+          clientRequestId: "owner-render-1",
+        });
+        assert.isTrue(ownerPdf.sensitive);
+        const ownerFileKey = ownerPdf.documents[0]!.key;
+
+        const sharedDoc = yield* Docs.create(
+          orgId,
+          { actor: { _tag: "system" }, via: "import" },
+          {},
+          {
+            title: "Invented: Team handbook",
+            body: "# Handbook\n\nShared notes for everyone.\n",
+            owner: { _tag: "person", personId: ownerId },
+            summary: "Created",
+            sensitive: false,
+            originKey: "test:team-handbook",
+          },
+        );
+
+        // Start a shared turn from Zoya's direct chat (she holds the Files handover).
+        yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE status = 'running'`;
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+            started_at, status, event_ids, audience)
+          VALUES ('wake-zoya', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running',
+            '["event-zoya"]', 'shared')`;
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+            created_at)
+          VALUES ('msg-zoya', ${orgId}, 'zoya-chat', 1, 'human', ${mateId}, 'zoya-chat-zoya',
+            'member', 'text', 'Make PDFs from these docs', '[]', 'posted', ${at})`;
+        const zoyaEvent = {
+          _tag: "chat.message",
+          orgId,
+          agentId: lead,
+          eventId: "event-zoya",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: mateId, memberId: "zoya-chat-zoya" },
+          chatId: "zoya-chat",
+          messageId: "msg-zoya",
+        };
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('event-zoya', ${orgId}, ${lead}, 'chat.message', 'P0',
+            ${JSON.stringify(zoyaEvent)}, 0, 0, 'claimed', 'wake-zoya')`;
+
+        const cardsBefore = shownCards.length;
+        const missing = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Missing",
+            recipe: "report",
+            doc: "D-999",
+            sourceEventId: "event-zoya",
+          }),
+        );
+        const secretDenied = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Leak",
+            recipe: "report",
+            doc: ownerSecret.row.key,
+            sourceEventId: "event-zoya",
+          }),
+        );
+        const fileDenied = yield* Effect.flip(
+          LeadDocuments.make(scope, {
+            title: "Probe file",
+            recipe: "report",
+            doc: ownerFileKey,
+            sourceEventId: "event-zoya",
+          }),
+        );
+        assert.strictEqual(secretDenied._tag, "AvalonChatError");
+        assert.strictEqual(fileDenied._tag, "AvalonChatError");
+        if (secretDenied._tag === "AvalonChatError")
+          assert.strictEqual(secretDenied.reason, "not_found");
+        if (fileDenied._tag === "AvalonChatError")
+          assert.strictEqual(fileDenied.reason, "not_found");
+        assert.strictEqual(
+          secretDenied.message.replace(ownerSecret.row.key, "KEY"),
+          missing.message.replace("D-999", "KEY"),
+        );
+        assert.strictEqual(
+          fileDenied.message.replace(ownerFileKey, "KEY"),
+          missing.message.replace("D-999", "KEY"),
+        );
+        assert.strictEqual(shownCards.length, cardsBefore);
+
+        // A doc Zoya can see still renders cleanly.
+        const allowed = yield* LeadDocuments.make(scope, {
+          title: "Team handbook PDF",
+          recipe: "report",
+          doc: sharedDoc.row.key,
+          sourceEventId: "event-zoya",
+        });
+        assert.lengthOf(allowed.documents, 1);
+        assert.isUndefined(allowed.sensitive);
+      }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("files the agent makes", () => {
@@ -601,6 +774,19 @@ describe("files the agent makes", () => {
       assert.deepStrictEqual(
         [shotFile?.name, shotFile?.mimeType],
         ["phone-390-save-alert.png", "image/png"],
+      );
+      yield* sql`UPDATE avalon_docs SET state = 'dropped' WHERE record_id = ${doc.recordId}`;
+      const remake = { ...note, sourceEventId: yield* turn(4, "Make the welcome note again.") };
+      const remade = yield* AgentFiles.fileDocument(scope, remake);
+      assert.notStrictEqual(remade.documents[0]!.key, doc.key);
+      assert.strictEqual(remade.documents[0]!.version, 1);
+      assert.deepStrictEqual(
+        (yield* AgentFiles.fileDocument(scope, remake)).documents,
+        remade.documents,
+      );
+      assert.lengthOf(
+        yield* Docs.history(orgId, doc.recordId, AVALON_OWNER_LEVEL, { limit: 10 }),
+        1,
       );
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
@@ -1087,7 +1273,7 @@ describe("files the agent makes", () => {
         WHERE message_id = 'msg-4'`;
       yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
         VALUES (${referenceId}, ${orgId}, 'lead-chat', 'msg-4')`;
-      const elsewhere = yield* checkReferences(orgId, "other-chat", [referenceId]).pipe(
+      const elsewhere = yield* checkReferences(orgId, "other-chat", [referenceId], false).pipe(
         Effect.flip,
       );
       assert.match(elsewhere.message, /not a file in this chat/);
@@ -1349,11 +1535,16 @@ describe("files the agent makes", () => {
         const workspace = yield* Workspace.AvalonWorkspace;
         const other = AvalonWorkerId.make("rw-other-agent");
         yield* editQuote((yield* workspace.prepare(orgId, other, {})).worktree, 4);
+        const checked = yield* workspace.previewRecipeChange(orgId, {
+          workerId: other,
+          recipe: "quote",
+        });
+        if (checked._tag !== "checked") return assert.fail(checked._tag);
         const landed = yield* workspace.applyRecipeChange(orgId, {
           workerId: other,
           recipe: "quote",
           agentId: AvalonAgentId.make("other-agent"),
-          verify: () => Effect.undefined,
+          tree: checked.commit,
         });
         assert.strictEqual(landed._tag, "committed");
         if (landed._tag === "committed") yield* labelChange(orgId, "quote", landed, false);
@@ -1404,6 +1595,107 @@ describe("files the agent makes", () => {
         assert.match((yield* writeQuote(6)).next!, /committed it/);
         yield* OwnerDocs.undoRecipe(people, { orgId, recipe: "quote" });
         assert.isFalse(yield* labelled());
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "chatFiles refuses same-message ties and cross-name stem collisions, keeps newest re-sends, and never swaps extensions",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const addMsg = (
+          seq: number,
+          files: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+        ) =>
+          Effect.gen(function* () {
+            yield* turn(seq, `Files ${seq}`);
+            const msgId = `msg-${seq}`;
+            const json = JSON.stringify(
+              files.map((f) => ({
+                type: "file",
+                id: f.id,
+                name: f.name,
+                mimeType: "application/pdf",
+                sizeBytes: 10,
+              })),
+            );
+            yield* sql`UPDATE avalon_messages SET attachments_json = ${json}
+              WHERE message_id = ${msgId}`;
+            for (const f of files) {
+              yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
+                VALUES (${f.id}, ${orgId}, 'lead-chat', ${msgId})`;
+            }
+          });
+
+        const invA = `${STORED_ID.attachmentDash}11111111-1111-4111-8111-111111111111-txt`;
+        const invB = `${STORED_ID.attachmentDash}22222222-2222-4222-8222-222222222222-txt`;
+        const logoOld = `${STORED_ID.attachmentDash}33333333-3333-4333-8333-333333333333-png`;
+        const logoNew = `${STORED_ID.attachmentDash}44444444-4444-4444-8444-444444444444-png`;
+        const stmtCsv = `${STORED_ID.attachmentDash}55555555-5555-4555-8555-555555555555-csv`;
+        const stmtPdf = `${STORED_ID.attachmentDash}66666666-6666-4666-8666-666666666666-pdf`;
+        const q1v2 = `${STORED_ID.attachmentDash}77777777-7777-4777-8777-777777777777-pdf`;
+
+        yield* addMsg(10, [
+          { id: invA, name: "invoice.txt" },
+          { id: invB, name: "invoice.txt" },
+          { id: logoOld, name: "logo.png" },
+          { id: stmtCsv, name: "statement.csv" },
+        ]);
+        yield* addMsg(11, [
+          { id: logoNew, name: "logo.png" },
+          { id: stmtPdf, name: "statement.pdf" },
+          { id: q1v2, name: "Q1.v2.pdf" },
+        ]);
+
+        // Same-message duplicate refuses with both visible ids and names and tells how to pass id.
+        const dup = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["invoice.txt"], false));
+        assert.strictEqual(dup.reason, "invalid_state");
+        assert.include(dup.message, invA);
+        assert.include(dup.message, invB);
+        assert.include(dup.message, "files_read");
+
+        // Exact attachment id resolves cleanly.
+        const [pickedB] = yield* chatFiles(orgId, "lead-chat", [invB], false);
+        assert.strictEqual(pickedB?.attachmentId, invB);
+
+        // Re-sending one name in a newer message picks the newer one (full or extension-omitted).
+        const [newLogo, newLogoStem] = yield* chatFiles(
+          orgId,
+          "lead-chat",
+          ["logo.png", "logo"],
+          false,
+        );
+        assert.strictEqual(newLogo?.attachmentId, logoNew);
+        assert.strictEqual(newLogoStem?.attachmentId, logoNew);
+
+        // Asking with a different extension never matches another extension by stem.
+        const [wrongExt] = yield* chatFiles(orgId, "lead-chat", ["invoice.pdf"], false);
+        assert.isUndefined(wrongExt);
+
+        // Omitted extension with dot in stem still matches stored stem.
+        const [dotted] = yield* chatFiles(orgId, "lead-chat", ["Q1.v2"], false);
+        assert.strictEqual(dotted?.attachmentId, q1v2);
+
+        // Omitted extension matching two different names refuses with both ids even across messages.
+        const multiExt = yield* Effect.flip(chatFiles(orgId, "lead-chat", ["statement"], false));
+        assert.strictEqual(multiExt.reason, "invalid_state");
+        assert.include(multiExt.message, stmtPdf);
+        assert.include(multiExt.message, stmtCsv);
+
+        // checkReferences refuses a missing entry cleanly using chatFiles' request-ordered result.
+        const fs = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        yield* fs.writeFileString(
+          `${config.attachmentsDir}/${q1v2}.pdf`,
+          "%PDF-1.7\n% sample\n%%EOF\n",
+        );
+        const missingRef = yield* Effect.flip(
+          checkReferences(orgId, "lead-chat", ["Q1.v2.pdf", "invoice.pdf"], false),
+        );
+        assert.strictEqual(missingRef.reason, "invalid_state");
+        assert.include(missingRef.message, "invoice.pdf is not a file in this chat");
       }).pipe(Effect.provide(layer)),
   );
 });

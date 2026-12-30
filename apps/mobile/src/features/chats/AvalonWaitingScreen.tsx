@@ -82,12 +82,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonHomeFilters } from "./components/AvalonHomeFilters";
 import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
 import { NO_LINK } from "./components/AvalonFormShell";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonNoticeMark } from "./components/AvalonNoticeMark";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
-import { AvalonFoldSection } from "./components/AvalonWorkPieces";
+import { AvalonFoldSection, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { EngineWaitsList } from "./engine/EngineWaitsList";
@@ -100,7 +101,7 @@ import {
 } from "./avalonWaitingTarget";
 import { useAvalonAppShell, useAvalonSignedOut } from "./state/avalonChatOnly";
 import { avalonBell, avalonClient } from "./state/avalonClient";
-import { selectAvalonOverlaidCounts, useAvalonOpen } from "./state/useAvalonAttention";
+import { selectAvalonOverlaidCounts, useAvalonOpenState } from "./state/useAvalonAttention";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
@@ -220,7 +221,8 @@ function AvalonWaitingBody({
   const m = useMessages();
   const orgId = openTarget?.orgId ?? null;
   const environmentId = openTarget?.environmentId ?? NO_ENVIRONMENT;
-  const open = useAvalonOpen(openTarget);
+  const openState = useAvalonOpenState(openTarget);
+  const open = openState.value;
   const counts = selectAvalonOverlaidCounts(inboxState, orgId, open);
   const state = counts.state;
   const spaceWaits = avalonOpenSpaceWaitsSummary(open);
@@ -594,12 +596,28 @@ function AvalonWaitingBody({
                 waitingTotal === 0 && othersCount === 0 && !hasNews ? null : (
                   <AvalonHomeFilters filter={filter} needs={waitingTotal} onPick={setFilter} />
                 );
+              const openFallback =
+                filter === "news" || openState.pending === null ? null : openState.pending ===
+                  "loading" ? (
+                  <AvalonWorkLoading label={m(AVALON_HOME.needsYou)} />
+                ) : (
+                  <AvalonLoadFailed
+                    title={m(AVALON_HOME.failedNeeds)}
+                    cause={openState.result}
+                    onRetry={() =>
+                      openTarget !== null &&
+                      void rereadAvalonHome(appAtomRegistry, avalonClient, avalonBell, openTarget)
+                    }
+                  />
+                );
               if (waitingTotal === 0 || filter === "news") {
                 return (
                   <>
                     {filters}
                     {dismissFeedback}
-                    {othersSection === null && newsSection === null ? (
+                    {othersSection === null && newsSection === null && openFallback !== null ? (
+                      openFallback
+                    ) : othersSection === null && newsSection === null ? (
                       <EmptyState
                         variant="plain"
                         title={m(filter === "news" ? AVALON_HOME.noNews : AVALON_HOME.empty)}

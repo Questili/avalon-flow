@@ -70,7 +70,7 @@ const bareWord = (word: string) =>
     .replace(/[^\p{L}\p{M}]/gu, "");
 const CODES = new Set([...AVALON_CURRENCY_CODES].map((code) => code.toLowerCase()));
 const MONEY = new RegExp(
-  `^(?:${AVALON_MONEY_WORD}|руб|рублей|р|грн|лв|lei|leu|ft|din|tl|dhs?|rm|رس|دإ|دك)$`,
+  `^(?:${AVALON_MONEY_WORD}|руб|рублей|р|грн|лв|lei|leu|fr|zl|ft|din|tl|dhs?|rm|رس|دإ|دك)$`,
   "iu",
 );
 /** What stands beside a number and belongs to it: a month, a currency, an hour. */
@@ -86,8 +86,12 @@ const hangsOn = (word: string) => {
 const DIGIT = /\p{Nd}/u;
 const OF_CHINESE_OR_KOREAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-/** A hyphen parts words, but not a name's own number from it: "7-Eleven". */
-const WORD = /\p{Nd}{1,2}-\p{L}{3,}(?![\p{L}\p{Nd}-])|[^\s/|,;()<>[\]"*#-]+/gu;
+/**
+ * A hyphen parts words, but not a name's own number from it, "7-Eleven", nor an email's domain. What
+ * a bank puts after "raj@okbank-" has a digit in it before any dot, so a shop after that stays.
+ */
+const WORD =
+  /[^\s@/|,;()<>[\]"*#-]+@[^\s@/|,;()<>[\]"*#-]+(?:-[\p{L}\p{M}]+)+\.[\p{L}\p{M}.]+|\p{Nd}{1,2}-\p{L}{3,}(?![\p{L}\p{Nd}@-])|[^\s/|,;()<>[\]"*#-]+/gu;
 /** A number and what counts by it, where nothing parts words: "12月5日", "500円". */
 const COUNTED =
   /\p{Nd}[\p{Nd}.,:/-]*(?:円|圆|元|원|年|年度|月|日|월|일|년|時|时|分|시|분|号|回)?/gu;
@@ -101,12 +105,9 @@ const bareLine = ({ text }: Pick<LineText, "text">) => {
   const words = [...all.matchAll(WORD)].map(([word]) => word);
   const isNumber = (at: number) => DIGIT.test(words[at] ?? "");
   const keep = (word: string, at: number) => {
-    if (word.includes("@")) return "#";
+    if (/@|\p{Sc}/u.test(word)) return "#";
     const isBeside = isNumber(at - 1) || isNumber(at + 1);
-    if (!DIGIT.test(word)) {
-      if (/\p{L}/u.test(word)) return isBeside && hangsOn(word) ? "#" : word;
-      return /\p{Sc}/u.test(word) ? "#" : word;
-    }
+    if (!DIGIT.test(word)) return /\p{L}/u.test(word) && isBeside && hangsOn(word) ? "#" : word;
     if (OF_CHINESE_OR_KOREAN.test(word)) return word.replace(COUNTED, "#");
     const letters = bareWord(word).length;
     const isName =

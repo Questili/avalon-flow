@@ -14,7 +14,7 @@ import {
   type SpaceOption,
 } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { avalonPlaces, type AvalonEngineFormField } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useId } from "react";
 
 import { Input } from "../../components/ui/input";
@@ -80,6 +80,7 @@ export function EngineField(props: {
   const { field, country, problem: said, onChange } = props;
   const { type } = field;
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const id = useId();
   const why = useId();
@@ -92,7 +93,7 @@ export function EngineField(props: {
       : [];
   const hold = (next: ReadonlyArray<SpaceOption>) =>
     onChange(next.map((one) => ({ id: one.id, text: one.name })));
-  const amount = type._tag === "money" ? avalonAmountTyped(text, props.currency) : null;
+  const amount = type._tag === "money" ? avalonAmountTyped(text, props.currency, locale) : null;
   const zone =
     type._tag === "date" && type.time
       ? avalonZoneBeside(text || props.today, { now: Date.parse(props.today), zone: props.zone })

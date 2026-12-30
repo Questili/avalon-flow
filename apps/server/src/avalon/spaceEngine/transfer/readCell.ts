@@ -1,4 +1,8 @@
-import type { AvalonEngineTransferField, AvalonImportDateFormat } from "@t3tools/contracts";
+import {
+  isAvalonCurrency,
+  type AvalonEngineTransferField,
+  type AvalonImportDateFormat,
+} from "@t3tools/contracts";
 
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
@@ -29,9 +33,11 @@ export type Unfit = {
   readonly say: string;
   readonly value?: string;
   readonly fits?: ReadonlyArray<string>;
-  readonly needsCurrency?: true;
+  readonly ask?: "currency" | "decimal" | undefined;
 };
-export type CellRead = { readonly value: unknown } | Unfit;
+export type CellRead =
+  | { readonly value: unknown; readonly inferredCurrency?: boolean | undefined }
+  | Unfit;
 
 /** The choice a cell names, also with a word of its column's beside it: "Sick leave" under "Leave type". */
 export const choiceIn = (field: AvalonEngineTransferField, raw: string, header: string) => {
@@ -88,6 +94,7 @@ export const readCell = (
     readonly people: ReturnType<typeof nameFinder<Named>>;
     /** The currency this amount is kept in, when something already says. */
     readonly kept: string | undefined;
+    readonly bank?: boolean;
     /** The one to take when the cell names none. */
     readonly currency: string | undefined;
     readonly home: string;
@@ -116,15 +123,21 @@ export const readCell = (
     }
     case "number": {
       const unit = def.ty.t === "num" ? def.ty.unit : undefined;
-      const read = parseNumberCell(unit === undefined ? raw : withoutUnit(raw, unit), {
-        decimalMark: how.decimalMark,
+      const text = unit === undefined ? raw : withoutUnit(raw, unit);
+      const read = parseNumberCell(text, {
+        // No rate is nineteen thousand percent: "19,000" is 19 with its decimals written out.
+        decimalMark:
+          how.decimalMark ?? (unit === "%" && /^\D*\d+,\d{3}\D*$/.test(text) ? "," : undefined),
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
       });
-      return read.ok ? { value: read.value } : { say: read.say };
+      return read.ok ? { value: read.value } : { say: read.say, ask: read.ask };
     }
     case "money": {
+      const code = /\(([a-z]{3})\)\s*$/iu.exec(how.header)?.[1]?.toUpperCase();
       const read = parseMoneyValue(raw, {
+        columnCurrency: code && isAvalonCurrency(code) ? code : undefined,
+        bank: how.bank,
         rowCurrency: how.kept,
         currency: how.currency,
         fallbackCurrency: how.home,
@@ -132,8 +145,11 @@ export const readCell = (
         signed: def.d.signed,
       });
       return read.ok
-        ? { value: { minor: read.minor, currency: read.currency } }
-        : { say: read.say, ...(read.needsCurrency ? { needsCurrency: true as const } : {}) };
+        ? {
+            value: { minor: read.minor, currency: read.currency },
+            inferredCurrency: read.inferredCurrency,
+          }
+        : { say: read.say, ask: read.ask };
     }
     case "date":
     case "datetime": {

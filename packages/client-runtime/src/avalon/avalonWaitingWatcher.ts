@@ -8,11 +8,9 @@ import { avalonNowMs } from "./avalonNow.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 import {
   AVALON_WAITING_AWAY_MS,
-  AVALON_WAITING_EMPTY,
   avalonWaitingAway,
   avalonWaitingChat,
   avalonWaitingChatView,
-  avalonWaitingEdit,
   avalonWaitingListView,
   avalonWaitingMove,
   avalonWaitingNow,
@@ -449,11 +447,6 @@ export function createAvalonWaitingWatcher(options: {
     /** Puts one waiting message at `to` in the queue (0 goes next). */
     move: (key: AvalonWaitingChatKey, id: string, to: number) =>
       change(key, (current) => avalonWaitingMove(current, id, to)),
-    /** Changes a waiting message's words where it stands in the queue. */
-    edit: (key: AvalonWaitingChatKey, id: string, body: string) =>
-      change(key, (current) => avalonWaitingEdit(current, id, body)),
-    /** Empties a chat that is no longer one to wait in. */
-    clear: (key: AvalonWaitingChatKey) => change(key, () => AVALON_WAITING_EMPTY),
   };
 }
 

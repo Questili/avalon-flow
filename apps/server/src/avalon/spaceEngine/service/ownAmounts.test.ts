@@ -17,7 +17,7 @@ import {
   canPersonReadChoiceWidget,
   cardHiddenFrom,
   cardsForViewer,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
 } from "../../chat/privateCards.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
@@ -75,7 +75,7 @@ screens:
 
 const layer = SpaceRecords.layer.pipe(
   Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-own-amounts-" })),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -184,7 +184,7 @@ const read = Effect.fnUntraced(function* ({ card, widgetId }: Posted, personId =
   const seen = [
     page.widgets.length === 1,
     yield* canPersonReadChoiceWidget(orgId, personId, widgetId),
-    (yield* hiddenSpaceCards(orgId, personId, [widgetId])).size === 0,
+    (yield* hiddenChoiceCards(orgId, personId, [widgetId])).size === 0,
     yield* canChatAudienceReadWidget({ orgId, chatId, widgetId }),
   ];
   assert.lengthOf(new Set(seen), 1, `the readers disagree: ${seen.join()}`);
@@ -270,8 +270,9 @@ it.effect("what a card may not show a person keeps it from them, however it got 
     yield* store.act(orgId, who, {
       requestId: "hide",
       via: "test",
-      commands: [{ do: "edit", id: job, with: { private: "yes" } }],
+      commands: [{ do: "edit", id: job, with: { private: "yes", what: "New name" } }],
     });
+    assert.isFalse(yield* read(shut));
     assert.isFalse(yield* read(deposit));
 
     // In a chat that isn't one person's own, and on a card from before, the old rule stands.

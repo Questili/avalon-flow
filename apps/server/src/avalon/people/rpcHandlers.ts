@@ -108,7 +108,6 @@ export const makeAvalonPeopleHandlers = Effect.fn("makeAvalonPeopleHandlers")(fu
     "avalon.people.setGithubLogin": (input) => run((p) => p.setGithubLogin(session, input)),
     "avalon.people.setAccess": (input) => run((p) => p.setAccess(session, input)),
     "avalon.people.setPlaces": (input) => run((p) => p.setPlaces(session, input)),
-    "avalon.scopes.transfer": (input) => run((p) => p.transferScope(session, input)),
     "avalon.access.me": (input) => run((p) => withCloud(p.accessMe(session, input))),
     "avalon.people.setOwnerName": (input) => run((p) => p.setOwnerName(session, input)),
     "avalon.people.profiles": (input) => run((p) => p.profiles(session, input.orgId)),

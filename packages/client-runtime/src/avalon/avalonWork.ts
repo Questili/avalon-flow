@@ -10,7 +10,6 @@ import {
   AvalonPersonId,
   type AvalonRecord,
   type AvalonRecordKey,
-  type AvalonRecordState,
   type AvalonWorkActor,
   type AvalonWorkPrincipal,
   avalonOwnerLevel,
@@ -212,7 +211,7 @@ const dayFormat = avalonWhenFormat("day", { zone: "UTC" });
 const dayYearFormat = avalonWhenFormat("dateYear", { zone: "UTC" });
 const clockFormat = avalonWhenFormat("time");
 /** "12:16 AM" as the clock reads in `zone`, the company's, else this device's. */
-export const avalonWorkClock = (date: Date, zone: string | null) => {
+const avalonWorkClock = (date: Date, zone: string | null) => {
   try {
     return zone === null
       ? clockFormat.format(date)
@@ -265,9 +264,6 @@ export const avalonWorkDueDays = (
   const zone = avalonWorkDueZone(record.dueAllDay, names);
   return avalonDaysBetween(now, due, zone);
 };
-
-export const avalonWorkClosed = (state: AvalonRecordState) =>
-  state === "done" || state === "dropped";
 
 /** Where the task is read from, to say which threads this device can open. */
 export interface AvalonWorkPlace {

@@ -26,7 +26,7 @@ import { wordOf } from "../pulse/holds.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { askPerson, AskPersonInput } from "./askPerson.ts";
-import { reopenAsked, turnTaskKeys } from "./cardTask.ts";
+import { reopenAsked } from "./cardTask.ts";
 import * as Questions from "./openQuestions.ts";
 import { normaliseAbout } from "./rules.ts";
 
@@ -114,14 +114,13 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
     wakeupId,
     detail: card.detail,
   });
-  // Asked in a task's own turn, the card is about that task too: it can't close under it.
   const turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId };
   const plan =
     planned === undefined
       ? undefined
       : {
           ...planned,
-          about: normaliseAbout([...planned.about, ...(yield* turnTaskKeys(turn))]),
+          about: normaliseAbout(planned.about),
         };
   const result = yield* (yield* AvalonLevelGate).ask(
     { ...lead, wakeupId },

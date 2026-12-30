@@ -1,4 +1,8 @@
-import { AvalonChatError, type AvalonEngineStatementTable } from "@t3tools/contracts";
+import {
+  AvalonChatError,
+  type AvalonEngineTransferField,
+  type AvalonEngineStatementTable,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 
@@ -52,6 +56,43 @@ export const statementCsv = (statement: Statement) => {
   return csvOf([HEADERS, ...lines]);
 };
 
+const amounts = HEADERS.flatMap((header, index) =>
+  ["Amount", "Money in", "Money out", "Change", "Balance"].includes(header) ? [index] : [],
+);
+const prepared = (statement: Statement) => ({
+  csv: statementCsv(statement),
+  numberColumns: [[], ...statement.rows.map(() => amounts)],
+  said:
+    statement.currencyChoice === undefined
+      ? statement.check.line
+      : `${statement.check.line} The file doesn't state its currency. Check the currency before importing.`,
+});
+
+/**
+ * A plain CSV stays a sheet unless it balances, or its balances contradict each other, which has to
+ * be said, and the destination takes money in both directions.
+ */
+export const takesStatement = (fields: ReadonlyArray<AvalonEngineTransferField>) =>
+  fields.some((field) => field.kind === "money") &&
+  fields.some((field) => field.kind === "date") &&
+  fields.some((field) =>
+    ["in", "out"].every((id) => field.choices?.some((choice) => choice.id === id)),
+  );
+
+export const bankCsv = Effect.fn("SpaceFeeds.bankCsv")(function* (
+  bytes: Uint8Array,
+  home: string,
+  mappingWidth?: number,
+) {
+  // An explicit mapping to the original columns is not a mapping to the statement export.
+  if (mappingWidth !== undefined && mappingWidth !== HEADERS.length) return undefined;
+  const read = yield* readIsolated(bytes, home);
+  return read._tag === "read" &&
+    (read.statement.check.status === "adds_up" || read.statement.balancesDiffer)
+    ? prepared(read.statement)
+    : undefined;
+});
+
 export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(function* <E, R>(
   bytes: Uint8Array,
   home: string,
@@ -78,14 +119,11 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
       return yield* invalid(
         "This file is a scan, so its rows can't be read. Download it from the bank as CSV or Excel.",
       );
-    case "pages":
-      return yield* invalid(
-        "No table of rows was found in this file. Download it from the bank as CSV or Excel.",
-      );
     case "sheet":
       return {
         _tag: "table",
         csv: csvOf(outcome.rows),
+        numberColumns: outcome.numberColumns,
         rows: outcome.rows.length - 1,
         ...(outcome.sheet === null ? {} : { sheet: outcome.sheet }),
         ...(outcome.sheets.length > 1 ? { sheets: outcome.sheets } : {}),
@@ -99,16 +137,12 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
         );
       return {
         _tag: "table",
-        csv: statementCsv(statement),
+        ...prepared(statement),
         ...(outcome.sheet
           ? { sheet: outcome.sheet, sheets: outcome.sheets ?? [outcome.sheet] }
           : {}),
         rows: statement.rows.length,
         currency: statement.currency,
-        said:
-          statement.currencyChoice === undefined
-            ? statement.check.line
-            : `${statement.check.line} The file doesn't say its currency, so choose it below.`,
       } satisfies AvalonEngineStatementTable;
     }
   }

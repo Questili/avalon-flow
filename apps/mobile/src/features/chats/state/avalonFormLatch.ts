@@ -36,17 +36,6 @@ export function avalonNextLatest<T>(
   return live === null ? null : { key, value: live };
 }
 
-/**
- * Combines the opened baseline fields (so untouched fields never overwrite concurrent edits) with
- * the latest observed server `rev` (so retrying Save after a conflict or live refresh succeeds).
- */
-export function avalonSaveBaselineWithRev<T extends { readonly rev: number }>(
-  opened: T,
-  latest: { readonly rev: number } | null,
-): T {
-  return latest === null || latest.rev === opened.rev ? opened : { ...opened, rev: latest.rev };
-}
-
 /** React hook wrapper around `avalonNextLatched` for form screens. */
 export function useAvalonFormLatch<T>(key: string, live: T | null): T | null {
   const [held, setHeld] = useState<AvalonLatchedValue<T> | null>(() =>

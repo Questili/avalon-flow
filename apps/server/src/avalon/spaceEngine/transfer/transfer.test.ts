@@ -23,8 +23,9 @@ import { readCsv } from "./csvFile.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
-import { escapeCsvCell } from "./csv.ts";
+import { escapeCsvCell, parseNumberCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
+import { readStatementTable } from "../feeds/statementTable.ts";
 import { bestTab } from "./fit.ts";
 import { IMPORT_CHANGED, readyImport, saveImport } from "./importSave.ts";
 import { nameFinder } from "./matching.ts";
@@ -141,17 +142,20 @@ const SHELF = {
 };
 const sources = [...starterSources(), SHELF];
 
-const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+const database = (storage: "file" | "memory") =>
+  AvalonPersistence.layer.pipe(
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
 const engineLayer = SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer));
-const testLayer = Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
-  Layer.provideMerge(SpaceViews.layer),
-  Layer.provideMerge(engineLayer),
-  Layer.provideMerge(database),
-);
+const withDatabase = (storage: "file" | "memory") =>
+  Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
+    Layer.provideMerge(SpaceViews.layer),
+    Layer.provideMerge(engineLayer),
+    Layer.provideMerge(database(storage)),
+  );
+const testLayer = withDatabase("memory");
 
 const as = (name: string) => [
   { _tag: "person" as const, orgId, personId: AvalonPersonId.make(name) },
@@ -279,6 +283,95 @@ const importPaste = Effect.fnUntraced(function* (
 });
 
 describe("SpaceTransfer", () => {
+  it.effect("joins an amount its comma split, and says what it leaves out", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const read = (rows: string, headers = "What for,Amount,Notes") =>
+        checkPaste("rhea", "spending", "expenses", `${headers}\n${rows}`);
+      for (const [rows, amounts] of [
+        ["Lamp,1,200,", ["1,200"]],
+        ["Lamp,1,200,Office", ["1,200"]],
+        ["Lamp,1,200,\nBook,2,500,", ["1,200", "2,500"]],
+        ["Lamp,1,200,\nBook,55,Desk", ["1,200", "55"]],
+        ["Lamp,₹123,456.70,", ["₹123,456.70"]],
+        ["Lamp,Rs 1,200,Office", ["Rs 1,200"]],
+        ["Lamp,-2,500,", ["-2,500"]],
+      ] as const) {
+        const check = yield* read(rows);
+        assert.isTrue(check.ready, rows);
+        assert.deepStrictEqual(
+          check.preview.map((one) => one.values.amount),
+          [...amounts],
+        );
+        assert.include(check.notices.join(), `Line 2 has a comma inside an amount. It is read as`);
+      }
+      // One or the other, and never 1 without a word.
+      for (const [rows, headers] of [
+        ["Lamp,1,200,", "What for,Amount,Tax paid"],
+        ["Lamp,1,200,\nBook,55,7", undefined],
+        ["Lamp,1,200,DR\nPen,40,Desk,DR", undefined],
+        ["Lamp,1,20,000", undefined],
+        ["Lamp,1,20,000,Office", undefined],
+        ["Lamp,1,234,567", undefined],
+        ["Lampe,12,50,Office", undefined],
+      ] as const) {
+        const check = yield* read(`${rows}\nTea,30`, headers);
+        assert.notInclude(
+          check.preview.map((one) => one.line),
+          2,
+          rows,
+        );
+        assert.include(check.notices.join(), "Left out line 2, where an amount may be split.");
+      }
+      const alone = yield* Effect.flip(read("Lamp,1,20,000,Office"));
+      assert.include(alone.message, "Line 2 has more cells than headings");
+      // A comma in words, or a second split amount, never moves another figure into the amount.
+      for (const [rows, line, why] of [
+        ["Tea,30,Desk\nRent, 2026,45000,Office", 3, "which has more cells than headings"],
+        ["Tea,30,Desk\nRent,2026,45000,Office", 3, "which has more cells than headings"],
+        ["Cab,1,200\nLamp,1,300,Office\nTea,30,Desk", 2, "where an amount may be split"],
+        ["Cab,1,200\nLamp,1,300,Office\nTea,30,Desk,", 2, "where an amount may be split"],
+        ["Cab,1,200\nLamp,1,300,\nTea,30,Desk", 2, "where an amount may be split"],
+        ["Cab,12,50\nTea,13,75,Desk\nPen,5,Desk", 2, "where an amount may be split"],
+      ] as const) {
+        const check = yield* read(rows);
+        assert.notInclude(
+          check.preview.map((one) => one.line),
+          line,
+          rows,
+        );
+        assert.include(check.notices.join(), `Left out line ${line}, ${why}`);
+      }
+      const worded = yield* Effect.flip(read("Rent, 2026,45000,Office\nFees, 2025,900,Desk"));
+      assert.include(worded.message, "Line 2 has more cells than headings");
+
+      const spare = yield* read("Lamp,40,Office,DR\nBook,55,Desk,DR");
+      assert.isTrue(spare.ready);
+      assert.strictEqual(spare.willAdd, 2);
+      assert.include(spare.notices.join(), "Left out on line 2, with no heading: DR");
+      for (const separator of [",", ";", "\t"]) {
+        const text = "What for,Amount,Notes\nLamp,40,Office,\nBook,55".replaceAll(",", separator);
+        const padded = yield* checkPaste("rhea", "spending", "expenses", text);
+        assert.isTrue(padded.ready);
+        assert.deepStrictEqual(padded.notices, []);
+      }
+      assert.isTrue((yield* read("Lamp,1,200")).ready);
+      for (const [rows, line] of [
+        ['Lamp,40,"Office\nBook,55,Desk', 2],
+        ['"Desk\nlamp",40,"Office', 3],
+      ] as const) {
+        const error = yield* Effect.flip(read(rows));
+        assert.include(error.message, `line ${line}`);
+      }
+      yield* importPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,\nDesk,1,200,Office',
+      );
+    }).pipe(Effect.provide(withDatabase("file"))),
+  );
+
   it("escapes spreadsheet formulas while keeping plain signed numbers numeric", () => {
     assert.strictEqual(escapeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
     assert.strictEqual(escapeCsvCell("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
@@ -871,49 +964,90 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a client list brings each client's contact with it, and takes both back", () =>
+  it.effect(
+    "a client list brings each client's contact with it, and takes back both or neither",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const plain = [
+          "Client\tEmail\tPhone\tCity",
+          "Aster Foods\tana@aster.test / pay@aster.test\t98765 43210\tPune",
+          "Bluebell School\t\t9.876501234E+09\tDelhi",
+          "Cobalt Works\t-\t\tPune",
+        ].join("\n");
+        const checked = yield* checkPaste("rhea", "clients", "clients", plain);
+        assert.deepStrictEqual(checked.mapping.columns, [
+          "name",
+          "contacts.emails",
+          "contacts.phones",
+          "skip",
+        ]);
+        assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
+        assert.strictEqual(
+          checked.fields.find((one) => one.name === "contacts.emails")?.label,
+          "Contact person's emails",
+        );
+        // Nothing is made for the client whose cells are empty.
+        assert.strictEqual(checked.willAdd, 3);
+        assert.deepStrictEqual(checked.beside, [
+          { kind: "contacts", label: "Contact people", count: 2 },
+        ]);
+        const made = yield* importPaste("rhea", "clients", "clients", plain);
+        assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
+        assert.sameDeepMembers(
+          contacts.map(({ cells }) => [cells.name, cells.emails, cells.phones]),
+          [
+            ["Aster Foods", ["ana@aster.test", "pay@aster.test"], ["98765 43210"]],
+            ["Bluebell School", null, ["9876501234"]],
+          ],
+        );
+        const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
+        assert.deepStrictEqual([runs[0]!.added, runs[0]!.beside?.[0]?.count], [3, 2]);
+        // A client someone has worked on since stays, and so does the contact that came with it.
+        const aster = contacts.find(({ cells }) => cells.name === "Aster Foods")!;
+        yield* act("rhea", [
+          { do: "edit", id: String(aster.cells.client), with: { notes: "Called" } },
+        ]);
+        const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+        assert.deepStrictEqual([undone.removed, undone.left], [3, 2]);
+        assert.deepStrictEqual(
+          (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows.map(({ id }) => id),
+          [aster.id],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an email or web address in a client list is never the client's street", () =>
     Effect.gen(function* () {
       yield* seed;
-      const transfer = yield* SpaceTransfer.SpaceTransfer;
-      const store = yield* SpaceRecords.SpaceRecords;
-      const plain = [
-        "Client\tEmail\tPhone\tCity",
-        "Aster Foods\tana@aster.test / pay@aster.test\t98765 43210\tPune",
-        "Bluebell School\t\t9.876501234E+09\tDelhi",
-        "Cobalt Works\t-\t\tPune",
-      ].join("\n");
-      const checked = yield* checkPaste("rhea", "clients", "clients", plain);
-      assert.deepStrictEqual(checked.mapping.columns, [
-        "name",
-        "contacts.emails",
-        "contacts.phones",
-        "skip",
-      ]);
-      assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
+      const columns = (header: string, row: string) =>
+        Effect.map(
+          checkPaste("rhea", "clients", "clients", `${header}\n${row}`),
+          ({ mapping }) => mapping.columns,
+        );
+      assert.deepStrictEqual(
+        yield* columns(
+          "Email Address\tContact Person\tCompany Name\tOffice Address",
+          "ana@aster.test\tAna\tAster Foods\t1 Lake Road",
+        ),
+        ["contacts.emails", "contacts.name", "name", "address"],
+      );
+      assert.deepStrictEqual(
+        yield* columns("Company Name\tWebsite Address", "Aster Foods\thttps://aster.test"),
+        ["name", "skip"],
+      );
+      // Two people called Ana stay two clients when no column names a firm.
       assert.strictEqual(
-        checked.fields.find((one) => one.name === "contacts.emails")?.label,
-        "Contact person's emails",
+        (yield* columns(
+          "Email Address\tFirst Name\tLast Name",
+          "ana@aster.test\tAna\tRao\nana@birch.test\tAna\tShah",
+        ))[0],
+        "name",
       );
-      // Nothing is made for the client whose cells are empty.
-      assert.strictEqual(checked.willAdd, 3);
-      assert.deepStrictEqual(checked.beside, [
-        { kind: "contacts", label: "Contact people", count: 2 },
-      ]);
-      const made = yield* importPaste("rhea", "clients", "clients", plain);
-      assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
-      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
-      const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
-      assert.sameDeepMembers(
-        contacts.map(({ cells }) => [cells.name, cells.emails, cells.phones]),
-        [
-          ["Aster Foods", ["ana@aster.test", "pay@aster.test"], ["98765 43210"]],
-          ["Bluebell School", null, ["9876501234"]],
-        ],
-      );
-      const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
-      assert.deepStrictEqual([runs[0]!.added, runs[0]!.beside?.[0]?.count], [3, 2]);
-      const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
-      assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1095,6 +1229,21 @@ describe("SpaceTransfer", () => {
         yield* seed;
         const ticks = yield* checkPaste("rhea", "clients", "clients", "Name\tVisited\nAster\t✓");
         assert.deepStrictEqual(ticks.mapping.columns, ["name", "skip"]);
+        // A Yes/No column filled with "No" must not be value-guessed as Place of supply ("NO" -> Norway).
+        const quiet = yield* checkPaste(
+          "rhea",
+          "clients",
+          "clients",
+          "Name,Gone quiet\r\nKestrel Coffee,No\r\nMoana Surf,No",
+        );
+        assert.deepStrictEqual(quiet.mapping.columns, ["name", "skip"]);
+        const byHeader = yield* checkPaste(
+          "rhea",
+          "clients",
+          "clients",
+          "Name,State\r\nKestrel Coffee,Maharashtra",
+        );
+        assert.deepStrictEqual(byHeader.mapping.columns, ["name", "place_of_supply"]);
         const ticked = yield* checkPaste("rhea", "clients", "clients", "Name\tProspect\nAster\t✓");
         assert.isTrue(ticked.ready, JSON.stringify(ticked.problems));
         const party = "Subject\tParty\nSigns\tOrbit Dental\nCards\tLumen Grove";
@@ -1445,7 +1594,185 @@ describe("SpaceTransfer", () => {
       });
       assert.isFalse(tooFine.ready);
       assert.include(JSON.stringify(tooFine.problems), "2 decimal places");
+
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const source = {
+        _tag: "paste" as const,
+        numberColumns: [[], [1], []],
+        text: "What for\tAmount (KWD)\tBought on\nHosting\t1.234\t2026-12-20\nDomain\t12,5\t2026-12-20",
+      };
+      const input = { orgId, space: "spending", kind: "expenses", source };
+      const book = yield* transfer.check(as("rhea"), input);
+      assert.isTrue(book.ready, JSON.stringify(book.problems));
+      assert.isUndefined(book.asks.decimalMark);
+      const edited = yield* transfer.check(as("rhea"), {
+        ...input,
+        edits: { "1": { amount: "2,345" } },
+      });
+      assert.isTrue(edited.asks.decimalMark);
+      const mapping = { ...book.mapping, decimalMark: "," as const };
+      const mixed = yield* transfer.check(as("rhea"), { ...input, mapping });
+      yield* transfer.apply(as("rhea"), {
+        ...input,
+        mapping,
+        fingerprint: mixed.fingerprint,
+        requestId: nextReq(),
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const who = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, who, { kind: "expenses" }))!.rows;
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [1234, 12500],
+      );
+
+      // A percent with three decimals is a rate, never thousands of percent.
+      const rate = yield* checkPaste(
+        "rhea",
+        "invoices",
+        "invoices",
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No\r\nPrint;Orbit Dental;100,00;7,500%;No",
+      );
+      assert.isTrue(rate.ready, JSON.stringify([rate.problems, rate.asks]));
+      assert.isUndefined(rate.asks.decimalMark);
+      assert.deepStrictEqual(
+        rate.preview.map((one) => one.values.tax_percent),
+        ["19", "7.5"],
+      );
+      // Any other number with three places still asks.
+      assert.deepInclude(parseNumberCell("19,000", { places: 3 }), { ok: false, ask: "decimal" });
+      // 1. 1.234 in a two-place field is refused, never inflated to 1234.
+      const twoPlace = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "leaves",
+        "Name\tWho\tSort\tGiven\tOpens\tShuts\nAnnual\tRhea Kapoor\tcasual\t1.234\t2026-01-01\t2026-12-31",
+      );
+      assert.isFalse(twoPlace.ready);
+      assert.include(JSON.stringify(twoPlace.problems), "2 decimal places");
+      // 2. 1.000 and 1.00 in a whole field read as 1, while 1,000 stays 1000.
+      assert.deepStrictEqual(parseNumberCell("1.000", { places: 0 }), { ok: true, value: 1 });
+      assert.deepStrictEqual(parseNumberCell("1.00", { places: 0 }), { ok: true, value: 1 });
+      assert.deepStrictEqual(parseNumberCell("1,000", { places: 0 }), { ok: true, value: 1000 });
+      // 3. Dots never ask, even on a three-place field like Tax rate.
+      const dotRate = yield* checkPaste(
+        "rhea",
+        "invoices",
+        "invoices",
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2360.00;19.000;No",
+      );
+      assert.isTrue(dotRate.ready, JSON.stringify([dotRate.problems, dotRate.asks]));
+      assert.isUndefined(dotRate.asks.decimalMark);
+      // 4. Own exports with a three-place Tax rate never ask when re-checked.
+      yield* act("rhea", [
+        { do: "add", kind: "clients", with: { name: "Export Co", tax_percent: 19 } },
+      ]);
+      const exported = yield* transfer.exportCsv(as("rhea"), { orgId, space: "clients" });
+      const clientsCsv = exported.files.find((one) => one.kind === "clients")!.csv;
+      const rechecked = yield* checkPaste("rhea", "clients", "clients", clientsCsv);
+      assert.isUndefined(rechecked.asks.decimalMark, JSON.stringify(rechecked.asks));
+      assert.deepStrictEqual(rechecked.problems, []);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a bank CSV reaches the same checked lines through fit, upload and apply", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "accounts",
+          as: "bank",
+          with: { name: "Lake", opened_on: "2026-12-01" },
+        },
+        {
+          do: "add",
+          kind: "statements",
+          as: "dec",
+          with: {
+            account: "$bank",
+            starts: "2026-12-01",
+            ends: "2026-12-20",
+            opening: { minor: 10000, currency: "INR" },
+            closing: { minor: 11000, currency: "INR" },
+          },
+        },
+      ]);
+      const id = made.wrote.find((one) => one.as === "dec")!.id;
+      const source = {
+        _tag: "file" as const,
+        name: "lake.csv",
+        data: Buffer.from(
+          "Currency: INR\nDate,Description,Debit,Credit,Balance\n2026-12-01,Balance brought forward,,100.00,100.00\n2026-12-14,Oak,10.00,,90.00\n2026-12-15,Elm,,20.00,110.00",
+        ).toString("base64"),
+      };
+      const input = { orgId, space: "bank", kind: "bank_lines", source };
+      const check = yield* transfer.check(as("rhea"), input);
+      assert.strictEqual(check.rows, 2);
+      const fit = yield* transfer.fit(as("rhea"), { orgId, name: source.name, data: source.data });
+      assert.strictEqual(fit.best[0]?.kind, input.kind);
+      const again = {
+        ...input,
+        source: { _tag: "upload" as const, name: source.name, upload: check.upload! },
+        mapping: { ...check.mapping, same: { statement: id } },
+      };
+      const ready = yield* transfer.check(as("rhea"), again);
+      assert.isTrue(ready.ready, JSON.stringify(ready));
+      const result = yield* transfer.apply(as("rhea"), {
+        ...again,
+        mapping: ready.mapping,
+        requestId: nextReq(),
+        fingerprint: ready.fingerprint,
+      });
+      assert.strictEqual(result.added, 2);
+      yield* act("rhea", [{ do: "move", id, by: "confirm" }]);
+    }).pipe(Effect.provide(withDatabase("file"))),
+  );
+  it.effect("a normalized statement keeps its three decimal places after a comma override", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const bytes = Buffer.from(
+        "Currency: KWD\nOpening Balance: 100.000\nDate,Description,Debit,Credit,Balance\n2026-12-14,Oak,20.125,,79.875\n2026-12-15,Elm,5.125,,74.750",
+      );
+      const table = yield* readStatementTable(
+        bytes,
+        "INR",
+        undefined,
+        undefined,
+        () => Effect.undefined,
+      );
+      if (table._tag !== "table") return assert.fail(table._tag);
+      const source = {
+        _tag: "paste" as const,
+        text: table.csv,
+        numberColumns: "numberColumns" in table ? table.numberColumns : undefined,
+      };
+      const input = { orgId, space: "spending", kind: "expenses", source };
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const first = yield* transfer.check(as("rhea"), input);
+      assert.isUndefined(first.asks.decimalMark);
+      const mapping = {
+        ...first.mapping,
+        columns: first.mapping.columns.map((column) => (column === "notes" ? "what" : column)),
+        decimalMark: "," as const,
+      };
+      const checked = yield* transfer.check(as("rhea"), { ...input, mapping });
+      assert.isTrue(checked.ready, JSON.stringify(checked));
+      yield* transfer.apply(as("rhea"), {
+        ...input,
+        mapping,
+        requestId: nextReq(),
+        fingerprint: checked.fingerprint,
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const who = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, who, { kind: "expenses" }))!.rows;
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [20125, 5125],
+      );
+    }).pipe(Effect.provide(withDatabase("file"))),
   );
 
   it.effect("a plain word such as Amount finds the one field that could hold it", () =>
@@ -2059,5 +2386,161 @@ describe("SpaceTransfer", () => {
         number,
       );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reads a file of bare $ or ¥ as USD or JPY, changeable, and asks when mixed", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const mixed =
+        "What for,Amount,Bought on\r\nUS SaaS,$50,2026-12-20\r\nTokyo train,¥1500,2026-12-20";
+      const first = yield* checkPaste("rhea", "spending", "expenses", mixed);
+      assert.isFalse(first.ready);
+      assert.isTrue(first.asks.currency);
+      assert.isUndefined(first.mapping.currency);
+      // Picking INR or USD on a mixed $ / ¥ file still blocks incompatible rows.
+      const asInr = yield* checkPaste("rhea", "spending", "expenses", mixed, {
+        mapping: { ...first.mapping, currency: "INR" },
+      });
+      assert.isFalse(asInr.ready);
+      assert.isAbove(asInr.problems.length, 0);
+      const asUsd = yield* checkPaste("rhea", "spending", "expenses", mixed, {
+        mapping: { ...first.mapping, currency: "USD" },
+      });
+      assert.isFalse(asUsd.ready);
+      assert.strictEqual(asUsd.problems.length, 1);
+      assert.include(asUsd.problems[0]!.value, "¥1500");
+
+      // The preview's default must not overwrite currencies identified by their marks on save.
+      yield* importPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        "What for,Amount,Bought on\nTea,£50,2026-12-20\nTaxi,500元,2026-12-20\nFare,Rs. 150,2026-12-20",
+      );
+
+      const file = (...rows: ReadonlyArray<string>) =>
+        ["What for\tAmount\tBought on", ...rows.map((row) => `${row}\t2026-12-20`)].join("\n");
+      for (const [sheet, currency] of [
+        [file("US SaaS\t$50", "Domain\t$1,200.50"), "USD"],
+        [file("Tokyo train\t¥1500"), "JPY"],
+      ] as const) {
+        const assumed = yield* checkPaste("rhea", "spending", "expenses", sheet);
+        assert.isTrue(assumed.ready, JSON.stringify(assumed.problems));
+        assert.isTrue(assumed.asks.currency);
+        assert.strictEqual(assumed.mapping.currency, currency);
+      }
+      const dollars = file("US SaaS\t$50");
+      const canadian = yield* checkPaste("rhea", "spending", "expenses", dollars, {
+        mapping: { ...first.mapping, currency: "CAD" },
+      });
+      assert.isTrue(canadian.ready);
+      assert.strictEqual(canadian.mapping.currency, "CAD");
+      yield* importPaste("rhea", "spending", "expenses", dollars);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, rhea, { kind: "expenses" }))!.rows;
+      const saved = rows.find((one) => one.cells.what === "US SaaS")!;
+      assert.deepStrictEqual([saved.cells.amount, saved.currency], [5_000, "USD"]);
+      // A bare amount beside it may be rupees, so nothing is taken for granted.
+      const bare = yield* checkPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        file("US SaaS\t$50", "Tea\t700"),
+      );
+      assert.isFalse(bare.ready);
+      assert.isTrue(bare.asks.currency);
+      assert.isUndefined(bare.mapping.currency);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "keeps a currency written in a column heading and refuses it on fixed-currency fields",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const sheet =
+          "What for\tAmount (usd)\tBought on\nHosting\t120\t2026-12-20\nDomain\t45\t2026-12-20";
+        const checked = yield* checkPaste("rhea", "spending", "expenses", sheet);
+        assert.isTrue(checked.ready, JSON.stringify(checked.problems));
+        assert.strictEqual(checked.columns[1]!.header, "Amount (usd)");
+        assert.isUndefined(checked.asks.currency);
+        assert.isUndefined(checked.mapping.currency);
+        yield* importPaste("rhea", "spending", "expenses", sheet);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const rows = (yield* store.list(orgId, rhea, { kind: "expenses" }))!.rows;
+        assert.sameDeepMembers(
+          rows.map((one) => [one.cells.what, one.cells.amount, one.currency]),
+          [
+            ["Hosting", 12_000, "USD"],
+            ["Domain", 4_500, "USD"],
+          ],
+        );
+
+        // A linked-currency field kept in INR refuses a foreign currency in the heading.
+        yield* act("rhea", [{ do: "add", kind: "depots", with: { name: "Main" } }]);
+        const bin = yield* checkPaste(
+          "rhea",
+          "shelf",
+          "bins",
+          "Name\tDepot\tFloat (USD)\nA1\tMain\t100",
+        );
+        assert.isFalse(bin.ready);
+        assert.include(bin.problems[0]!.say, "INR");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("checks every row that gives the currency of a new linked record", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const currency of ["EUR", "ZZZ", "usd"]) {
+        const rows = [
+          "Name\tDepot\tDepot currency\tFloat",
+          "A1\tTreasury\tUSD\t100",
+          `A2\tTreasury\t${currency}\t200`,
+        ].join("\n");
+        const checked = yield* checkPaste("rhea", "shelf", "bins", rows, {
+          mapping: { columns: ["name", "depot", "depot.currency", "float"], adds: ["depot"] },
+        });
+        assert.strictEqual(checked.ready, currency === "usd");
+        if (currency === "usd") continue;
+        assert.strictEqual(checked.problems.length, 1);
+        assert.deepInclude(checked.problems[0]!, { row: 2, value: currency });
+        if (currency === "EUR")
+          assert.strictEqual(checked.problems[0]!.say, 'Row 1 says "USD" for Treasury.');
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "importing a completed repeating task and its successor does not spawn a duplicate next occurrence",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const csv = [
+          "What,Owner,Due,Repeats every,Stage",
+          "Weekly backup,Rhea Kapoor,2026-12-15,week,Done",
+          "Weekly backup,Rhea Kapoor,2026-12-22,week,Not started",
+        ].join("\r\n");
+        const checked = yield* checkPaste("rhea", "tasks", "tasks", csv);
+        assert.isTrue(checked.ready, JSON.stringify(checked.problems));
+        assert.strictEqual(checked.willAdd, 2);
+        const applied = yield* importPaste("rhea", "tasks", "tasks", csv);
+        assert.strictEqual(applied.added, 2);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const backups = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(backups.length, 2);
+        // Completing the open task afterwards still spawns the next week normally.
+        const open = backups.find((row) => row.stage !== "done")!;
+        yield* act("rhea", [{ do: "move", id: open.id, by: "finish" }]);
+        const after = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(after.length, 3);
+      }).pipe(Effect.provide(testLayer)),
   );
 });

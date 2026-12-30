@@ -163,7 +163,11 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
       s.said_by AS owner_id, s.agent_id, s.chat_id,
       CASE WHEN ${hidden} THEN ${PRIVATE_SCHEDULE_TITLE} ELSE n.title END AS title,
       CASE WHEN s.content_sha256 IS NULL OR ${hidden} THEN '' ELSE n.prompt END AS words,
-      COALESCE(s.pending_enabled, n.enabled) AS on_switch, ${nativeSetupMissing(sql)} AS setup_missing,
+      COALESCE(s.pending_enabled, n.enabled) AS on_switch,
+      CASE WHEN ${nativeSetupMissing(sql)} THEN 1
+        WHEN NOT EXISTS (SELECT 1 FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id
+          AND l.agent_id = a.agent_id WHERE a.org_id = s.org_id AND a.agent_id = s.agent_id
+          AND a.role = 'lead' AND a.retired_at IS NULL) THEN 2 ELSE 0 END AS setup_missing,
       json_extract(n.schedule_json, '$.type') = 'once' AND n.next_run_at IS NULL
         AND n.last_run_at IS NOT NULL AS completed,
       json_extract(n.schedule_json, '$.type') <> 'once' AS repeats, 1 AS agent_runs,
@@ -186,8 +190,13 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
       m.item_id, m.owner_person_id, COALESCE(
         CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') END,
         c.lead_agent_id, l.agent_id, CASE WHEN c.kind = 'direct'
-        THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END), m.chat_id, m.title, m.words,
-      CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END, ${reminderSetupMissing(sql)},
+        THEN substr(c.direct_key, instr(c.direct_key, ':') + 1) END),
+      m.chat_id, m.title, m.words,
+      CASE WHEN d.item_id IS NOT NULL THEN 1 ELSE t.enabled AND NOT k.paused END,
+      CASE WHEN ${reminderSetupMissing(sql)} THEN 1
+        WHEN NOT (d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'))
+          AND EXISTS (SELECT 1 FROM avalon_retirement_holds h WHERE h.org_id = m.org_id
+            AND h.kind = 'trigger' AND h.target_id = m.id) THEN 2 ELSE 0 END,
       d.item_id IS NOT NULL AND d.state NOT IN ('armed','snoozed'), d.item_id IS NULL,
       d.on_due IS NULL OR d.on_due <> 'remind'
         OR CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.reminderAgent') IS NOT NULL ELSE 0 END,

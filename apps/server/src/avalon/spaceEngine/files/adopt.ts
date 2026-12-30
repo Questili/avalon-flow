@@ -98,6 +98,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
       const checked = checkName(wanted);
       const filed = yield* own
         .lockedChange(
+          orgId,
           Effect.gen(function* () {
             yield* own.addFile(
               orgId,

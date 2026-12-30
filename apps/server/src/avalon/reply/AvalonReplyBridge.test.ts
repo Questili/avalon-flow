@@ -53,6 +53,7 @@ import { WEEK_FIGURES_TITLE } from "../pulse/weekly.ts";
 import {
   threadId,
   agentId,
+  fileLayer,
   layer,
   at,
   text,
@@ -1463,7 +1464,7 @@ it.effect.each([
       ),
     });
     if (row.measured === true) {
-      const due = Date.UTC(1969, 11, 24);
+      const due = Date.UTC(1969, 11, 28);
       yield* sql`INSERT INTO avalon_deferral_runs (org_id, item_id, state, due_at, on_due,
           snapshot_json, updated_at)
         VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
@@ -1720,8 +1721,15 @@ it.effect.each(["once", "always"] as const)(
   "follow-on figures whose post fails %s are tried again, else the reply's readers are told",
   (fails) =>
     Effect.gen(function* () {
+      const journalLines: Array<string> = [];
+      const journalInTransaction: Array<string> = [];
       const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
-        yield* setup({ ask: "How were signups this week?", settleFigures: fails });
+        yield* setup({
+          ask: "How were signups this week?",
+          settleFigures: fails,
+          journalLines,
+          journalInTransaction,
+        });
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );
@@ -1744,12 +1752,15 @@ it.effect.each(["once", "always"] as const)(
       if (fails === "once") {
         assert.lengthOf(charts, 2);
         assert.lengthOf(told, 0);
+        assert.deepStrictEqual(journalLines, []);
       } else {
         assert.lengthOf(charts, 0);
         assert.lengthOf(told, 1);
+        assert.deepStrictEqual(journalLines, ["Omitted 2 unplaced answer figures."]);
+        assert.deepStrictEqual(journalInTransaction, []);
       }
       assert.lengthOf(yield* sql`SELECT 1 FROM avalon_turn_figures WHERE message_id IS NULL`, 0);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(fileLayer)),
 );
 
 it.effect.each([

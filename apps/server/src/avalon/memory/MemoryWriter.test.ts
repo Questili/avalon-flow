@@ -23,7 +23,7 @@ import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { leaverChatOwn } from "../people/leaver.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { collectBlobGarbage } from "../storage/BlobRefs.ts";
+import { collectBlobGarbage, withBlobRefGuard } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
@@ -430,9 +430,15 @@ it.effect("stripQuotes forgets pins after a committed erasure even if the next s
     Effect.gen(function* () {
       const admitted = new Set([AVALON_SCOPE_COMPANY]);
       for (const id of ["clm-a", "clm-b"]) {
-        yield* store.write(
-          { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: `claims/${id}.md` },
-          { content: claimMd({ id, title: id, quote: id }), by: "agent", admitted },
+        yield* store.writeBatch(
+          [
+            {
+              slot: { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: `claims/${id}.md` },
+              content: claimMd({ id, title: id, quote: id }),
+              by: "agent",
+            },
+          ],
+          { admitted },
         );
       }
       yield* memory.anchor(orgA, "main");
@@ -465,27 +471,43 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
   withWriterEnv(({ store, sql, memory }) =>
     Effect.gen(function* () {
       const privateScope = avalonPrivateScopeId(leaverA);
-      yield* store.write(
-        { orgId: orgA, scopeId: privateScope, path: "USER.md" },
-        { content: "Leaver private preferences", by: "agent", admitted: new Set([privateScope]) },
+      yield* store.writeBatch(
+        [
+          {
+            slot: { orgId: orgA, scopeId: privateScope, path: "USER.md" },
+            content: "Leaver private preferences",
+            by: "agent",
+          },
+        ],
+        { admitted: new Set([privateScope]) },
       );
-      yield* store.write(
-        { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "MEMORY.md" },
-        {
-          content: "Company shared memory",
-          by: "agent",
-          admitted: new Set([AVALON_SCOPE_COMPANY]),
-        },
+      yield* store.writeBatch(
+        [
+          {
+            slot: { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "MEMORY.md" },
+            content: "Company shared memory",
+            by: "agent",
+          },
+        ],
+        { admitted: new Set([AVALON_SCOPE_COMPANY]) },
       );
       // An item saved private to them (`private_to`), in its first and a later version.
       const theirs = { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/own-mail.md" };
       const company = new Set([AVALON_SCOPE_COMPANY]);
       for (const words of ["Leaver's dentist", "Leaver's dentist, moved"])
-        yield* store.write(theirs, {
-          content: `---\nid: own-mail\nprivate_to: ${leaverA}\n---\n${words}\n`,
-          by: "agent",
-          admitted: company,
-        });
+        yield* store.writeBatch(
+          [
+            {
+              slot: theirs,
+              content: `---\nid: own-mail\nprivate_to: ${leaverA}\n---\n${words}\n`,
+              by: "agent",
+            },
+          ],
+          { admitted: company },
+        );
+      // Seed an older chunk row on the company-scope private_to slot as prior builds wrote.
+      yield* sql`INSERT INTO avalon_memory_chunks (org_id, scope_id, path, ordinal, heading, text, chunk_hash)
+        VALUES (${orgA}, ${AVALON_SCOPE_COMPANY}, ${theirs.path}, 0, 'Own mail', 'DELETE-ME-PRIVATE', 'legacy-chunk-hash')`;
 
       yield* leaverChatOwn({
         orgId: orgA,
@@ -517,6 +539,9 @@ it.effect("leaverChatOwn atomically purges departing person's private memory sco
       // Only the emptied text is left: both versions that held their words are gone.
       const kept = yield* store.history(theirs, company);
       expect(kept.map((version) => version.byKind)).toEqual(["system"]);
+      const legacyChunks = yield* sql<{ text: string }>`SELECT text FROM avalon_memory_chunks
+        WHERE org_id = ${orgA} AND scope_id = ${AVALON_SCOPE_COMPANY} AND path = ${theirs.path}`;
+      expect(legacyChunks).toEqual([]);
       // Review: its emptied slot keeps the id taken, so a new item never lands on it.
       expect((yield* memory.takenIds!(orgA)).has("own-mail")).toBe(true);
     }),
@@ -547,16 +572,18 @@ it.effect(
         ).toBe(dreamContent);
 
         // Review: the stored index is built for no one reader, so a private item stays out of it.
-        yield* store.write(
-          { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-private.md" },
-          {
-            content: claimMd({ id: "clm-private", title: "INVENTED-PRIVATE-INDEX-904" }).replace(
-              "links: []",
-              `links: []\nprivate_to: "${leaverA}"`,
-            ),
-            by: "agent",
-            admitted: new Set([AVALON_SCOPE_COMPANY]),
-          },
+        yield* store.writeBatch(
+          [
+            {
+              slot: { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-private.md" },
+              content: claimMd({ id: "clm-private", title: "INVENTED-PRIVATE-INDEX-904" }).replace(
+                "links: []",
+                `links: []\nprivate_to: "${leaverA}"`,
+              ),
+              by: "agent",
+            },
+          ],
+          { admitted: new Set([AVALON_SCOPE_COMPANY]) },
         );
         let landedCommit: string | undefined;
         yield* writer.landDream(orgA, {
@@ -675,73 +702,6 @@ it.effect("detects concurrent writes between two wakeups and returns conflicts",
 );
 
 it.effect(
-  "undoChange enforces coding-agent refusal, per-file staleness, and created-item invalidation",
-  () =>
-    withWriterEnv(({ memory, writer }) =>
-      Effect.gen(function* () {
-        const base0 = yield* memory.anchor(orgA, "main");
-        yield* writer.stage(orgA, "w-create", {
-          path: "claims/clm-undo.md",
-          content: claimMd({ id: "clm-undo", title: "Undoable fact" }),
-          sourceEventId: "ev-1",
-          createOnly: true,
-        });
-        const { commit: createCommit } = yield* writer.commitWakeup(orgA, "w-create", "completed");
-
-        // Coding-agent key must be refused when undoing a newly created item.
-        const refused = yield* writer
-          .undoChange(orgA, {
-            agentId: leadA,
-            itemId: AvalonMemoryItemId.make("clm-undo"),
-            path: "claims/clm-undo.md",
-            branch: "main",
-            base: base0,
-            commit: createCommit,
-            codingAgent: { personId: ownerA, admit: () => Effect.void },
-          })
-          .pipe(Effect.flip);
-        expect(refused._tag).toBe("AvalonChatError");
-        if (refused._tag === "AvalonChatError") {
-          expect(refused.message).toBe("A coding agent's key never deletes or archives anything.");
-        }
-
-        // Writing an unrelated item must NOT make clm-undo stale (per-file staleness).
-        yield* writer.stage(orgA, "w-unrelated", {
-          path: "claims/clm-side.md",
-          content: claimMd({ id: "clm-side", title: "Unrelated fact" }),
-          sourceEventId: "ev-1",
-          createOnly: true,
-        });
-        yield* writer.commitWakeup(orgA, "w-unrelated", "completed");
-
-        // Owner undo of newly created item succeeds and marks invalid_at.
-        const undone = yield* writer.undoChange(orgA, {
-          agentId: leadA,
-          itemId: AvalonMemoryItemId.make("clm-undo"),
-          path: "claims/clm-undo.md",
-          branch: "main",
-          base: base0,
-          commit: createCommit,
-        });
-        expect(undone._tag).toBe("undone");
-        const afterUndo = yield* memory.readItem(orgA, AvalonMemoryItemId.make("clm-undo"));
-        expect(afterUndo.head.invalid_at).not.toBeNull();
-
-        // Re-undoing the same commit is now stale because the file changed.
-        const stale = yield* writer.undoChange(orgA, {
-          agentId: leadA,
-          itemId: AvalonMemoryItemId.make("clm-undo"),
-          path: "claims/clm-undo.md",
-          branch: "main",
-          base: base0,
-          commit: createCommit,
-        });
-        expect(stale._tag).toBe("stale");
-      }),
-    ),
-);
-
-it.effect(
   "stripQuotes structurally erases YAML-wrapped & block-encoded quotes across versions and retired lead scopes",
   () =>
     withWriterEnv(({ memory, writer, store, blobs, sql }) =>
@@ -772,15 +732,27 @@ Body mentioning Line one must stay untouched.\n`;
 
         const admittedCompany = new Set<AvalonScopeId>([AVALON_SCOPE_COMPANY]);
         const admittedRetired = new Set<AvalonScopeId>([retiredScope]);
-        const v1 = yield* store.write(
-          { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-yaml.md" },
-          { content: blockQuoted, by: "agent", admitted: admittedCompany },
-        );
+        const v1 = (yield* store.writeBatch(
+          [
+            {
+              slot: { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-yaml.md" },
+              content: blockQuoted,
+              by: "agent",
+            },
+          ],
+          { admitted: admittedCompany },
+        )).results[0]!.result;
         // Also seed a retired lead's shadow scope (not in live avalon_agents!).
-        const vRetired = yield* store.write(
-          { orgId: orgA, scopeId: retiredScope, path: "claims/clm-yaml.md" },
-          { content: blockQuoted, by: "agent", admitted: admittedRetired },
-        );
+        const vRetired = (yield* store.writeBatch(
+          [
+            {
+              slot: { orgId: orgA, scopeId: retiredScope, path: "claims/clm-yaml.md" },
+              content: blockQuoted,
+              by: "agent",
+            },
+          ],
+          { admitted: admittedRetired },
+        )).results[0]!.result;
 
         yield* writer.stripQuotes(orgA);
 
@@ -814,6 +786,11 @@ it.effect("multi-file writeFilesToScope racing collectBlobGarbage never deadlock
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(BlobStore.BlobStore, blobs),
       );
+      const orphan = yield* blobs.put(new TextEncoder().encode("busy batch"));
+      yield* withBlobRefGuard(gc);
+      expect(yield* blobs.has(orphan.sha256)).toBe(true);
+      yield* gc;
+      expect(yield* blobs.has(orphan.sha256)).toBe(false);
       const commits = Array.from({ length: 8 }, (_, round) =>
         Effect.gen(function* () {
           const wakeupId = `w-gc-${round}`;
@@ -878,9 +855,15 @@ it.effect("L0 lead updates an existing item from main into its shadow scope with
           title: "Main claim",
           body: "Shared body on main.\n",
         });
-        yield* store.write(
-          { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-main-1.md" },
-          { content: original, by: "person", admitted: admittedMain },
+        yield* store.writeBatch(
+          [
+            {
+              slot: { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: "claims/clm-main-1.md" },
+              content: original,
+              by: "person",
+            },
+          ],
+          { admitted: admittedMain },
         );
         const shadow = Memory.shadowBranch(leadA);
         const headBefore = yield* memory.anchor(orgA, shadow);
@@ -1030,9 +1013,6 @@ it.effect(
     withWriterEnv(
       ({ memory, writer, reboot }) =>
         Effect.gen(function* () {
-          const shadow = Memory.shadowBranch(leadA);
-          const base0 = yield* memory.anchor(orgA, shadow);
-
           // L0 shadow creates a claim and also overlays a decision path.
           yield* writer.stage(orgA, "w-l0-undo", {
             path: "claims/clm-l0-undo.md",
@@ -1050,11 +1030,7 @@ it.effect(
             createOnly: true,
           });
           yield* writer.appendJournal(orgA, "w-l0-undo", ["Shadow writes"]);
-          const { commit: shadowCommit } = yield* writer.commitWakeup(
-            orgA,
-            "w-l0-undo",
-            "completed",
-          );
+          yield* writer.commitWakeup(orgA, "w-l0-undo", "completed");
 
           const wakeBefore = yield* memory.prepareWakeup(orgA, "w-l0-check-1", { lead: leadA });
 
@@ -1120,16 +1096,6 @@ it.effect(
             { limit: 10, excludeSubjects: new Set() },
           );
           expect(bootDelta.items.map((item) => item.path)).toEqual(["decisions/dec-after-boot.md"]);
-
-          const undone = yield* fresh.writer.undoChange(orgA, {
-            agentId: leadA,
-            itemId: AvalonMemoryItemId.make("clm-l0-undo"),
-            path: "claims/clm-l0-undo.md",
-            branch: shadow,
-            base: base0,
-            commit: shadowCommit,
-          });
-          expect(undone._tag).toBe("undone");
         }),
       { level: "L0" },
     ),

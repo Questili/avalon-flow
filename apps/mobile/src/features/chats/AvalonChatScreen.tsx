@@ -153,7 +153,6 @@ import { AvalonDocHandoff } from "./components/AvalonDocHandoff";
 import { AvalonPresenceLines, useAvalonPresenceNow } from "./components/AvalonPresenceLine";
 import {
   AvalonDayLine,
-  AvalonDraftBubble,
   AvalonMessageBubble,
   AvalonEditedMessage,
   AvalonReplyFooter,
@@ -176,7 +175,6 @@ import {
   avalonOwnReadSeq,
   avalonRowSeq,
   avalonSeqToMarkRead,
-  latestAvalonSeq,
   type AvalonChatScreenState,
   type AvalonFeedRow,
   type AvalonFeedViewer,
@@ -202,10 +200,7 @@ import {
   type AvalonFeedFollowEvent,
 } from "@t3tools/client-runtime/avalon/avalonFeedFollow";
 import {
-  applyAvalonChatEvent,
   applyAvalonChatHistory,
-  emptyAvalonChat,
-  AVALON_CACHED_MESSAGE_LIMIT,
   type AvalonChatState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonInboxWorkingChats } from "@t3tools/client-runtime/avalon/avalonChatQuiet";
@@ -298,17 +293,7 @@ type AvalonChatParams = {
   readonly message?: string;
 };
 
-type AvalonFixtures = typeof import("@t3tools/client-runtime/avalon/avalonChatFixtures");
-
 export function AvalonChatScreen({ route }: StaticScreenProps<AvalonChatParams>) {
-  // `AVALON_FIXTURE_CHAT_ID`; required inside the `__DEV__` branch so release builds drop it.
-  if (__DEV__ && route.params.chatId === "dev-fixture") {
-    return (
-      <AvalonFixtureChat
-        fixtures={require("@t3tools/client-runtime/avalon/avalonChatFixtures") as AvalonFixtures}
-      />
-    );
-  }
   const environmentId = decodeEnvironmentId(route.params.environmentId);
   if (Option.isNone(environmentId)) {
     return (
@@ -553,7 +538,6 @@ function AvalonLiveChat(props: {
           (group ? (session.group?.canStopAgents ?? ownerLevel) : ownerLevel)
         }
         workingChats={workingChats}
-        draftText={quiet.draftText}
         readHistory={
           state._tag === "ready" && state.connected
             ? (input) => avalonClient.readHistoryPage(state.environmentId, input)
@@ -564,83 +548,11 @@ function AvalonLiveChat(props: {
   );
 }
 
-let fixtureMessages: ReadonlyArray<AvalonMessage> | null = null;
-const readFixtureMessages = (fixtures: AvalonFixtures) =>
-  (fixtureMessages ??= fixtures.makeAvalonFixtureMessages(500));
-
-/**
- * Dev only: 500 local messages, the latest 50 live, older ones paged in by "Load earlier". On
- * open, a scripted lead turn streams in: presence, a draft reply, its message, then a stall.
- */
-function AvalonFixtureChat({ fixtures }: { readonly fixtures: AvalonFixtures }) {
-  const getFixtureMessages = () => readFixtureMessages(fixtures);
-  const [value, setValue] = useState<AvalonChatState>(() => ({
-    ...emptyAvalonChat,
-    messages: getFixtureMessages().slice(-AVALON_CACHED_MESSAGE_LIMIT),
-  }));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the fixture's scripted stream on timers, as a host would
-  useEffect(() => {
-    const script = fixtures.avalonFixtureReplyScript(
-      latestAvalonSeq(getFixtureMessages()),
-      Date.now(),
-    );
-    const cancels = script.map(({ atMs, event }) =>
-      scheduleAvalonBounded({ delayMs: atMs, maxRuns: 1 }, () => {
-        setValue((current) => applyAvalonChatEvent(current, event));
-      }),
-    );
-    return () => cancels.forEach((cancel) => cancel());
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- plays once per open.
-  }, []);
-  const chat: AvalonSynced<AvalonChatState> = { value, live: true, savedAt: null };
-  return (
-    <AvalonChatPage
-      orgId="dev"
-      chatId={fixtures.AVALON_FIXTURE_CHAT_ID}
-      title="Tech lead"
-      avatar={avalonAgentAvatar(fixtures.AVALON_FIXTURE_AGENT)}
-      agentName="Tech lead"
-      unread={null}
-      markRead={null}
-      state={{
-        _tag: "ready",
-        environmentId: "dev-fixture" as EnvironmentId,
-        connected: true,
-        offline: false,
-        chat,
-        error: null,
-      }}
-      viewer={{
-        personId: fixtures.AVALON_FIXTURE_OWNER,
-        agentNames: new Map([[fixtures.AVALON_FIXTURE_AGENT, "Tech lead"]]),
-      }}
-      onRetry={() => {}}
-      mayStop={() => true}
-      stopLead={() => {
-        setValue((current) =>
-          applyAvalonChatEvent(current, {
-            _tag: "presence",
-            agentId: fixtures.AVALON_FIXTURE_AGENT,
-            presence: null,
-          }),
-        );
-        return Promise.resolve(true);
-      }}
-      readHistory={(input) =>
-        Promise.resolve(
-          Exit.succeed(fixtures.readAvalonFixtureHistory(getFixtureMessages(), input)),
-        )
-      }
-    />
-  );
-}
-
 type ReadHistory = (
   input: AvalonChatHistoryInput,
 ) => Promise<Exit.Exit<AvalonChatHistoryResult, unknown>>;
 
 type MarkRead = (seq: number) => Promise<boolean>;
-type AvalonDraftText = (draftId: string) => Atom.Atom<string | null>;
 /** True once stopped, false when it failed, or the host's refusal. */
 type StopLead = (wakeupId: string, again: boolean) => Promise<boolean | AvalonStopRefused>;
 /** A group's Stop all: its agents, and those still waiting to answer, in one call. */
@@ -834,8 +746,6 @@ function AvalonChatPage(props: {
   readonly workingChats?: ReadonlyArray<string>;
   /** A task chat's task, from the inbox until the chat's own stream says more. */
   readonly task?: AvalonChatTaskRef | null;
-  /** One streaming draft's live text, read by its own row; unset where the chat carries it. */
-  readonly draftText?: AvalonDraftText;
 }) {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
@@ -935,7 +845,6 @@ function AvalonChatPage(props: {
             workingChats={props.workingChats ?? NO_CHATS}
             taskState={props.task?.state ?? null}
             recordRef={props.recordRef ?? null}
-            draftText={props.draftText ?? null}
           />
         ) : (
           <AvalonChatStateView
@@ -1210,7 +1119,6 @@ function AvalonChatFeed(props: {
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
   readonly taskState: AvalonRecordState | null;
   readonly recordRef: AvalonChatRecordRef | null;
-  readonly draftText: AvalonDraftText | null;
 }) {
   const gt = useGT();
   const taskWords = useAvalonTaskDiscussWords();
@@ -1235,7 +1143,6 @@ function AvalonChatFeed(props: {
   const lastScroll = useRef({ offset: 0, content: 0 });
   const endRoom = useRef(0);
   const endReleased = useRef<number | null>(null);
-  const markedSeq = useRef(0);
   const attemptedSeq = useRef(0);
   const marking = useRef(false);
   const focused = useIsFocused();
@@ -1505,7 +1412,7 @@ function AvalonChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
   useEffect(() => {
     const next = { markRead, seesEnd, latestSeq, unread, connected, focused: onScreen };
-    if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
+    if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = 0;
     reading.current = next;
     // Re-reads the latest inputs when a call settles, so a message that arrived meanwhile is marked.
     const send = () => {
@@ -1514,15 +1421,13 @@ function AvalonChatFeed(props: {
       if (current.markRead === null || marking.current || !isAppActive()) return;
       const seq = avalonSeqToMarkRead({
         ...current,
-        markedSeq: markedSeq.current,
         attemptedSeq: attemptedSeq.current,
       });
       if (seq === null) return;
       marking.current = true;
       attemptedSeq.current = seq;
-      void current.markRead(seq).then((marked) => {
+      void current.markRead(seq).then(() => {
         marking.current = false;
-        if (marked) markedSeq.current = Math.max(markedSeq.current, seq);
         send();
       });
     };
@@ -2055,12 +1960,6 @@ function AvalonChatFeed(props: {
           <AvalonSystemLine
             row={item}
             onLinkPress={onLinkPress}
-            onOpenAgents={() =>
-              navigation.navigate("AvalonAgents", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-              })
-            }
             askContext={{
               environmentId: props.environmentId,
               viewerPersonId: props.viewer.personId,
@@ -2187,16 +2086,6 @@ function AvalonChatFeed(props: {
       }
       case "day":
         return <AvalonDayLine row={item} />;
-      case "draft":
-        return (
-          <AvalonDraftBubble
-            row={item}
-            markdownStyle={markdownStyle}
-            onLinkPress={onLinkPress}
-            direct={props.direct}
-            draftTextAtom={props.draftText?.(item.draft.draftId)}
-          />
-        );
     }
   };
 
@@ -2442,10 +2331,9 @@ function AvalonChatFeed(props: {
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
         keyExtractor={(row) => row.key}
-        // A draft recycles into the agent bubble its message will take.
         // A recycled WebView would load another row's page, so frames get a type of their own.
         getItemType={(row) => {
-          if (row.type !== "message") return row.type === "draft" ? "other" : row.type;
+          if (row.type !== "message") return row.type;
           if (row.own) return "own";
           const { embeds, ui, widgetId } = row.message;
           if (embeds?.some((embed) => embed._tag === "visual")) return "page-visual";

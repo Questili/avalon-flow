@@ -2,7 +2,6 @@ import {
   ComposerContextId,
   avalonPageGist,
   avalonShowsGist,
-  AVALON_FIGURE_SCHEME,
   type AvalonChatPreview,
   type AvalonMessage,
   type AvalonMessageLink,
@@ -46,14 +45,6 @@ export function avalonMessageText(
     })
     .join("\n\n");
 }
-
-const DRAFT_FIGURE = new RegExp(`!\\[([^\\]\\n]*)\\]\\(${AVALON_FIGURE_SCHEME}[^)\\s]*\\)`, "g");
-
-/** A reply still streaming: a figure it names shows as its title until the message posts. */
-export const avalonDraftMarkdown = (text: string) =>
-  text.replace(DRAFT_FIGURE, (_match, title: string) =>
-    title.trim() === "" ? "*Figure*" : `*Figure: ${title.trim()}*`,
-  );
 
 // On the web a link rides T3's context-reference href, which its markdown keeps; the phone's
 // renderer draws those as chips, so there it is a plain `avalon-link:<n>`.

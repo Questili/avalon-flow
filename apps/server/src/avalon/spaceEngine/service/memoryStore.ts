@@ -1,4 +1,4 @@
-import { AVALON_TEXT_LOCALE, AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError, localeOf } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -109,21 +109,23 @@ const namesOf = (c: C, kind: string) => [
 const typeOf = (c: C, kind: string, name: string) =>
   c.kinds[kind]!.values[name]?.node.ty ?? c.kinds[kind]!.fields[name]?.ty;
 
-const cellIn = (at: Eyes, state: State, record: Rec, name: string): Raw | undefined => {
-  const value = fieldFor(at, record, name);
-  const type = typeOf(at.c, record.kind, name);
-  if (type?.t !== "money" || typeof value !== "number") return value;
-  if (type.cur === "home" || type.cur === "@") return value;
-  return { [curAt(state, record, type.cur) ?? homeOf(state)]: value };
-};
 const opens = (at: Eyes, record: Rec) => !record.undone && (at.see === undefined || at.see(record));
 
 const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
   const { c } = room.company;
   const cells: Record<string, Raw> = {};
+  const currencies: Record<string, string> = {};
   for (const name of namesOf(c, record.kind)) {
-    const value = cellIn(at, room.state, record, name);
-    if (value !== undefined) cells[name] = value;
+    const value = fieldFor(at, record, name);
+    if (value === undefined) continue;
+    const type = typeOf(c, record.kind, name);
+    if (type?.t === "money" && type.cur.length > 1 && type.cur.startsWith("@")) {
+      const code = curAt(room.state, record, type.cur);
+      if (code !== null) currencies[name] = code;
+      cells[name] = typeof value === "number" ? { [code ?? homeOf(room.state)]: value } : value;
+    } else {
+      cells[name] = value;
+    }
   }
   const grants = at.through(record);
   const closed = closedFor(at, record);
@@ -134,6 +136,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     stage: "stage" in cells ? record.stage || null : null,
     currency: c.kinds[record.kind]!.cur === "home" ? null : record.cur,
     cells,
+    ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
     ...(closed.length > 0 ? { closed } : {}),
     ...(at.who.owner
       ? {}
@@ -289,7 +292,7 @@ const opOf = (was: Rec | undefined, now: Rec): Change["op"] => {
   if (now.undone) return "reverse";
   return was.stage === now.stage ? "edit" : "move";
 };
-const diff = (was: Rec | undefined, now: Rec) => {
+const diff = (c: C, was: Rec | undefined, now: Rec) => {
   const before: Record<string, Raw> = {};
   const after: Record<string, Raw> = {};
   const all = { ...was?.f, ...now.f };
@@ -304,7 +307,13 @@ const diff = (was: Rec | undefined, now: Rec) => {
     before.stage = was?.stage ?? null;
     after.stage = now.stage;
   }
-  return { was: before, became: after };
+  const on = c.kinds[now.kind]?.repeat?.on;
+  const keepAnchor = was && (was.anchorDay !== now.anchorDay || (on && was.f[on] !== now.f[on]));
+  return {
+    was: before,
+    became: after,
+    ...(keepAnchor ? { wasAnchorDay: was.anchorDay ?? null } : {}),
+  };
 };
 
 /**
@@ -415,11 +424,11 @@ export const makeMemoryStore = (options: {
         seq: room.seq,
         id: now.id,
         at: options.now?.() ?? 0,
-        by: who.id,
+        by: who.by ?? who.id,
         via,
         op: opOf(was, now),
         rev: now.rev,
-        ...diff(was, now),
+        ...diff(room.company.c, was, now),
       });
     }
     const kinds = [...new Set(after.wrote.map((one) => one.kind))];
@@ -565,7 +574,7 @@ export const makeMemoryStore = (options: {
           {
             c,
             home: homeOf(room.state),
-            locale: AVALON_TEXT_LOCALE,
+            locale: localeOf(options.company?.().country),
             people: () => Effect.succeed(new Map()),
             files: () => Effect.succeed(new Map()),
             rows: (_kind, some) =>

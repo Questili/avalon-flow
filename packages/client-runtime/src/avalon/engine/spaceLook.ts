@@ -23,7 +23,8 @@ import {
   avalonEngineTime,
   avalonEngineToday,
 } from "./cells.ts";
-import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { AVALON_ENGINE_COPY as COPY, avalonPeriodLabel } from "./copy.ts";
+import { avalonDayLanes } from "./viewLook.ts";
 import type {
   AvalonActionsLook,
   AvalonBarsLook,
@@ -634,12 +635,14 @@ const linksTo = (row: AvalonEngineRow, name: string, id: string) => {
 export interface AvalonListLookOptions {
   /** The record whose page this list is on. */
   readonly about?: AvalonEngineRow | undefined;
-  /** The field the reader grouped by, when it isn't the list's own `by`. */
-  readonly group?: string | undefined;
+  /** The field the reader grouped by, when it isn't the list's own `by` (null for ungrouped). */
+  readonly group?: string | null | undefined;
   /** The view the reader picked, when it isn't the first. */
   readonly view?: AvalonListView | undefined;
   /** The date its rows are drawn under, day by day. */
   readonly day?: string | undefined;
+  /** Label for records with no date when shown as a calendar. */
+  readonly undated?: string | undefined;
 }
 
 function lanesOf(
@@ -713,7 +716,7 @@ export function avalonListLook(
     ...rows.flatMap((row) => Object.values(row.cells)),
   ]);
   const { about } = options;
-  const group = options.group ?? block.by;
+  const group = options.group === null ? undefined : (options.group ?? block.by);
   const isQuiet = ({ name, quiet }: AvalonEngineColumn) =>
     quiet !== undefined && name !== group && rows.every((row) => row.cells[name] === quiet);
   // What no row has to say leaves the list as if it had no such column.
@@ -764,6 +767,15 @@ export function avalonListLook(
   );
   const columns = spare.filter((one) => !shared.some((other) => other.column === one));
 
+  const views = block.views.filter(
+    (one) =>
+      one === "rows" ||
+      (one === "board" && block.by !== undefined) ||
+      (one === "calendar" && block.on !== undefined),
+  );
+  const open = views[0] ?? "rows";
+  const picked = options.view;
+  const resolvedView = picked !== undefined && views.includes(picked) ? picked : open;
   const plan: ListPlan = {
     block,
     context,
@@ -774,16 +786,25 @@ export function avalonListLook(
     trailing,
     columns,
     group: undefined,
-    day: options.day,
+    day: options.day ?? (resolvedView === "calendar" ? block.on : undefined),
   };
-  const views = block.views.filter(
-    (one) =>
-      one === "rows" ||
-      (one === "board" && block.by !== undefined) ||
-      (one === "calendar" && block.on !== undefined),
-  );
-  const open = views[0] ?? "rows";
-  const picked = options.view;
+  const rowLooks = rows.map((row) => rowLook(plan, row));
+  const isDay =
+    group !== undefined && block.columns.find((one) => one.name === group)?.type._tag === "date";
+  const dayField =
+    resolvedView === "calendar" ? block.on : resolvedView !== "board" && isDay ? group : undefined;
+  const lanes =
+    dayField !== undefined
+      ? avalonDayLanes(
+          { block, rows: rowLooks },
+          dayField,
+          context,
+          options.undated ?? "No date",
+          group === dayField,
+        )
+      : group === undefined
+        ? []
+        : lanesOf(plan, block, group);
   return {
     _tag: "list",
     id: block.id,
@@ -791,15 +812,15 @@ export function avalonListLook(
     block,
     from: block.from ?? null,
     lead,
-    view: picked !== undefined && views.includes(picked) ? picked : open,
+    view: resolvedView,
     views: views.length === 0 ? ["rows"] : views,
     table: columns.length + 1 >= TABLE_COLUMNS,
     titleColumn,
     columns,
     ends: trailing ?? null,
     same: shared.flatMap((one) => (one.say === null ? [] : [one.say])),
-    rows: rows.map((row) => rowLook(plan, row)),
-    lanes: group === undefined ? [] : lanesOf(plan, block, group),
+    rows: rowLooks,
+    lanes,
     add: block.can.find((one) => one.id === "add" && one.kind === block.kind) ?? null,
     count: block.count,
     total: avalonCellText({ _tag: "money" }, block.total, context),
@@ -827,13 +848,15 @@ export function avalonFigureLook(
   const text = avalonCellText(type, figure.value, context);
   const amounts = avalonAmountTexts(figure.value, context);
   // Split by month and drawn as one number, it is the sum of all of them.
-  const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
+  const m = resolver(context);
+  const period = avalonPeriodLabel(figure.period, m);
+  const partly = figure.partly ? m(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: figure.period ?? null,
+    period,
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
@@ -841,10 +864,10 @@ export function avalonFigureLook(
     spoken: [
       figure.from,
       figure.label,
-      figure.period,
-      text ?? resolver(context)(COPY.none),
+      period ?? undefined,
+      text ?? m(COPY.none),
       partly ?? undefined,
-      figure.late ? resolver(context)(COPY.late) : undefined,
+      figure.late ? m(COPY.late) : undefined,
     ]
       .filter((one) => one !== undefined)
       .join(", "),

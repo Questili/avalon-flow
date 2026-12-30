@@ -32,6 +32,7 @@ import { attachOutsideMedia } from "../media/messageMedia.ts";
 import { accessSql, isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { docSeenBy } from "../docs/access.ts";
 import {
+  extractSerialTokens,
   recordsTitledIn,
   type TitledRecord,
   titlesFor,
@@ -65,7 +66,6 @@ export interface LinkName {
   readonly ignoreCase?: boolean;
 }
 
-const KEY = /(?<![\p{L}\p{N}-])([A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8})(?![\p{L}\p{N}-])/gu;
 const SETTINGS = /(?<![\p{L}\p{N}])Settings(?![\p{L}\p{N}])/gu;
 // Shorter names are ordinary words too often ("HR", "Ops" stay plain).
 const MIN_NAME = 3;
@@ -73,18 +73,7 @@ const MIN_NAME = 3;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The document numbers a message writes, such as INV-12 or W-3, in order. */
-export const keysIn = (body: string): ReadonlyArray<string> => [
-  ...new Set([...linkableText(body).matchAll(KEY)].map((match) => match[1]!)),
-];
-
-// A printed document number has a digit and a separator: INV/26-27/004, PO-2026-17.
-const NUMBER = /(?<![\p{L}\p{N}/-])([\p{L}\p{N}]+(?:[/-][\p{L}\p{N}]+)+)(?![\p{L}\p{N}/-])/gu;
-
-/** What in a message could be a printed number, for looking those up and no others. */
-export const numbersIn = (body: string): ReadonlyArray<string> =>
-  [...linkableText(body).matchAll(NUMBER)]
-    .map((match) => match[1]!)
-    .filter((token) => /\d/.test(token));
+export const keysIn = (body: string) => extractSerialTokens(linkableText(body));
 
 const around = (pattern: string, flags: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, flags);
@@ -626,7 +615,7 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
       ...texts.flatMap((message) => avalonRefsIn(wordsOf(message))),
       ...named.flatMap((one) => avalonRefsIn(one.key)),
     ],
-    [...new Set(texts.flatMap((message) => numbersIn(wordsOf(message))))],
+    [...new Set(texts.flatMap((message) => keysIn(wordsOf(message))))],
     options.titles ?? (yield* titlesIn(orgId, texts)),
   );
   // A name Avalon wrote for a key links where the key did, in the message it wrote it in. One name

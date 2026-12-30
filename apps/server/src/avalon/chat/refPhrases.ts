@@ -1,3 +1,5 @@
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+
 // What to take out around an id its readers can't be told of. An agent writes a record's title
 // beside its id, so the words there may be that title. These functions see the text alone, never
 // what the id is or whether it is anything: a hidden record and none at all must read the same.
@@ -44,7 +46,7 @@ const NAMES = String.raw`${NAME}(?:\s+(?:(?:&|of|and|the|for)\s+)*(?:${NAME}|\p{
 const NAMES_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])${NAMES}$`, "u");
 const NAMES_AFTER = new RegExp(`^${NAMES}`, "u");
 /** Bold, quoted, code or linked words: set apart as a name is. */
-const SET_APART = String.raw`(?:\*\*[^*\n]+\*\*|"[^"\n]+"|“[^”\n]+”|\x60[^\x60\n]+\x60|\[[^\]\n]*\]\([^)\n]*\))`;
+const SET_APART = String.raw`(?:\*\*[^*\n]+\*\*|"[^"\n]+"|“[^”\n]+”|\x60[^\x60\n]+\x60|${AVALON_MARKDOWN_LINK.source})`;
 const APART_BEFORE = new RegExp(`${SET_APART}$`, "u");
 const APART_AFTER = new RegExp(`^${SET_APART}`, "u");
 const SENTENCE_START = /(?:^|[\n|]|[.!?…]["”’)]*\s)[\s>#*+•"“(-]*$/u;

@@ -20,6 +20,7 @@ import {
   avalonCellCommand,
   avalonDraftValue,
   avalonRowCurrency,
+  currencyOf,
   type AvalonDraftValue,
   type AvalonFormContext,
 } from "./forms.ts";
@@ -163,6 +164,31 @@ export function avalonColumnKeep(key: string, field: string, cells: Cells) {
   kept.set(key, fields);
 }
 
+/** The edit ask matching this column, carrying fixed currency and sign rules when present. */
+const avalonColumnEditAsk = (
+  block: { readonly can?: AvalonEngineListBlock["can"] | undefined },
+  column: Pick<AvalonEngineColumn, "name">,
+) => block.can?.find((one) => one.id === "edit")?.asks.find((ask) => ask.name === column.name);
+
+/**
+ * The currency one Fill-in money cell shows and parses in: the column's fixed currency from the
+ * edit ask first, then what this cell already holds, then the record's own currency, then home.
+ */
+export const avalonColumnRowCurrency = (
+  block: { readonly can?: AvalonEngineListBlock["can"] | undefined },
+  column: Pick<AvalonEngineColumn, "name" | "type">,
+  row: AvalonEngineRow,
+  home: string | undefined,
+): string | undefined => {
+  if (column.type._tag !== "money") return undefined;
+  return (
+    avalonColumnEditAsk(block, column)?.currency ??
+    currencyOf(row.cells[column.name]) ??
+    avalonRowCurrency(row) ??
+    home
+  );
+};
+
 /** The newest rows in the order already on screen, dropping IDs absent from the latest response. */
 export function avalonColumnRows(
   shown: ReadonlyArray<AvalonEngineRow>,
@@ -279,7 +305,9 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     readonly target: AvalonScreenTarget;
     readonly draftKey: string;
     readonly place: AvalonEngineListPlace;
-    readonly block: Pick<AvalonEngineListBlock, "id">;
+    readonly block: Pick<AvalonEngineListBlock, "id"> & {
+      readonly can?: AvalonEngineListBlock["can"] | undefined;
+    };
     readonly column: AvalonEngineColumn;
     readonly query: AvalonViewQuery;
     readonly seq: number;
@@ -347,6 +375,10 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const heldBy = (row: AvalonEngineRow) =>
       avalonDraftValue(row.cells[column.name], context.locale);
     const may = (row: AvalonEngineRow) => row.can.includes("edit");
+    const editAsk = avalonColumnEditAsk(block, column);
+    const cellColumn = { ...column, currency: editAsk?.currency, signed: editAsk?.signed };
+    const rowCurrency = (row: AvalonEngineRow) =>
+      avalonColumnRowCurrency(block, column, row, context.currency);
     const boxOf = (row: AvalonEngineRow) => {
       const mine = typed.get(row.id);
       const done = settled.get(row.id);
@@ -355,6 +387,7 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         value: mine?.value ?? (done?.rev === row.rev ? done.value : now),
         may: may(row),
         problem: refused.get(row.id) ?? null,
+        currency: rowCurrency(row),
         /** What somebody else made of it while something is typed here. */
         moved:
           mine !== undefined && mine.over !== now
@@ -445,9 +478,9 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             wrong.set(row.id, m(AVALON_COLUMN_COPY.cantEdit));
             continue;
           }
-          const made = avalonCellCommand(row, column, mine.value, {
+          const made = avalonCellCommand(row, cellColumn, mine.value, {
             ...context,
-            currency: avalonRowCurrency(row) ?? context.currency,
+            currency: rowCurrency(row),
           });
           if (!made.ok) {
             wrong.set(row.id, made.problems[column.name] ?? "");

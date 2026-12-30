@@ -253,7 +253,6 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       seekToEnd || avalonFeedOpening(feed, { landOn: input.landOn, landed: arrived, pageFailed });
 
     // Marks read what the reader has seen, one call in flight at a time.
-    const markedSeq = useRef(0);
     const attemptedSeq = useRef(0);
     const marking = useRef(false);
     const mounted = useRef(true);
@@ -289,7 +288,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         opening,
         canMarkRead,
       };
-      if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
+      if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = 0;
       reading.current = next;
       const send = () => {
         const current = reading.current;
@@ -303,15 +302,13 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         }
         const seq = avalonSeqToMarkRead({
           ...current,
-          markedSeq: markedSeq.current,
           attemptedSeq: attemptedSeq.current,
         });
         if (seq === null) return;
         marking.current = true;
         attemptedSeq.current = seq;
-        void current.markRead(seq).then((marked) => {
+        void current.markRead(seq).then(() => {
           marking.current = false;
-          if (marked) markedSeq.current = Math.max(markedSeq.current, seq);
           send();
         });
       };

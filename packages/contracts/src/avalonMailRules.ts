@@ -307,6 +307,8 @@ export const AvalonMailRule = Schema.Struct({
   editorDemoted: Schema.optionalKey(Schema.Literal(true)),
   /** Its mailbox's address while connected, for a reader who can't list connections. */
   mailboxLabel: Schema.optionalKey(Schema.String),
+  /** Its mailbox is missing, removed, paused or not active, so this rule can't run or read mail. */
+  mailboxUnavailable: Schema.optionalKey(Schema.Literal(true)),
   /** Its lead as the host names it, for a reader who can't list leads (a teammate's own rule). */
   lead: Schema.optionalKey(
     Schema.Struct({ name: Schema.String, retired: Schema.optionalKey(Schema.Literal(true)) }),
@@ -395,7 +397,12 @@ export const AvalonMailRulePreview = Schema.Struct({
 export type AvalonMailRulePreview = typeof AvalonMailRulePreview.Type;
 
 export const AvalonMailRuleRunNow = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("queued"), arrivalId: id, eventId: id }),
+  Schema.Struct({
+    status: Schema.Literal("queued"),
+    arrivalId: id,
+    eventId: id,
+    message: Schema.optional(Schema.String),
+  }),
   Schema.Struct({ status: Schema.Literal("no_match"), message: Schema.String }),
   Schema.Struct({ status: Schema.Literal("not_yet"), arrivalId: id, message: Schema.String }),
 ]);

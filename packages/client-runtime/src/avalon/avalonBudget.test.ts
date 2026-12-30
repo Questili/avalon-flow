@@ -92,6 +92,30 @@ describe("the daily limit", () => {
     expect(
       avalonDailyLimitUsed({ ...budget(null, null), leadUnits: 2_500_000, workerUnits: 40_000 }),
     ).toBe("agents 2.5M units, tasks they started 40k units");
+    // Owner work uses ownerUnits against leadUnits; teammates show against their own cap or the combined cap.
+    expect(
+      avalonDailyLimitUsed({
+        ...budget(1_000_000, 2_000_000),
+        leadUnits: 1_100_000,
+        ownerUnits: 300_000,
+        teammateUnits: 800_000,
+        workerUnits: 0,
+        limits: { leadUnits: 1_000_000, workerUnits: 2_000_000, teammateUnits: 1_000_000 },
+      }),
+    ).toBe(
+      "agents 30% of the limit, teammates 80% of the limit, tasks they started 0% of the limit",
+    );
+    expect(
+      avalonDailyLimitUsed({
+        ...budget(1_000_000, 2_000_000),
+        leadUnits: 1_100_000,
+        ownerUnits: 300_000,
+        teammateUnits: 800_000,
+        workerUnits: 0,
+      }),
+    ).toBe(
+      "agents 30% of the limit, combined for teammates 110% of the limit, tasks they started 0% of the limit",
+    );
     expect(avalonDailyLimitUsed(null)).toBeNull();
   });
 

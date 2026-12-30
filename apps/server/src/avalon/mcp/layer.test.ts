@@ -2511,6 +2511,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             ),
             name,
           );
+        // A template's undo puts back what was there before, so it isn't held back.
+        assert.notInclude(
+          yield* answered("avalon_recipe_undo", { recipe: "report", sourceEventId: "ev-1" }),
+          OUTSIDE_REFUSAL,
+        );
         assert.include(yield* answered("avalon_document", recipe), "references");
         assert.notInclude(
           yield* answered("avalon_document", { ...recipe, references: ["look.png"] }),

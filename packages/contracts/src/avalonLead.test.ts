@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 
 import { AvalonCacheDailyInput } from "./avalonHostCare.ts";
 import * as Avalon from "./avalonLead.ts";
-import { AvalonListStateCounts } from "./avalonWork.ts";
 
 const at = "2026-11-07T00:00:00.000Z";
 const model = { instanceId: "codex", model: "example-model" };
@@ -45,7 +44,6 @@ const event = {
 };
 const limits = { leadUnits: 2_000_000, workerUnits: 6_000_000 };
 const budget = { orgId: "org-1", day: "2026-11-07", leadUnits: 0.1, workerUnits: 4, limits };
-const monthCounts = { all: 0, states: [], late: 0, thisMonth: 0 };
 const state = { orgId: "org-1", paused: false, pausedAt: null, pausedBy: null, reason: null };
 
 const eventSamples = {
@@ -179,10 +177,6 @@ const samples = {
     schema: AvalonCacheDailyInput,
     values: [{ localDate: "2026-02-28" }, { localDate: "0000-01-01" }],
   },
-  AvalonListStateCounts: {
-    schema: AvalonListStateCounts,
-    values: [{ ...monthCounts, month: "2026-02" }],
-  },
   AvalonBudgetGetInput: { schema: Avalon.AvalonBudgetGetInput, values: [{ orgId: "org-1" }] },
   AvalonLeadCreateInput: {
     schema: Avalon.AvalonLeadCreateInput,
@@ -260,10 +254,6 @@ describe("Avalon lead contracts", () => {
     ].map((day) => ({ schema: Avalon.AvalonBudget, value: { ...budget, day } })),
     { schema: Avalon.AvalonBudget, value: { ...budget, leadUnits: Infinity } },
     { schema: AvalonCacheDailyInput, value: { localDate: "2026-02-30" } },
-    ...["2026-00", "2026-13", "2026-02-30"].map((month) => ({
-      schema: AvalonListStateCounts,
-      value: { ...monthCounts, month },
-    })),
     ...["Growth", "-growth", "growth marketing", "g".repeat(41), ""].map((domain) => ({
       schema: Avalon.AvalonLeadCreateInput,
       value: { orgId: "org-1", name: "Growth", domain, charter: "" },

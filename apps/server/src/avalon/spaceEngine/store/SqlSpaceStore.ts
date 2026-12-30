@@ -10,6 +10,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { archivedKind, defsOf } from "../build/whole.ts";
 import { sealWords } from "../build/outside.ts";
 import { asleepBy, asMet, isListed } from "../asleep.ts";
 import { compileSources } from "../company.ts";
@@ -26,6 +27,7 @@ import {
   fieldFor,
   kindOfId,
   knows,
+  seer,
   topAggs,
   topKind,
   type Rec,
@@ -39,7 +41,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
-import { withKeyRole } from "../keyRole.ts";
+import { throughKey, withKeyRole } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
 import { exportVersion } from "../service/compose.ts";
 import { rowTogether } from "../service/together.ts";
@@ -111,7 +113,7 @@ import {
   writtenElsewhere,
   writtenSince,
 } from "./goingBack.ts";
-import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
+import { changeSeenSql, EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { readLogged } from "./logged.ts";
 import { newestIn } from "./newest.ts";
@@ -612,7 +614,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           was: string;
           became: string;
         }>`SELECT seq, at, by_id AS "by", via, op, rev, was, became FROM avalon_engine_changes
-          WHERE org_id = ${org} AND rid = ${found.rid} ORDER BY seq`;
+          WHERE org_id = ${org} AND rid = ${found.rid} AND ${changeSeenSql(sql, who)} ORDER BY seq`;
         const readable = (text: string) => readLogged(table, who, found.row.cells, text);
         return rows.map(({ was, became, ...change }) => ({
           ...change,
@@ -760,6 +762,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       yield* sql`INSERT INTO avalon_engine_currencies (org_id, code) VALUES (${org}, ${code})
         ON CONFLICT DO NOTHING`;
     const { c, catalog, definition } = live;
+    const key = throughKey(who.id);
+    const [beforeOpen, afterOpen] = [seer(c, before, key), seer(c, after.state, key)];
+    const ownerOnly = new Set(
+      after.wrote.flatMap((rec) => {
+        const was = loader.recs.get(rec.id)?.rec;
+        return (was && beforeOpen && !beforeOpen(was)) || (afterOpen && !afterOpen(rec))
+          ? [rec.id]
+          : [];
+      }),
+    );
     const wrote = yield* provide(
       saveRecords(
         {
@@ -767,9 +779,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           c,
           catalog,
           definition,
-          by: who.id,
+          by: who.by ?? who.id,
           via,
           numbered,
+          ownerOnly,
           at,
           rids: new Map([...loader.recs].map(([id, one]) => [id, one.rid])),
         },
@@ -877,10 +890,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
    * while a long import is worked out. Never more than they asked with. Undefined once they left.
    */
   const stillMay = Effect.fn("SpaceStore.stillMay")(function* (org: string, who: Who, c: C) {
-    const now = yield* options.personNow?.(org, who.id) ?? Effect.undefined;
+    const now = yield* options.personNow?.(org, who.by ?? who.id) ?? Effect.undefined;
     if (now === undefined) return who;
     if (!now.here) return undefined;
     if (now.owner) return who;
+    if (who.by !== undefined) return undefined;
     const held = yield* provide(rolesOf(org, who.id, c));
     if (who.owner) return { id: who.id, owner: false, roles: held };
     const roles = who.roles.filter((role) => held.includes(role));
@@ -1061,9 +1075,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
         if (who === undefined) return { no: GONE };
         const ids = ask.records.map((one) => one.id);
-        for (const kind of new Set(ids.map(kindOfId)))
+        for (const kind of new Set(ids.map(kindOfId))) {
+          if (!isListed(live.c, kind)) {
+            const why = who.owner && archivedKind(yield* keptSpaces(org), kind);
+            return { no: why || "You can't open this." };
+          }
           if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
             return { no: "This Space is paused." };
+        }
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
@@ -1608,6 +1627,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             const had = isKept(source);
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
+          }
+          // Tables follow the kind name. Even a removed record still belongs to its original Space.
+          for (const { name, space } of Object.values(c.kinds)) {
+            const table = live.catalog.get(name);
+            if (!table || isListed(live.c, name) || live.c.kinds[name]?.space === space) continue;
+            if (isKept(ask.sources.find((source) => source.space === space)!)) continue;
+            const [held] = yield* sql.unsafe(`SELECT 1 FROM ${tableOf(table.kind)} LIMIT 1`);
+            if (!held) continue;
+            const kept = defsOf(yield* newest(org));
+            if (kept.get(space)?.kinds[name]) continue;
+            const home = [...kept.values()].find((def) => def.kinds[name]);
+            if (home) return no(`${home.name} still owns these records. Use another name here.`);
           }
           for (const { did, space } of ask.notes ?? [])
             for (const one of did === "asleep" ? Object.values(live.c.kinds) : []) {

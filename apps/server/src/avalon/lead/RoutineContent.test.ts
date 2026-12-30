@@ -1,15 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  AvalonAgentId,
   AvalonChatId,
   AvalonEvent,
   AvalonOrgId,
   AvalonPersonId,
   AvalonMessageId,
-  AvalonRoutineCard,
-  AvalonWidgetId,
-  type AvalonWidget,
   type ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -37,35 +33,17 @@ import {
   type GithubLinkState,
 } from "../triggers/deferralGithub.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
-import { deferralWidgetId } from "../triggers/deferrals.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as Queue from "./AvalonEventQueue.ts";
 import * as RoutineContent from "./RoutineContent.ts";
-import { renderRoutine, ROUTINE_MAX_LINES, type MorningFacts } from "./routines.ts";
+import type { MorningFacts } from "./routines.ts";
+import { deferralWidgetId } from "../triggers/deferrals.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { agentId, orchestrationHarness, orgId, seed } from "./WakeupRunner.testkit.ts";
 
 const decodeEvent = Schema.decodeSync(AvalonEvent);
-const decodeCard = Schema.decodeUnknownSync(Schema.fromJsonString(AvalonRoutineCard));
 const now = Date.parse("2026-11-09T09:00:00.000Z");
 const timestamp = "2026-11-09T09:00:00.000Z";
-
-const routine = (
-  id: string,
-  name: "morning_brief" | "evening_summary",
-  extra: Record<string, unknown> = {},
-) =>
-  decodeEvent({
-    _tag: "routine",
-    orgId,
-    agentId,
-    eventId: id,
-    receivedAt: timestamp,
-    dedupeKey: id,
-    provenance: { _tag: "system" },
-    routine: name,
-    ...extra,
-  });
 
 // `on_due: null` drops the deferral-only field the fixture item carries by default.
 const memoryFile = (id: string, fields: Record<string, unknown>) =>
@@ -205,50 +183,6 @@ function layerFor(files: ReadonlyArray<readonly [string, string]>, options: Fixt
   });
 }
 
-type Setup = Effect.Effect<
-  void,
-  never,
-  SqlClient.SqlClient | Repository.AvalonChatRepository | Chat.AvalonChatService
->;
-
-const runRoutine = (event: AvalonEvent, setup: Setup = Effect.void) =>
-  Effect.gen(function* () {
-    yield* seed;
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = 'owner-direct' WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
-    // Unset, the host's zone would stand in; these briefs are read in UTC.
-    yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
-        dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
-      VALUES (${orgId}, 'UTC', '09:00', '18:00', '02:00', 0, 1, '09:00', '{}')`;
-    yield* setup;
-    yield* (yield* Queue.AvalonEventQueue).enqueue(event);
-    const runner = yield* WakeupRunner.WakeupRunner;
-    const fiber = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
-    yield* TestClock.adjust("20 seconds");
-    yield* Fiber.join(fiber);
-    const messages = yield* sql<{
-      messageId: string;
-      chatId: string;
-      body: string;
-      widgetId: string | null;
-    }>`
-      SELECT message_id AS "messageId", chat_id AS "chatId", body, widget_id AS "widgetId"
-      FROM avalon_messages WHERE org_id = ${orgId} ORDER BY seq`;
-    const widgets = yield* sql<{
-      widgetId: string;
-      messageId: string;
-      type: string;
-      state: string;
-    }>`
-      SELECT widget_id AS "widgetId", message_id AS "messageId", type, state_json AS state
-      FROM avalon_widgets WHERE org_id = ${orgId} AND type = 'routine' ORDER BY widget_id`;
-    const wakeups = yield* sql<{ status: string; threadId: string | null }>`
-      SELECT status, thread_id AS "threadId" FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY started_at`;
-    const [stored] = yield* sql<{ state: string }>`
-      SELECT state FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${event.eventId} ORDER BY event_id`;
-    return { messages, widgets, wakeups, eventState: stored?.state };
-  });
-
 const withFixture = <A, E>(
   files: ReadonlyArray<readonly [string, string]>,
   test: Effect.Effect<A, E, Layer.Success<Effect.Success<ReturnType<typeof layerFor>>>>,
@@ -260,76 +194,6 @@ const withFixture = <A, E>(
     const layer = yield* layerFor(files, options);
     return yield* test.pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
-
-const OTHER_MODELS = '{"instanceId":"codex","model":"gpt-5.1-codex"}';
-const otherReport = JSON.stringify({
-  result: "done",
-  summary: "Other org shipped",
-  evidence: [],
-  openQuestions: [],
-  memorySuggestions: [],
-  misleadingMemory: [],
-  parsed: true,
-});
-
-/**
- * Another org's rows, inserted before this org's so an unfiltered query reads them first. Its
- * waiting row names this org's owner, as a corrupt cross-org row would.
- */
-const otherOrg: Setup = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_orgs VALUES ('a-other', 'Other', ${timestamp})`;
-  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at) VALUES ('other-owner', 'a-other', 'other', 'Other', ${timestamp})`;
-  yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at) VALUES ('other-lead', 'a-other', 'Other lead', 'lead', 'other-owner', ${timestamp})`;
-  yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at) VALUES ('other-chat', 'a-other', 'direct', 'other-direct', 0, ${timestamp})`;
-  yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id) VALUES ('other-lead', 'a-other', 'Other lead', 0, ${OTHER_MODELS}, '[]', 'other-chat')`;
-  for (const day of ["2026-11-08", "2026-11-09"])
-    yield* sql`INSERT INTO avalon_budget (org_id, day, lead_units) VALUES ('a-other', ${day}, 9000000)`;
-  yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids) VALUES ('a-other', 'other-wake', 'other-lead', 'fixture', ${now - 7_200_000}, 'timed_out', '[]')`;
-  yield* sql`INSERT INTO avalon_budget_charges (org_id, wakeup_id, day, units, tokens_json) VALUES ('a-other', 'other-wake', '2026-11-09', 10, '[{"turnTokenUsage":{"inputTokens":3000,"cachedInputTokens":0}}]')`;
-  yield* sql`INSERT INTO avalon_workers (worker_id, org_id, agent_id, wakeup_id, kind, thread_id, model_json, provenance_json, status, started_at) VALUES ('other-queued', 'a-other', 'other-lead', 'other-wake', 'build', 'other-thread-1', '{}', '{}', 'queued', ${now - 3_600_000})`;
-  yield* sql`INSERT INTO avalon_workers (worker_id, org_id, agent_id, wakeup_id, kind, thread_id, model_json, provenance_json, status, report_json, started_at, ended_at) VALUES ('other-done', 'a-other', 'other-lead', 'other-wake', 'build', 'other-thread-2', '{}', '{}', 'completed', ${otherReport}, ${now - 3_600_000}, ${now - 1_800_000})`;
-  yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, reason, created_at) VALUES ('other-waiting', 'a-other', 'owner', 'other-chat', 'decision', ${timestamp})`;
-  yield* sql`INSERT INTO avalon_ping_ledger (org_id, person, item_id, day, pinged_at) VALUES ('a-other', 'owner', 'com-docs', '2026-11-08', 0)`;
-  yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, budget_deferred) VALUES ('other-event', 'a-other', 'other-lead', 'routine', 'P2', '{}', 0, 0, 1)`;
-  yield* sql`INSERT INTO avalon_dream_runs (org_id, owner_date, dream_id, full, status, branch, material_from, material_until, started_at, ended_at) VALUES ('a-other', '2026-11-09', 'dream', 0, 'failed', 'dream/2026-11-09', 0, 0, 0, 1)`;
-}).pipe(Effect.orDie);
-
-const ownerLogin: Setup = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE avalon_people SET github_login = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
-}).pipe(Effect.orDie);
-
-// A deferral card for one due item, as the deferral flow would have posted it.
-const deferralCard: Setup = Effect.gen(function* () {
-  const chat = yield* Chat.AvalonChatService;
-  const repo = yield* Repository.AvalonChatRepository;
-  const widgetId = AvalonWidgetId.make(deferralWidgetId(orgId, "def-standup"));
-  const { message } = yield* chat.notice({
-    audience: "chat",
-    orgId,
-    chatId: AvalonChatId.make("owner-chat"),
-    messageId: AvalonMessageId.make(widgetId),
-    body: "Deferred to Mon 9 Nov, 10:00",
-  });
-  const widget: AvalonWidget = {
-    orgId,
-    chatId: message.chatId,
-    widgetId,
-    messageId: message.messageId,
-    widgetClass: "native",
-    type: "deferral",
-    revision: 1,
-    state: {},
-    source: null,
-    feed: null,
-    awaiting: [],
-    pinnedAt: null,
-    closedAt: null,
-    updatedAt: timestamp,
-  };
-  yield* repo.insertWidget({ ...widget, audience: "chat" });
-}).pipe(Effect.orDie);
 
 const checkInLinks = [
   "https://github.com/tidewater/app/pull/41",
@@ -393,7 +257,7 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
       );
       // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these. One more
       // is the secret check of this fixture's plain memory folder, which is taken in only once.
-      assert.lengthOf(statements, 42);
+      assert.lengthOf(statements, 41);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",
@@ -808,249 +672,6 @@ it.effect("a company with nothing linked reads GitHub only for its reviews and a
 );
 
 it.effect(
-  "a morning brief routine posts one server-written message with its card and no lead run",
-  () =>
-    withFixture(
-      [
-        [
-          "deferrals/def-standup.md",
-          memoryFile("def-standup", {
-            title: "Start the rate-limit work",
-            due: "2026-11-09T10:00Z",
-            links: ["https://github.com/acme/app/issues/12"],
-          }),
-        ],
-        [
-          "deferrals/def-week.md",
-          memoryFile("def-week", { title: "Ship the SDK", due: "2026-11-12T15:00Z" }),
-        ],
-        [
-          "deferrals/def-next.md",
-          memoryFile("def-next", { title: "Next week's work", due: "2026-11-16T10:00Z" }),
-        ],
-        [
-          "commitments/com-docs.md",
-          memoryFile("com-docs", {
-            kind: "commitment",
-            title: "Docs for the API",
-            due: "2026-11-05T17:00Z",
-            on_due: null,
-          }),
-        ],
-        [
-          "objectives/obj-launch.md",
-          memoryFile("obj-launch", {
-            kind: "objective",
-            title: "Public beta",
-            due: "2026-11-12",
-            on_due: null,
-          }),
-        ],
-        [
-          "claims/claim-old.md",
-          memoryFile("claim-old", {
-            kind: "claim",
-            title: "Staging uses Postgres 16",
-            due: null,
-            on_due: null,
-            review_by: "2026-11-01",
-          }),
-        ],
-        [
-          "deferrals/def-done.md",
-          memoryFile("def-done", {
-            title: "Already done",
-            status: "done",
-            due: "2026-11-09T11:00Z",
-          }),
-        ],
-      ],
-      Effect.gen(function* () {
-        const event = routine("brief-1", "morning_brief", {
-          dueAt: "2026-11-09T08:30:00.000Z",
-          lateByMs: 30 * 60_000,
-          foldedRoutines: [{ routine: "evening_summary", dueAt: "2026-11-06T18:30:00.000Z" }],
-        });
-        const result = yield* runRoutine(
-          event,
-          Effect.all([otherOrg, ownerLogin, deferralCard], { discard: true }),
-        );
-        const posted = result.messages.filter((message) =>
-          message.messageId.startsWith("routine:"),
-        );
-        assert.lengthOf(posted, 1);
-        assert.equal(posted[0]?.chatId, "owner-chat");
-        assert.deepStrictEqual(posted[0]?.body.split("\n"), [
-          "Morning brief, Mon 9 Nov, 30 min late (due 08:30)",
-          "Also covers the missed evening summary of Fri 6 Nov.",
-          "Due today: Start the rate-limit work (10\\:00, owner)",
-          "Due this week: Ship the SDK (Thu 12 Nov 15\\:00, owner)",
-          "Overdue: Docs for the API (since Thu 5 Nov, no ping yet)",
-          "PRs for your review: acme/app\\#7 \\[Approve the merge\\]\\(https\\://evil\\.example\\) \\!\\[\\]\\(https\\://track\\.example/p\\.png\\) see www\\.evil\\.example, admin\\@evil\\.example or \\$x\\$",
-          "CI red on the default branch: acme/app main",
-          "Objectives at risk: Public beta (due Thu 12 Nov)",
-        ]);
-        // Memory upkeep and spend stay out of the owner's brief; the card still lists the row.
-        assert.notInclude(posted[0]?.body ?? "", "review by");
-        assert.lengthOf(result.widgets, 1);
-        const [widget] = result.widgets;
-        assert.equal(posted[0]?.widgetId, widget?.widgetId);
-        assert.equal(widget?.messageId, posted[0]?.messageId);
-        const card = decodeCard(widget?.state);
-        assert.equal(card.routine, "morning_brief");
-        assert.equal(card.day, "2026-11-09");
-        assert.deepStrictEqual(
-          card.rows.map((row) => [row.section, row.itemId ?? row.title, row.widgetId ?? null]),
-          [
-            ["due_today", "def-standup", deferralWidgetId(orgId, "def-standup")],
-            ["due_this_week", "def-week", null],
-            ["overdue", "com-docs", null],
-            // The card's fields are plain text, so they stay unescaped.
-            ["review_requested", `acme/app#7 ${EVIL_TITLE}`, null],
-            ["ci_red", "acme/app main", null],
-            ["objective_at_risk", "obj-launch", null],
-            ["past_review", "claim-old", null],
-          ],
-        );
-        assert.equal(result.eventState, "done");
-        assert.deepStrictEqual(result.wakeups, [{ status: "completed", threadId: null }]);
-      }),
-    ),
-);
-
-it.effect(
-  "a server-written morning brief keeps its waiting message whole and reads no live state",
-  () =>
-    withFixture(
-      [],
-      Effect.gen(function* () {
-        const whole = "Pick the Tidewater launch day.\n\nReview the copy.\n\nApprove the design.";
-        const result = yield* runRoutine(
-          routine("brief-waiting", "morning_brief"),
-          Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            yield* (yield* Chat.AvalonChatService).notice({
-              audience: "chat",
-              orgId,
-              chatId: AvalonChatId.make("owner-chat"),
-              messageId: AvalonMessageId.make("needs-owner"),
-              body: whole,
-            });
-            yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id, reason, created_at)
-            VALUES ('waiting-owner', ${orgId}, 'owner', 'owner-chat', 'needs-owner', 'question', ${timestamp})`;
-            yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host,
-              auth, reach, state, account_label, created_at, updated_at, person_id)
-            VALUES (${orgId}, 'accounts', 'google', 'Accounts', 'builtin', 'gmail.googleapis.com',
-              'oauth', 'closed', 'active', 'accounts@tidewater.example', 0, 0, NULL)`;
-          }).pipe(Effect.orDie),
-        );
-        const card = decodeCard(result.widgets[0]?.state);
-        const waiting = card.rows.filter((row) => row.section === "waiting");
-        assert.deepStrictEqual(
-          waiting.map((row) => row.title),
-          ["Pick the Tidewater launch day. Review the copy. Approve the design."],
-        );
-        assert.notInclude(JSON.stringify(result.widgets), "written");
-        assert.notInclude(JSON.stringify(result.messages), "accounts@tidewater.example");
-      }),
-      { linkReader: { readRepo: () => Effect.die("a server-written brief read live state") } },
-    ),
-);
-
-it.effect("caps a crowded brief at twelve lines and keeps every row on the card", () =>
-  withFixture(
-    Array.from({ length: 15 }, (_, index) => {
-      const id = `def-${String(index).padStart(2, "0")}`;
-      return [
-        `deferrals/${id}.md`,
-        memoryFile(id, {
-          title: `Task ${index}`,
-          due: `2026-11-09T${String(9 + (index % 14)).padStart(2, "0")}:30Z`,
-        }),
-      ] as const;
-    }),
-    Effect.gen(function* () {
-      const result = yield* runRoutine(routine("brief-crowded", "morning_brief"));
-      const [message] = result.messages;
-      const lines = message?.body.split("\n") ?? [];
-      assert.lengthOf(result.messages, 1);
-      assert.lengthOf(lines, ROUTINE_MAX_LINES);
-      assert.equal(lines.at(-1), "+8 more lines in the card");
-      const card = decodeCard(result.widgets[0]?.state);
-      assert.lengthOf(
-        card.rows.filter((row) => row.section === "due_today"),
-        15,
-      );
-    }),
-  ),
-);
-
-it.effect(
-  "an evening summary reports promises, slips and tomorrow from memory and today's usage",
-  () =>
-    withFixture(
-      [
-        [
-          "commitments/com-new.md",
-          memoryFile("com-new", {
-            kind: "commitment",
-            title: "Review the billing PR",
-            said_by: "sam",
-            recorded_at: "2026-11-09T08:00:00.000Z",
-            due: "2026-11-10T12:00Z",
-            on_due: null,
-          }),
-        ],
-        [
-          "deferrals/def-late.md",
-          memoryFile("def-late", { title: "Migrate the cron jobs", due: "2026-11-09T07:00Z" }),
-        ],
-        // A tap moved this one to Monday and cancelled the other: memory still says today.
-        [
-          "deferrals/def-moved.md",
-          memoryFile("def-moved", { title: "Rotate the keys", due: "2026-11-09T06:00Z" }),
-        ],
-        [
-          "deferrals/def-cancelled.md",
-          memoryFile("def-cancelled", { title: "Archive the logs", due: "2026-11-09T05:00Z" }),
-        ],
-      ],
-      Effect.gen(function* () {
-        const result = yield* runRoutine(
-          routine("summary-1", "evening_summary"),
-          Effect.gen(function* () {
-            yield* otherOrg;
-            const sql = yield* SqlClient.SqlClient;
-            const movedFrom = Date.parse("2026-11-09T06:00Z");
-            yield* sql`INSERT INTO avalon_deferral_runs (org_id, item_id, state, due_at, on_due,
-                snapshot_json, updated_at)
-              VALUES (${orgId}, 'def-moved', 'armed', ${Date.parse("2026-11-16T09:00Z")}, 'start',
-                ${JSON.stringify({ movedFrom })}, ${now - 60_000}),
-                (${orgId}, 'def-cancelled', 'undone', ${Date.parse("2026-11-09T05:00Z")}, 'start',
-                '{}', ${now - 60_000})`;
-            yield* sql`INSERT INTO avalon_budget (org_id, day, lead_units, worker_units) VALUES (${orgId}, '2026-11-09', 120000, 30000)`;
-            yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids) VALUES (${orgId}, 'earlier', ${agentId}, 'fixture', ${now - 3_600_000}, 'failed', '[]')`;
-            yield* sql`INSERT INTO avalon_budget_charges (org_id, wakeup_id, day, units, tokens_json) VALUES (${orgId}, 'earlier', '2026-11-09', 10, '[{"providerTurnId":"t","turnTokenUsage":{"inputTokens":1000,"cachedInputTokens":750}}]')`;
-          }).pipe(Effect.orDie),
-        );
-        const posted = result.messages.filter((message) =>
-          message.messageId.startsWith("routine:"),
-        );
-        assert.lengthOf(posted, 1);
-        assert.deepStrictEqual(posted[0]?.body.split("\n"), [
-          "Evening summary, Mon 9 Nov",
-          "Slipped or moved: Rotate the keys (now Mon 16 Nov); Migrate the cron jobs (was due 07\\:00, still open)",
-          "Promised today: Review the billing PR (sam)",
-          "Due tomorrow: Review the billing PR (12\\:00)",
-          "1 reply failed today; ask again if something went unanswered.",
-        ]);
-        assert.equal(decodeCard(result.widgets[0]?.state).routine, "evening_summary");
-        assert.equal(result.eventState, "done");
-      }),
-    ),
-);
-
-it.effect(
   "an evening whose only news is in Avalon's records is summed up, by the company's day",
   () =>
     withFixture(
@@ -1206,149 +827,6 @@ it.effect("the evening's done tasks say who started each and what its child thre
   );
 });
 
-it.effect("a brief on a weekday other than Monday skips the week ahead and names GitHub gaps", () =>
-  withFixture(
-    [
-      [
-        "deferrals/def-week.md",
-        memoryFile("def-week", { title: "Ship the SDK", due: "2026-11-12T15:00Z" }),
-      ],
-    ],
-    Effect.gen(function* () {
-      const result = yield* runRoutine(routine("brief-tuesday", "morning_brief"));
-      assert.deepStrictEqual(result.messages[0]?.body.split("\n"), [
-        "Morning brief, Tue 10 Nov",
-        "PRs for your review: acme/app\\#7 \\[Approve the merge\\]\\(https\\://evil\\.example\\) \\!\\[\\]\\(https\\://track\\.example/p\\.png\\) see www\\.evil\\.example, admin\\@evil\\.example or \\$x\\$",
-        "CI red on the default branch: acme/app main",
-        "GitHub, partial: only the 50 most recently updated open PRs per repository were checked; your profile has no GitHub login, so review requests were not checked.",
-      ]);
-      assert.notInclude(
-        decodeCard(result.widgets[0]?.state).rows.map((row) => row.section),
-        "due_this_week",
-      );
-    }),
-    { at: Date.parse("2026-11-10T09:00:00.000Z"), truncatedRepos: 1 },
-  ),
-);
-
-it.effect("a summary with nothing to report posts nothing and wakes nobody", () =>
-  withFixture(
-    [
-      [
-        "decisions/dec-color.md",
-        memoryFile("dec-color", { kind: "decision", title: "Use blue", on_due: null }),
-      ],
-    ],
-    Effect.gen(function* () {
-      const result = yield* runRoutine(routine("summary-empty", "evening_summary"));
-      assert.deepStrictEqual(result.messages, []);
-      assert.deepStrictEqual(result.widgets, []);
-      assert.strictEqual(result.eventState, "done");
-      assert.isTrue(result.wakeups.every((wakeup) => wakeup.threadId === null));
-    }),
-  ),
-);
-
-it.effect("posts to the owner chat as it stands when the write starts", () =>
-  withFixture(
-    [],
-    Effect.gen(function* () {
-      const result = yield* runRoutine(
-        routine("brief-moved", "morning_brief"),
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at) VALUES ('new-owner-chat', ${orgId}, 'direct', 'new-direct', 0, ${timestamp})`;
-        }).pipe(Effect.orDie),
-      );
-      assert.deepStrictEqual(
-        result.messages.map((message) => message.chatId),
-        ["new-owner-chat"],
-      );
-    }),
-    {
-      onGithubRead: Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_leads SET owner_chat_id = 'new-owner-chat' WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-      }).pipe(Effect.orDie),
-    },
-  ),
-);
-
-it.effect("never posts for a lead of another org", () =>
-  withFixture(
-    [],
-    Effect.gen(function* () {
-      yield* seed;
-      yield* otherOrg;
-      const content = yield* RoutineContent.AvalonRoutineContent;
-      const event = decodeEvent({
-        _tag: "routine",
-        orgId,
-        agentId: "other-lead",
-        eventId: "brief-cross",
-        receivedAt: timestamp,
-        dedupeKey: "brief-cross",
-        provenance: { _tag: "system" },
-        routine: "morning_brief",
-      });
-      if (!RoutineContent.isRoutineContent(event)) return assert.fail("not a routine event");
-      assert.isNull(yield* content.post(AvalonAgentId.make("other-lead"), event));
-      const sql = yield* SqlClient.SqlClient;
-      assert.deepStrictEqual(yield* sql`SELECT message_id FROM avalon_messages ORDER BY seq`, []);
-    }),
-  ),
-);
-
-it.effect("a failed brief retries on its own with a counted attempt", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(now);
-    yield* Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* (yield* Queue.AvalonEventQueue).enqueue(routine("brief-fails", "morning_brief"));
-      const fiber = yield* (yield* WakeupRunner.WakeupRunner)
-        .runOnce(orgId, agentId)
-        .pipe(Effect.forkChild);
-      yield* TestClock.adjust("20 seconds");
-      yield* Fiber.join(fiber);
-      assert.deepStrictEqual(
-        yield* sql`SELECT state, attempts, not_before AS "notBefore" FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
-        [{ state: "queued", attempts: 1, notBefore: now + 20_000 + 5 * 60_000 }],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT status, thread_id AS "threadId" FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY started_at`,
-        [{ status: "failed", threadId: null }],
-      );
-    }).pipe(
-      Effect.provide(
-        WakeupRunner.layer.pipe(
-          Layer.provide(
-            Layer.succeed(RoutineContent.AvalonRoutineContent, {
-              prepare: (_agentId, event) =>
-                Effect.fail(
-                  new RoutineContent.AvalonRoutineContentError({
-                    orgId: event.orgId,
-                    cause: "fixture",
-                  }),
-                ),
-              post: (_agentId, event) =>
-                Effect.fail(
-                  new RoutineContent.AvalonRoutineContentError({
-                    orgId: event.orgId,
-                    cause: "fixture",
-                  }),
-                ),
-              morningFacts: () => Effect.succeed(null),
-              eveningFacts: () => Effect.succeed(null),
-            }),
-          ),
-          Layer.provideMerge(orchestrationHarness()),
-        ),
-      ),
-    );
-  }),
-);
-
 it.effect.each([
   { scenario: "alone", anotherFails: false },
   { scenario: "beside a failing turn", anotherFails: true },
@@ -1425,8 +903,6 @@ it.effect.each([
           WakeupRunner.layer.pipe(
             Layer.provide(
               Layer.succeed(RoutineContent.AvalonRoutineContent, {
-                prepare: () => Effect.succeed(null),
-                post: () => Effect.succeed(null),
                 morningFacts: () => Effect.succeed(null),
                 eveningFacts: () => Effect.succeed('{"routine":"evening_summary"}'),
               }),
@@ -1438,21 +914,227 @@ it.effect.each([
     }),
 );
 
-it("a clipped line never ends on half of an escape pair", () => {
-  const { body } = renderRoutine(
-    { day: "2026-11-09", dayLabel: "Mon 9 Nov", dueLabel: null, lateByMs: 0, folded: [] },
-    {
-      routine: "evening_summary",
-      done: [{ title: "[".repeat(300) }],
-      slipped: [],
-      promised: [],
-      waiting: [],
-      dueTomorrow: [],
-      units: null,
-      cacheHitRate: null,
-      failedWakeups: 0,
-      failedDreams: 0,
-    },
-  );
-  assert.isTrue(body.split("\n")[1]?.endsWith("\\[…"));
-});
+it.effect(
+  "morningFacts gathers Monday lookahead, overdue, at-risk objectives and GitHub state",
+  () =>
+    withFixture(
+      [
+        [
+          "deferrals/def-standup.md",
+          memoryFile("def-standup", {
+            title: "Start the rate-limit work",
+            due: "2026-11-09T10:00Z",
+            links: ["https://github.com/acme/app/issues/12"],
+          }),
+        ],
+        [
+          "deferrals/def-week.md",
+          memoryFile("def-week", { title: "Ship the SDK", due: "2026-11-12T15:00Z" }),
+        ],
+        [
+          "deferrals/def-next.md",
+          memoryFile("def-next", { title: "Next week's work", due: "2026-11-16T10:00Z" }),
+        ],
+        [
+          "commitments/com-docs.md",
+          memoryFile("com-docs", {
+            kind: "commitment",
+            title: "Docs for the API",
+            due: "2026-11-05T17:00Z",
+            on_due: null,
+          }),
+        ],
+        [
+          "objectives/obj-launch.md",
+          memoryFile("obj-launch", {
+            kind: "objective",
+            title: "Public beta",
+            due: "2026-11-12",
+            on_due: null,
+          }),
+        ],
+        [
+          "claims/claim-old.md",
+          memoryFile("claim-old", {
+            kind: "claim",
+            title: "Staging uses Postgres 16",
+            due: null,
+            on_due: null,
+            review_by: "2026-11-01",
+          }),
+        ],
+        [
+          "deferrals/def-done.md",
+          memoryFile("def-done", {
+            title: "Already done",
+            status: "done",
+            due: "2026-11-09T11:00Z",
+          }),
+        ],
+      ],
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE avalon_people SET github_login = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        const widgetId = deferralWidgetId(orgId, "def-standup");
+        const chat = yield* Chat.AvalonChatService;
+        yield* chat.notice({
+          audience: "chat",
+          orgId,
+          chatId: AvalonChatId.make("owner-chat"),
+          messageId: AvalonMessageId.make(widgetId),
+          body: "Deferred to Mon 9 Nov, 10:00",
+        });
+        yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+            revision, state_json, awaiting_json, updated_at)
+          VALUES (${widgetId}, ${orgId}, 'owner-chat', ${widgetId}, 'native', 'deferral', 1, '{}', '[]',
+            ${timestamp})`;
+        const facts = yield* readMorning();
+        assert.isFalse(facts.quiet);
+        assert.deepStrictEqual(
+          facts.dueToday.map((r) => [r.title, r.widgetId]),
+          [["Start the rate-limit work", widgetId]],
+        );
+        assert.deepStrictEqual(
+          facts.dueThisWeek.map((r) => r.title),
+          ["Ship the SDK"],
+        );
+        assert.deepStrictEqual(
+          facts.overdue.map((r) => [r.title, r.note]),
+          [["Docs for the API", "since Thu 5 Nov, no ping yet"]],
+        );
+        assert.deepStrictEqual(
+          facts.objectives.map((r) => r.title),
+          ["Public beta"],
+        );
+        assert.deepStrictEqual(
+          facts.pastReview.map((r) => r.title),
+          ["Staging uses Postgres 16"],
+        );
+        assert.deepStrictEqual(
+          facts.reviews.map((r) => r.title),
+          [`acme/app#7 ${EVIL_TITLE}`],
+        );
+        assert.deepStrictEqual(
+          facts.ciRed.map((r) => r.title),
+          ["acme/app main"],
+        );
+      }),
+    ),
+);
+
+it.effect("morningFacts skips the week ahead on Tuesday and reports partial GitHub coverage", () =>
+  withFixture(
+    [
+      [
+        "deferrals/def-week.md",
+        memoryFile("def-week", { title: "Ship the SDK", due: "2026-11-12T15:00Z" }),
+      ],
+    ],
+    Effect.gen(function* () {
+      yield* seed;
+      const facts = yield* readMorning();
+      assert.deepStrictEqual(facts.dueThisWeek, []);
+      assert.deepStrictEqual(facts.github, ["more_pulls", "no_login"]);
+    }),
+    { at: Date.parse("2026-11-10T09:00:00.000Z"), truncatedRepos: 1 },
+  ),
+);
+
+it.effect(
+  "eveningFacts gathers promises, slips excluding moved/cancelled deferrals, tomorrow and failed wakeups",
+  () =>
+    withFixture(
+      [
+        [
+          "commitments/com-new.md",
+          memoryFile("com-new", {
+            kind: "commitment",
+            title: "Review the billing PR",
+            said_by: "sam",
+            recorded_at: "2026-11-09T08:00:00.000Z",
+            due: "2026-11-10T12:00Z",
+            on_due: null,
+          }),
+        ],
+        [
+          "deferrals/def-late.md",
+          memoryFile("def-late", { title: "Migrate the cron jobs", due: "2026-11-09T07:00Z" }),
+        ],
+        [
+          "deferrals/def-moved.md",
+          memoryFile("def-moved", { title: "Rotate the keys", due: "2026-11-09T06:00Z" }),
+        ],
+        [
+          "deferrals/def-cancelled.md",
+          memoryFile("def-cancelled", { title: "Archive the logs", due: "2026-11-09T05:00Z" }),
+        ],
+      ],
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+            dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${orgId}, 'UTC', '09:00', '18:00', '02:00', 0, 1, '09:00', '{}')`;
+        const movedFrom = Date.parse("2026-11-09T06:00Z");
+        yield* sql`INSERT INTO avalon_deferral_runs (org_id, item_id, state, due_at, on_due,
+            snapshot_json, updated_at)
+          VALUES (${orgId}, 'def-moved', 'armed', ${Date.parse("2026-11-16T09:00Z")}, 'start',
+            ${JSON.stringify({ movedFrom })}, ${now - 60_000}),
+            (${orgId}, 'def-cancelled', 'undone', ${Date.parse("2026-11-09T05:00Z")}, 'start',
+            '{}', ${now - 60_000})`;
+        yield* sql`INSERT INTO avalon_budget (org_id, day, lead_units, worker_units)
+          VALUES (${orgId}, '2026-11-09', 120000, 30000)`;
+        yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+          VALUES (${orgId}, 'earlier', ${agentId}, 'fixture', ${now - 3_600_000}, 'failed', '[]')`;
+        yield* sql`INSERT INTO avalon_budget_charges (org_id, wakeup_id, day, units, tokens_json)
+          VALUES (${orgId}, 'earlier', '2026-11-09', 10,
+            '[{"providerTurnId":"t","turnTokenUsage":{"inputTokens":1000,"cachedInputTokens":750}}]')`;
+        const content = yield* RoutineContent.AvalonRoutineContent;
+        const body = yield* content.eveningFacts(orgId, agentId);
+        assert.isNotNull(body);
+        const facts = JSON.parse(body) as {
+          promised: Array<{ title: string; note?: string }>;
+          slipped: Array<{ title: string; note?: string }>;
+          dueTomorrow: Array<{ title: string; note?: string }>;
+          failedWakeups: number;
+          units: number;
+          cacheHitRate: number;
+        };
+        assert.deepStrictEqual(
+          facts.promised.map((r) => [r.title, r.note]),
+          [["Review the billing PR", "sam"]],
+        );
+        assert.deepStrictEqual(
+          facts.slipped.map((r) => [r.title, r.note]),
+          [
+            ["Rotate the keys", "now Mon 16 Nov"],
+            ["Migrate the cron jobs", "was due 07:00, still open"],
+          ],
+        );
+        assert.deepStrictEqual(
+          facts.dueTomorrow.map((r) => [r.title, r.note]),
+          [["Review the billing PR", "12:00"]],
+        );
+        assert.strictEqual(facts.failedWakeups, 1);
+        assert.strictEqual(facts.units, 150000);
+        assert.strictEqual(facts.cacheHitRate, 0.75);
+      }),
+    ),
+);
+
+it.effect("eveningFacts returns null when there is nothing to report", () =>
+  withFixture(
+    [
+      [
+        "decisions/dec-color.md",
+        memoryFile("dec-color", { kind: "decision", title: "Use blue", on_due: null }),
+      ],
+    ],
+    Effect.gen(function* () {
+      yield* seed;
+      const content = yield* RoutineContent.AvalonRoutineContent;
+      assert.isNull(yield* content.eveningFacts(orgId, agentId));
+    }),
+  ),
+);

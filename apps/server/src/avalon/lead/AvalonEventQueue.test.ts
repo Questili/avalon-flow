@@ -1998,35 +1998,6 @@ describe("AvalonEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("transient read retry cap enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(yield* event("transient-read"));
-      yield* TestClock.adjust("20 seconds");
-      for (const attempt of [1, 2]) {
-        const receipt = input(`read-${attempt}`);
-        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
-        const result = yield* queue.release({
-          ...receipt,
-          attemptLimit: "read",
-          countAttempt: true,
-        });
-        assert.deepStrictEqual(
-          result.failedEventIds,
-          attempt === 2 ? [AvalonEventId.make("transient-read")] : [],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
-            FROM avalon_events WHERE event_id = 'transient-read'`,
-          [{ marker: 1 }],
-        );
-        yield* TestClock.adjust("5 minutes");
-      }
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
   it.effect.each([true, false])("retry caps enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed();
@@ -2124,6 +2095,95 @@ describe("AvalonEventQueue", () => {
       );
       assert.strictEqual(invalid._tag, "PersistenceDecodeError");
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+  );
+
+  it.effect(
+    "uncounted release keeps a last-retry or manually retried request queued while still closing replied rows",
+    () =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        const chatId = AvalonChatId.make("chat-lead-a");
+
+        // 1. A request waiting for its 4th try (attempts = 3 after three failed starts).
+        yield* queue.enqueue(yield* event("fourth-try", "chat.message"));
+        yield* TestClock.adjust("20 seconds");
+        for (const [attempt, delay] of [
+          [1, "15 seconds"],
+          [2, "60 seconds"],
+          [3, "15 minutes"],
+        ] as const) {
+          const w = input(`fourth-${attempt}`);
+          assert.lengthOf(yield* Effect.scoped(queue.claim(w)), 1);
+          yield* queue.finish({ ...w, status: "failed" });
+          yield* TestClock.adjust(delay);
+        }
+        const deferred = input("fourth-deferred");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(deferred)), 1);
+        const deferredOut = yield* queue.release({
+          ...deferred,
+          countAttempt: false,
+          budgetDeferred: true,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(deferredOut, { released: 1, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts, budget_deferred FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "queued", attempts: 3, budget_deferred: 1 }],
+        );
+
+        // 2. A failed request manually retried via Try again (attempts = 4) and then paused.
+        yield* TestClock.adjust("60 seconds");
+        const fourthFinal = input("fourth-final");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(fourthFinal)), 1);
+        const exhausted = yield* queue.finish({ ...fourthFinal, status: "failed" });
+        assert.deepStrictEqual(exhausted.failedEventIds, [AvalonEventId.make("fourth-try")]);
+
+        assert.isTrue(
+          yield* queue.retryFailedChatRequest({
+            orgId: AvalonOrgId.make("a"),
+            chatId,
+            eventId: AvalonEventId.make("fourth-try"),
+            wakeupId: fourthFinal.wakeupId,
+          }),
+        );
+        yield* TestClock.adjust("20 seconds");
+        const manual = input("manual-paused");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(manual)), 1);
+        const pausedOut = yield* queue.release({
+          ...manual,
+          countAttempt: false,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(pausedOut, { released: 1, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "queued", attempts: 4 }],
+        );
+
+        // 3. Replied rows released without counting an attempt still finish as 'done'.
+        yield* TestClock.adjust("60 seconds");
+        const repliedWake = input("manual-replied");
+        assert.lengthOf(yield* Effect.scoped(queue.claim(repliedWake)), 1);
+        yield* sql`UPDATE avalon_events SET replied_at = 1 WHERE event_id = 'fourth-try'`;
+        const repliedOut = yield* queue.release({
+          ...repliedWake,
+          countAttempt: false,
+          notBefore: (yield* Clock.currentTimeMillis) + 60_000,
+        });
+        assert.deepStrictEqual(repliedOut, { released: 0, failedEventIds: [] });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'fourth-try'`,
+          [{ state: "done", attempts: 4 }],
+        );
+      }).pipe(
+        Effect.provide(
+          AvalonEventQueue.layer.pipe(
+            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          ),
+        ),
+      ),
   );
 
   it.effect(
@@ -2373,11 +2433,12 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
       yield* sql`SELECT wakeup_id FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${messageId}`,
       [{ wakeup_id: null }],
     );
-    const why = yield* diagnostics.turns({ orgId, chatId, messageId });
+    const why = yield* diagnostics.turns({ orgId, chatId });
     assert.deepStrictEqual(
       why.entries.map(({ kind, code, wakeupId }) => [kind, code, wakeupId]),
       [
         ["turn", "usage_limit", wakeupId],
+        ["message", "no_turn", null],
         ["event", "usage_limit", wakeupId],
       ],
     );
@@ -2389,15 +2450,6 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
         messageId,
       },
     );
-    const noTurn = yield* diagnostics.turns({
-      orgId,
-      chatId,
-      messageId: AvalonMessageId.make("no-turn-message"),
-    });
-    assert.deepStrictEqual(
-      noTurn.entries.map(({ kind, code }) => [kind, code]),
-      [["message", "no_turn"]],
-    );
     const blockedId = AvalonMessageId.make("no-turn-message");
     const companyMessages = function* () {
       return (yield* diagnostics.turns({ orgId })).entries
@@ -2408,35 +2460,20 @@ it.effect("finds an unanswered message by chat after a failed turn gives the eve
     yield* sql`UPDATE avalon_messages SET why_no_turn = 'reach_restricted'
       WHERE org_id = ${orgId} AND message_id = ${blockedId}`;
     assert.deepStrictEqual(yield* companyMessages(), [[blockedId, "reach_restricted"]]);
-    const codes = function* (noTurn?: true) {
-      const input = noTurn === undefined ? { orgId } : { orgId, noTurn };
-      return (yield* diagnostics.turns(input)).entries.map(({ kind, code }) => [kind, code]);
-    };
-    assert.deepInclude(yield* codes(), ["turn", "usage_limit"]);
-    assert.deepStrictEqual(yield* codes(true), [["message", "reach_restricted"]]);
-    assert.deepStrictEqual(
-      (yield* diagnostics.turns({ orgId, messageId: blockedId })).entries.map(
-        ({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code],
-      ),
-      [["message", chatId, blockedId, "reach_restricted"]],
+    assert.deepInclude(
+      (yield* diagnostics.turns({ orgId })).entries.map(({ kind, code }) => [kind, code]),
+      ["turn", "usage_limit"],
     );
+    assert.isEmpty((yield* diagnostics.turns({ orgId: AvalonOrgId.make("other") })).entries);
     assert.isEmpty(
-      (yield* diagnostics.turns({ orgId: AvalonOrgId.make("other"), messageId: blockedId }))
-        .entries,
-    );
-    assert.isEmpty(
-      (yield* diagnostics.turns({
-        orgId,
-        chatId: AvalonChatId.make("somewhere-else"),
-        messageId: blockedId,
-      })).entries,
+      (yield* diagnostics.turns({ orgId, chatId: AvalonChatId.make("somewhere-else") })).entries,
     );
     const refusal = "Invented internal refusal wording";
     yield* queue.enqueue(yield* event(blockedId, "chat.message"), { refusal });
-    const refused = yield* diagnostics.turns({ orgId, messageId: blockedId });
-    assert.deepStrictEqual(
-      refused.entries.map(({ kind, chatId, code }) => [kind, chatId, code]),
-      [["event", chatId, "reach_restricted"]],
+    const refused = yield* diagnostics.turns({ orgId, chatId });
+    assert.deepInclude(
+      refused.entries.map(({ kind, chatId, messageId, code }) => [kind, chatId, messageId, code]),
+      ["event", chatId, blockedId, "reach_restricted"],
     );
     assert.notInclude(JSON.stringify(refused), refusal);
     const wrongOrg = yield* diagnostics.turns({ orgId: AvalonOrgId.make("other"), chatId });
@@ -2460,7 +2497,7 @@ it.effect("includes a quick completed turn that only succeeded on a provider ret
     yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
       VALUES ('one', 'example-thread', 'example-run', 1, 'root-one', 'codex', 'provider-thread', 'failed', '{}')`;
-    const filter = { orgId, chatId: AvalonChatId.make("chat-lead-a"), wakeupId };
+    const filter = { orgId, chatId: AvalonChatId.make("chat-lead-a") };
     assert.isEmpty((yield* diagnostics.turns(filter)).entries);
     yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
       (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json)
@@ -2651,8 +2688,28 @@ it.effect.each([
   ["a research helper", { child: "helper" }, false],
   ["a record in a Space", { saved: true }, true],
   ["a comment on GitHub", { command: "cd repo && gh pr comment 4 --body Done" }, true],
+  [
+    "a comment through gh api",
+    { command: "gh api /repos/a/b/issues/4/comments -f body=Done" },
+    true,
+  ],
+  [
+    "a comment typed over two lines",
+    { command: "gh api /repos/a/b/issues/4/comments \\\n  -f body=Done" },
+    true,
+  ],
+  [
+    "a GitHub search that names its method",
+    { command: "gh api -X GET search/issues -f q=bug; gh api --method=GET repos/a/b/pulls" },
+    false,
+  ],
+  ["a merge, its flag first", { command: "gh api -XPUT repos/a/b/pulls/4/merge" }, true],
   ["a push", { command: "git -C repo push origin fix" }, true],
-  ["GitHub reads", { command: "gh pr view 4; gh api repos/a/b/pulls; git log" }, false],
+  [
+    "GitHub reads",
+    { command: "gh pr view 4; gh api repos/a/b/pulls; gh api -f query={viewer} graphql; git log" },
+    false,
+  ],
 ] as const)(
   "background work that left %s behind is run again: only if it repeats nothing",
   ([, left, acted]) =>

@@ -37,6 +37,7 @@ import {
   canPersonSeeRecord,
   emailsForRecord,
   isRecordDone,
+  openAmong,
   recordsTitledIn,
   resolveRecordForViewer,
   systemWho,
@@ -177,12 +178,17 @@ kinds:
       at: { type: date, time: true, need: true }
       summary: { type: text }
     takes: { sent_mail: { about: account, how: how, how_is: email, at: at, what: summary } }
+  orders:
+    title: ref
+    words: { one: Order, many: Orders, add: New order }
+    fields:
+      ref: { type: serial, pattern: "BL-{year}-{000}" }
   bills:
     title: ref
     words: { one: Bill, many: Bills, add: New bill }
     currency: own
     fields:
-      ref: { type: serial, pattern: "BL/{000}" }
+      ref: { type: serial, pattern: "BL-{000}" }
       account: { type: link, to: accounts }
       amount: { type: money }
       private: { type: choice, of: ["yes", "no"], start: "'no'" }
@@ -199,11 +205,12 @@ roles:
   clerk:
     accounts: { see: "1 = 1", show: [name, email], do: [add] }
     people_there: { see: "private = 'no'", show: all, do: [add] }
+    orders: { see: all, show: all, do: [add] }
     bills: { see: "private = 'no'", show: all, do: [add, send_out] }
 `;
 
 const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-repoint-chat-" })),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -958,6 +965,12 @@ roles:
             with: { name: "Lumen", terms: "Pays only after two reminders" },
           },
           { do: "add", kind: "accounts", with: { name: "Quiet Harbour" } },
+          { do: "add", kind: "orders", with: {} },
+          {
+            do: "add",
+            kind: "people_there",
+            with: { name: "Österreich Holding", account: "$acc", private: "yes" },
+          },
           { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
           {
             do: "add",
@@ -967,6 +980,13 @@ roles:
           { do: "add", kind: "bills", with: { account: "$acc", amount: 730000 } },
           { do: "add", kind: "loans_out", with: { what: "Drill", holder: "rhea", due: TODAY } },
           { do: "add", kind: "bills", with: { account: "$acc", amount: 910000, private: "yes" } },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 25000000, private: "yes" } },
+          {
+            do: "add",
+            kind: "bills",
+            with: { account: "$acc", amount: 150000000, private: "yes" },
+          },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 23000000, private: "yes" } },
         ],
       });
       if (!("ok" in added)) throw new Error(JSON.stringify(added));
@@ -975,7 +995,36 @@ roles:
         (yield* unreadableBy(orgId, dev, "Did kabir anand reply?")) ?? "",
         "a private record",
       );
+      const hidden = yield* Effect.forEach(["BL-002", "BL-2026-001"], (token) =>
+        hiddenInText(orgId, "zoya", "Check " + token),
+      );
+      assert.deepEqual(hidden, [
+        "BL-002 is something they can't see",
+        "BL-2026-001 is something they can't see",
+      ]);
+      assert.include(
+        (yield* unreadableBy(orgId, dev, "Ask Österreich Holding")) ?? "",
+        "a private record",
+      );
+      assert.isUndefined(yield* hiddenInText(orgId, dev, "Check BL-001"));
       assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
+      for (const hiddenAmount of [
+        "Does 250 thousand work?",
+        "Does 250k work?",
+        "Does 0.25 million work?",
+        "Does 1.5 million work?",
+        "Does 1,5 million work?",
+        "Does 0.23 million work?",
+      ])
+        assert.include((yield* unreadableBy(orgId, dev, hiddenAmount)) ?? "", "a sum");
+      // Counts, phone numbers, years, and sub-thousand or unit-suffixed figures are not flagged.
+      assert.isUndefined(
+        yield* unreadableBy(
+          orgId,
+          dev,
+          "4 thousand users, 2 million views, 250km away, ref ab250k, 0.5k leaflets, call +91 98765 43210.",
+        ),
+      );
       // A field of a record she opens, but may not read, says no more than one she can't open.
       const repeated = "Orbit pays in sixty days, 5,500 a visit, ok?";
       assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
@@ -1020,5 +1069,169 @@ roles:
       );
       assert.deepStrictEqual(late, [false, true]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "reversing a record hides its discussion chat from owners until putBack, while done, archived-Space, and legacy ids stay open",
+    () =>
+      Effect.gen(function* () {
+        yield* seedCompany;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const added = yield* store.act(orgId, systemWho("rhea"), {
+          requestId: "seed-reverse-chat",
+          via: "test",
+          commands: [
+            { do: "add", kind: "repairs", as: "gone", with: { title: "Bad lens", tech: "dev" } },
+            { do: "add", kind: "repairs", as: "done", with: { title: "Fixed lens", tech: "dev" } },
+            { do: "move", id: "$done", by: "complete" },
+            { do: "add", kind: "shoots", as: "arch", with: { name: "Winter shoot" } },
+          ],
+        });
+        if (!("ok" in added)) throw new Error(JSON.stringify(added));
+        const goneId = added.wrote.find((w) => w.as === "gone")!.id;
+        const doneId = added.wrote.find((w) => w.as === "done")!.id;
+        const archId = added.wrote.find((w) => w.as === "arch")!.id;
+        yield* registerRecordKey(orgId, goneId, "R-99");
+
+        const rhea = AvalonPersonId.make("rhea");
+        const rheaReader = { _tag: "person" as const, orgId, personId: rhea };
+        const devReader = { _tag: "person" as const, orgId, personId: dev };
+        const opened = yield* discussSpaceRecord([rheaReader], {
+          orgId,
+          record: { space: "workshop", kind: "repairs", id: goneId },
+        });
+        assert.strictEqual(opened._tag, "chat");
+        if (opened._tag !== "chat") throw new Error("expected chat");
+        const { chatId } = opened.chat;
+
+        // Archive studio so archId belongs to an archived Space (not reversed).
+        const comp = yield* store.company(orgId);
+        const pub = yield* store.publish(orgId, {
+          sources: comp.sources.filter((s) => s.space !== "studio"),
+          over: comp.definition,
+          checkId: "archive-studio",
+          by: "rhea",
+        });
+        assert.isTrue(pub.ok);
+
+        // Before reversing: owner sees the chat and all ids; dev sees active + done.
+        assert.isTrue(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        assert.isTrue((yield* visibleChatsForPerson(devReader, [chatId])).has(chatId));
+
+        // Reverse the record -> chat disappears for both owner and teammate; aliases too.
+        const rev = yield* store.act(orgId, systemWho("rhea"), {
+          requestId: "reverse-gone",
+          via: "test",
+          commands: [{ do: "reverse", id: goneId }],
+        });
+        if (!("ok" in rev)) throw new Error(JSON.stringify(rev));
+        const revEntry = rev.wrote[0]!;
+
+        assert.isFalse(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isFalse((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        assert.isFalse((yield* visibleChatsForPerson(devReader, [chatId])).has(chatId));
+        const repo = yield* AvalonChatRepository.AvalonChatRepository;
+        const unread = yield* repo.unreadCounts({ orgId, personId: rhea });
+        assert.isFalse(unread.has(chatId));
+
+        // Done record, archived-Space record, and unknown legacy id stay open to owner; reversed id and its alias don't.
+        const seen = yield* openAmong(orgId, rhea, [
+          goneId,
+          "R-99",
+          doneId,
+          archId,
+          "rec_legacy999",
+        ]);
+        assert.isFalse(seen.has(goneId));
+        assert.isFalse(seen.has("R-99"));
+        assert.isTrue(seen.has(doneId));
+        assert.isTrue(seen.has(archId));
+        assert.isTrue(seen.has("rec_legacy999"));
+        // Non-owner still sees done record and not reversed/archived/unknown.
+        const devSeen = yield* openAmong(orgId, dev, [goneId, doneId, archId, "rec_legacy999"]);
+        assert.isFalse(devSeen.has(goneId));
+        assert.isTrue(devSeen.has(doneId));
+        assert.isFalse(devSeen.has(archId));
+
+        // Put the reversed record back -> owner (and teammate) see the chat again with its title.
+        const restored = yield* store.putBack(orgId, systemWho("rhea"), {
+          via: "test",
+          records: [{ id: revEntry.id, rev: revEntry.rev }],
+        });
+        assert.isTrue("gone" in restored);
+        if (!("gone" in restored)) throw new Error(JSON.stringify(restored));
+        assert.deepStrictEqual(restored.gone, [goneId]);
+        assert.isTrue(yield* personCanReadChat(orgId, rhea, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(rheaReader, [chatId])).has(chatId));
+        const backChats = yield* repo.listChats({ orgId, chatIds: [chatId] });
+        const [shown] = yield* chatsShownTo(orgId, rhea, backChats);
+        assert.strictEqual(shown?.title, "Bad lens");
+        const [revCount] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_changes
+          WHERE org_id = ${orgId} AND op = 'reverse'`;
+        assert.strictEqual(revCount?.n, 1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            SpaceRecords.layer,
+            AvalonChatHub.layer,
+            stubChatService,
+            AvalonEventQueue.layer,
+          ).pipe(
+            Layer.provideMerge(AvalonChatRepository.layer),
+            Layer.provideMerge(
+              AvalonPersistence.layer.pipe(
+                Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+                Layer.provideMerge(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "avalon-chatrefs-file-" }),
+                ),
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "withholds a private doc's title past 2,000 qualifying sensitive docs on a database file",
+    () => {
+      const fileDb = AvalonPersistence.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-doc-titles-" })),
+        Layer.provideMerge(NodeServices.layer),
+      );
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Workshop', ${AT_ISO})`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${AT_ISO}, 'owner'),
+            ('dev', ${orgId}, 'dev', 'Dev', ${AT_ISO}, NULL)`;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let i = 1; i <= 2005; i += 1) {
+              const title = i === 2005 ? "Harbourline Q4 Retainer" : `Private Proposal ${i}`;
+              yield* sql`INSERT INTO avalon_docs (
+                  org_id, record_id, key, title, owner_kind, owner_id,
+                  sensitive, team_shared, created_by_kind, origin_key, created_at, updated_at
+                ) VALUES (
+                  ${orgId}, ${`doc-${i}`}, ${`D-${i}`}, ${title}, 'person', 'rhea',
+                  1, 0, 'person', ${`origin-${i}`}, ${NOW_MS}, ${NOW_MS}
+                )`;
+            }
+          }),
+        );
+        assert.strictEqual(
+          yield* unreadableBy(orgId, dev, "Ask about Private Proposal 1 tomorrow."),
+          "it names a private doc they can't see",
+        );
+        assert.strictEqual(
+          yield* unreadableBy(orgId, dev, "Let us discuss harbourline   q4 retainer tomorrow."),
+          "it names a private doc they can't see",
+        );
+        assert.isUndefined(yield* unreadableBy(orgId, dev, "Let us meet tomorrow morning."));
+      }).pipe(Effect.provide(fileDb));
+    },
   );
 });

@@ -857,7 +857,14 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       Option.getOrThrow(
         yield* Stream.runHead(chat.subscribe(person, { chatId: direct.chatId, afterSeq: 0 })),
       ),
-      { _tag: "reset", lastSeq: 201, lastChangeSeq: 201, presence: [line] },
+      {
+        _tag: "reset",
+        lastSeq: 201,
+        lastChangeSeq: 201,
+        readSeq: 201,
+        presence: [line],
+        reactions: [],
+      },
     );
     yield* presence.clear(person.orgId, direct.chatId, agentId);
     const resume = Option.getOrThrow(
@@ -881,7 +888,14 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
           }),
         ),
       ),
-      { _tag: "reset", lastSeq: 201, lastChangeSeq: 402, presence: [] },
+      {
+        _tag: "reset",
+        lastSeq: 201,
+        lastChangeSeq: 402,
+        readSeq: 201,
+        presence: [],
+        reactions: [],
+      },
     );
     // A client keeps its change cursor frozen while live, so the stream must refresh it.
     const events = yield* Stream.toQueue(
@@ -1282,7 +1296,7 @@ it.effect(
         orgId: person.orgId,
         chatId: direct.chatId,
         audience: "chat",
-        serverPosted: "mail_rule",
+        serverPosted: true,
         messageId: AvalonMessageId.make("direct-preview-compact"),
         clientMessageId: null,
         author: {
@@ -2021,7 +2035,12 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     );
     assert.isUndefined((yield* client["avalon.lead.restore"](target)).retired);
     yield* sql`INSERT INTO avalon_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
-    const create = member["avalon.lead.create"]({ ...input, name: "Dispatch", domain: "dispatch" });
+    assert.deepStrictEqual((yield* member["avalon.agents.defaults"](org)).model, claude);
+    const create = member["avalon.lead.create"]({
+      ...noModel,
+      name: "Dispatch",
+      domain: "dispatch",
+    });
     const made = yield* create;
     assert.strictEqual(made.createdByPersonId, memberId);
     const mine = (yield* member["avalon.leads.list"](org)).leads.find(
@@ -2050,7 +2069,9 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
       Effect.flip(member["avalon.lead.restore"](agent)),
     ])
       assert.strictEqual((yield* operation)._tag, "EnvironmentAuthorizationError");
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+  }).pipe(
+    Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })))),
+  ),
 );
 
 it.effect(

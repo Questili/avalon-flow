@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
+import { bankCsv, takesStatement } from "../feeds/statementTable.ts";
 import { readingCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
@@ -38,7 +39,7 @@ import { inTurns } from "../turns.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import { cellFits } from "./cellFits.ts";
 import { transferFields } from "./columns.ts";
-import { detectDateFormats, lacksYear, namesNoCurrency } from "./csv.ts";
+import { detectDateFormats, lacksYear, parseMoneyValue } from "./csv.ts";
 import { groupRows, numbersRecord, type GroupRow } from "./groups.ts";
 import type { Csv } from "./table.ts";
 import { commandsFor, judgeRows, type Planned, type PlannedLink } from "./judge.ts";
@@ -68,9 +69,6 @@ const COMPARED = 400_000;
 /** Rows read before other work on this host gets a turn. */
 const TURN = 200;
 
-/** 1.234 is one and a bit in one file and over a thousand in another. */
-const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
-
 const NO_CURRENCY = { say: "Use a three-letter currency code, such as USD or EUR." };
 /** Names listed of what a link would add. */
 const NAMED = 20;
@@ -99,6 +97,7 @@ const numbersOf = (text: string) =>
 /** Rows already parted into columns, each a record: nothing in them is a title or a total. */
 export type ImportRows = {
   readonly _tag: "rows";
+  readonly bank?: boolean;
   readonly name?: string | undefined;
   readonly headers: ReadonlyArray<string>;
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
@@ -118,7 +117,8 @@ const tooMany = (rows: number) =>
 
 const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   asker: SpaceAsker,
-  source: ImportInput["source"],
+  { source, mapping }: ImportInput,
+  fields: ReadonlyArray<AvalonEngineTransferField>,
 ) {
   if (source._tag === "rows") {
     if (source.rows.length > AVALON_ENGINE_TRANSFER_MAX_ROWS)
@@ -127,7 +127,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
       headers: source.headers,
       rows: source.rows.map((cells, at) => ({ cells, line: at + 1 })),
     };
-    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined };
+    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined, notice: undefined };
   }
   let bytes: Uint8Array;
   let upload: AvalonImportUpload | undefined;
@@ -142,12 +142,20 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     bytes = held;
     upload = source.upload;
   }
-  const csv = yield* inTurns(readingCsv(bytes));
+  const statement =
+    source._tag !== "paste" && /\.csv$/i.test(source.name) && takesStatement(fields)
+      ? yield* bankCsv(bytes, asker.home ?? AVALON_NO_CURRENCY, mapping?.columns.length)
+      : undefined;
+  const numeric =
+    statement?.numberColumns ?? ("numberColumns" in source ? source.numberColumns : undefined);
+  const csv = yield* inTurns(
+    readingCsv(statement ? new TextEncoder().encode(statement.csv) : bytes, numeric),
+  );
   if (isAvalonError(csv)) return yield* csv;
   if (csv.rows.length > AVALON_ENGINE_TRANSFER_MAX_ROWS) return yield* tooMany(csv.rows.length);
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source.name ?? PASTED, upload };
+  return { csv, fileName: source.name ?? PASTED, upload, notice: statement?.said };
 });
 
 const canCompare = (kind: CKind, name: string) =>
@@ -222,7 +230,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   )
     return yield* notAllowed("Your role can't fill every required field here.");
 
-  const { csv, fileName, upload } = yield* readSource(asker, input.source);
+  const { csv, fileName, upload, notice } = yield* readSource(asker, input, ownFields);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? AVALON_NO_CURRENCY;
   const { country, zone, team, people, fitsIn } = yield* cellFits(asker, c, home);
@@ -247,7 +255,8 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
     return fieldByName.has(chosen) ? chosen : "skip";
   });
-  const { currency: asked, decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
+  const { decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
+  let asked = input.mapping?.currency;
   const columnsFor = new Map<string, Array<number>>();
   for (const [index, target] of targets.entries())
     columnsFor.set(target, [...(columnsFor.get(target) ?? []), index]);
@@ -365,6 +374,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     readings.filter((one) => one.state !== "skipped"),
     (one) => headFor(one).row,
   );
+  const sourceRow = (at: Reading, name: string) => {
+    if (!isOwn(name)) return at;
+    const head = headFor(at);
+    if (edits[String(head.row)]?.[name] !== undefined) return head;
+    return members.get(head.row)?.find((one) => saidIn(one, name) !== "") ?? head;
+  };
   const textOf = (at: Reading, name: string): string => {
     if (!isOwn(name)) {
       const text = saidIn(at, name) || same?.[name]?.trim() || "";
@@ -374,12 +389,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ? textOf(at, nameField!)
         : text;
     }
-    const head = headFor(at);
-    if (edits[String(head.row)]?.[name] !== undefined) return saidIn(head, name);
-    const first = (members.get(head.row) ?? [head])
-      .map((one) => saidIn(one, name))
-      .find((text) => text !== "");
-    return first ?? same?.[name]?.trim() ?? "";
+    const row = sourceRow(at, name);
+    const text = saidIn(row, name);
+    return edits[String(row.row)]?.[name] !== undefined ? text : text || same?.[name]?.trim() || "";
   };
   const borrowed = new Set(
     nameField !== undefined && (mapped(nameField) || same?.[nameField]?.trim())
@@ -643,18 +655,6 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     }
   }
 
-  for (const { of, rows: naming, values } of newLinks.values()) {
-    if (!of.fields.some((one) => one.kind === "currency")) continue;
-    const name = inSide(of.field, "currency");
-    const [at, raw = ""] =
-      naming.map((one) => [one, textOf(one, name).toUpperCase()] as const).find(([, one]) => one) ??
-      [];
-    if (at !== undefined && !isCurrency(raw)) refuse(at, name, raw, NO_CURRENCY);
-    else values.currency = raw || asked || home;
-  }
-
-  // Which currency each amount is kept in, wherever the definition says it comes from.
-  const keptIn = new Map<string, (at: Reading) => string | undefined>();
   /** Whose word an amount's currency is: its own record's, or the one it stands beside. */
   const currencyFrom = (name: string, cur: string) => {
     const side = usedSides.find((one) => one.kind === splitTarget(name).side);
@@ -664,6 +664,51 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       ? { side: undefined, cur: `@${cur.slice(up.length + 1)}` }
       : { side, cur };
   };
+  // Where every amount says only "$" or "¥", the question comes with the usual one chosen.
+  if (
+    asked === undefined &&
+    input.source._tag !== "rows" &&
+    !fields.some((one) => one.kind === "currency" && isSaid(one.name))
+  ) {
+    const signs = new Set<string | undefined>();
+    look: for (const { name } of fields) {
+      const type = defOf(name)?.ty;
+      if (type?.t !== "money" || currencyFrom(name, type.cur).cur !== "@" || !mapped(name))
+        continue;
+      if (/\([a-z]{3}\)\s*$/iu.test(headerOf(name))) signs.add(undefined);
+      for (const at of rowsFor(name)) {
+        yield* turn;
+        const raw = textOf(at, name);
+        if (raw === "") continue;
+        const read = parseMoneyValue(raw, { fallbackCurrency: home, decimalMark, signed: true });
+        signs.add(read.ok || read.ask !== "currency" ? undefined : /[$¥￥]/u.exec(raw)?.[0]);
+        if (signs.has(undefined)) break look;
+      }
+    }
+    const [sign] = signs;
+    if (sign !== undefined && signs.size === 1) asked = sign === "$" ? "USD" : "JPY";
+  }
+
+  for (const { of, rows: naming, values, name: called } of newLinks.values()) {
+    if (!of.fields.some((one) => one.kind === "currency")) continue;
+    const name = inSide(of.field, "currency");
+    let first: { row: number; raw: string } | undefined;
+    for (const at of naming) {
+      const raw = textOf(at, name).toUpperCase();
+      if (!raw) continue;
+      if (!isCurrency(raw)) refuse(at, name, raw, NO_CURRENCY);
+      else if (!first) first = { row: at.row, raw };
+      else if (raw !== first.raw)
+        refuse(at, name, raw, {
+          say: `Row ${first.row} says "${first.raw}" for ${called}.`,
+          fits: [first.raw],
+        });
+    }
+    values.currency = first?.raw ?? asked ?? home;
+  }
+
+  // Which currency each amount is kept in, wherever the definition says it comes from.
+  const keptIn = new Map<string, (at: Reading) => string | undefined>();
   const holderOf = (side: Side | undefined, at: Reading) => (side ? at : headFor(at));
   const currencyName = (side: Side | undefined) =>
     side ? inSide(side.kind, "currency") : "currency";
@@ -692,12 +737,15 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       keptIn.set(key, (at) => known.get(String(holderOf(side, at).values[name])));
     }
   }
+  // A receipt rule supplies a currency only for prices that name none.
+  const receipt = input.source._tag === "rows" && input.source.bank === false;
   let assumed = false;
+  let blockedCurrency = false;
   for (const own of fields.filter((one) => one.kind === "currency"))
     for (const at of rowsFor(own.name)) {
       const raw = textOf(at, own.name).toUpperCase();
       if (raw !== "" && !isCurrency(raw)) refuse(at, own.name, raw, NO_CURRENCY);
-      else if (raw !== "" || asked !== undefined) at.values[own.name] = raw || asked;
+      else if (raw !== "" || (!receipt && asked !== undefined)) at.values[own.name] = raw || asked;
     }
 
   const isDay = (one: AvalonEngineTransferField) => one.kind === "date" || one.kind === "datetime";
@@ -714,18 +762,28 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const year = asker.today.slice(0, 4);
   const asksDates = givenDates === undefined && dates.formats.length > 1;
   let asksMark = decimalMark !== undefined;
+  const typedColumns = csv.rows.some((row) => row.numeric !== undefined);
 
-  const readHow = (field: AvalonEngineTransferField) => ({
-    header: headerOf(field.name),
-    people,
-    currency: asked,
-    home,
-    country,
-    decimalMark,
-    dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
-    year,
-    zone,
-  });
+  const readHow = (field: AvalonEngineTransferField, at: Reading) => {
+    const { name } = field;
+    const row = typedColumns ? sourceRow(at, name) : undefined;
+    const numeric =
+      row &&
+      edits[String(row.row)]?.[name] === undefined &&
+      csv.rows[row.row - 1]?.numeric?.includes(columnsFor.get(name)?.[0] ?? -1);
+    return {
+      header: headerOf(field.name),
+      bank: input.source._tag === "rows" && input.source.bank === true,
+      people,
+      currency: asked,
+      home,
+      country,
+      decimalMark: numeric ? "." : decimalMark,
+      dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
+      year,
+      zone,
+    };
+  };
   // What the rows that name a new record say of it: each thing once, and never two ways.
   for (const { of, rows: naming, values, name: called } of newLinks.values())
     for (const field of of.fields) {
@@ -756,9 +814,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         continue;
       }
       const kept = typeof values.currency === "string" ? values.currency : home;
-      const read = readCell(def, field, first.raw, { ...readHow(field), kept });
-      if ("say" in read) refuse(first.at, field.name, first.raw, read);
-      else values[bare] = read.value;
+      const read = readCell(def, field, first.raw, { ...readHow(field, first.at), kept });
+      if ("say" in read) {
+        if (read.ask === "decimal") {
+          asksMark = true;
+          for (const at of naming) if (at.state === "ok") at.state = "ask";
+        } else if (read.ask === "currency" && asked === undefined) {
+          assumed = true;
+          blockedCurrency = true;
+          for (const at of naming) if (at.state === "ok") at.state = "ask";
+        } else {
+          if (read.ask === "currency") assumed = true;
+          refuse(first.at, field.name, first.raw, read);
+        }
+      } else values[bare] = read.value;
     }
 
   for (const of of holding)
@@ -798,29 +867,35 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       const from =
         def.ty.t === "money" ? currencyFrom(field.name, def.ty.cur) : { side: undefined, cur: "" };
       const mine = from.cur === "@";
-      if (def.ty.t === "money" && decimalMark === undefined && TWO_WAYS.test(raw)) {
-        asksMark = true;
-        if (at.state === "ok") at.state = "ask";
-        continue;
-      }
       const holder = holderOf(from.side, at);
       const currency = currencyName(from.side);
       const kept = keptIn.get(keyOf([from.side?.kind, from.cur]))?.(at);
       const said = holder.values[currency];
       const read = readCell(def, field, raw, {
-        ...readHow(field),
+        ...readHow(field, at),
         kept: mine && typeof said === "string" ? said : kept,
       });
       if ("say" in read) {
-        refuse(at, field.name, raw, read);
-        if ((field.kind === "money" || field.kind === "number") && /\d[.,]\d/.test(raw))
+        if (read.ask === "decimal") {
           asksMark = true;
+          if (at.state === "ok") at.state = "ask";
+          continue;
+        }
+        if (read.ask === "currency" && mine && said === undefined && asked === undefined) {
+          assumed = true;
+          blockedCurrency = true;
+          if (at.state === "ok") at.state = "ask";
+          continue;
+        }
+        if (read.ask === "currency" && mine && said === undefined) assumed = true;
+        refuse(at, field.name, raw, read);
+        if (field.kind === "number" && /\d[.,]\d/.test(raw)) asksMark = true;
         continue;
       }
       at.values[field.name] = read.value;
       if (mine && said === undefined) {
         holder.values[currency] = (read.value as { readonly currency: string }).currency;
-        if (namesNoCurrency(raw)) assumed = true;
+        if (read.inferredCurrency === true) assumed = true;
       } else if (mine && asked !== undefined && !mapped(currency)) assumed = true;
     }
   }
@@ -1094,7 +1169,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       ),
   );
   const notices = [
+    ...(notice ? [notice] : []),
     ...(csv.above === undefined ? [] : [`${ABOVE_NAMES}: ${csv.above.join("; ").slice(0, 200)}`]),
+    ...(csv.notes ?? []),
     ...(csv.left ?? [])
       .slice(0, ROWS_NAMED)
       .map(({ text, what }) => `Left out ${what}: ${cutText(text, 80)}`),
@@ -1127,7 +1204,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   ];
   const mapping: AvalonEngineTransferMapping = {
     columns: targets,
-    ...(asked !== undefined || assumed ? { currency: asked ?? home } : {}),
+    ...(asked !== undefined
+      ? { currency: asked }
+      : assumed && !blockedCurrency
+        ? { currency: home }
+        : {}),
     ...(decimalMark === undefined ? {} : { decimalMark }),
     ...(givenDates === undefined ? {} : { dateFormat: givenDates }),
     ...(same === undefined ? {} : { same }),
@@ -1191,6 +1272,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     ),
     columns: guessed.map((one, index) => ({
       ...one,
+      header: csv.headers[index] ?? one.header,
       target: targets[index]!,
       guessed: input.mapping === undefined ? one.guessed : one.target === targets[index],
     })),

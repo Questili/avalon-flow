@@ -149,6 +149,9 @@ it.effect.each([
   ["MemoryDuplicateId", "fixture diagnostic"],
   ["MemoryWriteRejected", "Wake-up is not running"],
   ["AvalonChatError", "not_allowed"],
+  ["AvalonChatError", "invalid_state"],
+  ["AvalonMemoryRulesChanged", "fixture diagnostic"],
+  ["AvalonMemoryRulesTooLarge", "fixture diagnostic"],
 ] as const)("%s: %s needs no owner notice", ([_tag, reason]) =>
   Effect.gen(function* () {
     const failure = { _tag, reason };

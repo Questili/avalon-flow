@@ -77,7 +77,7 @@ export function avalonVisualHost(input: string): string | null {
     .trim()
     .toLowerCase()
     .replace(/^https:\/\//, "")
-    .replace(/\/.*$/, "");
+    .split("/", 1)[0]!;
   return host.length <= 253 &&
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) &&
     !LOCAL_HOST.test(host)
@@ -619,7 +619,7 @@ call(watch,new MO(function(m){var i,j,l,n,p;for(i=0;i<m.length;i++){l=call(gAdde
 /** What a reader's page checks before writing its markup: that it sits in a frame. */
 export const AVALON_VISUAL_FRAMED_GUARD = "if(window.parent!==window)";
 
-const LEADING_DOCTYPE = /^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i;
+const LEADING_DOCTYPE = /^\uFEFF?\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<!doctype[^>]*>/i;
 const THEME_SHEET = '<style id="t3-theme">';
 
 /**

@@ -1,5 +1,4 @@
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
@@ -15,13 +14,6 @@ export class ContextRegistryError extends Schema.TaggedError<ContextRegistryErro
   },
 ) {}
 
-export interface ToolSpec {
-  readonly name: string;
-  readonly description: string;
-  readonly category?: string | undefined;
-  readonly alwaysLoaded?: boolean | undefined;
-}
-
 export interface ContextEntry<Meta = unknown> {
   readonly text: string;
   /** Whether this entry counts against `maxStaticChars` ("static") or `maxDynamicChars` ("dynamic"). */
@@ -35,14 +27,11 @@ export interface ContextProvider<Ctx = unknown, E = never, R = never, Meta = unk
   readonly priority: number;
   /** Explicit scopes required to admit this provider (pass `[]` for public providers). */
   readonly requiredScopes: ReadonlyArray<string>;
-  /** When true, a failing `dynamicSlice` or `entries` aborts assembly instead of being isolated in `failedProviderIds`. */
+  /** When true, a failing `entries` aborts assembly instead of being isolated in `failedProviderIds`. */
   readonly required?: boolean | undefined;
-  readonly staticPrefix?: ((ctx: Ctx) => Effect.Effect<string | undefined, E, R>) | undefined;
-  readonly dynamicSlice?: ((ctx: Ctx) => Effect.Effect<string | undefined, E, R>) | undefined;
   readonly entries?:
     | ((ctx: Ctx) => Effect.Effect<ReadonlyArray<ContextEntry<Meta>>, E, R>)
     | undefined;
-  readonly tools?: ((ctx: Ctx) => ReadonlyArray<ToolSpec>) | undefined;
 }
 
 export interface AssembleInput<Ctx> {
@@ -50,13 +39,6 @@ export interface AssembleInput<Ctx> {
   readonly allowedScopes: ReadonlySet<string> | ReadonlyArray<string>;
   readonly maxStaticChars: number;
   readonly maxDynamicChars: number;
-}
-
-export interface AssembledSection {
-  readonly providerId: string;
-  readonly priority: number;
-  readonly chars: number;
-  readonly truncated: boolean;
 }
 
 export interface AssembledEntry<Meta = unknown> {
@@ -69,33 +51,20 @@ export interface AssembledEntry<Meta = unknown> {
 }
 
 export interface AssembledContext<Meta = unknown> {
-  readonly staticPrefix: string;
-  readonly dynamicSlice: string;
   readonly entries: ReadonlyArray<AssembledEntry<Meta>>;
-  readonly tools: ReadonlyArray<ToolSpec>;
   readonly admittedProviderIds: ReadonlyArray<string>;
   readonly omittedProviderIds: ReadonlyArray<string>;
   readonly failedProviderIds: ReadonlyArray<string>;
-  readonly staticSections: ReadonlyArray<AssembledSection>;
-  readonly dynamicSections: ReadonlyArray<AssembledSection>;
-  readonly staticTruncated: boolean;
-  readonly dynamicTruncated: boolean;
 }
 
 export interface ContextRegistryShape<Ctx = unknown, E = never, R = never, Meta = unknown> {
   readonly register: (
     provider: ContextProvider<Ctx, E, R, Meta>,
   ) => Effect.Effect<void, ContextRegistryError>;
-  readonly list: () => Effect.Effect<ReadonlyArray<string>>;
   readonly assemble: (
     input: AssembleInput<Ctx>,
   ) => Effect.Effect<AssembledContext<Meta>, E | ContextRegistryError, R>;
 }
-
-export class ContextRegistry extends Context.Service<
-  ContextRegistry,
-  ContextRegistryShape<unknown, never, never>
->()("t3/avalon/runtime/ContextRegistry") {}
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9_.-]+$/;
 
@@ -116,87 +85,6 @@ const hasAllScopes = (
   return true;
 };
 
-const toolSpecsEqual = (a: ToolSpec, b: ToolSpec): boolean =>
-  a.name === b.name &&
-  a.description === b.description &&
-  a.category === b.category &&
-  a.alwaysLoaded === b.alwaysLoaded;
-
-const sanitizeSectionContent = (text: string): string =>
-  text.replaceAll("<!--", "<!\\--").replaceAll("-->", "--\\>");
-
-const SECTION_SEPARATOR = "\n\n";
-
-interface SectionCandidate {
-  readonly providerId: string;
-  readonly priority: number;
-  readonly text: string;
-}
-
-const renderSections = (
-  candidates: ReadonlyArray<SectionCandidate>,
-  maxChars: number,
-): {
-  readonly text: string;
-  readonly sections: ReadonlyArray<AssembledSection>;
-  readonly truncated: boolean;
-} => {
-  if (candidates.length === 0) {
-    return { text: "", sections: [], truncated: false };
-  }
-  if (maxChars <= 0) {
-    return { text: "", sections: [], truncated: true };
-  }
-
-  const parts: Array<string> = [];
-  const sections: Array<AssembledSection> = [];
-  let used = 0;
-  let truncated = false;
-
-  for (const candidate of candidates) {
-    const body = sanitizeSectionContent(candidate.text);
-    const block = `<!-- section:${candidate.providerId} -->\n${body}\n<!-- /section:${candidate.providerId} -->`;
-    const sepLen = parts.length === 0 ? 0 : SECTION_SEPARATOR.length;
-    const remaining = maxChars - used - sepLen;
-
-    if (remaining <= 0) {
-      truncated = true;
-      break;
-    }
-
-    if (block.length <= remaining) {
-      parts.push(block);
-      used += sepLen + block.length;
-      sections.push({
-        providerId: candidate.providerId,
-        priority: candidate.priority,
-        chars: block.length,
-        truncated: false,
-      });
-    } else {
-      const clipped = cutText(block, remaining);
-      if (clipped.length > 0) {
-        parts.push(clipped);
-        used += sepLen + clipped.length;
-        sections.push({
-          providerId: candidate.providerId,
-          priority: candidate.priority,
-          chars: clipped.length,
-          truncated: true,
-        });
-      }
-      truncated = true;
-      break;
-    }
-  }
-
-  return {
-    text: parts.join(SECTION_SEPARATOR),
-    sections,
-    truncated,
-  };
-};
-
 interface EntryCandidate<Meta> {
   readonly providerId: string;
   readonly priority: number;
@@ -209,30 +97,12 @@ const budgetEntries = <Meta>(
   candidates: ReadonlyArray<EntryCandidate<Meta>>,
   initialStaticRemaining: number,
   initialDynamicRemaining: number,
-): {
-  readonly entries: ReadonlyArray<AssembledEntry<Meta>>;
-  readonly staticSections: ReadonlyArray<AssembledSection>;
-  readonly dynamicSections: ReadonlyArray<AssembledSection>;
-  readonly staticTruncated: boolean;
-  readonly dynamicTruncated: boolean;
-} => {
-  if (candidates.length === 0) {
-    return {
-      entries: [],
-      staticSections: [],
-      dynamicSections: [],
-      staticTruncated: false,
-      dynamicTruncated: false,
-    };
-  }
+): ReadonlyArray<AssembledEntry<Meta>> => {
+  if (candidates.length === 0) return [];
 
   const entries: Array<AssembledEntry<Meta>> = [];
-  const staticSections: Array<AssembledSection> = [];
-  const dynamicSections: Array<AssembledSection> = [];
   let remainingStatic = initialStaticRemaining;
   let remainingDynamic = initialDynamicRemaining;
-  let staticTruncated = false;
-  let dynamicTruncated = false;
   let staticExhausted = false;
   let dynamicExhausted = false;
 
@@ -241,7 +111,6 @@ const budgetEntries = <Meta>(
     if (isStatic ? staticExhausted : dynamicExhausted) continue;
 
     const remaining = isStatic ? remainingStatic : remainingDynamic;
-    const targetSections = isStatic ? staticSections : dynamicSections;
 
     if (candidate.text.length <= remaining) {
       entries.push({
@@ -254,20 +123,9 @@ const budgetEntries = <Meta>(
       });
       if (isStatic) remainingStatic -= candidate.text.length;
       else remainingDynamic -= candidate.text.length;
-      targetSections.push({
-        providerId: candidate.providerId,
-        priority: candidate.priority,
-        chars: candidate.text.length,
-        truncated: false,
-      });
     } else {
-      if (isStatic) {
-        staticTruncated = true;
-        staticExhausted = true;
-      } else {
-        dynamicTruncated = true;
-        dynamicExhausted = true;
-      }
+      if (isStatic) staticExhausted = true;
+      else dynamicExhausted = true;
       if (remaining > 0) {
         const clipped = cutText(candidate.text, remaining);
         if (clipped.length > 0) {
@@ -281,18 +139,12 @@ const budgetEntries = <Meta>(
           });
           if (isStatic) remainingStatic -= clipped.length;
           else remainingDynamic -= clipped.length;
-          targetSections.push({
-            providerId: candidate.providerId,
-            priority: candidate.priority,
-            chars: clipped.length,
-            truncated: true,
-          });
         }
       }
     }
   }
 
-  return { entries, staticSections, dynamicSections, staticTruncated, dynamicTruncated };
+  return entries;
 };
 
 export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
@@ -341,11 +193,6 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
     yield* register(provider);
   }
 
-  const list = Effect.fn("ContextRegistry.list")(function* () {
-    const map = yield* Ref.get(providersRef);
-    return [...map.values()].toSorted(compareProviders).map((provider) => provider.id);
-  });
-
   const assemble = Effect.fn("ContextRegistry.assemble")(function* (input: AssembleInput<Ctx>) {
     if (
       !Number.isInteger(input.maxStaticChars) ||
@@ -374,53 +221,17 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
       }
     }
 
-    const staticCandidates: Array<SectionCandidate> = [];
-    const dynamicCandidates: Array<SectionCandidate> = [];
     const entryCandidates: Array<EntryCandidate<Meta>> = [];
     const failedProviderIds: Array<string> = [];
-    const toolMap = new Map<string, ToolSpec>();
 
     for (const provider of admitted) {
-      if (provider.staticPrefix !== undefined) {
-        const raw = yield* provider.staticPrefix(input.context);
-        const trimmed = raw?.trim();
-        if (trimmed !== undefined && trimmed.length > 0) {
-          staticCandidates.push({
-            providerId: provider.id,
-            priority: provider.priority,
-            text: trimmed,
-          });
-        }
-      }
-
-      if (provider.dynamicSlice !== undefined) {
-        const exit = yield* Effect.exit(provider.dynamicSlice(input.context));
-        if (Exit.isFailure(exit)) {
-          if (Cause.hasInterruptsOnly(exit.cause) || provider.required === true) {
-            return yield* Effect.failCause(exit.cause);
-          }
-          failedProviderIds.push(provider.id);
-        } else {
-          const trimmed = exit.value?.trim();
-          if (trimmed !== undefined && trimmed.length > 0) {
-            dynamicCandidates.push({
-              providerId: provider.id,
-              priority: provider.priority,
-              text: trimmed,
-            });
-          }
-        }
-      }
-
       if (provider.entries !== undefined) {
         const exit = yield* Effect.exit(provider.entries(input.context));
         if (Exit.isFailure(exit)) {
           if (Cause.hasInterruptsOnly(exit.cause) || provider.required === true) {
             return yield* Effect.failCause(exit.cause);
           }
-          if (!failedProviderIds.includes(provider.id)) {
-            failedProviderIds.push(provider.id);
-          }
+          failedProviderIds.push(provider.id);
         } else {
           for (const entry of exit.value) {
             entryCandidates.push({
@@ -433,51 +244,18 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
           }
         }
       }
-
-      if (provider.tools !== undefined) {
-        for (const tool of provider.tools(input.context)) {
-          const existing = toolMap.get(tool.name);
-          if (existing !== undefined) {
-            if (!toolSpecsEqual(existing, tool)) {
-              return yield* new ContextRegistryError({
-                reason: `Conflicting tool spec for "${tool.name}"`,
-                providerId: provider.id,
-              });
-            }
-          } else {
-            toolMap.set(tool.name, tool);
-          }
-        }
-      }
     }
 
-    const renderedStatic = renderSections(staticCandidates, input.maxStaticChars);
-    const renderedDynamic = renderSections(dynamicCandidates, input.maxDynamicChars);
-    const budgetedEntries = budgetEntries(
-      entryCandidates,
-      Math.max(0, input.maxStaticChars - renderedStatic.text.length),
-      Math.max(0, input.maxDynamicChars - renderedDynamic.text.length),
-    );
-    const tools = [...toolMap.values()].toSorted((a, b) => compareStrings(a.name, b.name));
-
     return {
-      staticPrefix: renderedStatic.text,
-      dynamicSlice: renderedDynamic.text,
-      entries: budgetedEntries.entries,
-      tools,
+      entries: budgetEntries(entryCandidates, input.maxStaticChars, input.maxDynamicChars),
       admittedProviderIds: admitted.map((provider) => provider.id),
       omittedProviderIds,
       failedProviderIds,
-      staticSections: [...renderedStatic.sections, ...budgetedEntries.staticSections],
-      dynamicSections: [...renderedDynamic.sections, ...budgetedEntries.dynamicSections],
-      staticTruncated: renderedStatic.truncated || budgetedEntries.staticTruncated,
-      dynamicTruncated: renderedDynamic.truncated || budgetedEntries.dynamicTruncated,
     } satisfies AssembledContext<Meta>;
   });
 
   return {
     register,
-    list,
     assemble,
   } satisfies ContextRegistryShape<Ctx, E, R, Meta>;
 });

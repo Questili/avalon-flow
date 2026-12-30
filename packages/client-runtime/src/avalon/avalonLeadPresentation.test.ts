@@ -24,7 +24,6 @@ import {
   avalonLeadNoModel,
   avalonLeadStartingModel,
   avalonLeadTrackingDetail,
-  avalonOtherProviderAgentsSwitch,
   avalonWorkingAgents,
 } from "./avalonLeadPresentation.ts";
 
@@ -278,31 +277,6 @@ describe("a first agent's model", () => {
         "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",
       signIn: null,
     });
-  });
-
-  it("gates and patches the non-Claude agents switch from settings, write scope and policy", () => {
-    expect(avalonOtherProviderAgentsSwitch(null, true)).toBeNull();
-    expect(
-      avalonOtherProviderAgentsSwitch({ settings: { avalonNonClaudeAgents: false } }, false),
-    ).toBeNull();
-    const open = avalonOtherProviderAgentsSwitch(
-      { settings: { avalonNonClaudeAgents: false } },
-      true,
-    );
-    expect(open).toMatchObject({ checked: false, managed: false, organization: undefined });
-    expect(open?.patch(true)).toEqual({ avalonNonClaudeAgents: true });
-    expect(
-      avalonOtherProviderAgentsSwitch(
-        {
-          settings: { avalonNonClaudeAgents: true },
-          managedPolicy: {
-            organization: "Tidewater Freight",
-            lockedSettings: ["avalonNonClaudeAgents"],
-          },
-        },
-        true,
-      ),
-    ).toMatchObject({ checked: true, managed: true, organization: "Tidewater Freight" });
   });
 });
 

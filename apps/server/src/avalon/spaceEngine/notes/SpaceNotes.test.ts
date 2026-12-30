@@ -23,7 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { readBell } from "../../bell/bell.ts";
+import { readBell, markNamedRead, unreadBell } from "../../bell/bell.ts";
+import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { allTold } from "../../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -47,14 +48,15 @@ const readAct = Schema.decodeEffect(AvalonEngineActInput);
 const agentId = AvalonAgentId.make("agent-chief");
 const chatId = AvalonChatId.make("chat-chief");
 
-const makeTestLayer = () => {
+const makeTestLayer = (storage: "memory" | "file" = "memory") => {
   const sentMessages: Array<{
     readonly chatId: AvalonChatId;
     readonly body: string;
     readonly refs?: unknown;
   }> = [];
+  const refreshes: Array<string> = [];
   const database = AvalonPersistence.layer.pipe(
-    Layer.provideMerge(makeMigratedSqliteLayer()),
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-notes-" })),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -121,8 +123,18 @@ const makeTestLayer = () => {
         chatService,
       });
     }),
-  ).pipe(Layer.provideMerge(engineLayer));
-  return { layer: notesLayer, sentMessages };
+  ).pipe(
+    Layer.provideMerge(engineLayer),
+    Layer.provide(
+      Layer.succeed(AvalonRefreshObserver, {
+        touch: (_orgId, topic) =>
+          Effect.sync(() => {
+            refreshes.push(topic);
+          }),
+      }),
+    ),
+  );
+  return { layer: notesLayer, sentMessages, refreshes };
 };
 
 const as = (name: string, org = orgId) => [
@@ -350,6 +362,11 @@ describe("SpaceNotes", () => {
       assert.strictEqual(afterRemove.count, 1);
       assert.lengthOf(afterRemove.notes, 2);
       assert.isTrue(afterRemove.notes[0]!.removed);
+      // Removing the comment takes its mention out of the bell, unread count, and push unread list.
+      const afterBell = yield* readBell(orgId, AvalonPersonId.make("rhea"));
+      assert.deepEqual(afterBell.items, []);
+      assert.strictEqual(afterBell.unread, 0);
+      assert.deepEqual(yield* unreadBell(orgId, AvalonPersonId.make("rhea")), []);
     }).pipe(Effect.provide(layer));
   });
 
@@ -567,6 +584,71 @@ describe("SpaceNotes", () => {
       assert.strictEqual(sentMessages[1]!.body, "Is this late?");
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "removing the newer of two unread mentions leaves the older unread, never revives a read one, and refreshes open bells on read mention removal",
+    () => {
+      const { layer, refreshes } = makeTestLayer("file");
+      return Effect.gen(function* () {
+        const { api } = yield* seed;
+        const notes = yield* SpaceNotes.SpaceNotes;
+        const rheaId = AvalonPersonId.make("rhea");
+
+        // Two unread mentions on the same record collapse to one, and removing the newer restores the older.
+        const first = yield* notes.add(as("dev"), {
+          orgId,
+          recordId: api,
+          requestId: "mention-1",
+          body: "First ping @Rhea",
+        });
+        const second = yield* notes.add(as("dev"), {
+          orgId,
+          recordId: api,
+          requestId: "mention-2",
+          body: "Second ping @Rhea",
+        });
+        const bothLive = yield* readBell(orgId, rheaId);
+        assert.strictEqual(bothLive.unread, 1);
+        assert.lengthOf(bothLive.items, 1);
+
+        yield* notes.remove(as("dev"), { orgId, recordId: api, noteId: second.noteId });
+        const afterNewerRemoved = yield* readBell(orgId, rheaId);
+        assert.strictEqual(afterNewerRemoved.unread, 1);
+        assert.lengthOf(afterNewerRemoved.items, 1);
+        assert.lengthOf(yield* unreadBell(orgId, rheaId), 1);
+
+        // Once the record is opened, the older mention is marked read. A new mention followed by
+        // its removal must never revive the already-read one as unread.
+        yield* markNamedRead(orgId, rheaId, api);
+        assert.strictEqual((yield* readBell(orgId, rheaId)).unread, 0);
+        const third = yield* notes.add(as("dev"), {
+          orgId,
+          recordId: api,
+          requestId: "mention-3",
+          body: "Third ping @Rhea",
+        });
+        assert.strictEqual((yield* readBell(orgId, rheaId)).unread, 1);
+        yield* notes.remove(as("dev"), { orgId, recordId: api, noteId: third.noteId });
+        const afterThirdRemoved = yield* readBell(orgId, rheaId);
+        assert.strictEqual(afterThirdRemoved.unread, 0);
+        assert.deepEqual(yield* unreadBell(orgId, rheaId), []);
+
+        // Removing an already-read mention still publishes a bell refresh for open screens.
+        const fourth = yield* notes.add(as("dev"), {
+          orgId,
+          recordId: api,
+          requestId: "mention-4",
+          body: "Fourth ping @Rhea",
+        });
+        yield* markNamedRead(orgId, rheaId, api);
+        refreshes.length = 0;
+        yield* notes.remove(as("dev"), { orgId, recordId: api, noteId: fourth.noteId });
+        assert.deepEqual(refreshes, ["bell"]);
+        assert.deepEqual((yield* readBell(orgId, rheaId)).items, []);
+        assert.isTrue(first.noteId !== second.noteId);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
 
 const yard = `space: yard

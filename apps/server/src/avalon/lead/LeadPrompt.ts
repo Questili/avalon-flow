@@ -48,7 +48,13 @@ import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/AvalonChatRepository.ts";
 import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
-import { PRIVATE_DOC, sensitiveDocs, viewportRefs, type Viewport } from "../chat/privateDocs.ts";
+import {
+  ownerOnlyDocVersions,
+  PRIVATE_DOC,
+  sensitiveDocs,
+  viewportRefs,
+  type Viewport,
+} from "../chat/privateDocs.ts";
 import {
   accessSql,
   accessOf,
@@ -431,12 +437,15 @@ export class AvalonLeadPrompt extends Context.Service<
               : { section: ref.section, sectionTitle: ref.sectionTitle }),
           };
           if (!shown) {
-            const hidden = yield* sensitiveDocs(orgId, [ref.key]).pipe(
+            const [hidden, marked] = yield* Effect.all([
+              sensitiveDocs(orgId, [ref.key]),
+              ownerOnlyDocVersions(orgId, [ref]),
+            ]).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.orElseSucceed(() => new Set([ref.key])),
+              Effect.orElseSucceed(() => [new Set([ref.key]), new Set<string>()] as const),
             );
             return quote(QUOTE_LABELS.docReference, {
-              ...(hidden.has(ref.key)
+              ...(hidden.has(ref.key) || marked.has(`${ref.key}@${ref.version}`)
                 ? { doc: ref.key, title: PRIVATE_DOC, version: ref.version }
                 : named),
               text: "not shown in a chat others read",
@@ -625,21 +634,6 @@ export class AvalonLeadPrompt extends Context.Service<
               const setter = checked.setterName.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
               events.push(
                 `${mailRuleRunLine(setter, (event.outside?.length ?? 0) > 1 || event.outsideNotListed !== undefined)}\n\n${quote(QUOTE_LABELS.mailRule, checked.what)}\n\n${quote(QUOTE_LABELS.eventData, eventFacts(event), true)}${outsideText(event)}`,
-              );
-              continue;
-            }
-            if (
-              event._tag === "routine" &&
-              input.audience === "owner_only" &&
-              input.routineFacts?.has(event.eventId) === true
-            ) {
-              fromOwner = false;
-              events.push(
-                `Write the ${event.weekly === true ? "weekly brief" : event.routine === "morning_brief" ? "morning brief" : "evening summary"} from these facts and send it with avalon_send, in a few short lines: what needs the owner first, and nothing that is empty or only about Avalon Flow itself. The full list is attached as a card. If nothing in them needs the owner, end with avalon_skip.\n\n${quote(
-                  QUOTE_LABELS.routineFacts,
-                  { event: event.eventId, facts: input.routineFacts.get(event.eventId) },
-                  true,
-                )}`,
               );
               continue;
             }

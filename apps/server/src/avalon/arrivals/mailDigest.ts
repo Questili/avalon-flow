@@ -1,6 +1,8 @@
 import {
   type AvalonAgentId,
   type AvalonChatId,
+  avalonMailGapText,
+  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonPulseOutsideLine,
@@ -12,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell, untell } from "../bell/bell.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import {
   type AvalonConnections,
@@ -23,7 +26,7 @@ import { connectionById, toolsOf } from "../connections/ConnectionRows.ts";
 import { MAIL_TOOL, type MailMessage, receivedAmong } from "../connections/MailProvider.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
-import { guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
+import { guardMailFile, guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
@@ -32,10 +35,15 @@ import {
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { directChat } from "../lead/directChat.ts";
+import { isOrgPaused } from "../lead/orgState.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { RoutineModel } from "../reader/routineAsk.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
+import { anchorZone } from "../triggers/avalonSchedules.ts";
+import { textLocale } from "../work/companyProfile.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts } from "./ruleMatch.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
@@ -310,13 +318,15 @@ const readHeld = Effect.fn("AvalonMailDigest.read")(function* (
                 ? []
                 : (message.body?.attachments ?? [])
                     .filter((file) => file.inline !== true)
-                    .map((file) => file.name),
+                    .map((file) => guardMailFile(file).name),
             },
           }),
     });
   }
   return { reads, gone };
 });
+
+class DigestPaused extends Schema.TaggedError<DigestPaused>()("DigestPaused", {}) {}
 
 /** The helper's entry for each of `inputs` by index, `MAILS_A_CALL` a call; `missed`: failed. */
 const helperEntries = Effect.fn("AvalonMailDigest.helperEntries")(function* (
@@ -329,6 +339,7 @@ const helperEntries = Effect.fn("AvalonMailDigest.helperEntries")(function* (
   const entries = new Map<number, DigestEntry>();
   const missed = new Set<number>();
   for (let start = 0; start < inputs.length; start += MAILS_A_CALL) {
+    if (yield* isOrgPaused(orgId)) return yield* new DigestPaused();
     const chunk = inputs.slice(start, start + MAILS_A_CALL);
     const read = yield* deps.digester
       .digest(
@@ -360,6 +371,7 @@ const digestMailbox = Effect.fn("AvalonMailDigest.mailbox")(function* (
   connectionId: string,
   now: number,
 ) {
+  if (yield* isOrgPaused(orgId)) return;
   const sql = yield* SqlClient.SqlClient;
   // Only capped fallback rows have a saved route and a retry time in the new state.
   yield* sql`UPDATE avalon_arrivals SET state = 'looking', retry_at = NULL
@@ -509,7 +521,9 @@ export const digestHeldMail = Effect.fn("AvalonMailDigest.due")(function* (
         ? sql`UPDATE avalon_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL, retry_at = NULL
             WHERE org_id = ${org} AND connection_id = ${connectionId} AND (state = 'looking'
               OR (state = 'new' AND refs_json IS NOT NULL AND retry_at IS NOT NULL))`
-        : digestMailbox(deps, org, connectionId, now)
+        : digestMailbox(deps, org, connectionId, now).pipe(
+            Effect.catchTags({ DigestPaused: () => Effect.void }),
+          )
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Avalon couldn't digest a mailbox's held mail", {
@@ -552,6 +566,7 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
   personId: AvalonPersonId,
   now: number,
 ) {
+  if (yield* isOrgPaused(orgId)) return;
   const sql = yield* SqlClient.SqlClient;
   const row = yield* connectionById(orgId, connectionId);
   if (row === undefined || row.personId !== personId) return;
@@ -630,7 +645,13 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
     personId,
   );
   const mails = reads.map((one) => one.mail);
-  const agentId = mails.length === 0 ? undefined : (yield* matchAgents(orgId, mails))(mails[0]!);
+  const gap = first.gap ?? found.gap;
+  const agentId =
+    mails.length > 0
+      ? (yield* matchAgents(orgId, mails))(mails[0]!)
+      : gap
+        ? (yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN }))?.agentId
+        : undefined;
   const chatId =
     agentId === undefined ? undefined : yield* directChat(orgId, personId, agentId, deps.chats);
   // Mail the helper can't read still gets its line: "Not read by the helper: open it."
@@ -659,8 +680,26 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
   const stillOwed = [...unread, ...unsent]
     .toSorted((a, b) => a.first - b.first)
     .slice(-OWN_OWED_MAX);
+  const chats = Option.getOrUndefined(deps.chats);
+  const canGap = !!(chats && agentId && chatId);
+  const gapNotice =
+    gap && canGap && (yield* privateDirectChat(sql, orgId, chatId, personId, agentId))
+      ? {
+          orgId,
+          chatId,
+          messageId: AvalonMessageId.make(
+            `own-mail-gap:${shortHash(`${connectionId}\0${gap.from}\0${gap.to}`, 32)}`,
+          ),
+          audience: "chat" as const,
+          body: avalonMailGapText(
+            { mailbox: row.accountLabel ?? row.label, ...gap },
+            { zone: yield* anchorZone(orgId, { personId }), locale: yield* textLocale(orgId) },
+          ),
+        }
+      : undefined;
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      if (gapNotice) yield* chats!.notice(gapNotice);
       if (chatId !== undefined && mails.length > 0)
         yield* wakeMatches(orgId, now, [
           digestMatch(mails, numbered, { personId, chatId }, arrived.length - listed.length),
@@ -684,6 +723,43 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const over = yield* sql<{ orgId: AvalonOrgId; about: string }>`
+    SELECT b.org_id AS "orgId", b.about FROM avalon_connections c
+    JOIN avalon_bell b ON b.org_id = c.org_id AND b.person_id = c.person_id
+      AND b.about = 'own-mailbox:' || c.connection_id AND b.replaced = 0
+    WHERE c.state != 'needs_sign_in' OR c.removed_at IS NOT NULL`;
+  for (const one of over) yield* untell(one);
+  // Their digest is quiet when nothing came, so its end has to be said.
+  const signedOut = yield* sql<{
+    orgId: AvalonOrgId;
+    personId: string;
+    about: string;
+    since: number;
+    name: string;
+  }>`
+    SELECT c.org_id AS "orgId", c.person_id AS "personId",
+      'own-mailbox:' || c.connection_id AS about, c.updated_at AS since,
+      COALESCE(c.account_label, c.label) AS name
+    FROM avalon_connections c
+    JOIN avalon_people p ON p.org_id = c.org_id AND p.person_id = c.person_id
+      AND p.removed_at IS NULL
+    WHERE c.state = 'needs_sign_in' AND c.removed_at IS NULL AND c.paused_at IS NULL
+      AND c.preset IN ${sql.in(MAIL_PRESETS)}
+    ORDER BY c.org_id, c.connection_id`;
+  for (const { orgId, personId, about, since, name } of signedOut)
+    yield* tell({
+      orgId,
+      personId,
+      news: [
+        {
+          id: `${about}:${since}`,
+          about,
+          title: `Sign in to ${name} again`,
+          line: "Avalon Flow can't read your mailbox until you do. It's in Settings › Connections › Your mailboxes.",
+          to: { _tag: "settings" },
+        },
+      ],
+    });
   const due = yield* sql<{ orgId: string; connectionId: string; personId: string }>`SELECT
       c.org_id AS "orgId", c.connection_id AS "connectionId", c.person_id AS "personId"
     FROM avalon_connections c
@@ -705,6 +781,7 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
       AvalonPersonId.make(personId),
       now,
     ).pipe(
+      Effect.catchTags({ DigestPaused: () => Effect.void }),
       Effect.tap(() => Effect.sync(() => deps.retryAt.delete(key))),
       Effect.catchCause((cause) =>
         Effect.sync(() => deps.retryAt.set(key, now + OWN_RETRY_MS)).pipe(

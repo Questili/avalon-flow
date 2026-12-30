@@ -171,7 +171,6 @@ export function engineDrawn(input: {
     readonly saving?: (row: AvalonRowLook) => boolean;
   };
   readonly move: (row: AvalonRowLook, to: string) => Promise<boolean>;
-  readonly dayNote?: Drawn["dayNote"] | undefined;
 }): Drawn {
   const { look, shape } = input;
   const tickCol = tickColumnOf(look, shape);
@@ -181,8 +180,9 @@ export function engineDrawn(input: {
       : look.block.columns.find((one) => one.name === input.group);
   const board = shape === "board";
   const calendar = shape === "calendar";
-  const grouped = !calendar && by !== undefined && look.lanes.length > 0;
-  const byName = !grouped ? undefined : board ? LANE_FIELD : by.name;
+  const grouped = look.lanes.length > 0 && (calendar || by !== undefined);
+  const on = calendar ? look.block.on : undefined;
+  const byName = !grouped ? undefined : calendar ? on : board ? LANE_FIELD : by!.name;
   const byId = new Map(look.rows.map((row) => [row.id, row] as const));
   const cellsOf = (row: AvalonRowLook) =>
     shape === "table"
@@ -221,8 +221,6 @@ export function engineDrawn(input: {
   const stage = look.rows.find((row) => row.lead._tag === "stage");
   const stageColumn = stage && look.block.columns.find((one) => one.name === "stage");
   if (stageColumn !== undefined && shape === "rows") add(stageColumn.name);
-  const on = calendar ? look.block.on : undefined;
-  const until = look.block.columns.find((one) => one.name === on)?.until;
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
     const cells = cellsOf(row);
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
@@ -322,22 +320,19 @@ export function engineDrawn(input: {
     groups,
     totalText: look.total,
     opener: (row) => input.opener(lookOf(row)),
-    ...(input.dayNote === undefined ? {} : { dayNote: input.dayNote }),
-    ...(until === undefined
-      ? {}
-      : {
-          until: (row) => {
-            const day = lookOf(row).row.cells[until];
-            return typeof day === "string" ? day : null;
-          },
-        }),
     ...(grouped
       ? {
           groupCount: (value: string | null) =>
             look.lanes.find((lane) => lane.value === value)?.count,
           groupSum: (value: string | null) =>
             look.lanes.find((lane) => lane.value === value)?.total ?? null,
-          everyBand: look.lanes.filter((lane) => lane.count > 0).length > 1,
+          ...(calendar
+            ? {
+                groupLabel: (value: string | null) =>
+                  look.lanes.find((lane) => lane.value === value)?.label ?? "",
+              }
+            : {}),
+          everyBand: calendar || look.lanes.filter((lane) => lane.count > 0).length > 1,
         }
       : {}),
     slots: {

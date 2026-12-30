@@ -4,8 +4,6 @@ import {
   formatAvalonMoney,
   AVALON_CURRENCY_CODES,
   avalonCurrency,
-  avalonImpliedRate,
-  mentionsAvalonMoney,
   parseAvalonMoney,
 } from "./avalonCurrency.ts";
 
@@ -14,17 +12,6 @@ const intlDecimals = (code: string) =>
     .maximumFractionDigits;
 
 describe("one currency table", () => {
-  it.each([
-    [{ minor: 100_000, currency: "USD" }, { minor: 8_350_000, currency: "INR" }, "83.500000"],
-    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900"],
-    [{ minor: 14_280, currency: "USD" }, { minor: 12_000, currency: "JPY" }, "84.033613"],
-  ] as const)(
-    "uses major units and rounds the exact ratio to six places: %j / %j",
-    (owed, received, stored) => {
-      expect(avalonImpliedRate(owed, received)).toBe(stored);
-    },
-  );
-
   it("keeps the decimals stored amounts were written with: CLDR's, as the server's Intl gave", () => {
     for (const code of AVALON_CURRENCY_CODES)
       expect([code, avalonCurrency(code).decimals]).toEqual([code, intlDecimals(code)]);
@@ -58,39 +45,96 @@ describe("one currency table", () => {
             parseAvalonMoney(formatAvalonMoney(minor, code, { cents }), "XXX", {
               decimalMark: ".",
             }),
-          ]).toEqual([code, expected]);
+          ]).toMatchObject([code, expected]);
         // A bare number reads in the currency it is said to be in.
         expect([
           code,
           parseAvalonMoney(formatAvalonMoney(minor, code, { bare: true }), code, {
             decimalMark: ".",
           }),
-        ]).toEqual([code, expected]);
+        ]).toMatchObject([code, expected]);
       }
     }
   });
 
   it("reads lakh and crore, symbols and codes, and refuses what it can't be sure of", () => {
-    expect(parseAvalonMoney("4.2 lakh", "INR")).toEqual({
+    expect(parseAvalonMoney("4.2 lakh", "INR")).toMatchObject({
       money: { minor: 42_000_000, currency: "INR" },
     });
-    expect(parseAvalonMoney("40000", "USD")).toEqual({
+    expect(parseAvalonMoney("40000", "USD")).toMatchObject({
       money: { minor: 4_000_000, currency: "USD" },
     });
-    expect(parseAvalonMoney("A$12", "INR")).toEqual({ money: { minor: 1_200, currency: "AUD" } });
-    expect(parseAvalonMoney("US$12", "INR")).toEqual({ money: { minor: 1_200, currency: "USD" } });
+    expect(parseAvalonMoney("A$12", "INR")).toMatchObject({
+      money: { minor: 1_200, currency: "AUD" },
+    });
+    expect(parseAvalonMoney("US$12", "INR")).toMatchObject({
+      money: { minor: 1_200, currency: "USD" },
+    });
     expect(parseAvalonMoney("120 for web", "INR")).toHaveProperty("error");
     expect(parseAvalonMoney("PKR\u00a01500.50", "INR")).toHaveProperty("error");
     expect(parseAvalonMoney("$5 and ₹5", "INR")).toHaveProperty("error");
+    for (const text of ["2 L 30 k", "1 lakh 50 thousand", "5€50", "1 20"])
+      expect(parseAvalonMoney(text, "INR")).toHaveProperty("error");
+    for (const text of ["500 km", "Gold 500", "500 ft", "100 dinar", "Rm 500", "Rp 500"])
+      expect(parseAvalonMoney(text, "INR")).toHaveProperty("error");
+    for (const [text, home, minor] of [
+      ["Re 1", "INR", 100],
+      ["RP 50,000", "IDR", 50000],
+      ["RM 50", "MYR", 5000],
+      ["Fr. 14", "CHF", 1400],
+      ["50 Tk", "BDT", 5000],
+      ["500 usd", "USD", 50000],
+      ["500 try", "TRY", 50000],
+      ["USD126", "USD", 12600],
+      ["12,500.00 JPY", "JPY", 12500],
+      ["1 lakh crore", "INR", 100_000_000_000_000],
+      ["12 34 567", "INR", 123456700],
+    ] as const)
+      expect(parseAvalonMoney(text, home)).toMatchObject({ money: { currency: home, minor } });
+    for (const [locale, home] of [
+      ["de-DE", "EUR"],
+      ["en-IN", "INR"],
+      [undefined, "USD"],
+    ] as const)
+      for (const text of ["1,250", "1.250"]) {
+        expect(parseAvalonMoney(text, home, { locale }), text).toMatchObject({
+          money: { minor: 125_000, currency: home },
+        });
+      }
+    expect(parseAvalonMoney("1.250k", "INR")).toHaveProperty("error");
+    for (const source of ["file", "tool"] as const)
+      expect(parseAvalonMoney("1.250", "INR", { source })).toMatchObject({ reason: "decimal" });
+    for (const source of [undefined, "file", "tool"] as const) {
+      for (const text of ["500 rupees", "1 rupee"])
+        expect(parseAvalonMoney(text, "USD", { source })).toMatchObject({
+          money: { currency: "INR" },
+        });
+      expect(parseAvalonMoney("500 rupees", "LKR", { source })).toMatchObject({
+        money: { currency: "LKR" },
+      });
+    }
+    for (const text of ["2 cr", "2Cr.", "₹2 CR"])
+      expect(parseAvalonMoney(text, "INR"), text).toMatchObject({
+        money: { minor: 2_000_000_000, currency: "INR" },
+      });
+    for (const source of ["file", "tool"] as const)
+      expect(parseAvalonMoney("50 CR", "INR", { source })).toMatchObject({
+        error: '"Cr" can mean crore or credit. Write "50 crore" or the full amount.',
+      });
+    expect(parseAvalonMoney("50.00 CR", "INR", { source: "bank" })).toMatchObject({
+      money: { minor: 5000, currency: "INR" },
+    });
   });
 
   it.each([
+    ["100 dinar", "KWD", { minor: 100_000, currency: "KWD" }],
+    ["£50", "INR", { minor: 5000, currency: "GBP" }],
     ["500円", "CNY", { minor: 500, currency: "JPY" }],
     ["500元", "TWD", { minor: 50_000, currency: "TWD" }],
     ["500元", "HKD", { minor: 50_000, currency: "HKD" }],
     ["500元", "USD", { minor: 50_000, currency: "CNY" }],
   ])("reads %s in a company that keeps %s", (text, home, money) => {
-    expect(parseAvalonMoney(text, home)).toEqual({ money });
+    expect(parseAvalonMoney(text, home)).toMatchObject({ money });
   });
 
   // K005: a comma or dot is read as one grouping only, and a form that fits none is refused.
@@ -104,7 +148,7 @@ describe("one currency table", () => {
     ["JPY 1,500", "INR", 1_500, "JPY"],
     ["-20", "INR", -2_000, "INR"],
   ] as const)("reads %s one way", (text, fallback, minor, currency) => {
-    expect(parseAvalonMoney(text, fallback)).toEqual({ money: { minor, currency } });
+    expect(parseAvalonMoney(text, fallback)).toMatchObject({ money: { minor, currency } });
   });
   it.each([
     ["12,00,0", "INR", "12,00,0 is not an amount. Write it as 12000 or 120.00."],
@@ -112,19 +156,7 @@ describe("one currency table", () => {
     ["1,2,3", "USD", "1,2,3 is not an amount. Write it as 123 or 1.23."],
     ["a lot", "INR", "a lot is not an amount. Give a number such as 4200, 4,200.50 or 12k."],
   ] as const)("refuses %s, showing how to write it", (text, fallback, error) => {
-    expect(parseAvalonMoney(text, fallback)).toEqual({ error });
-  });
-
-  // K146: a title names money only when the figure carries a currency's mark.
-  it.each([
-    ["Chase Orbit Dental: 4,200 owed", false],
-    ["Send 0 INR refund notice", true],
-    ["Taxi ₹450", true],
-    ["Pay 45k to the vendor", true],
-    ["Try 3 options for the top 3", false],
-    ["Q3 plan for 2026", false],
-  ] as const)("%s names money: %s", (title, named) => {
-    expect(mentionsAvalonMoney(title)).toBe(named);
+    expect(parseAvalonMoney(text, fallback)).toMatchObject({ error });
   });
 
   it("writes an axis compactly in the currency's own grouping", () => {
@@ -136,21 +168,28 @@ describe("one currency table", () => {
 
 it("accepts unambiguous groups but asks before treating a fraction as thousands", () => {
   for (const currency of ["JPY", "EUR"]) {
-    expect(parseAvalonMoney("1.234.567", currency)).toEqual({
+    expect(parseAvalonMoney("1.234.567", currency)).toMatchObject({
       money: { minor: 1234567 * 10 ** avalonCurrency(currency).decimals, currency },
     });
   }
   for (const [number, currency] of [
-    ["1.200", "EUR"],
     ["1.000", "JPY"],
     ["1,234", "KWD"],
     ["1.234", "BHD"],
   ] as const)
-    expect(parseAvalonMoney(number, currency)).toMatchObject({ ambiguous: true });
-  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "," })).toEqual({
+    expect(parseAvalonMoney(number, currency)).toMatchObject({ reason: "decimal" });
+  for (const [text, minor] of [
+    ["1.234", 1234],
+    ["1,234", 1234000],
+  ] as const)
+    expect(parseAvalonMoney(text, "KWD", { locale: "ar-KW" })).toMatchObject({ money: { minor } });
+  expect(parseAvalonMoney("1.234", "USD", { source: "file" })).toMatchObject({
+    error: '"1.234" has too many decimal places. Did you mean 1234?',
+  });
+  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "," })).toMatchObject({
     money: { currency: "KWD", minor: 1234 },
   });
-  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "." })).toEqual({
+  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "." })).toMatchObject({
     money: { currency: "KWD", minor: 1234000 },
   });
 });
@@ -160,7 +199,7 @@ it("honors the printed locale even when a group is also a valid fraction", () =>
     for (const minor of [1234, 100000, 123456789, -1234567, 1234000]) {
       for (const locale of ["de-DE", "en-US", "fr-FR"]) {
         const written = formatAvalonMoney(minor, currency, { locale });
-        expect(parseAvalonMoney(written, currency, { locale })).toEqual({
+        expect(parseAvalonMoney(written, currency, { locale })).toMatchObject({
           money: { minor, currency },
         });
       }

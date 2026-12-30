@@ -28,6 +28,7 @@ import {
   avalonLeadSaveProblem,
   avalonLeadCreateModel,
   avalonLeadFormModel,
+  avalonLeadInheritedModel,
   type AvalonLeadDraft,
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
@@ -49,7 +50,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
-import { useEnvironmentScope } from "../../state/session";
+import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonClient, refreshAvalonAgents } from "./state/avalonClient";
 import { useAvalonFormLatch } from "./state/avalonFormLatch";
@@ -234,34 +235,32 @@ function LeadForm(props: {
   const allowed = useAtomValue(
     (creating ? avalonClient.leadCreate : avalonClient.leadUpdate).permissionAtom(environmentId),
   );
-  // A later agent keeps the host default unless a model is chosen.
-  const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
-  const firstAgent =
-    creating &&
-    AsyncResult.isSuccess(leads) &&
-    leads.value.leads.every((held) => held.retired !== undefined);
   const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
-  const defaults = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        creating ? avalonClient.agentDefaults({ environmentId, input: { orgId } }) : noDefaultsAtom,
-      ),
-    ),
+  const defaults = useAtomValue(
+    creating ? avalonClient.agentDefaults({ environmentId, input: { orgId } }) : noDefaultsAtom,
   );
+  const companyDefault = Option.getOrNull(AsyncResult.value(defaults))?.model;
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
   const model = avalonLeadFormModel(
     modelOptions.map((option) => option.selection),
-    pickedModel ?? defaults?.model,
+    pickedModel ?? companyDefault,
     (starting) => avalonPickedModel(modelOptions, starting),
   );
   const createModel = avalonLeadCreateModel({
-    firstAgent,
+    firstAgent: companyDefault == null,
     picked: pickedModel !== null,
     model,
-    hostDefault: defaults?.model,
+    hostDefault: companyDefault,
   });
-  const needsModel =
-    creating && (AsyncResult.isInitial(leads) || (model === null && (firstAgent || !checking)));
+  const inherited = avalonLeadInheritedModel(
+    Option.getOrNull(
+      AsyncResult.value(useAtomValue(environmentSession.sessionStateAtom(environmentId))),
+    ),
+    companyDefault,
+  );
+  const missingModel = model === null && inherited === null;
+  const waiting = creating && (AsyncResult.isInitial(defaults) || (checking && missingModel));
+  const needsModel = creating && (waiting || missingModel);
   const noModel = avalonLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const dirty =
     pickedModel !== null ||
@@ -441,8 +440,12 @@ function LeadForm(props: {
           hint={left <= 100 ? `${left} characters left.` : m(AVALON_AGENTS_COPY.charterHint)}
         />
       </View>
-      {creating && (AsyncResult.isInitial(leads) || (checking && model === null)) ? (
+      {waiting ? (
         <AppActivityIndicator />
+      ) : creating && model === null && inherited !== null ? (
+        <ListSection title={AVALON_LEAD_MODELS.title}>
+          <Text className="px-4 py-2">{inherited}</Text>
+        </ListSection>
       ) : creating ? (
         <View className="gap-1">
           <ListSection title={AVALON_LEAD_MODELS.title}>

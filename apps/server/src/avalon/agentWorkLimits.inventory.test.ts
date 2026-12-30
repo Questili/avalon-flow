@@ -47,8 +47,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
   "files/otherDocuments.ts": "CAPS",
-  // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
-  "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   // Which pictures a list row's tile is made from or sent whole: host memory and list weight.
   "files/tile.ts": "SOURCE_MAX_BYTES ORIGINAL_MAX_BYTES ORIGINAL_MAX_EDGE",
   "files/zipParts.ts": "ZIP_CAPS",
@@ -65,8 +63,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "gendocs/workspace.ts": "MAX_RECIPE_BYTES MAX_RECIPE_MD_BYTES MAX_RECIPES MAX_RECIPE_FILES",
   // REPOS_*, EVENTS_*, CHECKS_*, and COMMENTS_*: REST page caps and page sizes to stay under AvalonGitHubLogin's 512 KB output cap.
   // COMPANY_THREAD_HOURLY: unconditional anti-loop ceiling (20 wakes/hour) on company GitHub threads.
+  // AGENT_PULLS_PER_LOOK: per-poll round-robin slice for conditional agent PR checks (never drops PRs).
   "github/GitHubWatch.ts":
-    "COMPANY_THREAD_HOURLY THREADS_PER_LOOK DIFF_CAP REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
+    "COMPANY_THREAD_HOURLY THREADS_PER_LOOK AGENT_PULLS_PER_LOOK DIFF_CAP REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
   "github/AvalonGitHubApp.ts": "COMMAND_CAP READ_LIMIT",
   "github/appSetup.ts": "NAME_MAX",
   "github/askedFor.ts": "TITLE_MAX",
@@ -85,7 +84,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/characters.ts": "LINE_CAP",
   "lead/dayRecord.ts": "LIST_CAP",
-  "lead/declinedSection.ts": "DECLINED_CAP",
   // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
   "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
   // The helper count is in avalon_helpers' schema and description; findings are a fixed reply size.
@@ -95,8 +93,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
   // Runaway-turn safety breaker stopping consecutive refused tool calls, not a discretionary work cap.
   "lead/refusalLoop.ts": "AVALON_MAX_CONSECUTIVE_REFUSALS",
-  "lead/routeCard.ts": "LABEL_MAX",
-  "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
   // A stalled provider turn's silence ceiling and the tries to stop it: they free the chat's lock
   // and background slot. A run that keeps reporting is never cut.
   "lead/runSilence.ts": "MAX_SILENCE_MS MAX_STOP_ATTEMPTS",
@@ -116,9 +112,8 @@ const exceptions: Readonly<Record<string, string>> = {
   // refusal) and the disk budget; not agent work.
   "media/AvalonOutsideMedia.ts":
     "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
-  // In-memory LRU bounds for commit history, head snapshots, and undo records; not agent work.
+  // In-memory LRU bounds for commit history and head snapshots; not agent work.
   "memory/Memory.ts": "COMMIT_LOG_CAP SNAPSHOT_HEAD_CAP",
-  "memory/MemoryWriter.ts": "UNDO_RECORDS_CAP",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/decisions.ts": "TITLE_MAX",
   "open/AvalonOpen.ts": "ROW_CAP",
@@ -169,9 +164,8 @@ const exceptions: Readonly<Record<string, string>> = {
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.
   // Quiet waits before blob cleanup holds new uploads back: lock fairness, not agent work.
   "storage/BlobRefs.ts": "MAX_QUIET_RETRIES",
-  // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
-  "storage/ScopedMemoryStore.ts":
-    "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
+  // Read sizes for one memory call: bounded queries, not agent work.
+  "storage/ScopedMemoryStore.ts": "MEMORY_LIST_LIMIT MEMORY_HISTORY_LIMIT",
   // ZIP32 byte offsets and central directory counts, not an agent allowance.
   "work/exportSize.ts": "MAX_BYTES MAX_ITEMS",
   "work/zipStream.ts": "LIMIT",

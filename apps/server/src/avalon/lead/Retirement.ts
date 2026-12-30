@@ -5,12 +5,16 @@ import {
   AvalonMessageId,
   type AvalonOrgId,
   AvalonWakeupId,
+  AvalonWidgetId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
+import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { settleEndedEvents } from "./AvalonEventQueue.ts";
 import { closeRetiredTroubles } from "../host/AvalonHostCare.ts";
 import {
   closeHeldQuestions,
@@ -140,6 +144,26 @@ export const retire = Effect.fn("AvalonRetirement.retire")(function* (
   yield* sql`UPDATE avalon_schedules SET pending_enabled = 0, updated_at = ${now}
     WHERE org_id = ${orgId} AND task_id IN (SELECT target_id FROM avalon_retirement_holds
       WHERE org_id = ${orgId} AND agent_id = ${agentId} AND kind = 'schedule')`;
+  // Outstanding sealed approval choices issued by this agent (or targeting its model) close for good.
+  const approvals = yield* sql<{
+    widgetId: AvalonWidgetId;
+  }>`SELECT DISTINCT w.widget_id AS "widgetId"
+    FROM avalon_widgets w
+    JOIN avalon_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+    JOIN avalon_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+    WHERE w.org_id = ${orgId} AND w.closed_at IS NULL AND w.type = 'choice' AND p.ran_message_id IS NULL
+      AND json_extract(p.plan_json, '$.kind') NOT IN (
+        'undo_answer', 'keep_answer', 'leaver', 'handover', 'bill_duplicate', 'bill_sender', 'service_reach', 'filing')
+      AND ((m.author_kind = 'agent' AND m.author_agent_id = ${agentId})
+        OR (json_extract(p.plan_json, '$.kind') = 'agent_create'
+          AND json_extract(p.plan_json, '$.model') IS NOT NULL AND json_extract(p.plan_json, '$.agentId') = ${agentId}))
+    ORDER BY w.widget_id`;
+  for (const { widgetId } of approvals)
+    yield* chat.closeReplaced({
+      orgId,
+      widgetId,
+      outcome: { title: "No longer needed", text: "The agent was retired." },
+    });
   // Its questions close at the retirement's instant, which is how a restore finds them.
   yield* closeHeldQuestions(
     {
@@ -151,6 +175,15 @@ export const retire = Effect.fn("AvalonRetirement.retire")(function* (
     chat,
   );
   yield* pauseMailRulesFor(orgId, { kind: "agent", id: agentId }, now);
+  yield* settleEndedEvents(
+    {
+      repo: yield* Effect.serviceOption(AvalonChatRepository),
+      hub: yield* Effect.serviceOption(AvalonChatHub),
+    },
+    orgId,
+    ids,
+    "destination_unavailable",
+  );
   yield* sql`UPDATE avalon_github_repo_prefs SET agent_id = NULL, updated_at = ${now}
     WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   yield* closeRetiredTroubles(orgId, agentId, now);

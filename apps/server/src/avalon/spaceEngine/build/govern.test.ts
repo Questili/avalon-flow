@@ -1409,11 +1409,11 @@ screens:
       return names.filter((_, at) => rows[at] !== undefined);
     });
     // As the form sends it: every person and link picked is a list, one or many.
-    const asks = ({ flat: to, who }: Record<string, string>, name = "rhea") =>
+    const asks = ({ flat: to, who }: Record<string, string>, name = "rhea", kind = "visits") =>
       Effect.map(
         engine.unseen(as(name), {
           orgId,
-          kind: "visits",
+          kind,
           given: { flat: [to!], who: [who!] },
         }),
         (one) => one.people,
@@ -1505,6 +1505,7 @@ screens:
       { person: "dev", name: "Dev" },
     ]);
     assert.deepEqual(yield* asks(visit(other!), "dev"), []);
+    assert.deepEqual(yield* asks(visit(flat!), "zoya", "taken_out"), []);
 
     // The same for everyone, each of whom may still hold a role of their own.
     const all = { ...give, person: null };

@@ -31,7 +31,6 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "lead/AvalonStop.ts": [2, "a reply stopped; the chat paused"],
   "lead/LeadDelivery.ts": [5, "cards, and a run or a tap of this chat that failed"],
   "lead/Retirement.ts": [1, "why a message here got no reply"],
-  "lead/RoutineContent.ts": [1, "a routine's card"],
   "lead/WakeupRunner.ts": [1, "what this reply couldn't keep"],
   "lead/directClose.ts": [1, "who answers in this chat now"],
   "lead/helperBatch.ts": [1, "a reply whose helpers didn't finish"],
@@ -39,7 +38,7 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "lead/privateNoticeChat.ts": [1, "the writer behind `postPrivateNotice`"],
   "lead/queueForMessage.ts": [2, "why a message here got no reply"],
   "lead/relayCard.ts": [2, "an agent's message to someone"],
-  "lead/routeCard.ts": [3, "a message passed to another chat, and its card"],
+  "lead/routeCard.ts": [2, "a message passed to another chat"],
   "pulse/holderNotice.ts": [2, "the morning page"],
   "pulse/personMorning.ts": [1, "the morning page"],
   "push/personPost.ts": [1, "when a message sent here reaches its person"],
@@ -47,11 +46,13 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "questions/askPerson.ts": [1, "a draft sent up from this chat"],
   "questions/openQuestions.ts": [6, "what became of a question asked from this chat"],
   "questions/sentUpDraft.ts": [1, "what became of a draft sent up from this chat"],
-  "reply/AvalonReplyBridge.ts": [10, "a reply that failed, moved or couldn't be shown"],
+  "reply/AvalonReplyBridge.ts": [
+    9,
+    "a failed check-in or a reply that failed, moved or was withheld",
+  ],
   "scheduled/notice.ts": [1, "a run of this chat that was skipped"],
   "triggers/deferrals.ts": [1, "a card: something put off"],
   "triggers/heldDelivery.ts": [2, "an agent's message that waited, or never went"],
-  "triggers/ownerCheck.ts": [1, "a card: what the agents remember"],
   "triggers/pings.ts": [1, "Waiting on you's own line"],
 };
 

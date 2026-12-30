@@ -56,7 +56,6 @@ it("windows exactly the streams nothing paces by acks", () => {
     "avalon.engine.live",
     "avalon.files.subscribe",
     "avalon.open.subscribe",
-    "avalon.pulse.subscribe",
     "avalon.push.desktopNotices",
     "avalon.refreshes.subscribe",
   ]);

@@ -13,12 +13,19 @@ import {
   avalonPersonSeed,
   avalonProfileChanges,
   avalonProfileDraft,
+  avalonProfileKeys,
+  avalonProfileLabels,
   avalonProfileOffersMessage,
   avalonQuietLine,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonDraftClash,
+  avalonFormTyped,
+  rebaseAvalonDraft,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import type {
@@ -38,6 +45,7 @@ import { useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
+import { toastManager } from "../components/ui/toast";
 import { Toggle } from "../components/ui/toggle";
 import { type ComposerImageAttachment } from "../composerDraftStore";
 import {
@@ -360,7 +368,7 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           orgId={orgId}
           profile={profile}
           mine={mine}
-          mayEdit={mayEdit}
+          mayEdit={mayEdit && (mine || ownerLevel === true)}
         />
       )}
       {/* Your own keys are under Settings → Devices & sign-in. */}
@@ -521,7 +529,7 @@ function AvalonProfileForm(props: {
   const m = useMessages();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
-  const [opened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile));
+  const [opened, setOpened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -537,7 +545,19 @@ function AvalonProfileForm(props: {
   };
 
   const save = async () => {
-    const changes = avalonProfileChanges(profile, draft);
+    if (picture === undefined && !avalonFormTyped(opened, draft)) return props.onDone();
+    const live = avalonProfileDraft(profile);
+    const moved = rebaseAvalonDraft(opened, draft, live, avalonProfileKeys(props.mine));
+    if (moved.changed && moved.clashes.length > 0) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      return setProblem(avalonDraftClash(live, moved.clashes, avalonProfileLabels(m), m));
+    }
+    const merged = moved.changed ? moved.draft : draft;
+    const changes = avalonProfileChanges(
+      profile,
+      props.mine ? merged : { ...merged, talkStyle: live.talkStyle },
+    );
     if (!changes.ok) return setProblem(changes.problem);
     const input = {
       orgId,
@@ -560,6 +580,7 @@ function AvalonProfileForm(props: {
         ),
       );
     if (picture != null) URL.revokeObjectURL(picture.preview);
+    if (moved.changed) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
     props.onDone();
   };
 

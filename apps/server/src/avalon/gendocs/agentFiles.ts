@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import { turnChat } from "../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Docs from "../docs/docs.ts";
@@ -31,7 +31,6 @@ import {
   renderSample,
   type SampleLogo,
   sampleLogo,
-  verifySample,
 } from "./recipeLabels.ts";
 import {
   checkReferences,
@@ -45,12 +44,7 @@ import {
 import { AvalonDocRenderer } from "./render.ts";
 import type { AllowedRoot } from "../containedFile.ts";
 import { type Taken, takeFile } from "./returnPath.ts";
-import {
-  type CheckedRecipe,
-  jobWorktree,
-  AvalonWorkspace,
-  type VerifyChange,
-} from "./workspace.ts";
+import { type CheckedRecipe, jobWorktree, AvalonWorkspace } from "./workspace.ts";
 
 /**
  * `avalon_document` without a recipe to run: a file the agent made in its own session, filed as a
@@ -89,13 +83,12 @@ export const fileTaken = Effect.fn("AvalonAgentFiles.file")(function* (
       yield* stillAdmitted(lead, "avalon_document", input);
       const now = yield* Clock.currentTimeMillis;
       const origin = files[0] === undefined ? "" : options.docOrigin(files[0]);
-      // Whoever asked for a file opens it by this row (`docFileReadable`); a recipe's job has one.
       yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode,
           recipe_commit, inputs_sha256, sensitive, doc_origin, worktree_path, branch, chat_id,
           audience, created_at, collected_at, removed_at, asked_by_person_id)
         VALUES (${lead.orgId}, ${options.jobId}, ${lead.agentId}, ${lead.wakeupId}, 'document',
           '', '', ${options.sensitive ? 1 : 0}, ${origin}, '', '', ${requester.chatId},
-          'owner_only', ${now}, ${now}, ${now}, ${requester.answered?.personId ?? null})
+          'owner_only', ${now}, ${now}, ${now}, ${requester.writer.askedBy})
         ON CONFLICT (org_id, worker_id) DO NOTHING`;
       const filed: Array<Docs.Written> = [];
       for (const file of files) {
@@ -404,7 +397,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
     const outside = yield* outsideRead(lead);
     const start = Effect.fn("AvalonAgentFiles.startDraft")(function* () {
       const chat = yield* turnChat(lead);
-      const references = yield* checkReferences(lead.orgId, chat?.chatId, input.references ?? []);
+      const references = yield* checkReferences(
+        lead.orgId,
+        chat?.chatId,
+        input.references ?? [],
+        (yield* effectiveAudience(lead)) !== "owner_only",
+      );
       if (outside) {
         const sent = yield* filesSentHere(lead);
         if (references.length === 0 || references.some((one) => !sent.has(one.attachmentId)))
@@ -512,20 +510,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       });
     }
 
-    let accepted: CheckedRecipe | undefined;
-    const verify: VerifyChange = Effect.fn("AvalonAgentFiles.verify")(function* (change) {
-      const reason =
-        (yield* holds(change).pipe(Effect.provideService(SqlClient.SqlClient, sql))) ??
-        (yield* verifySample(renderer, lead.orgId, logo)(change));
-      if (reason === undefined) accepted = change;
-      return reason;
-    });
     yield* recordBaseline(lead.orgId);
     const change = yield* workspace.applyRecipeChange(lead.orgId, {
       workerId: jobId,
       recipe: name,
       agentId: lead.agentId,
-      verify,
+      tree: preview.commit,
     });
     if (change._tag === "unchanged")
       return answer({
@@ -541,18 +531,15 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       WHERE org_id = ${lead.orgId} AND worker_id = ${jobId}`;
     yield* workspace.discard(lead.orgId, jobId);
     // The owner sees the new look: the sample as Avalon renders it, PDF and first page.
-    const sample =
-      accepted === undefined
-        ? undefined
-        : yield* renderSample(
-            renderer,
-            lead.orgId,
-            logo,
-            { ...accepted, commit: change.revision },
-            true,
-          );
+    const sample = yield* renderSample(
+      renderer,
+      lead.orgId,
+      logo,
+      { ...preview, commit: change.revision },
+      true,
+    );
     const files =
-      sample === undefined || typeof sample === "string"
+      typeof sample === "string"
         ? []
         : sample.page === undefined
           ? sample.files
@@ -562,7 +549,7 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       jobId,
       docOrigin: (file) => `recipe-sample:${name}:${file.extension}`,
       title: (file) =>
-        `${accepted?.recipe.title ?? name} sample${file.extension === "png" ? " · page 1" : ""}`,
+        `${preview.recipe.title} sample${file.extension === "png" ? " · page 1" : ""}`,
       summary: `The ${name} recipe's sample, with invented data, as Avalon Flow renders it now`,
       sensitive,
     });

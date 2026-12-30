@@ -2,7 +2,6 @@ import { assert, it, layer } from "@effect/vitest";
 import {
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  AvalonAgentId,
   AvalonPersonId,
   AvalonRecordId,
   type AvalonScopeId,
@@ -13,7 +12,6 @@ import {
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { scopesLayer, seedCompany } from "./AvalonScopes.testkit.ts";
@@ -238,7 +236,6 @@ const SCOPE_KEYS = [
   ...NAMES.map((name) => `own:${name}` as const),
 ] as const;
 type ScopeKey = (typeof SCOPE_KEYS)[number];
-const scopeKeys = pick(SCOPE_KEYS);
 const world = Arbitrary.all({
   people: Arbitrary.all([personArb, personArb, personArb, personArb, personArb]),
   projects: Arbitrary.all([
@@ -250,15 +247,6 @@ const world = Arbitrary.all({
     minLength: 1,
     maxLength: 4,
   }),
-  moves: Arbitrary.array(
-    Arbitrary.all({
-      entry: pick(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]),
-      to: scopeKeys,
-      by: someOf,
-      as: pick(["agent", "tap", "no-tap"]),
-    }),
-    { maxLength: 6 },
-  ),
 });
 type World = typeof world extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -281,20 +269,12 @@ const modelOf = (w: World) => {
     const project = w.projects[PROJECTS.indexOf(key as (typeof PROJECTS)[number])]!;
     return project.lead === name || project.members.includes(name);
   };
-  const runs = (key: ScopeKey, name: Name) =>
-    inScope(key, name) && (top(name) || key.startsWith("own:"));
   const members = (key: ScopeKey) => NAMES.filter((name) => inScope(key, name));
-  /** Everyone in `to` is in `from` whoever the people are: out of the company, or up to the owners. */
-  const within = (from: ScopeKey, to: ScopeKey) =>
-    from === to ||
-    (!to.startsWith("own:") &&
-      to !== "company" &&
-      (from === "company" || (to === "owners" && !from.startsWith("own:") && from !== "owners")));
   const shared = (people: ReadonlyArray<Name>) =>
     people.length === 0
       ? []
       : SCOPE_KEYS.filter((key) => people.every((name) => inScope(key, name)));
-  return { top, inScope, runs, members, shared, within };
+  return { top, inScope, members, shared };
 };
 
 let companies = 0;
@@ -400,73 +380,6 @@ layer(scopesLayer)("access scopes", (it) => {
         const before = yield* s.members;
         yield* s.scopes.syncMemberships(s.orgId);
         assert.deepStrictEqual(yield* s.members, before);
-      }),
-  );
-
-  it.effect.prop(
-    "a move happens exactly when the model allows it: sight, authority, and a tap to widen",
-    [world],
-    ([w]) =>
-      Effect.gen(function* () {
-        const s = yield* install(w);
-        const model = modelOf(w);
-        const placed = [...w.entries];
-        const lead = AvalonAgentId.make("scopes-lead");
-        for (const move of w.moves) {
-          const at = Number(move.entry) % placed.length;
-          const from = placed[at]!;
-          const by = move.as === "agent" ? move.by : move.by.slice(0, 1);
-          const actor =
-            move.as === "agent"
-              ? { _tag: "agent" as const, agentId: lead, people: by.map(s.person) }
-              : by[0] === undefined
-                ? undefined
-                : {
-                    _tag: "person" as const,
-                    personId: s.person(by[0]),
-                    ownTap: move.as === "tap",
-                  };
-          if (actor === undefined) continue;
-          const exit = yield* Effect.exit(
-            s.scopes.transferScope(s.orgId, actor, {
-              table: "avalon_docs",
-              entityId: s.record(`e${at}`),
-              nextScopeId: s.scope(move.to),
-            }),
-          );
-          const now = yield* s.scopeOf("avalon_docs", s.record(`e${at}`));
-          const sees = from !== null && by.length > 0 && by.every((n) => model.inScope(from, n));
-          const same = from === move.to;
-          // Widening is by how the two scopes are made as well as by who is in them today: the
-          // same people in both is no reason to skip the tap.
-          const widened =
-            from !== null &&
-            (!model.within(from, move.to) ||
-              model.members(move.to).some((name) => !model.members(from).includes(name)));
-          const allowed =
-            sees &&
-            (same ||
-              (from !== null &&
-                by.every((name) => model.runs(from, name)) &&
-                !move.to.startsWith("own:") &&
-                by.every((name) => model.inScope(move.to, name)) &&
-                (!widened || move.as === "tap")));
-          assert.strictEqual(Exit.isSuccess(exit), allowed, JSON.stringify({ move, from }));
-          if (Exit.isFailure(exit)) {
-            assert.strictEqual(now, from === null ? null : s.scope(from));
-            continue;
-          }
-          assert.strictEqual(now, s.scope(move.to));
-          assert.strictEqual(exit.value.widened, !same && widened);
-          // Whatever the model said: nobody new without a person's tap, and nobody loses it who
-          // was not asked through someone in charge. The owner level never loses what it had.
-          if (!same && widened) assert.strictEqual(move.as, "tap");
-          if (!same) assert.isTrue(from !== null && by.every((name) => model.runs(from, name)));
-          if (from !== null && !from.startsWith("own:"))
-            for (const name of NAMES)
-              if (model.top(name)) assert.isTrue(model.inScope(move.to, name));
-          placed[at] = move.to;
-        }
       }),
   );
 });

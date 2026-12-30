@@ -23,7 +23,7 @@ export const AVALON_STOP = {
   ask: {
     title: "Stop all agents?",
     detail:
-      "Every agent stops now, for everyone. Scheduled work due meanwhile is skipped. Messages and reminders wait until you resume, unattended background events expire after a day, and nothing goes out until you resume.",
+      "Agents stop for everyone. Scheduled work is skipped, automatic mail reading waits, and nothing an agent prepared can be sent until you resume. Something already being sent may still go out. Your team's own messages and reminders carry on.",
     reasonLabel: "Reason (optional)",
     reasonHint: "Only owners see the reason.",
     confirm: "Stop all agents",

@@ -5,7 +5,7 @@ import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { AvalonAgentId, AvalonChatError, AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
 import { CanonicalUtcTimestamp, AvalonMemoryItemId } from "./avalonLead.ts";
-import { AvalonCurrency, AvalonDay, AvalonMoney } from "./avalonMoney.ts";
+import { AvalonDay } from "./avalonMoney.ts";
 import { AvalonRecordId, AvalonRecordKey } from "./avalonWork.ts";
 
 /**
@@ -231,20 +231,6 @@ export const AvalonPulseScope = Schema.Struct({
 });
 export type AvalonPulseScope = typeof AvalonPulseScope.Type;
 
-/** What a `limit`ed screen read leaves out, counted over every fact it would have sent. */
-export const AvalonPulseOutline = Schema.Struct({
-  /** Not handled by anyone: the Tasks badge. */
-  open: NonNegativeInt,
-  /** Of those, in the money family, and whether one of them is urgent. */
-  money: NonNegativeInt,
-  moneyUrgent: Schema.Boolean,
-  /** The record keys every fact is about, handled ones included. */
-  records: Schema.Array(Schema.String),
-  /** An invoice is overdue (an `invoice_overdue:` fact, handled or not). */
-  invoiceOverdue: Schema.Boolean,
-});
-export type AvalonPulseOutline = typeof AvalonPulseOutline.Type;
-
 export const AvalonPulseRead = Schema.Struct({
   asOf: CanonicalUtcTimestamp,
   /** Facts matching, before the cap. */
@@ -255,15 +241,6 @@ export const AvalonPulseRead = Schema.Struct({
 });
 export type AvalonPulseRead = typeof AvalonPulseRead.Type;
 
-/** `avalon.pulse.read` for people's screens: `outline` comes with a `limit`. */
-export const AvalonPulseScreenRead = Schema.Struct({
-  ...AvalonPulseRead.fields,
-  outline: Schema.optional(AvalonPulseOutline),
-  /** Tasks' own Needs you count by move, on a stream that asked for it. */
-  tasksNeedsYou: Schema.optional(NonNegativeInt),
-});
-export type AvalonPulseScreenRead = typeof AvalonPulseScreenRead.Type;
-
 export const AvalonPulseHandleAction = Schema.Literals([
   "got_it",
   "not_a_problem",
@@ -272,64 +249,6 @@ export const AvalonPulseHandleAction = Schema.Literals([
   "set_aside",
 ]);
 export type AvalonPulseHandleAction = typeof AvalonPulseHandleAction.Type;
-
-// People's side: what needs attention on their screens, and their three answers to it.
-
-export const AvalonPulseListInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** Also what someone has in hand or called not a problem, for the Handled list and its Undo. */
-  includeHandled: Schema.optional(Schema.Boolean),
-  /**
-   * At most this many open facts, in the order Needs you shows them (urgent first, money last),
-   * then every handled one, with `outline` counting the rest. Absent: every fact, up to 200.
-   */
-  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
-  /** Only facts about this project, client (by key) or family, as a screen about it shows them. */
-  scope: Schema.optional(AvalonPulseScope),
-  /** The later senses (`AVALON_PULSE_LATER_SENSES`) this client reads; absent, none of them. */
-  acceptSenses: Schema.optional(
-    Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(Schema.isMaxLength(20)),
-  ),
-});
-export type AvalonPulseListInput = typeof AvalonPulseListInput.Type;
-
-/** `avalon.pulse.subscribe`: the read `avalon.pulse.read` makes, kept current as facts move. */
-export const AvalonPulseSubscribeInput = Schema.Struct({
-  ...AvalonPulseListInput.fields,
-  /** The `hash` of the page held from an earlier session; unchanged, the stream starts `current`. */
-  held: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  /** Also `tasksNeedsYou`, kept current as Work moves: the Tasks badge. Ignored by an older host. */
-  tasksNeedsYou: Schema.optional(Schema.Boolean),
-});
-export type AvalonPulseSubscribeInput = typeof AvalonPulseSubscribeInput.Type;
-
-const AvalonPulseFactKey = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
-/**
- * The first page whole (`snapshot`), or `current` when the held one still stands; then what moved
- * (`avalonPulseApply`). `hash` names the page each leaves the client holding.
- */
-export const AvalonPulseEvent = Schema.Union([
-  Schema.TaggedStruct("snapshot", { read: AvalonPulseScreenRead, hash: Schema.String }),
-  Schema.TaggedStruct("current", { hash: Schema.String }),
-  Schema.TaggedStruct("changed", {
-    asOf: CanonicalUtcTimestamp,
-    total: NonNegativeInt,
-    /** Absent: the held outline stands. */
-    outline: Schema.optional(AvalonPulseOutline),
-    /** New facts, and held ones that changed. */
-    updated: Schema.Array(AvalonPulseFact),
-    removed: Schema.Array(AvalonPulseFactKey),
-    /** Every key in order; absent when it is the held order less `removed`, new ones last. */
-    order: Schema.optional(Schema.Array(AvalonPulseFactKey)),
-    /** Absent: the held list stands. */
-    setAside: Schema.optional(Schema.Array(AvalonPulseAside)),
-    /** Absent: the held count stands. */
-    tasksNeedsYou: Schema.optional(NonNegativeInt),
-    hash: Schema.String,
-  }),
-]);
-export type AvalonPulseEvent = typeof AvalonPulseEvent.Type;
-export type AvalonPulseChange = Extract<AvalonPulseEvent, { readonly _tag: "changed" }>;
 
 export const AvalonPulseHandleInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -341,63 +260,6 @@ export const AvalonPulseHandleInput = Schema.Struct({
   until: Schema.optional(AvalonDay),
 });
 export type AvalonPulseHandleInput = typeof AvalonPulseHandleInput.Type;
-
-/** `avalon.pulse.aside`: set a record aside, or lift the hold on it, as the person asking. */
-export const AvalonPulseAsideInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  record: AsideRecord,
-  action: Schema.Literals(["set", "lift", "resume_team"]),
-  /** For `set`: until the start of this day in the owner's time zone; absent, until lifted. */
-  until: Schema.optional(AvalonDay),
-});
-export type AvalonPulseAsideInput = typeof AvalonPulseAsideInput.Type;
-export const AvalonPulseAsideResult = Schema.Struct({ aside: Schema.NullOr(AvalonPulseAside) });
-export type AvalonPulseAsideResult = typeof AvalonPulseAsideResult.Type;
-
-// Company goals: a built-in list (`G-1`) whose progress the server computes.
-
-/**
- * What a goal counts: money received in its period, clients won, tasks done, or a number someone
- * keeps up to date by hand (a release shipped, people hired).
- */
-const AVALON_GOAL_MEASURES = ["revenue_received", "clients_won", "tasks_done", "manual"] as const;
-export const AvalonGoalMeasure = Schema.Literals(AVALON_GOAL_MEASURES);
-export type AvalonGoalMeasure = typeof AvalonGoalMeasure.Type;
-
-export const AvalonGoal = Schema.Struct({
-  recordId: AvalonRecordId,
-  key: AvalonRecordKey,
-  title: Schema.String,
-  rev: NonNegativeInt,
-  state: Schema.Literals(["open", "done", "dropped"]),
-  measure: AvalonGoalMeasure,
-  /** Money measures: the currency `target`, `current` and `expected` are minor units in. */
-  currency: Schema.optional(AvalonCurrency),
-  /** What a manual number counts, such as "hires". */
-  unit: Schema.optional(Schema.String),
-  target: Schema.Finite,
-  current: Schema.Finite,
-  notCounted: Schema.optional(
-    Schema.Array(Schema.Struct({ currency: AvalonCurrency, received: AvalonMoney })),
-  ),
-  /** As a budget's: `rateDays` are only days the company was paid at; the others name their source. */
-  about: Schema.optional(
-    Schema.Struct({
-      total: AvalonMoney,
-      rateDays: Schema.Array(AvalonDay),
-      typedDays: Schema.optional(Schema.Array(AvalonDay)),
-      referenceDays: Schema.optional(Schema.Array(AvalonDay)),
-    }),
-  ),
-  /** Where a straight line from start to target stands today. */
-  expected: Schema.Finite,
-  startsOn: AvalonDay,
-  /** Null for a goal set without a date: it has no pace, so it is never behind. */
-  dueOn: Schema.NullOr(AvalonDay),
-  /** Behind the straight line by more than the playbook allows. */
-  behind: Schema.Boolean,
-});
-export type AvalonGoal = typeof AvalonGoal.Type;
 
 // Check-ins: the times an agent looks over the pulse, set in Avalon Settings or in chat.
 
@@ -523,25 +385,9 @@ export type AvalonBriefSaveInput = typeof AvalonBriefSaveInput.Type;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 export const AvalonPulseRpcs = [
-  Rpc.make("avalon.pulse.read", {
-    payload: AvalonPulseListInput,
-    success: AvalonPulseScreenRead,
-    error,
-  }),
-  Rpc.make("avalon.pulse.subscribe", {
-    payload: AvalonPulseSubscribeInput,
-    success: AvalonPulseEvent,
-    error,
-    stream: true,
-  }),
   Rpc.make("avalon.pulse.handle", {
     payload: AvalonPulseHandleInput,
     success: AvalonPulseFact,
-    error,
-  }),
-  Rpc.make("avalon.pulse.aside", {
-    payload: AvalonPulseAsideInput,
-    success: AvalonPulseAsideResult,
     error,
   }),
   Rpc.make("avalon.checkIns.list", {
@@ -572,10 +418,7 @@ export const AvalonPulseRpcs = [
 ] as const;
 
 export const AVALON_PULSE_RPC_SCOPES = {
-  "avalon.pulse.read": AuthAvalonChatScope,
-  "avalon.pulse.subscribe": AuthAvalonChatScope,
   "avalon.pulse.handle": AuthAvalonChatScope,
-  "avalon.pulse.aside": AuthAvalonChatScope,
   "avalon.checkIns.list": AuthAvalonChatScope,
   "avalon.checkIns.save": AuthAvalonChatScope,
   "avalon.checkIns.act": AuthAvalonChatScope,

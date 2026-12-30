@@ -13,10 +13,12 @@ import {
   avalonRulesView,
   avalonRuleAdd,
   avalonRuleRemove,
+  avalonRuleLine,
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
   avalonRuleText,
+  type AvalonRuleEditing,
   type AvalonRuleRow,
   type AvalonRulesEditor,
   type AvalonRulesView,
@@ -120,6 +122,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
   const pull = useAvalonListPull(result.waiting, refresh);
   const saveRules = useAtomCommand(avalonClient.memorySaveRules, { reportFailure: false });
   const [edits, setEdits] = useState(AVALON_RULES_NO_EDITS);
+  const [editing, setEditing] = useState<AvalonRuleEditing | null>(null);
   const [query, setQuery] = useState("");
   const [editor] = useState(() =>
     createAvalonRulesEditor({
@@ -154,6 +157,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
 
   const save = async (confirmed = false) => {
     if (read === null || view === null) return;
+    setEditing(null);
     const ask = view.ask;
     if ((await editor.save(read, edits, confirmed)) !== "ask" || ask === null) return;
     Dialog.alert(
@@ -271,10 +275,20 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
           {view.changed === null ? null : (
             <AvalonRulesCurrent
               changed={view.changed}
-              onTakeCurrent={() => editor.takeCurrent(read)}
+              onTakeCurrent={() => {
+                setEditing(null);
+                editor.takeCurrent(read);
+              }}
             />
           )}
-          <AvalonRulesList view={view} editor={editor} query={query} searchable={searchable} />
+          <AvalonRulesList
+            view={view}
+            editor={editor}
+            editing={editing}
+            onEditing={setEditing}
+            query={query}
+            searchable={searchable}
+          />
           {view.tooLarge !== null ? (
             <AvalonRulesSaid key="too-large" message={view.tooLarge} danger />
           ) : view.status === null ? null : (
@@ -291,13 +305,6 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
   );
 }
 
-/** A rule being written: an existing one by its line, or a new one, over the text it started from. */
-type AvalonRuleEditing = {
-  readonly line: number | "new";
-  readonly value: string;
-  readonly before: string;
-};
-
 /**
  * The rules, one per row: a tap writes one in place, its × puts back what was there. Add rule
  * comes first once the list is long enough to search; examples show while nothing is saved.
@@ -305,16 +312,17 @@ type AvalonRuleEditing = {
 function AvalonRulesList(props: {
   readonly view: AvalonRulesView;
   readonly editor: AvalonRulesEditor;
+  readonly editing: AvalonRuleEditing | null;
+  readonly onEditing: (next: AvalonRuleEditing | null) => void;
   readonly query: string;
   readonly searchable: boolean;
 }) {
-  const { view, editor, searchable } = props;
+  const { view, editor, editing, onEditing: setEditing, searchable } = props;
   const held = view.held;
-  const [editing, setEditing] = useState<AvalonRuleEditing | null>(null);
   // Rules added on this visit: until saved, each has a × to take it out again.
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   // While a rule is written, the list stands as it was, so emptying the field never drops its row.
-  const rows = editing === null ? view.rows : avalonRuleRows(editing.before, held.text);
+  const rows = editing === null ? view.rows : avalonRuleRows(editing.before, editing.from.text);
   const shown = searchable ? avalonRuleSearch(rows, props.query) : rows;
   const write = (next: AvalonRuleEditing) => {
     const was = avalonRuleText(editing?.value ?? "");
@@ -326,7 +334,7 @@ function AvalonRulesList(props: {
     }
     setEditing(next);
     editor.type(
-      held,
+      next.from,
       next.line === "new"
         ? avalonRuleAdd(next.before, next.value)
         : avalonRuleSet(next.before, next.line, next.value),
@@ -334,7 +342,7 @@ function AvalonRulesList(props: {
   };
   const discard = () => {
     if (editing === null) return;
-    editor.type(held, editing.before);
+    editor.type(editing.from, editing.before);
     setEditing(null);
   };
   const field = (line: number | "new") =>
@@ -361,7 +369,7 @@ function AvalonRulesList(props: {
         tone="accent"
         label={AVALON_RULES_COPY.add}
         disabled={view.saving}
-        onPress={() => setEditing({ line: "new", value: "", before: view.text })}
+        onPress={() => setEditing({ line: "new", value: "", before: view.text, from: held })}
       />
     );
   const addFirst = searchable;
@@ -391,7 +399,7 @@ function AvalonRulesList(props: {
                 label={AVALON_RULES_COPY.remove}
                 disabled={view.saving}
                 onPress={() => {
-                  editor.type(held, avalonRuleRemove(editing.before, row.line));
+                  editor.type(editing.from, avalonRuleRemove(editing.before, row.line));
                   setEditing(null);
                 }}
               />
@@ -401,12 +409,22 @@ function AvalonRulesList(props: {
               key={row.line}
               row={row}
               disabled={view.saving}
-              onEdit={() => setEditing({ line: row.line, value: row.text, before: view.text })}
+              onEdit={() =>
+                setEditing({
+                  line: avalonRuleLine(view.rows, row),
+                  value: row.text,
+                  before: view.text,
+                  from: held,
+                })
+              }
               {...(row.fresh && added.has(row.text)
                 ? {
                     onDrop: () => {
                       setEditing(null);
-                      editor.type(held, avalonRuleRemove(view.text, row.line));
+                      editor.type(
+                        held,
+                        avalonRuleRemove(view.text, avalonRuleLine(view.rows, row)),
+                      );
                     },
                   }
                 : {})}
@@ -429,6 +447,7 @@ function AvalonRulesList(props: {
               accessibilityLabel={AVALON_RULES_COPY.addExample(example)}
               disabled={view.saving}
               onPress={() => {
+                setEditing(null);
                 setAdded(new Set(added).add(example));
                 editor.type(held, avalonRuleAdd(view.text, example));
               }}

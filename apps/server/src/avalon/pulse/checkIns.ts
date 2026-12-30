@@ -1,4 +1,5 @@
 import { canResume, heldAfterOutside, paused, resumeSchedule } from "../scheduled/controls.ts";
+import { checkInSource, ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import {
   personAccess,
   PRIVATE_SCHEDULE_TITLE,
@@ -33,7 +34,7 @@ import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
 import { BRIEF_SLUGS, inOwnerTime, onHostClock } from "./checkInSeeds.ts";
-import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
+import { decodeStoredMorning, morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 /**
  * Check-ins as Settings shows them, in the owner's time. Run now, off, on and remove are taps
@@ -87,8 +88,14 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
     ),
   );
   const checkIns = [];
-  for (const { row, task, on, live, nextRunAt } of rows) {
+  for (const { row, task, on, live, setupMissing, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
+    // One a person asked for is their own routine: Scheduled itself holds its controls.
+    if (
+      (yield* personalSetter(sql, orgId, row.scheduleId, "schedule", row.sourceEvent)) ===
+      row.saidBy
+    )
+      continue;
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const control = controls.get(scheduledId("native", row.scheduleId));
@@ -114,7 +121,8 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
       at: own.at,
       days: own.days,
       around: AvalonSchedules.isAround(task, row.looseAt),
-      on: on && !held,
+      // Its setter gone, it runs for nobody until someone turns it on again.
+      on: on && !held && !setupMissing,
       ...(held && control.note !== null ? { pauseNote: control.note } : {}),
       runNowPending: yield* nativeTapPending(sql, row),
       ...(covered === undefined ? {} : { coveredToday: covered }),
@@ -166,6 +174,17 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
       return yield* invalid("That check-in is gone. Reopen Settings to see the current list.");
     if (existing.agentId !== input.agentId)
       return yield* invalid("A check-in keeps its agent. Add a new one for a different agent.");
+    if (
+      (existing.privateTo !== null && existing.privateTo !== person.personId) ||
+      (yield* personalSetter(
+        sql,
+        input.orgId,
+        existing.scheduleId,
+        "schedule",
+        existing.sourceEvent,
+      ))
+    )
+      return yield* invalid("This one is someone's own. They can change it in Scheduled.");
   }
   const lead = (yield* leadsOf(sql, input.orgId)).find((row) => row.agentId === input.agentId);
   if (lead === undefined) return yield* invalid("That agent isn't working here any more.");
@@ -173,6 +192,10 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     existing?.scheduleId ??
     AvalonMemoryItemId.make(`checkin-${now.toString(36)}-${person.personId}`);
   const around = existing === undefined || existing.looseAt !== null;
+  // It runs on its setter's word: whoever only changes it leaves it theirs while they may set one.
+  const keeps =
+    existing !== undefined &&
+    (yield* ownerRoutineSetter(sql, input.orgId, existing.saidBy, existing.sourceEvent));
   const { every, ownerTime } = yield* keptTime(
     input.orgId,
     { agentId: lead.agentId, scheduleId },
@@ -186,8 +209,8 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     scheduleId,
     existing: existing !== undefined,
     chatId: existing?.chatId ?? AvalonChatId.make(lead.chatId),
-    sourceEvent: `${STORED_ID.settings}check-ins:${input.orgId}`,
-    saidBy: person.personId,
+    sourceEvent: checkInSource(input.orgId),
+    saidBy: keeps ? existing.saidBy : person.personId,
     title: input.title,
     prompt: input.what,
     every,
@@ -219,6 +242,8 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
             includeCheckIns: true,
           });
           if (!current) return yield* invalid("That check-in is no longer available.");
+          if (current.setupMissing === 2)
+            return yield* invalid("This check-in is on hold while its agent is retired.");
           if (paused(current))
             return yield* invalid(
               "This check-in is paused, so turn it on in Scheduled before running it.",
@@ -247,7 +272,10 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
             reader: viewer.personId,
             includeCheckIns: true,
           });
-          if (current !== undefined && heldAfterOutside(current)) {
+          if (!current) return yield* invalid("That check-in is no longer available.");
+          if (current.setupMissing === 2)
+            return yield* invalid("This check-in is on hold while its agent is retired.");
+          if (heldAfterOutside(current)) {
             const access = yield* personAccess(sql, input.orgId, viewer.personId);
             if (
               access === undefined ||
@@ -258,6 +286,16 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
                 message: "You can't lift this scheduled pause.",
               });
             yield* resumeSchedule(sql, input.orgId, current, now);
+          }
+          if (current.setupMissing === 1) {
+            // Its words may come from its maker's own mail: nobody else runs them as theirs.
+            if (
+              row.privateTo !== null ||
+              (yield* personalSetter(sql, input.orgId, row.scheduleId, "schedule", row.sourceEvent))
+            )
+              return yield* invalid("This one is someone's own. They can change it in Scheduled.");
+            yield* sql`UPDATE avalon_schedules SET said_by = ${viewer.personId},
+              source_event = ${checkInSource(input.orgId)} WHERE ${where}`;
           }
           yield* sql`UPDATE avalon_schedules SET pending_enabled = 1, updated_at = ${now} WHERE ${where}`;
         }),
@@ -281,6 +319,7 @@ const pageOf = Effect.fn("AvalonBriefs.page")(function* (orgId: AvalonOrgId, per
   const { at, days, on } = morningOf(reader.hours, reader.morning, yield* workingDays(orgId));
   return {
     zone: validZone(reader.zone) ?? (yield* ownerZone(orgId)),
+    morning: reader.morning,
     brief: { kind: "morning" as const, at, days: [...days], around: false, on, page: true },
   };
 });
@@ -383,9 +422,17 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
   const days = taken("days") ? input.days.toSorted((a, b) => a - b) : brief.days;
   const on = taken("on") ? input.on : brief.on;
   if (!("row" in brief)) {
-    if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on)
-      yield* sql`UPDATE avalon_people SET morning_json = ${morningJson({ at, days, on, since: now })}
+    const prior = decodeStoredMorning(page?.morning ?? null);
+    const nextAt = taken("at") ? at : prior?.at;
+    const nextDays = taken("days") ? days : prior?.days;
+    if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on) {
+      const overrides = {
+        ...(nextAt === undefined ? {} : { at: nextAt }),
+        ...(nextDays === undefined ? {} : { days: nextDays }),
+      };
+      yield* sql`UPDATE avalon_people SET morning_json = ${morningJson({ ...overrides, on, since: now })}
         WHERE org_id = ${input.orgId} AND person_id = ${person.personId}`;
+    }
     return yield* shown(input.orgId, person.personId);
   }
   const { row, task } = brief;

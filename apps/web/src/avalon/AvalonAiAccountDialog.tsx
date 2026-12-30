@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
+import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import type { EnvironmentPresentation } from "../state/environments";
 import { useGT, useMessages } from "gt-react";
 import { useEffect } from "react";
@@ -56,6 +57,9 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
           ) : null}
         </DialogHeader>
         <DialogPanel>
+          {ready.length > 0 ? (
+            <p className="mb-3 text-xs text-muted-foreground">{m(AVALON_MODEL_COST.signIns)}</p>
+          ) : null}
           <SettingsGroup variant="plain" className="-mx-3 sm:-mx-4">
             {ready.map((provider) => (
               <ProviderAuthenticationSection

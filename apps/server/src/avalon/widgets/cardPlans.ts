@@ -116,25 +116,6 @@ export type MailPlan = typeof MailPlan.Type;
 /** A connection's Confirm or Cancel: Avalon's own, never drawn by an agent. */
 export const isMailPlan = (plan: { readonly kind: string }): plan is MailPlan =>
   plan.kind === "mail_send" || plan.kind === "mail_cancel" || plan.kind === "mail_read";
-/**
- * Avalon's own card on a teammate's request for an agent they may not message (`routeCard.ts`):
- * let them, and pass on that one message, or tell them it wasn't. Never drawn by an agent.
- */
-const RoutePlan = Schema.Struct({
-  kind: Schema.Literal("let_talk"),
-  answer: Schema.Literals(["let", "decline"]),
-  personId: Schema.String,
-  personName: Schema.String,
-  /** The agent that owns the request, and the one it was asked of. */
-  agentId: Schema.String,
-  agentName: Schema.String,
-  fromName: Schema.String,
-  /** The teammate's own message, in their direct chat with the agent it was asked of. */
-  messageId: Schema.String,
-  chatId: Schema.String,
-  draw: CardDraw,
-});
-export type RoutePlan = typeof RoutePlan.Type;
 const MailRulePlan = Schema.Struct({
   kind: Schema.Literal("mail_rule"),
   personId: AvalonPersonId,
@@ -154,6 +135,8 @@ const DuplicateBillPlan = Schema.Struct({
   signature: Schema.String,
   keep: Schema.Literals(["existing", "both", "new"]),
   suggested: Schema.optionalKey(Schema.Boolean),
+  /** The card said that keeping the other bill marks it paid on this day. */
+  paidOn: Schema.optionalKey(Schema.String),
 });
 export type DuplicateBillPlan = typeof DuplicateBillPlan.Type;
 
@@ -706,7 +689,6 @@ export const CardPlan = Schema.Union([
   SpaceBuildPlan,
   SpaceWhichPlan,
   SpaceOpenPlan,
-  RoutePlan,
   MailRulePlan,
   BillSenderPlan,
   DuplicateBillPlan,

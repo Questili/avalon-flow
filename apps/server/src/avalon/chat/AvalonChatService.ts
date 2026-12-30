@@ -34,7 +34,6 @@ import {
   AvalonWaitingId,
   type AvalonWakeupId,
   AvalonWidgetId,
-  AvalonOwnerCheckCard,
   AvalonDeferralCard,
   AVALON_MEMORY_CHANGES_CARD,
   AVALON_DOC_CARD,
@@ -48,8 +47,6 @@ import {
   AvalonMessagesEditInput,
   AvalonMessagesDeleteInput,
   type AvalonMessagesRetryInput,
-  avalonApprovalWidgetId,
-  type AvalonActionId,
   AvalonWidgetsActInput,
   AvalonChoiceCardState,
   type AvalonDocCardDraft,
@@ -163,7 +160,7 @@ import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
 import {
   cardsForViewer,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
   OPEN_CARD_HANDOVERS,
   sendTapRefused,
 } from "./privateCards.ts";
@@ -640,14 +637,6 @@ export type AvalonChatServiceShape = {
     identity: PersonCaller,
     input: AvalonWidgetsActInput,
   ) => Effect.Effect<AvalonMessage, ServiceError>;
-  /**
-   * The person decided an approval card on their own tap (signed approve or reject): their read
-   * mark reaches the card's message, in a chat of theirs.
-   */
-  readonly answeredApproval: (
-    people: Viewers,
-    actionId: AvalonActionId,
-  ) => Effect.Effect<void, ServiceError>;
   /** Whether `act` would let this person tap the card at all: an active writing member who reads it. */
   readonly canTap: (
     identity: PersonIdentity,
@@ -753,32 +742,6 @@ export type AvalonChatServiceShape = {
       readonly names?: ReadonlyArray<NamedKey>;
     },
   ) => Effect.Effect<AvalonWidget | { readonly figure: string }, ServiceError>;
-  /**
-   * `avalon_picture`'s image and its doc's chip, on the turn's reply in that chat, or on a message
-   * of its own outside one. `attachmentId` is the image it carries: a retry's is the earlier one.
-   */
-  readonly picture: (
-    identity: AgentIdentity,
-    input: {
-      readonly chatId: AvalonChatId;
-      readonly clientMessageId: string;
-      readonly intent: "answer" | "evidence";
-      readonly attachment: AvalonAttachment;
-      readonly doc: Repository.PictureDoc;
-    },
-  ) => Effect.Effect<
-    { readonly placed: "reply" | "message"; readonly attachmentId: string },
-    ServiceError
-  >;
-  /**
-   * Before a batch of `avalon_picture`'s images is made: the agent may post in the chat, and how
-   * many of them, in order, the reply (or the turn's messages, outside one) has room for, those
-   * placed already included. With room for none, it fails.
-   */
-  readonly pictureRoom: (
-    identity: AgentIdentity,
-    input: { readonly chatId: AvalonChatId; readonly clientMessageIds: ReadonlyArray<string> },
-  ) => Effect.Effect<number, ServiceError>;
   readonly replyCard: (
     agent: AgentIdentity,
     chatId: AvalonChatId,
@@ -858,7 +821,6 @@ const decodeAgentSend = Schema.decodeEffect(
   }),
 );
 const decodeIntent = Schema.decodeEffect(AvalonAgentIntent);
-const decodeOwnerCheckCard = Schema.decodeUnknownEffect(AvalonOwnerCheckCard);
 const decodeDeferralCard = Schema.decodeUnknownEffect(AvalonDeferralCard);
 const decodeDeferralCardOption = Schema.decodeUnknownOption(AvalonDeferralCard);
 const decodeAct = Schema.decodeEffect(AvalonWidgetsActInput);
@@ -917,6 +879,7 @@ const answerRefusal = (value: unknown) => {
     : invalidState;
 };
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const inactiveTask = invalid("This task is no longer active.");
 const relayPerson = (message: AvalonMessage) =>
   message.relay?.kind === "sent_by" ? message.relay.personId : undefined;
 
@@ -1037,9 +1000,9 @@ function earliestStalledSince(lines: ReadonlyArray<AvalonPresenceLine>): IsoDate
   return earliest?.iso;
 }
 
-/** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
+/** A card is off a person's list while its chat hides it; one that can't be judged is too. */
 const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<AvalonWidgetId>) =>
-  hiddenSpaceCards(identity.orgId, identity.personId, widgetIds).pipe(
+  hiddenChoiceCards(identity.orgId, identity.personId, widgetIds).pipe(
     Effect.orElseSucceed(() => new Set(widgetIds)),
   );
 
@@ -1069,9 +1032,10 @@ export const waitingFor = Effect.fn("AvalonChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<AvalonChatId>()),
   );
+  // Someone else's row is here by its own rule, for a holder who may not be in its chat.
   const hidden = yield* hiddenCards(
     identity,
-    combined.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+    waiting.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
   ).pipe(Effect.provideService(SqlClient.SqlClient, sqlOpt.value));
   return combined.filter(
     (item) => visible.has(item.chatId) && (item.widgetId === null || !hidden.has(item.widgetId)),
@@ -1254,8 +1218,6 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     return { member, taskRecordId: chat.taskRecordId };
   });
-  const activeMemberFor = (identity: Identity, chatId: AvalonChatId) =>
-    activeMemberAndTask(identity, chatId).pipe(Effect.map(({ member }) => member));
   const memberAndTaskFor = Effect.fn("AvalonChatService.memberAndTaskFor")(function* (
     identity: Identity,
     chatId: AvalonChatId,
@@ -1263,19 +1225,18 @@ const make = Effect.gen(function* () {
     const found = yield* activeMemberAndTask(identity, chatId);
     if (identity._tag === "agent") {
       const agent = yield* requireRecord(repo.getAgent(identity));
+      if (agent.retiredAt !== null || agent.ownerPersonId !== identity.ownerPersonId)
+        return yield* notAllowed;
+      // Avalon's own post is no turn's (see `insertMessage`).
+      if (identity.hostPosted === true) return found;
       const thread = yield* requireRecord(repo.getAgentThread(identity));
       if (
-        agent.retiredAt !== null ||
         thread.endedAt !== null ||
         thread.agentId !== agent.agentId ||
-        agent.ownerPersonId !== identity.ownerPersonId ||
-        !(
-          identity.hostPosted === true ||
-          (identity.wakeupId !== undefined
-            ? yield* repo.wakeupRunning({ ...identity, wakeupId: identity.wakeupId })
-            : identity.caller !== undefined &&
-              (yield* repo.hasRunningWakeup({ ...identity, caller: identity.caller })))
-        )
+        !(identity.wakeupId !== undefined
+          ? yield* repo.wakeupRunning({ ...identity, wakeupId: identity.wakeupId })
+          : identity.caller !== undefined &&
+            (yield* repo.hasRunningWakeup({ ...identity, caller: identity.caller })))
       )
         return yield* notAllowed;
     }
@@ -1552,10 +1513,8 @@ const make = Effect.gen(function* () {
     return rows.length === 0 ? undefined : rows.some((row) => row.served === 1);
   });
   /**
-   * A doc version's file only where `docVersionsServed` lets it, and then still narrower: mail
-   * saved for one person is theirs alone, the owner's included; a made file is the asking
-   * person's or its agent's owner's, and the company's mail the owner level's. A file a doc's
-   * markdown shows, or the company's logo, is read by the org's owner.
+   * Made files follow their document. Mail still belongs to its recipient, or to owners for
+   * company mail. Embedded files and the company logo have a separate owner check.
    */
   const docFileReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
@@ -1572,15 +1531,11 @@ const make = Effect.gen(function* () {
           return imported.privateTo === null
             ? yield* ownerLevel(person.orgId, person.personId)
             : imported.privateTo === person.personId;
-        const made = yield* sql`SELECT 1 FROM avalon_doc_versions v
-          JOIN avalon_doc_jobs j ON j.org_id = v.org_id AND j.worker_id = v.worker_id
-          LEFT JOIN avalon_agents a ON a.org_id = j.org_id AND a.agent_id = j.agent_id
-          WHERE v.org_id = ${person.orgId} AND v.file_attachment_id = ${attachmentId}
-            AND (a.owner_person_id = ${person.personId} OR j.asked_by_person_id = ${person.personId})
-          LIMIT 1`;
-        if (made.length > 0) return true;
-        const shown = yield* sql`SELECT 1 FROM avalon_doc_files
-          WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
+        if (served) return true;
+        const shown = yield* sql`SELECT 1 FROM avalon_doc_files f
+          JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
+          WHERE f.org_id = ${person.orgId} AND f.attachment_id = ${attachmentId}
+            AND NOT ${avalonDocFileGone(sql)}
           UNION ALL SELECT 1 FROM avalon_company_profile
           WHERE org_id = ${person.orgId}
             AND json_extract(profile_json, '$.logo.attachmentId') = ${attachmentId}
@@ -1673,7 +1628,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const outcome: AvalonChoiceOutcome | undefined = expired
-      ? { title: "Question expired", text: "This question expired without an answer." }
+      ? ChoiceCard.QUESTION_EXPIRED
       : orphan
         ? { title: "Question closed", text: "This question is no longer available." }
         : row !== undefined && row.state !== "open"
@@ -1851,7 +1806,6 @@ const make = Effect.gen(function* () {
       readonly publish?: boolean;
       readonly serverCard?: true;
       readonly placeReplyFigures?: true | "named" | undefined;
-      readonly pictureRefs?: ReadonlyArray<Repository.PictureDoc> | undefined;
       readonly floorRunId?: string | null;
       readonly clientId: { readonly kind: "send" | "act"; readonly id: string } | null;
       readonly forChat?: boolean;
@@ -1887,12 +1841,8 @@ const make = Effect.gen(function* () {
       caller: identity._tag === "agent" ? identity.caller : undefined,
       wakeupId: identity._tag === "agent" ? identity.wakeupId : undefined,
       placeReplyFigures: input.placeReplyFigures,
-      ...(input.pictureRefs === undefined ? {} : { pictureRefs: input.pictureRefs }),
       ...(identity._tag === "agent" && identity.hostPosted === true
-        ? {
-            serverPosted:
-              input.serverMailRule !== undefined ? ("mail_rule" as const) : (true as const),
-          }
+        ? { serverPosted: true as const }
         : {}),
       chatId: input.chatId,
       messageId,
@@ -2465,7 +2415,10 @@ const make = Effect.gen(function* () {
       replyTo: widget.messageId,
       widgetId: widget.widgetId,
       clientId: { kind: "act", id: request.clientActionId },
-      ...(runs ? { replies: false as const } : {}),
+      // A tap on a due card answers that card, not a question still open in the chat.
+      ...(runs || ["reminder", "scheduled_task", "deferral"].includes(widget.type)
+        ? { replies: false as const }
+        : {}),
       keySource: key === undefined ? undefined : codingAgentSource(key.label),
     });
     if (sealed !== undefined && choice !== null)
@@ -2744,17 +2697,6 @@ const make = Effect.gen(function* () {
         message: "Confirm this on the card itself.",
       });
     const owning = yield* ownerSide(identity, member);
-    if (widget.type === "owner_check") {
-      if (!owning) return yield* notAllowed;
-      const card = yield* decodeOwnerCheckCard(widget.state).pipe(
-        Effect.mapError(() => invalidState),
-      );
-      if (
-        !["keep", "update", "drop"].includes(request.actionId) ||
-        !card.items.some((item) => item.itemId === request.value)
-      )
-        return yield* invalidState;
-    }
     // A shared chat's own reminder or routine is its asker's, the owner's or a co-owner's.
     const asker = chatOwnAsker(widget);
     // A shared chat's own: its setter, or the owner or a co-owner by their live access.
@@ -3521,10 +3463,7 @@ const make = Effect.gen(function* () {
   ) {
     const mailRule = input.type === AVALON_MAIL_RULE_CARD_TYPE || input.mailRule === true;
     if (mailRule && identity.hostPosted !== true) return yield* notAllowed;
-    // A proposal can name a lead before its first turn has a runtime thread.
-    const member = yield* mailRule
-      ? activeMemberFor(identity, input.chatId)
-      : memberFor(identity, input.chatId);
+    const member = yield* memberFor(identity, input.chatId);
     yield* canWrite(identity, member);
     const state = yield* input.state;
     const existing = yield* repo.findClientMessage({
@@ -3675,9 +3614,6 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toPersistenceSqlError("AvalonChatService.figureRows")),
   );
-  const storedPicture = Schema.fromJsonString(Repository.StagedPicture);
-  const encodePicture = Schema.encodeEffect(storedPicture);
-  const decodePicture = Schema.decodeEffect(storedPicture);
   const storedEmbed = Schema.fromJsonString(AvalonEmbed);
   const decodeEmbed = Schema.decodeEffect(storedEmbed);
   const encodeEmbed = Schema.encodeEffect(storedEmbed);
@@ -3714,63 +3650,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("AvalonChatService.stageFigure")),
     );
     return { ...result(id), kept: true };
-  });
-  const stagePicture = Effect.fn("AvalonChatService.stagePicture")(function* (
-    agent: AgentIdentity & { wakeupId: NonNullable<AgentIdentity["wakeupId"]> },
-    input: Parameters<AvalonChatService["Service"]["picture"]>[1],
-  ) {
-    const rows = yield* figureRows(agent, input.chatId, false);
-    const earlier = rows.find((row) => row.clientId === input.clientMessageId);
-    if (earlier !== undefined) return earlier.attachmentId ?? input.attachment.id;
-    const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
-    const json = yield* encodePicture({ attachment: input.attachment, doc: input.doc }).pipe(
-      Effect.mapError(cardTapError),
-    );
-    yield* sql`INSERT INTO avalon_turn_figures
-        (org_id, figure_id, wakeup_id, agent_id, chat_id, kind, embed_json, client_message_id, attachment_id, created_at)
-        VALUES (${agent.orgId}, ${id}, ${agent.wakeupId}, ${agent.agentId}, ${input.chatId},
-          'picture', ${json}, ${input.clientMessageId}, ${input.attachment.id},
-          ${yield* Clock.currentTimeMillis})`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonChatService.stagePicture")),
-    );
-    return input.attachment.id;
-  });
-  /** A picture with no reply to ride on, such as one left when the turn wrote no text. */
-  const postPicture = Effect.fn("AvalonChatService.postPicture")(function* (
-    identity: AgentIdentity,
-    input: Parameters<AvalonChatService["Service"]["picture"]>[1],
-  ) {
-    const member = yield* memberFor(identity, input.chatId);
-    yield* canWrite(identity, member);
-    const existing = yield* repo.findClientMessage({
-      orgId: identity.orgId,
-      chatId: input.chatId,
-      memberId: member.memberId,
-      kind: "send",
-      clientId: input.clientMessageId,
-    });
-    if (Option.isSome(existing)) return existing.value.attachments?.[0]?.id ?? input.attachment.id;
-    const chat = yield* requireRecord(repo.getChat(member));
-    const authorization =
-      identity.hostPosted === true
-        ? { runId: null, owed: true }
-        : yield* floor.authorize(identity, chat, input.intent);
-    const message = yield* post(identity, member, {
-      chatId: input.chatId,
-      body: "",
-      attachments: [input.attachment],
-      pictureRefs: [input.doc],
-      intent: input.intent,
-      kind: "text",
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: authorization.runId,
-      clientId: { kind: "send", id: input.clientMessageId },
-    });
-    if (authorization.runId === null && authorization.owed !== true)
-      yield* floor.recordNotice(identity, message);
-    return input.attachment.id;
   });
 
   const self: AvalonChatService["Service"] = AvalonChatService.of({
@@ -4213,7 +4092,7 @@ const make = Effect.gen(function* () {
           const acceptsReads = accepted.has("reads");
           const acceptsTyping = accepted.has("typing");
           const initialReads: ReadonlyArray<AvalonChatReadMark> =
-            !acceptsReads || resumed.reset || identity._tag !== "person"
+            !acceptsReads || identity._tag !== "person"
               ? []
               : yield* sql<{ memberId: AvalonMemberId; seq: number }>`
                   SELECT r.member_id AS "memberId", r.last_read_seq AS seq
@@ -4225,9 +4104,23 @@ const make = Effect.gen(function* () {
                   ORDER BY r.member_id`.pipe(
                   Effect.mapError(toPersistenceSqlError("AvalonChatService.subscribeReads")),
                 );
+          const reactions = yield* Reactions.liveReactions({
+            orgId: identity.orgId,
+            chatId: input.chatId,
+            viewerMemberId: member.memberId,
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          const readMarks = {
+            readSeq: Option.match(yield* repo.getReadState(member), {
+              onNone: () => 0,
+              onSome: (read) => read.lastReadSeq,
+            }),
+            ...(acceptsReads && identity._tag === "person" ? { reads: initialReads } : {}),
+          };
           const backlog: AvalonChatStreamEvent = resumed.reset
             ? {
                 _tag: "reset",
+                ...readMarks,
+                reactions,
                 lastSeq: resumed.lastSeq,
                 lastChangeSeq: resumed.lastChangeSeq,
                 presence: Option.match(presence, {
@@ -4244,22 +4137,13 @@ const make = Effect.gen(function* () {
                 ...clearedAt(resumed.clearedSeq),
                 messages: resumed.messages,
                 widgets: resumed.widgets,
-                // The chat's live reactions in full, so a resumed client drops withdrawn ones.
-                reactions: yield* Reactions.liveReactions({
-                  orgId: identity.orgId,
-                  chatId: input.chatId,
-                  viewerMemberId: member.memberId,
-                }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+                reactions,
                 ...(Option.isSome(presence)
                   ? yield* presence.value.snapshot(identity.orgId, input.chatId)
                   : {}),
                 accessStamp: resumed.accessStamp,
                 clearUpdates: yield* clearUpdates,
-                readSeq: Option.match(yield* repo.getReadState(member), {
-                  onNone: () => 0,
-                  onSome: (read) => read.lastReadSeq,
-                }),
-                ...(initialReads.length === 0 ? {} : { reads: initialReads }),
+                ...readMarks,
               };
           const messageChanges = new Map<string, number>();
           const revisions = new Map(
@@ -4335,8 +4219,7 @@ const make = Effect.gen(function* () {
             seq: number,
           ) {
             if (readBatches === undefined) return;
-            const prev = pendingReads.get(memberId) ?? 0;
-            if (seq > prev) pendingReads.set(memberId, seq);
+            pendingReads.set(memberId, seq);
             if (flushingReads) return;
             flushingReads = true;
             yield* Effect.sleep(READS_BATCH_MS).pipe(
@@ -4450,10 +4333,6 @@ const make = Effect.gen(function* () {
                         memberId: event.memberId,
                         typing: event.typing,
                       })
-                    : Option.none();
-                case "draft.updated":
-                  return event.chatId === input.chatId
-                    ? Option.some<AvalonChatStreamEvent>({ _tag: "draft", ...event.draft })
                     : Option.none();
                 case "reaction.updated":
                   return event.chatId === input.chatId
@@ -4746,7 +4625,6 @@ const make = Effect.gen(function* () {
                 // sends a row only when it differs).
                 if (
                   event.type === "reaction.updated" ||
-                  event.type === "draft.updated" ||
                   (event.type === "message.changed" &&
                     event.message.withdrawn === undefined &&
                     event.message.status !== "deleted" &&
@@ -4764,15 +4642,20 @@ const make = Effect.gen(function* () {
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
                   )
                     return yield* notFound;
-                  if (
-                    item.resolvedAt === null &&
+                  const isHidden =
                     item.widgetId !== null &&
                     (yield* hiddenCards(viewer, [item.widgetId]).pipe(
                       Effect.provideService(SqlClient.SqlClient, sql),
-                    )).size > 0
-                  )
-                    return yield* notFound;
-                  return { _tag: "waiting" as const, item, cursor: null };
+                    )).size > 0;
+                  if (isHidden && item.resolvedAt === null) return yield* notFound;
+                  return {
+                    _tag: "waiting" as const,
+                    item:
+                      isHidden && item.resolvedAt !== null
+                        ? waitingGone(item, item.resolvedAt, item.resolution)
+                        : item,
+                    cursor: null,
+                  };
                 }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
@@ -5018,14 +4901,8 @@ const make = Effect.gen(function* () {
           Effect.mapError(toPersistenceSqlError("AvalonChatService.attachmentReadable")),
         );
         if (Option.isNone(owner)) {
-          const kept = yield* sql`SELECT 1 FROM avalon_kept_files
-            WHERE org_id IN ${sql.in(orgs)} AND attachment_id = ${keptFileId(attachmentId)}
-            LIMIT 1`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonChatService.attachmentReadable")),
-          );
-          if (kept.length > 0)
-            for (const person of "_tag" in caller ? [caller] : caller)
-              if (yield* keptReadable(person)) return true;
+          for (const person of "_tag" in caller ? [caller] : caller)
+            if (yield* keptReadable(person)) return true;
           return yield* docFileReadable(caller, attachmentId);
         }
         const identity =
@@ -5352,8 +5229,10 @@ const make = Effect.gen(function* () {
               }
             }
           }
+          const added = new Set(mentions.filter((id) => !target.mentions.includes(id)));
+          const { orgId } = identity;
           yield* sql.afterCommit(
-            hub.publish({ type: "message.changed", orgId: identity.orgId, message: updated }),
+            hub.publish({ type: "message.changed", orgId, message: updated, added }),
           );
           return {
             orgId: identity.orgId,
@@ -5733,8 +5612,7 @@ const make = Effect.gen(function* () {
       )
         return yield* notAllowed;
       const { widget } = yield* tapTarget(identity, input.widgetId);
-      if (widget.type !== "task" || widget.widgetClass !== "native" || widget.closedAt !== null)
-        return yield* invalidState;
+      if (widget.type !== "task" || widget.widgetClass !== "native") return yield* invalidState;
       const state = yield* TaskCard.decodeTaskCardEffect(widget.state).pipe(
         Effect.mapError(() => invalidState),
       );
@@ -5746,22 +5624,21 @@ const make = Effect.gen(function* () {
         widget.widgetId !== (yield* taskCardWidgetId({ chatId: widget.chatId, threadId }))
       )
         return yield* notAllowed;
+      if (widget.closedAt !== null || !avalonTaskCardActive(state.status))
+        return yield* inactiveTask;
       const threads = yield* ThreadManagementService;
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(() => invalidState));
-      if (
-        !avalonTaskCardActive(state.status) ||
-        shell === null ||
-        !avalonTaskCardActive(TaskCard.statusFor(shell))
-      )
-        return yield* invalidState;
+      if (shell === null) return yield* notFound;
+      if (!avalonTaskCardActive(TaskCard.statusFor(shell))) return yield* inactiveTask;
       const projectId = shell.projectId;
       const id = SecureRandom.uuidV4Unsafe();
       const commandId = CommandId.make(`${STORED_ID.task}${id}`);
       if ("text" in input) {
         // Bind the steer to this run even while its provider starts. Never start a new turn.
-        if (shell.activeRunId === null) return yield* invalidState;
+        if (shell.activeRunId === null)
+          return yield* invalid("You can only steer a task while it's running.");
         yield* threads
           .dispatch({
             type: "message.dispatch",
@@ -6348,22 +6225,6 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    answeredApproval: Effect.fn("AvalonChatService.answeredApproval")(function* (people, actionId) {
-      const widgetId = AvalonWidgetId.make(avalonApprovalWidgetId(actionId));
-      for (const identity of people) {
-        const card = yield* repo.getWidget({ orgId: identity.orgId, widgetId });
-        if (Option.isNone(card) || card.value.type !== "approval") continue;
-        const member = (yield* repo.listMembers(card.value)).find(
-          (row) =>
-            row.leftAt === null &&
-            row.principal._tag === "person" &&
-            row.principal.personId === identity.personId,
-        );
-        if (member === undefined) return;
-        const message = yield* requireRecord(repo.getMessage(card.value));
-        return yield* markAnswered(member, message.seq);
-      }
-    }, transaction),
     canTap: Effect.fn("AvalonChatService.canTap")(function* (identity, input) {
       yield* tapTarget(identity, input.widgetId);
     }),
@@ -6550,24 +6411,6 @@ const make = Effect.gen(function* () {
         ),
       transaction,
     ),
-    picture: Effect.fn("AvalonChatService.picture")(function* (identity, input) {
-      const member = yield* memberFor(identity, input.chatId);
-      yield* canWrite(identity, member);
-      const wakeupId = yield* figureLane(identity, input.chatId);
-      if (wakeupId !== null)
-        return {
-          placed: "reply" as const,
-          attachmentId: yield* stagePicture({ ...identity, wakeupId }, input),
-        };
-      return { placed: "message" as const, attachmentId: yield* postPicture(identity, input) };
-    }, transaction),
-    pictureRoom: Effect.fn("AvalonChatService.pictureRoom")(function* (identity, input) {
-      const member = yield* memberFor(identity, input.chatId);
-      yield* canWrite(identity, member);
-      // Every picture is kept: past what one reply message holds, the rest follow it.
-      yield* requireRecord(repo.getChat(member));
-      return input.clientMessageIds.length;
-    }),
     replyCard: Effect.fn("AvalonChatService.replyCard")(function* (agent, chatId) {
       return agent.wakeupId === undefined
         ? null
@@ -6576,24 +6419,7 @@ const make = Effect.gen(function* () {
     setChoiceOutcome,
     settleFigures: Effect.fn("AvalonChatService.settleFigures")(function* (agent, chatId, intent) {
       for (const row of yield* figureRows(agent, chatId, true)) {
-        if (row.kind === "picture") {
-          const picture = yield* decodePicture(row.json).pipe(Effect.mapError(cardTapError));
-          yield* postPicture(agent, {
-            chatId,
-            intent,
-            clientMessageId: `${STORED_ID.figure}${row.id}`,
-            attachment: picture.attachment,
-            doc: picture.doc,
-          });
-          yield* sql`UPDATE avalon_turn_figures SET message_id = (SELECT message_id FROM avalon_messages
-              WHERE org_id = ${agent.orgId} AND chat_id = ${chatId}
-                AND client_message_id = ${Repository.storedClientId("send", `${STORED_ID.figure}${row.id}`)}
-              ORDER BY seq LIMIT 1)
-            WHERE org_id = ${agent.orgId} AND figure_id = ${row.id} AND message_id IS NULL`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonChatService.settleFigures")),
-          );
-          continue;
-        }
+        if (row.kind === "picture") continue;
         const embed = yield* decodeEmbed(row.json).pipe(Effect.mapError(cardTapError));
         if (embed._tag === "broken") continue;
         const widget = yield* postCard(agent, {

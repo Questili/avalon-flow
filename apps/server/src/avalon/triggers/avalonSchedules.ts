@@ -448,6 +448,10 @@ const make = Effect.gen(function* () {
     const inbox = yield* inboxThread(input.orgId, input.agentId, projectId, model).pipe(
       Effect.catch(failed("The schedule could not be saved.")),
     );
+    // Before the task: a tick may apply a waiting pause between the two reads.
+    const waiting = input.existing
+      ? (yield* readScheduleByTask(sql, taskId))?.pendingEnabled
+      : undefined;
     const existing = input.existing ? yield* readNativeTask(sql, taskId) : undefined;
     // Unbound, plan mode and approval-required: if the sink were ever bypassed, a run is harmless.
     const upsert = yield* decodeUpsert({
@@ -456,11 +460,11 @@ const make = Effect.gen(function* () {
         : { id: taskId, requireExisting: true }),
       title: input.title,
       prompt: input.prompt,
-      // A change keeps a pause set in the Scheduled tasks screen.
+      // A change keeps a pause, set here or in the Scheduled tasks screen.
       enabled:
         existing === undefined
           ? !input.startPaused
-          : input.resume === true || existing.enabled === 1,
+          : input.resume === true || (waiting ?? existing.enabled) === 1,
       schedule: {
         type: "fixed_time",
         timeOfDay: input.around === true ? windowStart(input.every.at) : input.every.at,
@@ -495,7 +499,8 @@ const make = Effect.gen(function* () {
         loose_at = excluded.loose_at, check_in = excluded.check_in,
         owner_time_json = excluded.owner_time_json, scheduled_zone = excluded.scheduled_zone,
         source_event = excluded.source_event, said_by = excluded.said_by,
-        audience = excluded.audience,
+        audience = CASE WHEN ${input.existing && input.audience === undefined ? 1 : 0}
+          THEN avalon_schedules.audience ELSE excluded.audience END,
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
         private_to = COALESCE(avalon_schedules.private_to, excluded.private_to),

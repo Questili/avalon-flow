@@ -10,13 +10,13 @@ import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import { inTurns } from "../turns.ts";
-import { statementCsv } from "../feeds/statementTable.ts";
+import { bankCsv, takesStatement, statementCsv } from "../feeds/statementTable.ts";
 import { cellFits } from "./cellFits.ts";
-import { TITLE_WORDS, transferFields } from "./columns.ts";
+import { FIRM, TITLE_WORDS, transferFields } from "./columns.ts";
 import { readingCsv } from "./csvFile.ts";
 import { loadNames, nameFinder } from "./matching.ts";
 import { choiceIn } from "./readCell.ts";
-import { FIRM, fieldOf, guessTargets, sidesOf, splitTarget } from "./sides.ts";
+import { fieldOf, guessTargets, sidesOf, splitTarget } from "./sides.ts";
 import { tableOf, type Csv } from "./table.ts";
 
 /** How well a sheet's columns and what is in them suit each kind of record. */
@@ -110,7 +110,12 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
       (sheet.names.some(says) ? 0.25 : 0)
     );
   });
-  return { places, score };
+  return {
+    places,
+    score,
+    statements: () =>
+      places.filter((at) => takesStatement(transferFields(c, rights, at.kind, true))),
+  };
 });
 
 /** The sheet of a workbook whose columns suit this kind best, or the first that is a table at all. */
@@ -157,9 +162,16 @@ export const bestPlaces = Effect.fn("SpaceTransfer.bestPlaces")(function* (
   asker: SpaceAsker,
   file: { readonly name: string; readonly bytes: Uint8Array },
 ) {
+  const { places, score, statements: candidates } = yield* fitter(asker);
+  const statements = /\.csv$/i.test(file.name) ? candidates() : [];
+  if (
+    statements.length &&
+    statements.length <= 2 &&
+    (yield* bankCsv(file.bytes, asker.home ?? AVALON_NO_CURRENCY))
+  )
+    return statements.map(({ space, kind }) => ({ space, kind }));
   const sheets = yield* sheetsIn(asker, file);
   if (sheets.length === 0) return [];
-  const { places, score } = yield* fitter(asker);
   const scored: Array<Place & { readonly score: number }> = [];
   for (const at of places) {
     let most = 0;

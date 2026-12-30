@@ -345,3 +345,24 @@ export const localeOf = (country: string | null | undefined): string | undefined
   return locale;
 };
 const LOCALES = new Map<string, string>();
+
+/** Number and money marks for a country: Latin digits with regional decimal/group marks, never for English dates. */
+export const numberLocaleOf = (country: string | null | undefined): string | undefined => {
+  if (country == null) return undefined;
+  const known = NUMBER_LOCALES.get(country);
+  if (known !== undefined) return known;
+  let tag: string | undefined;
+  try {
+    const lang = new Intl.Locale(`und-${country}`).maximize().language;
+    if (lang && lang !== "und") tag = `${lang}-${country}-u-nu-latn`;
+  } catch {
+    // Non-ISO region falls back to localeOf/en-001.
+  }
+  const locale = new Intl.NumberFormat(
+    [...(tag ? [tag] : []), `${localeOf(country)}-u-nu-latn`, "en-001-u-nu-latn"],
+    { numberingSystem: "latn" },
+  ).resolvedOptions().locale;
+  NUMBER_LOCALES.set(country, locale);
+  return locale;
+};
+const NUMBER_LOCALES = new Map<string, string>();
