@@ -464,7 +464,9 @@ figure must be pinned by an example, which the owner can look at in the draft.
 ## Publishing and managing
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
-archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
+archive or bring a Space back. Pausing, archiving, or a change to a kind's `waits` never silences open
+records unsaid: the card counts them and names the first few (`waits/goingQuiet.ts`), and pausing and
+archiving keep the count in the Space's history. The publish card (`build/card.ts`) is written by the host from the
 definition and the check, never by the model. It is one card. In chat a change says only what people
 will notice, worst first; what doesn't fit is on the Space's page, and the card says so. That page
 says it in order: what is new, what goes, who can do more, what happens by itself, and the rest folded

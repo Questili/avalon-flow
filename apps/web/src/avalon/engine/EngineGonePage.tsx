@@ -105,6 +105,11 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
               <p className="text-sm text-muted-foreground">
                 {gt`${{ by: away.by.name }} archived it on ${{ when }}.`}
               </p>
+              {away.quiet === undefined ? null : (
+                <p className="text-sm text-muted-foreground">
+                  {m(AVALON_ENGINE_MANAGE_COPY.quietSince(away.quiet))}
+                </p>
+              )}
               <Button
                 size="sm"
                 className="self-start"

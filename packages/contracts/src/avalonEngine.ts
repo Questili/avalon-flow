@@ -751,6 +751,11 @@ export const AvalonEnginePeople = Schema.Struct({
   team: Schema.Array(Someone),
   /** Why it can't be archived now: the Spaces that stand on it. Absent when it can. */
   stays: Schema.optional(Words),
+  /**
+   * What is open here that people are reminded of while it is on: how many, and the first few by
+   * name. Absent when nothing is, and from older hosts.
+   */
+  quiet: Schema.optional(Schema.Struct({ count: NonNegativeInt, first: Schema.Array(Words) })),
 });
 export type AvalonEnginePeople = typeof AvalonEnginePeople.Type;
 
@@ -800,6 +805,8 @@ export const AvalonEngineArchived = Schema.Struct({
   everyone: Schema.Array(Words),
   /** Who gets a role back with it, by name. */
   people: Schema.Array(Schema.Struct({ ...Someone.fields, role: Words })),
+  /** How many open records nobody is reminded of since. Absent when none, and from older hosts. */
+  quiet: Schema.optional(NonNegativeInt),
 });
 export type AvalonEngineArchived = typeof AvalonEngineArchived.Type;
 

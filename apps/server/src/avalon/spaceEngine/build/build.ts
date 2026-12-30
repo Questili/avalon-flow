@@ -58,6 +58,7 @@ import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { goesByOf, type sqlOffers, withReady } from "./goesBy.ts";
 import { makeSpaceNewer, newsOf, readySays, starterRevision, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
+import type { Quiet } from "../waits/goingQuiet.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import { namedHolders, shownAgain } from "./peopleWords.ts";
@@ -140,6 +141,8 @@ export type BuildDeps = {
   readonly views?: (orgId: string) => Effect.Effect<ReadonlyArray<KeptView>, SqlError.SqlError>;
   /** What owners have switched on themselves, to name what a change stops. */
   readonly watches?: (orgId: string) => Effect.Effect<ReadonlyArray<Watch>, SqlError.SqlError>;
+  /** What nobody is reminded of any more: with a Space paused or put away, or under a change. */
+  readonly quiet?: Quiet;
   /** Hears a check of this draft that is already running, or starts it. */
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
@@ -1055,6 +1058,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: sideOf(c, awake),
       typed: draft.typed,
       stops: stoppedBy(before, c, yield* deps.watches?.(asker.orgId) ?? Effect.succeed([])),
+      quiet: yield* deps.quiet?.under(asker.orgId, c) ?? Effect.undefined,
       lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
@@ -1689,6 +1693,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     engine: deps.engine,
     people: deps.people,
     opened: deps.opened,
+    quiet: deps.quiet,
     owners,
     card: spaceCard.bind(undefined, store),
     saveBack: save,
