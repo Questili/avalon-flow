@@ -37,6 +37,8 @@ export const NEVER_SHARED_FIELDS = [
   "on",
   "every",
   "owner",
+  "tz",
+  "quiet_hours",
   "recorded_at",
   "valid_from",
   "invalid_at",

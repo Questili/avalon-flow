@@ -37,6 +37,7 @@ import { outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
 const decodePerson = Schema.decodeEffect(AvalonPersonId);
 const decodeItem = Schema.decodeEffect(AvalonMemoryItemId);
 const decodeMessage = Schema.decodeEffect(AvalonMessageId);
+const profileId = Schema.decodeSync(AvalonMemoryItemId)("person-profile");
 const orgId = Schema.decodeSync(AvalonOrgId)("org");
 const person = Schema.decodeSync(AvalonPersonId)("person");
 const owner = Schema.decodeSync(AvalonPersonId)("owner");
@@ -94,6 +95,7 @@ const database = Layer.effectDiscard(runAvalonMigrations()).pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 function layer(
+  profile?: { tz?: string; quiet_hours?: { from: string; to: string } },
   readHead: (
     id: AvalonMemoryItemId,
   ) => Effect.Effect<MemoryItemHead, Memory.MemoryNotFound | Memory.MemoryDuplicateId> = () =>
@@ -157,7 +159,18 @@ function layer(
                   (yield* Effect.serviceOption(sql.transactionService))._tag,
                   "None",
                 );
-                return [];
+                return profile === undefined
+                  ? []
+                  : [
+                      {
+                        ...head,
+                        id: profileId,
+                        kind: "person",
+                        path: "people/reviewer.md",
+                        ...profile,
+                        duplicate: false,
+                      },
+                    ];
               }),
           });
         }),
@@ -222,7 +235,7 @@ describe("AvalonPings", () => {
       const [row] = yield* sql<{ stopped: number | null }>`SELECT stopped_at AS stopped
         FROM avalon_ping_items WHERE org_id = ${orgId} AND item_id = 'item'`;
       assert.isNotNull(row?.stopped ?? null);
-    }).pipe(Effect.provide(layer(undefined, undefined, false))),
+    }).pipe(Effect.provide(layer(undefined, undefined, undefined, false))),
   );
 
   // Review 15: a chase read its chat as owner-only, a teammate joined, and it posted there anyway.
@@ -269,6 +282,7 @@ describe("AvalonPings", () => {
       }).pipe(
         Effect.provide(
           layer(
+            undefined,
             (id) =>
               Effect.gen(function* () {
                 if (id === later && (yield* Ref.get(armed))) {
@@ -479,7 +493,7 @@ describe("AvalonPings", () => {
           );
         }).pipe(
           Effect.provide(
-            layer((id) =>
+            layer(undefined, (id) =>
               Effect.gen(function* () {
                 if (id === bad && (yield* Ref.get(removed))) {
                   if (scenario === "deleted")
@@ -781,7 +795,7 @@ describe("AvalonPings", () => {
           yield* sql`SELECT day FROM avalon_ping_ledger WHERE org_id = ${orgId} AND person = ${person} ORDER BY day`,
           [{ day: "2026-10-31" }, { day: "2026-11-01" }, { day: "2026-11-02" }],
         );
-      }).pipe(Effect.provide(layer(() => Ref.get(current))));
+      }).pipe(Effect.provide(layer(undefined, () => Ref.get(current))));
     }),
   );
 
@@ -825,7 +839,7 @@ describe("AvalonPings", () => {
         );
       }).pipe(
         Effect.provide(
-          layer((id) =>
+          layer(undefined, (id) =>
             Effect.gen(function* () {
               if (yield* Ref.get(deleted)) return yield* new Memory.MemoryNotFound({ orgId, id });
               return head;
@@ -902,6 +916,20 @@ describe("AvalonPings", () => {
       profile: { tz: "Invalid/Zone" },
     },
     { name: "missing person file", time: "2026-03-08T03:00:00Z", quiet: true, profile: undefined },
+    {
+      name: "Profile holds even when memory disables quiet hours",
+      time: "2026-03-08T13:00:00Z",
+      quiet: true,
+      profile: { quiet_hours: { from: "08:00", to: "10:00" } },
+      memoryProfile: { quiet_hours: { from: "00:00", to: "00:00" } },
+    },
+    {
+      name: "Profile allows a chase even when memory says to hold it",
+      time: "2026-03-08T13:00:00Z",
+      quiet: false,
+      profile: { quiet_hours: { from: "00:00", to: "00:00" } },
+      memoryProfile: { quiet_hours: { from: "08:00", to: "10:00" } },
+    },
   ])("$name", (scenario) =>
     Effect.gen(function* () {
       yield* seed;
@@ -918,6 +946,6 @@ describe("AvalonPings", () => {
         yield* sql`SELECT item_id FROM avalon_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
         1,
       );
-    }).pipe(Effect.provide(layer())),
+    }).pipe(Effect.provide(layer(scenario.memoryProfile))),
   );
 });

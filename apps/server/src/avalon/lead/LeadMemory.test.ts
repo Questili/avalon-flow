@@ -800,7 +800,7 @@ it.live(
         if (misspelt._tag === "Failure")
           assert.include(
             misspelt.failure.message,
-            'Memory item takes no "titel"; pass one of: id, kind, title, status, due, what, on_due, on, every, owner, recorded_at, valid_from, invalid_at, superseded_by, review_by, source, said_by, trust, links, sender_mail_voice, chat, body, sensitive.',
+            'Memory item takes no "titel"; pass one of: id, kind, title, status, due, what, on_due, on, every, owner, tz, quiet_hours, recorded_at, valid_from, invalid_at, superseded_by, review_by, source, said_by, trust, links, sender_mail_voice, chat, body, sensitive.',
           );
         assert.deepStrictEqual(
           yield* sql`SELECT * FROM avalon_lead_tool_calls ORDER BY call_key`,
