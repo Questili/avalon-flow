@@ -5,6 +5,7 @@ import {
   AVALON_COMPANY,
   AVALON_COUNTRY_FIRST,
   AVALON_COMPANY_SETTINGS,
+  AVALON_COMPANY_TEXT,
   avalonCompanyCountrySuggestion,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
@@ -279,6 +280,13 @@ function Profile(
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
+      <ListSection footer={m(AVALON_COMPANY_TEXT.detail)}>
+        <ListActionRow
+          icon="doc.text"
+          label={m(AVALON_COMPANY_TEXT.title)}
+          onPress={() => navigation.navigate("AvalonCompanyText", { environmentId, orgId })}
+        />
+      </ListSection>
       <AvalonCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </AvalonWorkFrame>
   );

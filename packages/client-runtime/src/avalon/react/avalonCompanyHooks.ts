@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
 import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonCompanyFile } from "@t3tools/contracts/avalonCompanyFile";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -23,6 +24,10 @@ import { avalonWorkAgent, type AvalonWorkPlace } from "../avalonWorkHome.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
 
 const noCompanyAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonCompanyProfile, unknown>> = Atom.make(
+  AsyncResult.initial(),
+);
+
+const noCompanyFileAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonCompanyFile, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 
@@ -82,6 +87,16 @@ export function makeAvalonCompanyHooks<R, ER>(
       input: { orgId: target.orgId },
     });
     const state = avalonWorkReadState(useAtomValue(enabled ? atom : noCompanyAtom));
+    return { state, refresh: () => registry.refresh(atom) };
+  }
+
+  /** The company as text, holding what this person may see. */
+  function useAvalonCompanyFile(target: AvalonScreenTarget, enabled: boolean) {
+    const atom = avalonClient.companyFile({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId },
+    });
+    const state = avalonWorkReadState(useAtomValue(enabled ? atom : noCompanyFileAtom));
     return { state, refresh: () => registry.refresh(atom) };
   }
 
@@ -229,6 +244,7 @@ export function makeAvalonCompanyHooks<R, ER>(
   return {
     useAvalonAskAgent,
     useAvalonCompanyProfile,
+    useAvalonCompanyFile,
     useAvalonCompanySave,
     useAvalonBillSenders,
     useAvalonHomeCurrency,

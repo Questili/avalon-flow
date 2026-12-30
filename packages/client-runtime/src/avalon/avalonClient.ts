@@ -27,6 +27,7 @@ import type {
   AvalonDocDiffInput,
   AvalonDocGetInput,
 } from "@t3tools/contracts/avalonDocs";
+import type { AvalonCompanyFileInput } from "@t3tools/contracts/avalonCompanyFile";
 import type { AvalonCompanyProfileInput } from "@t3tools/contracts/avalonFinance";
 import type { AvalonHostInput, AvalonCacheDailyInput } from "@t3tools/contracts/avalonHostCare";
 import type {
@@ -366,6 +367,12 @@ export function makeAvalonClient<R, ER>(
     tag: "avalon.work.companyProfile",
   });
   const readCompanyProfile = avalonGuardedRead(companyProfileRead);
+  const readCompanyFile = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:company-file:read",
+      tag: "avalon.work.companyFile",
+    }),
+  );
   const recipesRead = createAvalonRpcCommand(runtime, {
     label: "avalon:docs:recipes:read",
     tag: "avalon.docs.recipes",
@@ -1613,6 +1620,14 @@ export function makeAvalonClient<R, ER>(
       }),
       staleTimeMs: 30_000,
       refreshTrigger: avalonRefreshOn("company"),
+    }),
+    /** The company as text, for this reader. Read on each opening: much that it says has no topic. */
+    companyFile: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:company-file",
+      execute: Effect.fn("AvalonClient.companyFile")(function* (input: AvalonCompanyFileInput) {
+        return yield* readCompanyFile(input);
+      }),
+      staleTimeMs: 0,
     }),
     exportLink: createAvalonRpcCommand(runtime, {
       label: "avalon:export",

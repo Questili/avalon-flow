@@ -7,7 +7,10 @@ import { AVALON_AGENTS_PAGE } from "@t3tools/client-runtime/avalon/avalonLeadPre
 import { AVALON_BILL_SENDERS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import { AVALON_BRAND } from "@t3tools/client-runtime/avalon/avalonBrand";
 import { AVALON_CHATS_SETTLE } from "@t3tools/client-runtime/avalon/avalonChatListRows";
-import { AVALON_COMPANY_SETTINGS } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import {
+  AVALON_COMPANY_SETTINGS,
+  AVALON_COMPANY_TEXT,
+} from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import {
   AVALON_CONNECTIONS_COPY,
   AVALON_CONNECTIONS_LIST,
@@ -190,6 +193,12 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_COMPANY_SETTINGS.exportRow,
     to: "/settings/company",
     searchTerms: ["avalon export your data download everything copy archive zip"],
+  },
+  {
+    id: "avalon-company-text",
+    title: AVALON_COMPANY_TEXT.title,
+    to: "/settings/company",
+    searchTerms: ["avalon company file yaml text copy details people access"],
   },
   {
     id: "avalon-time-zone",
