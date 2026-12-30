@@ -96,6 +96,13 @@ export const avalonBrandDraftOf = (brand: AvalonCompanyBrand): AvalonBrandDraft 
   footer: brand.footer ?? "",
 });
 
+export const AVALON_BRAND_LABELS: Readonly<Record<keyof AvalonBrandDraft, string>> = {
+  primaryColor: AVALON_BRAND.primary,
+  secondaryColor: AVALON_BRAND.secondary,
+  font: AVALON_BRAND.font,
+  footer: AVALON_BRAND.footer,
+};
+
 export type AvalonBrandField = "primaryColor" | "secondaryColor" | "footer";
 
 /** What Save sends: only what changed, `null` when nothing did, or why it can't be saved. */

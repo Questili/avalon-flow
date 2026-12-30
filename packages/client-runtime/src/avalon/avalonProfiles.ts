@@ -422,8 +422,19 @@ export const avalonProfileKeys = (
   mine: boolean,
 ): ReadonlyArray<AvalonDraftGroup<AvalonProfileDraft>> =>
   mine
-    ? ["displayName", "tags", "skills", "talkStyle", ["days", "start", "end"], "timeZone"]
-    : ["displayName", "tags", "skills", ["days", "start", "end"], "timeZone"];
+    ? ["displayName", "tags", "skills", "talkStyle", ["days", "start", "end", "timeZone"]]
+    : ["displayName", "tags", "skills", ["days", "start", "end", "timeZone"]];
+
+export const avalonProfileLabels = (m: M) => ({
+  displayName: AVALON_PROFILE_COPY.nameLabel,
+  tags: AVALON_PROFILE_COPY.tagsLabel,
+  skills: AVALON_PROFILE_COPY.skillsLabel,
+  talkStyle: AVALON_PROFILE_COPY.talkLabel,
+  days: AVALON_PROFILE_COPY.hoursLabel,
+  start: m(msg("From")),
+  end: m(msg("Until")),
+  timeZone: AVALON_PROFILE_COPY.timeZoneLabel,
+});
 
 export function avalonProfileDraft(
   profile: AvalonPersonProfile,
