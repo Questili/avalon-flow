@@ -3,7 +3,6 @@ import {
   AVALON_MESSAGE_LINKS_CAP,
   type AvalonChatMember,
   type AvalonMessage,
-  type AvalonMessageFileChip,
   type AvalonMessageLink,
   type AvalonMessageLinkTarget,
   type AvalonOrgId,
@@ -25,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine, oneLine } from "../text.ts";
 import { chatPeople } from "../files/chatFiles.ts";
-import { chips as fileChips } from "../files/visibility.ts";
 import { shortHash } from "../shortHash.ts";
 import { turnChanges } from "../lead/turnChanges.ts";
 import { attachOutsideMedia } from "../media/messageMedia.ts";
@@ -583,10 +581,8 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
     return messages.map((message) => read.get(message) ?? message);
   }
   if (reader?._tag !== "person") return messages;
-  const withFiles = drawFiles(orgId, reader.personId);
   const texts = linkedTexts(messages);
-  if (texts.length === 0)
-    return yield* withFiles(yield* withdrawnSaid(orgId, reader.personId, messages));
+  if (texts.length === 0) return yield* withdrawnSaid(orgId, reader.personId, messages);
   const readers = yield* readersOf(orgId, [reader.personId]);
   const { viewer } = readers;
   const owner = viewer._tag === "ownerLevel";
@@ -657,56 +653,26 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   const said = yield* withdrawnSaid(orgId, reader.personId, messages, owner);
   return yield* attachOutsideMedia(
     orgId,
-    yield* withFiles(
-      said.map((message) => {
-        if (message.status === "deleted") return message;
-        const notice = isNotice(message);
-        if (message.kind !== "text" && !notice) return message;
-        const body = bodies.get(message) ?? message.body;
-        const links = match(body, calls.get(message)).filter(
-          // A notice is about what it names, not whoever did it.
-          ({ to }) =>
-            (to._tag !== "file" || opensFiles) &&
-            (notice
-              ? to._tag === "record" || to._tag === "file"
-              : to._tag !== "chat" || to.chatId !== message.chatId),
-        );
-        const turn = receipts.get(message.messageId);
-        return {
-          ...message,
-          ...(body === message.body ? {} : { body }),
-          ...(links.length === 0 ? {} : { links }),
-          ...(turn === undefined ? {} : { turnChanges: turn }),
-        };
-      }),
-    ),
+    said.map((message) => {
+      if (message.status === "deleted") return message;
+      const notice = isNotice(message);
+      if (message.kind !== "text" && !notice) return message;
+      const body = bodies.get(message) ?? message.body;
+      const links = match(body, calls.get(message)).filter(
+        // A notice is about what it names, not whoever did it.
+        ({ to }) =>
+          (to._tag !== "file" || opensFiles) &&
+          (notice
+            ? to._tag === "record" || to._tag === "file"
+            : to._tag !== "chat" || to.chatId !== message.chatId),
+      );
+      const turn = receipts.get(message.messageId);
+      return {
+        ...message,
+        ...(body === message.body ? {} : { body }),
+        ...(links.length === 0 ? {} : { links }),
+        ...(turn === undefined ? {} : { turnChanges: turn }),
+      };
+    }),
   );
 });
-
-/**
- * Each mentioned file as this reader may see it now: its current name and place, in Trash, or
- * locked with no name. Read from the index alone, so a slow disk never holds up a chat.
- */
-const drawFiles =
-  (orgId: AvalonOrgId, personId: AvalonPersonId) => (messages: ReadonlyArray<AvalonMessage>) =>
-    Effect.gen(function* () {
-      const ids = [
-        ...new Set(messages.flatMap((message) => (message.fileRefs ?? []).map((ref) => ref.id))),
-      ];
-      if (ids.length === 0) return messages;
-      const drawn = new Map(
-        (yield* fileChips(orgId, { _tag: "person", personId, ownTap: false }, ids)).map(
-          (chip) => [chip.id, chip] as const,
-        ),
-      );
-      return messages.map((message) =>
-        message.fileRefs === undefined || message.fileRefs.length === 0
-          ? message
-          : {
-              ...message,
-              files: message.fileRefs.map(
-                (ref): AvalonMessageFileChip => drawn.get(ref.id) ?? { _tag: "locked", id: ref.id },
-              ),
-            },
-      );
-    });

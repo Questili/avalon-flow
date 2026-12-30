@@ -2,7 +2,6 @@
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 import { AVALON_SCOPE_ALL, type AvalonViewerScope } from "./avalonViewerScope.ts";
 import { AVALON_CHECK_CONNECTION, avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
-import { avalonIsDealKey } from "./avalonDeals.ts";
 import { avalonFileSize } from "./avalonFiles.ts";
 import type {
   AvalonChatId,
@@ -11,7 +10,6 @@ import type {
   AvalonMessageRefInput,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonMessageLinkTarget,
   AvalonWidget,
 } from "@t3tools/contracts/avalonChat";
 import {
@@ -36,7 +34,6 @@ import {
 } from "@t3tools/contracts/avalonDocs";
 import { avalonSalesLead } from "@t3tools/contracts/avalonLead";
 import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
-import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import type { AvalonUiRef } from "@t3tools/contracts/avalonUiBlock";
 import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import type { AvalonWorkActor, AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
@@ -66,7 +63,6 @@ import { avalonWorkReadState, type AvalonWorkReadState } from "./avalonWorkForms
 import { avalonCount } from "./avalonCount.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
 import { formatAvalonTime } from "./avalonScreenState.ts";
-import { avalonSectionNamed } from "./avalonShell.ts";
 
 export const AVALON_DOCS = {
   earlierVersions: "Show earlier versions",
@@ -235,7 +231,6 @@ export const AVALON_SEARCH = {
   title: "Search",
   placeholder: "Search chats, tasks, people, or files",
   mobilePlaceholder: msg("Search chats, tasks, people, or files"),
-  moneyPlaceholder: msg("Search money, invoices, or expenses"),
   emptyHint: msg("Try a name, topic, or words from a chat."),
   allCategory: msg("All"),
   hint: {
@@ -346,20 +341,10 @@ export const AVALON_DOC_HOMES = {
   noClient: "No client",
   files: "Made files",
   file: "File",
-  fileTitle: "File this doc",
   kind: "Kind",
   home: "Home",
-  fileAll: "Ask to file these",
-  fileAllMessage:
-    "File every unfiled doc in Files: give each its kind, and its client and project or the company.",
-  unfiledDetail: "No client, project or company yet.",
   playbooks: "Playbooks",
-  playbooksLine: (count: number) =>
-    count === 1 ? "1 playbook your agents follow" : `${count} playbooks your agents follow`,
   lists: "Lists",
-  seeAllLists: "See all lists",
-  fewerLists: "Show fewer",
-  filesDetail: "Invoices, receipts and exports also show on the record they were made for.",
 } as const;
 
 /** Who deleted a doc and when, as its row in Deleted says it. */
@@ -614,12 +599,8 @@ export function avalonDocReaders(
 export const avalonDocPrivacy = (
   doc: Pick<AvalonDocListRow, "sensitive" | "sensitiveInherited"> &
     Partial<Pick<AvalonDocDetail, "kindLabel" | "readers" | "readersCan" | "draftOf">>,
-  shell?: AvalonShell | null,
 ): string | null => {
-  if (!doc.sensitive)
-    return doc.sensitiveInherited === true
-      ? avalonSectionNamed(shell, AVALON_DOCS.privateInherited)
-      : null;
+  if (!doc.sensitive) return doc.sensitiveInherited === true ? AVALON_DOCS.privateInherited : null;
   if (doc.readers === "draft") {
     if (doc.draftOf !== undefined) return AVALON_DOC_READERS.answer.ownerDraft(doc.draftOf.name);
     if (doc.readersCan === undefined || doc.readersCan.includes("draft"))
@@ -1194,18 +1175,7 @@ export function avalonDocCardLine(
 
 // Search
 
-const KIND_LABEL: Record<AvalonSearchKind, string> = {
-  work: "Task",
-  clients: "Client",
-  contacts: "Contact",
-  projects: "Project",
-  docs: "Doc",
-  invoices: "Invoice",
-  quotes: "Quote",
-  expenses: "Expense",
-  receipts: "Receipt",
-  memory: "Remembered",
-};
+const KIND_LABEL: Record<AvalonSearchKind, string> = { docs: "Doc", memory: "Remembered" };
 
 export interface AvalonSearchHitView {
   readonly id: string;
@@ -1218,47 +1188,10 @@ export interface AvalonSearchHitView {
   readonly snippet: string | null;
   /** The doc section the words are in, to open it there. */
   readonly section: { readonly id: string; readonly title: string } | null;
-  /** A contact's client, whose page opens for it; null for anything else or from an older host. */
-  readonly clientKey: string | null;
   readonly private: boolean;
-  /** "Closed" for an entry, "Deleted" for a doc; null while it is live. */
+  /** "Deleted" for a doc in the bin; null while it is live. */
   readonly closed: string | null;
   readonly accessibilityLabel: string;
-}
-
-type AvalonRecordKind = Exclude<
-  Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"],
-  "record"
->;
-
-const SEARCH_HIT_RECORD: Record<Exclude<AvalonSearchKind, "memory">, AvalonRecordKind> = {
-  work: "task",
-  contacts: "task",
-  clients: "client",
-  projects: "project",
-  docs: "doc",
-  invoices: "entry",
-  quotes: "entry",
-  expenses: "entry",
-  receipts: "entry",
-};
-
-/**
- * The record a search hit opens, a doc at the section found; each app turns it into its own page.
- * Null for memory, which opens where the owner keeps it.
- */
-export function avalonSearchHitRecord<K extends string>(hit: {
-  readonly kind: AvalonSearchKind;
-  readonly key: K;
-  readonly section: { readonly id: string } | null;
-  readonly clientKey: K | null;
-}): { readonly kind: AvalonRecordKind; readonly key: K; readonly section: string | null } | null {
-  if (hit.kind === "memory") return null;
-  // A contact has no page of its own: its client's opens.
-  if (hit.kind === "contacts" && hit.clientKey !== null)
-    return { kind: "client", key: hit.clientKey, section: null };
-  const kind = SEARCH_HIT_RECORD[hit.kind];
-  return { kind, key: hit.key, section: kind === "doc" ? (hit.section?.id ?? null) : null };
 }
 
 /** A snippet is a cut of the source: read as a line of prose, its markdown marks are noise. */
@@ -1282,33 +1215,22 @@ const namesKey = (asked: string, key: string) =>
     .includes(key.toUpperCase());
 
 /**
- * `shell` names a client in the company's own word for Clients. `asked` is the search's words,
- * given by the phone: there a record's key (W-7, C-2) shows only when they name it, since its
- * narrow rows read by title. Without `asked` (the web's wider rows) the key always shows.
+ * `asked` is the search's words, given by the phone: there a record's key (W-7, C-2) shows only
+ * when they name it, since its narrow rows read by title. Without `asked` (the web's wider rows)
+ * the key always shows.
  */
-export function avalonSearchHit(
-  hit: AvalonSearchHit,
-  shell?: AvalonShell | null,
-  asked?: string,
-): AvalonSearchHitView {
+export function avalonSearchHit(hit: AvalonSearchHit, asked?: string): AvalonSearchHitView {
   const text = snippetText(hit.snippet);
   const snippet = text === hit.title ? "" : text;
   const section =
     hit.section === undefined || hit.section.id === "top"
       ? null
       : { id: hit.section.id, title: hit.section.title };
-  const closed = !hit.closed ? null : hit.kind === "docs" ? AVALON_DOCS.archived : "Closed";
+  const closed = hit.closed ? AVALON_DOCS.archived : null;
   // A memory hit's key is a memory item id, not something a person can type back.
   const identifier =
     hit.kind !== "memory" && (asked === undefined || namesKey(asked, hit.key)) ? hit.key : null;
-  const kindLabel =
-    hit.bankTransaction === true
-      ? "Bank transaction"
-      : hit.kind === "work" && avalonIsDealKey(hit.key)
-        ? "Deal"
-        : hit.kind === "clients"
-          ? avalonSectionNamed(shell, KIND_LABEL.clients)
-          : KIND_LABEL[hit.kind];
+  const kindLabel = KIND_LABEL[hit.kind];
   return {
     id: `${hit.recordId}:${hit.section?.id ?? ""}`,
     key: hit.key,
@@ -1318,7 +1240,6 @@ export function avalonSearchHit(
     title: hit.title,
     snippet: snippet === "" ? null : snippet,
     section,
-    clientKey: hit.client ?? null,
     // Everything memory keeps is the owner level's; only an entry's own label reads as private.
     private: hit.sensitive && hit.kind !== "memory",
     closed,
@@ -1366,7 +1287,7 @@ export const AVALON_SEARCH_INITIAL: AvalonSearchState = {
 
 export const AVALON_SEARCH_MESSAGES = msg("Messages");
 
-export type AvalonSearchCategoryId = "tasks" | "people" | "files" | "money" | "memory" | "messages";
+export type AvalonSearchCategoryId = "files" | "memory" | "messages";
 
 export interface AvalonSearchCategoryGroup {
   readonly id: AvalonSearchCategoryId;
@@ -1376,68 +1297,22 @@ export interface AvalonSearchCategoryGroup {
   readonly count: number;
 }
 
-const SEARCH_CATEGORY_OF_KIND: Record<
-  AvalonSearchKind,
-  Exclude<AvalonSearchCategoryId, "messages">
-> = {
-  work: "tasks",
-  clients: "people",
-  contacts: "people",
-  projects: "people",
-  docs: "files",
-  invoices: "money",
-  quotes: "money",
-  expenses: "money",
-  receipts: "money",
-  memory: "memory",
-};
-
-const SEARCH_CATEGORY_ORDER: ReadonlyArray<AvalonSearchCategoryId> = [
-  "tasks",
-  "people",
-  "files",
-  "money",
-  "memory",
-  "messages",
-];
-
 /** Groups search hits and messages into scannable categories, omitting empty ones. */
 export function avalonSearchCategoryGroups(
   hits: ReadonlyArray<AvalonSearchHitView>,
   messages: ReadonlyArray<AvalonSearchMessageRow>,
-  shell?: AvalonShell | null,
   resolve: M = mSource,
 ): ReadonlyArray<AvalonSearchCategoryGroup> {
-  const buckets = new Map<
-    Exclude<AvalonSearchCategoryId, "messages">,
-    Array<AvalonSearchHitView>
-  >();
-  for (const hit of hits) {
-    const id = SEARCH_CATEGORY_OF_KIND[hit.kind];
-    const list = buckets.get(id);
-    if (list === undefined) buckets.set(id, [hit]);
-    else list.push(hit);
-  }
-  const labels: Record<AvalonSearchCategoryId, string> = {
-    tasks: resolve(msg("Tasks")),
-    people: avalonSectionNamed(shell, resolve(msg("People & Clients"))),
-    files: resolve(msg("Files & Docs")),
-    money: resolve(msg("Money")),
-    memory: resolve(msg("Memory")),
-    messages: resolve(AVALON_SEARCH_MESSAGES),
-  };
-  const groups: Array<AvalonSearchCategoryGroup> = [];
-  for (const id of SEARCH_CATEGORY_ORDER) {
-    if (id === "messages") {
-      if (messages.length > 0)
-        groups.push({ id, label: labels[id], hits: [], messages, count: messages.length });
-      continue;
-    }
-    const items = buckets.get(id);
-    if (items !== undefined && items.length > 0)
-      groups.push({ id, label: labels[id], hits: items, messages: [], count: items.length });
-  }
-  return groups;
+  const docs = hits.filter((hit) => hit.kind === "docs");
+  const memory = hits.filter((hit) => hit.kind === "memory");
+  return [
+    { id: "files" as const, label: resolve(msg("Files & Docs")), hits: docs, messages: [] },
+    { id: "memory" as const, label: resolve(msg("Memory")), hits: memory, messages: [] },
+    { id: "messages" as const, label: resolve(AVALON_SEARCH_MESSAGES), hits: [], messages },
+  ].flatMap((group) => {
+    const count = group.hits.length + group.messages.length;
+    return count === 0 ? [] : [{ ...group, count }];
+  });
 }
 
 export interface AvalonSearchMessageRow {

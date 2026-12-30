@@ -140,8 +140,6 @@ export interface AvalonClientPlatform<R> {
     environmentId: EnvironmentId,
     result: AvalonOrgsListResult,
   ) => Effect.Effect<void, never, R>;
-  /** The phone's Clients shows each project's task counts from `workChoices`, so any change moves it. */
-  readonly choicesFollowTasks?: boolean;
 }
 
 /**

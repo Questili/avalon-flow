@@ -13,7 +13,6 @@ import type {
   AvalonDocVersion,
   AvalonSearchResult,
 } from "@t3tools/contracts/avalonDocs";
-import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Cause from "effect/Cause";
@@ -166,74 +165,39 @@ describe("avalonSearchHit", () => {
     expect(
       avalonSearchHit({ ...hitInput, title: "Booking app", snippet: "Booking app" }).snippet,
     ).toBeNull();
-    // A deal comes back among entries, under its own name, so an older app opens it as one.
-    expect(avalonSearchHit({ ...hitInput, key: "DL-4", kind: "work" }).kindLabel).toBe("Deal");
-    const transaction = { ...hitInput, key: "BT-4", kind: "work", bankTransaction: true } as const;
-    expect(avalonSearchHit(transaction).kindLabel).toBe("Bank transaction");
-    // A client reads in the company's own word for Clients.
-    const patients: AvalonShell = {
-      rev: 1,
-      sections: [{ id: "clients", on: true, name: "Patients", noun: "patient" }],
-    };
-    const client = { ...hitInput, key: "C-2", kind: "clients" as const };
-    expect(avalonSearchHit(client, patients).kindLabel).toBe("Patient");
-    expect(avalonSearchHit(client, patients).accessibilityLabel).toMatch(/^Patient: /);
-    expect(avalonSearchHit(client).kindLabel).toBe("Client");
-    // A contact carries its client, whose page opens for it; an older host sends none.
-    expect(hit.clientKey).toBeNull();
-    expect(
-      avalonSearchHit({ ...hitInput, key: "CT-2", kind: "contacts", client: "C-1" }).clientKey,
-    ).toBe("C-1");
   });
 
-  it("shows a record's key only when the search names it, and never for what memory keeps", () => {
+  it("shows a doc's key only when the search names it, and never for what memory keeps", () => {
     const base = {
-      recordId: AvalonRecordId.make("w12"),
+      recordId: AvalonRecordId.make("d3"),
       title: "Fix the tins",
       snippet: "Fix the tins",
       sensitive: false,
+      closed: false,
       updatedAt: version().at,
     };
-    const rows = [
-      { key: "W-12", kind: "work", closed: false },
-      { key: "W-12", kind: "work", closed: true },
-      { key: "D-3", kind: "docs", closed: true },
-      { key: "BT-4", kind: "work", closed: true, bankTransaction: true },
-      { key: "mem-7", kind: "memory", closed: false },
-    ] as const;
-    expect(
-      rows.map((row) => {
-        const hit = avalonSearchHit({ ...base, ...row }, null, `tins ${row.key.toLowerCase()}`);
-        return [hit.identifier, hit.closed, hit.accessibilityLabel];
-      }),
-    ).toEqual([
-      ["W-12", null, "Task: Fix the tins. W-12"],
-      ["W-12", "Closed", "Task: Fix the tins. W-12. Closed"],
+    const doc = { ...base, key: "D-3", kind: "docs" } as const;
+    const memory = { ...base, key: "mem-7", kind: "memory" } as const;
+    const labels = [doc, { ...doc, closed: true }, memory].map((row) => {
+      const hit = avalonSearchHit(row, `tins ${row.key.toLowerCase()}`);
+      return [hit.identifier, hit.closed, hit.accessibilityLabel];
+    });
+    expect(labels).toEqual([
+      ["D-3", null, "Doc: Fix the tins. D-3"],
       ["D-3", "Deleted", "Doc: Fix the tins. D-3. Deleted"],
-      ["BT-4", "Closed", "Bank transaction: Fix the tins. BT-4. Closed"],
       [null, null, "Remembered: Fix the tins"],
     ]);
-    // Found by its words, a record reads by its title alone: a key is not what a person reads.
-    const byWords = avalonSearchHit({ ...base, ...rows[0] }, null, "tins");
-    expect([byWords.identifier, byWords.accessibilityLabel]).toEqual([null, "Task: Fix the tins"]);
-    expect(avalonSearchHit({ ...base, ...rows[0] }, null, "W-1").identifier).toBeNull();
+    // Found by its words, a doc reads by its title alone: a key is not what a person reads.
+    const byWords = avalonSearchHit(doc, "tins");
+    expect([byWords.identifier, byWords.accessibilityLabel]).toEqual([null, "Doc: Fix the tins"]);
+    expect(avalonSearchHit(doc, "D-").identifier).toBeNull();
     // The web gives no search words and keeps the key on every row.
-    expect(avalonSearchHit({ ...base, ...rows[0] }).identifier).toBe(rows[0].key);
+    expect(avalonSearchHit(doc).identifier).toBe("D-3");
     // A snippet that ends its own sentence gets no second full stop.
-    expect(
-      avalonSearchHit(
-        {
-          ...base,
-          key: "P-1",
-          kind: "projects",
-          closed: false,
-          title: "Lumen Grove",
-          snippet: "Ask the clinic before launch.",
-        },
-        null,
-        "P-1",
-      ).accessibilityLabel,
-    ).toBe("Project: Lumen Grove. Ask the clinic before launch. P-1");
+    const asked = { ...doc, title: "Lumen Grove", snippet: "Ask the clinic before launch." };
+    expect(avalonSearchHit(asked, "D-3").accessibilityLabel).toBe(
+      "Doc: Lumen Grove. Ask the clinic before launch. D-3",
+    );
   });
 });
 

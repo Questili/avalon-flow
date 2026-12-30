@@ -76,7 +76,7 @@ function AvalonSearch(
   props: AvalonWorkTarget & { readonly initialText: string; readonly me: AvalonAccessMeResult },
 ) {
   const navigation = useNavigation();
-  const { state, search } = useAvalonSearch(props, null);
+  const { state, search } = useAvalonSearch(props);
   const gt = useGT();
   const m = useMessages();
   const placeholder = m(AVALON_SEARCH.mobilePlaceholder);
@@ -171,7 +171,6 @@ function AvalonSearch(
             place={place}
             state={state}
             scope={avalonViewerScope(props.me)}
-            shell={props.me.shell}
             onRetry={search.retry}
             onOpen={open}
             // A message opens its chat at that message, as a notice's tap does.
