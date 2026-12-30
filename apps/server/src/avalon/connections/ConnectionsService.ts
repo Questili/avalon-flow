@@ -245,6 +245,7 @@ import {
   isMailFile,
   looksLikeSignInMail,
 } from "./mailSecretGuard.ts";
+import { mailFileWords } from "./MailText.ts";
 import { answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -5296,14 +5297,16 @@ const make = Effect.gen(function* () {
         "invalid_state",
         "That attachment is a forwarded mail, not a file. Read it with mail_read_thread and save its own attachments, each by its attachmentId. Nothing was saved.",
       );
-    // What reading withholds, a copy in Files would hand over.
+    // What reading withholds, a copy in Files would hand over. A mail's file is named by its subject.
+    const listed = { name: file.name, type: file.mimeType };
+    const mails = isMailFile(listed) ? [...file.within, ...mailFileWords(file.bytes)] : file.within;
     if (
-      isMailFile({ name: file.name, type: file.mimeType }) ||
-      file.within.some((mail) => looksLikeSignInMail(mail.subject, mail.text))
+      guardMailFile(listed).name !== file.name ||
+      mails.some((mail) => looksLikeSignInMail(mail.subject, mail.text))
     )
       return yield* fail(
         "invalid_state",
-        "That attachment is a mail saved as a file, or came with a sign-in mail, so agents can't save it. Ask the person to save it from the mail app. Nothing was saved.",
+        "That attachment is, or came with, a mail that looks like a sign-in or code mail, so agents can't save it. Ask the person to save it from the mail app. Nothing was saved.",
       );
     const fileSystem = yield* FileSystem.FileSystem.pipe(Effect.provide(files));
     const path = yield* Path.Path.pipe(Effect.provide(files));

@@ -229,12 +229,13 @@ describe("an agent's page", () => {
     await expect.element(box).toHaveValue("Invoices, the bank and payroll.");
   });
 
-  it("hides accounts and Undo help below owner level, and uses viewer-relative empty wording", async () => {
+  it("lists the connections the host sent without a way to manage them, and says when there is nothing to show", async () => {
     setup(null);
     host.seesConnections = false;
     host.canUndo = false;
     host.page = {
       ...(host.page as AvalonAgentPage),
+      connections: [{ label: "PostHog", account: null, paused: false }],
       changed: [],
     };
     appAtomRegistry.refresh(
@@ -244,7 +245,7 @@ describe("an agent's page", () => {
       }),
     );
     await using _screen = await render(screen());
-    await expect.element(page.getByText("What it can reach")).not.toBeInTheDocument();
+    await expect.element(page.getByText("PostHog")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Connections" })).not.toBeInTheDocument();
     await expect.element(page.getByText("No playbooks to show.")).toBeVisible();
 

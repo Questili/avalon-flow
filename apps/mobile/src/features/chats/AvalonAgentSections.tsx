@@ -124,7 +124,7 @@ export function AvalonAgentSections(props: {
             page={page}
             checkIns={checkIns ?? []}
           />
-          {seesConnections ? <Reach page={page} /> : null}
+          {seesConnections || page.connections.length > 0 ? <Reach page={page} /> : null}
           <Playbooks environmentId={environmentId} orgId={orgId} page={page} />
         </>
       )}

@@ -2491,6 +2491,7 @@ kinds:
       name: {type: text, need: true}
       note: {type: text}
       margin: {type: money}
+      asked_by: {type: person, start: "me", words: Asked by}
     stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
     moves:
       send: {words: Send, from: [draft], to: sent, tap: true}
@@ -2515,7 +2516,7 @@ kinds:
       note: {type: text}
 roles:
   writer:
-    quotes: {see: all, show: [name, note], do: [add, edit]}
+    quotes: {see: all, show: [name, note, asked_by], do: [add, edit]}
 screens:
   quote: {of: quotes, info: {record: [name, total], lead: [total]}}
 `;
@@ -2616,10 +2617,25 @@ screens:
         askerId: zoya,
         commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
       }).pipe(withMulti);
-      const denied = yield* tapped(rhea, zoyaCard, multiBuild).pipe(Effect.flip);
-      assert.propertyVal(denied, "reason", "not_allowed");
-      const ownEdit = yield* tapped(zoya, zoyaCard, multiBuild);
-      assert.strictEqual(ownEdit.title, "Updated quote “EU Launch”", ownEdit.text);
+      const ownerTaps = yield* tapped(rhea, zoyaCard, multiBuild);
+      assert.strictEqual(ownerTaps.title, "Updated quote “EU Launch”", ownerTaps.text);
+
+      // An owner confirms what Zoya asked for: "me" stays Zoya, and History names the owner.
+      const zoyaAdds = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "add", kind: "quotes", with: { name: "Zoya's launch" } }],
+      }).pipe(withMulti);
+      assert.include(zoyaAdds.prepared.detail, "Asked by: Zoya");
+      const ownerAdds = yield* tapped(rhea, zoyaAdds, multiBuild);
+      assert.strictEqual(ownerAdds.title, "Added quote “Zoya's launch”", ownerAdds.text);
+      const added = (yield* multiStore.list(orgId, rheaMultiWho, { kind: "quotes" }))!.rows.find(
+        (row) => row.cells.name === "Zoya's launch",
+      )!;
+      assert.strictEqual(added.cells.asked_by, zoya);
+      assert.deepStrictEqual(
+        (yield* multiStore.history(orgId, rheaMultiWho, added.id))!.map((one) => one.by),
+        [rhea],
+      );
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
       // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
@@ -2982,8 +2998,8 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     const gone = yield* tapAct(on, zoya, card.widgetId, card.plan).pipe(Effect.flip);
     assert.propertyVal(gone, "reason", "not_allowed");
     yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
-    const other = yield* tapAct(on, zoya, card.widgetId, card.plan).pipe(Effect.flip);
-    assert.propertyVal(other, "reason", "not_allowed");
+    const other = yield* tapAct(on, zoya, card.widgetId, card.plan);
+    assert.include(other.text, "no longer an owner");
     assert.strictEqual(
       yield* drawsHold(orgId, [card.plan.draw]),
       "someone it was offered for is no longer an owner",
@@ -4572,7 +4588,11 @@ it.effect("a member who takes an import back learns nothing of what they can't o
       `space: ${name}\nname: ${name}\nkinds:\n  ${name}:\n    title: name\n    fields:\n      name: {type: text, need: true}\n`;
     const roles = "roles:\n  packer:\n    boxes: {see: 'blank(shut)', do: [add]}\n";
     const { kept, on, tapOn, asRhea } = yield* importing([
-      { space: "boxes", version: 1, body: `${body("boxes")}      shut: {type: text}\n${roles}` },
+      {
+        space: "boxes",
+        version: 1,
+        body: `${body("boxes")}      shut: {type: text}\n      added_by: {type: person, start: "me"}\n${roles}`,
+      },
       { space: "secrets", version: 1, body: body("secrets") },
     ]);
     yield* kept.setRoles(orgId, { space: "boxes", person: zoya, roles: ["packer"], by: rhea });
@@ -4601,6 +4621,18 @@ it.effect("a member who takes an import back learns nothing of what they can't o
     const { json } = yield* callOn(on, "space_import", { undo: 1 });
     assert.strictEqual(json.card, "Take back the last import?\nSome changes stay.");
     assert.deepStrictEqual(yield* tapOn(zoya), { title: "Taken back", text: "Some changes stay." });
+
+    // An owner adds the rows Zoya asked for: "me" stays Zoya, and History names the owner.
+    yield* callOn(on, "space_import", { kind: "boxes", columns: ["name"], rows: [["B1"]] });
+    assert.include((yield* tapOn(rhea)).title, "Added 1");
+    const b1 = (yield* kept.list(orgId, asRhea, { kind: "boxes" }))!.rows.find(
+      (row) => row.cells.name === "B1",
+    )!;
+    assert.strictEqual(b1.cells.added_by, zoya);
+    assert.deepStrictEqual(
+      (yield* kept.history(orgId, asRhea, b1.id))!.map((one) => one.by),
+      [rhea],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -4731,12 +4763,7 @@ it.effect(
       yield* kept.setRoles(orgId, { space: "rentals", person: zoya, roles: ["desk"], by: rhea });
       const sql = yield* SqlClient.SqlClient;
       yield* callOn(on, "space_import", { ...list, note: "For Rhea" });
-      yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
       assert.propertyVal(yield* Effect.flip(tapOn(zoya)), "reason", "not_allowed");
-      assert.strictEqual(yield* count, 0);
-      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${zoya}`;
-      const hers = yield* Effect.exit(tapOn(zoya));
-      assert.isTrue(Exit.isFailure(hers));
       yield* askedBy(zoya);
       const refused = yield* callOn(on, "space_import", list);
       assert.isFalse(refused.json.ok, refused.text);

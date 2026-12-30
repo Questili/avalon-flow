@@ -779,7 +779,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           c,
           catalog,
           definition,
-          by: who.id,
+          by: who.by ?? who.id,
           via,
           numbered,
           ownerOnly,
@@ -890,10 +890,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
    * while a long import is worked out. Never more than they asked with. Undefined once they left.
    */
   const stillMay = Effect.fn("SpaceStore.stillMay")(function* (org: string, who: Who, c: C) {
-    const now = yield* options.personNow?.(org, who.id) ?? Effect.undefined;
+    const now = yield* options.personNow?.(org, who.by ?? who.id) ?? Effect.undefined;
     if (now === undefined) return who;
     if (!now.here) return undefined;
     if (now.owner) return who;
+    if (who.by !== undefined) return undefined;
     const held = yield* provide(rolesOf(org, who.id, c));
     if (who.owner) return { id: who.id, owner: false, roles: held };
     const roles = who.roles.filter((role) => held.includes(role));
