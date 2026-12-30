@@ -249,7 +249,7 @@ export const WORK_UNREADABLE =
 
 export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
   const one = addresses.length === 1;
-  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent.`;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent. What it holds of their private life (their own insurance, bills, health, family) you use only when they ask or for a job they set: never raise it or set a reminder for it yourself.`;
 };
 
 /** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
