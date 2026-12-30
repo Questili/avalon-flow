@@ -140,13 +140,17 @@ const taskNotice = (message: OrchestrationV2ConversationMessage): TaskNotice | u
     : undefined;
 };
 
-/** Whether a task's question still waits for its answer. */
+/** Whether a task's question still waits for its answer. T3 leaves an ended task's one pending. */
 export const questionWaits = Effect.fn("AvalonTaskWake.questionWaits")(function* (
   question: RuntimeRequestId,
+  taskIds: ReadonlyArray<NodeId>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`SELECT 1 FROM orchestration_v2_projection_runtime_requests
-    WHERE runtime_request_id = ${question} AND status = 'pending'`;
+    WHERE runtime_request_id = ${question} AND status = 'pending'
+      AND EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents
+        WHERE subagent_id IN ${sql.in(taskIds)}
+          AND status NOT IN ('completed', 'failed', 'cancelled', 'interrupted'))`;
   return rows.length > 0;
 });
 

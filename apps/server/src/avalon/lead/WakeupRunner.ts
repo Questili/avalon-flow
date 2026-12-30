@@ -2862,7 +2862,7 @@ const make = Effect.gen(function* () {
                     Effect.map((records) => noticeState(records, event.messageId)._tag),
                     Effect.flatMap((state) =>
                       state === "missed" && event.question !== undefined
-                        ? questionWaits(event.question).pipe(provideSql)
+                        ? questionWaits(event.question, event.taskIds).pipe(provideSql)
                         : Effect.succeed(state !== "seen"),
                     ),
                   )

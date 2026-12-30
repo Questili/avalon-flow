@@ -112,6 +112,12 @@ import {
   forkEvent,
 } from "./WakeupRunner.suite.testkit.ts";
 
+const QUESTION_ENDS = [
+  "the owner answers it there",
+  "someone answered it first",
+  "its task ended first",
+] as const;
+
 describe("WakeupRunner (recovery)", () => {
   it.effect.each([
     "standing",
@@ -2043,7 +2049,7 @@ describe("WakeupRunner (recovery)", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect.each(["the owner answers it there", "someone answered it first"] as const)(
+  it.effect.each(QUESTION_ENDS)(
     "a delegated task's question reaches the chat it was asked from, once: %s",
     (how) =>
       Effect.gen(function* () {
@@ -2165,7 +2171,24 @@ describe("WakeupRunner (recovery)", () => {
             ],
           });
           yield* Fiber.join(reached);
-          if (!ownerAnswers) yield* answer;
+          if (how === "someone answered it first") yield* answer;
+          if (how === "its task ended first") {
+            const { subagents } = yield* threads.getThreadProjection(
+              task.thread.lineage.parentThreadId!,
+            );
+            yield* (yield* EventSink.EventSinkV2).write({
+              events: [
+                {
+                  id: EventId.make("event:ended"),
+                  type: "subagent.updated",
+                  threadId: subagents[0]!.threadId,
+                  runId: subagents[0]!.runId,
+                  occurredAt: now,
+                  payload: { ...subagents[0]!, status: "interrupted" },
+                },
+              ],
+            });
+          }
           const claiming = yield* run();
           yield* Deferred.succeed(asks, undefined);
           yield* Fiber.join(claiming);
@@ -2198,7 +2221,10 @@ describe("WakeupRunner (recovery)", () => {
             [{ state: "done" }],
           );
           const request = yield* projections.getRuntimeRequest(child!, requestId);
-          assert.strictEqual(request?.status, "resolved");
+          assert.strictEqual(
+            request?.status,
+            how === "its task ended first" ? "pending" : "resolved",
+          );
         }).pipe(
           Effect.scoped,
           Effect.provide(
