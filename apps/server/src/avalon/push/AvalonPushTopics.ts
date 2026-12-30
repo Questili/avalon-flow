@@ -237,6 +237,27 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
   });
 
   /**
+   * Whether they have yet to read `messageId`, its card too as it is now: one put to them again, or
+   * changed, since they last read the chat is unread.
+   */
+  const unseen = Effect.fn("AvalonPushTopics.unseen")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    chatId: AvalonChatId,
+    messageId: AvalonMessageId,
+    widgetId: AvalonWidgetId | undefined,
+  ) {
+    if (yield* sourceVisible(orgId, personId, chatId, messageId, true)) return true;
+    if (widgetId === undefined) return false;
+    const memberId = yield* memberOf(orgId, personId, chatId);
+    const [changed] = yield* sql`SELECT 1 FROM avalon_widgets w
+      JOIN avalon_read_state r ON r.org_id = w.org_id AND r.chat_id = w.chat_id
+      WHERE w.org_id = ${orgId} AND w.widget_id = ${widgetId} AND w.closed_at IS NULL
+        AND r.member_id = ${memberId ?? null} AND w.updated_at > r.updated_at`;
+    return changed !== undefined;
+  });
+
+  /**
    * Whether the topic of `row` still needs its person, from the rows as they are now. A notice
    * (`t:`) from a chat message is settled once read; a card or question once
    * decided, read or not.
@@ -454,7 +475,8 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
               AND b.at > ${at}), ${Number.MAX_SAFE_INTEGER})`;
     const [outcome] = yield* sql`SELECT 1 FROM avalon_push_outcomes
       WHERE org_id = ${orgId} AND person_id = ${personId} AND ${matches}
-        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','no_device'))
+        AND (outcome IN ('sent','quiet') OR (outcome = 'badge' AND reason <> 'at_computer')
+          OR reason IN ('covered_by_message','no_device','read_at_computer'))
       LIMIT 1`;
     return outcome !== undefined;
   });
@@ -528,6 +550,7 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
 
   return {
     sourceVisible,
+    unseen,
     reserve,
     acknowledge,
     previous,

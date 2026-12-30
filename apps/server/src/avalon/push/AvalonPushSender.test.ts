@@ -27,6 +27,7 @@ import * as DateTime from "effect/DateTime";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -64,6 +65,7 @@ import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { didVisibleWork } from "../lead/AvalonEventQueue.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
 import * as Sender from "./AvalonPushSender.ts";
+import { queuePersonPush } from "./personPost.ts";
 import { avalonTopicCollapseId, makeAvalonPushTopics, prunePushSent } from "./AvalonPushTopics.ts";
 
 const decodeReconcile = Schema.decodeSync(AvalonPushReconcileResult);
@@ -160,6 +162,22 @@ const buildOn = <A, E, R>(
       ),
     ),
   );
+/** Another sender on the same database, as after a restart: never the running one, shared. */
+const restart = Effect.gen(function* () {
+  const services = yield* Layer.buildWithMemoMap(
+    Sender.layer.pipe(
+      Layer.provide(MemoryCache.layer),
+      Layer.provide(
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("env_avalon")),
+        }),
+      ),
+    ),
+    yield* Layer.makeMemoMap,
+    yield* Effect.scope,
+  );
+  return Context.get(services, Sender.AvalonPushSender);
+});
 const build = (apns: ReturnType<typeof makeApns>, fcm?: ReturnType<typeof makeFcm>) =>
   buildOn(apns, makeMigratedSqliteLayer(), fcm);
 // Real T3 auth with Avalon's proof key hooks, so revocations write what #54 writes.
@@ -5347,18 +5365,6 @@ roles:
         yield* sql`UPDATE avalon_messages SET source_wakeup_id = 'wk_lost' WHERE message_id =
         (SELECT message_id FROM avalon_widgets WHERE widget_id = ${held})`;
         apns.sent.length = 0;
-        const restart = Sender.AvalonPushSender.pipe(
-          Effect.provide(
-            Sender.layer.pipe(
-              Layer.provide(MemoryCache.layer),
-              Layer.provide(
-                Layer.mock(ServerEnvironment.ServerEnvironment)({
-                  getEnvironmentId: Effect.succeed(EnvironmentId.make("env_avalon")),
-                }),
-              ),
-            ),
-          ),
-        );
         // The fixture posts use yesterday's timestamp. Both devices already existed then.
         yield* sql`UPDATE avalon_push_devices SET created_at = ${Date.parse(T)}`;
         const fresh = yield* restart;
@@ -6139,4 +6145,211 @@ it.effect("a stale restate never overwrites a newer desktop banner that arrived 
     yield* Fiber.join(restating);
     assert.deepStrictEqual(yield* Queue.clear(queue), []);
   }).pipe(Effect.provide(build(apns)));
+});
+
+describe("someone active on a computer", () => {
+  const chatId = AvalonChatId.make("chat_pair");
+  const from = { personId: member, memberId: "m_priya_pair" };
+  type Aps = { alert?: { title: string; body: string }; badge?: number; sound?: string };
+  const apsOf = (push: AvalonApnsPush) => (push.payload as { aps: Aps }).aps;
+  /** Each push as its words (`ring:` with a sound), or the count of a badge alone. */
+  const heard = (apns: ReturnType<typeof makeApns>) =>
+    apns.sent.splice(0).map((push) => {
+      const { alert, badge, sound } = apsOf(push);
+      if (alert === undefined) return `badge ${badge}`;
+      return `${sound === undefined ? "quiet" : "ring"}: ${alert.title}: ${alert.body}`;
+    });
+
+  /** The owner's one phone, their chat with Priya, and as many computers as a test opens. */
+  const atDesk = Effect.gen(function* () {
+    const { sql, devices, sender, notify } = yield* seed;
+    yield* devices.unregister(caller("sess-owner-tablet", owner), { orgId, token: ownerTablet });
+    yield* devices.register(caller("sess-owner-phone", owner), {
+      orgId,
+      token: ownerPhone,
+      platform: "ios",
+      apsEnvironment: "production",
+      withdraws: true,
+    });
+    yield* sql`UPDATE avalon_push_devices SET created_at = ${Date.parse(T)}`;
+    yield* pairChat(sql);
+    const { computer } = yield* AvalonPushPresence;
+    const using = [{ _tag: "person", orgId, personId: owner }] as const;
+    const say = (body: string) =>
+      Effect.gen(function* () {
+        const messageId = yield* postMessage(sql, from, "posted", { chatId, body });
+        yield* notify({ _tag: "message", orgId, messageId });
+        return messageId;
+      });
+    const read = (memberId: string, chat: string = chatId) =>
+      sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        VALUES ('org_01', ${chat}, ${memberId}, 1000, '2026-11-08T00:00:30.000Z')`;
+    return { sql, sender, notify, computer, using, say, read };
+  });
+
+  it.effect("rings once, two minutes after the first of several messages they don't read", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, computer, using, say } = yield* atDesk;
+      yield* (yield* computer)(using);
+      yield* say("One");
+      yield* TestClock.adjust("30 seconds");
+      yield* say("Two");
+      yield* say("Three");
+      assert.deepStrictEqual(heard(apns), ["badge 1", "badge 2", "badge 3"]);
+      yield* sender.recover;
+      yield* TestClock.adjust("89 seconds");
+      assert.deepStrictEqual(heard(apns), []);
+      yield* TestClock.adjust("1 second");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns), ["ring: priya · 3 new: Three"]);
+      yield* sender.drainDecisions;
+      yield* sender.recover;
+      assert.deepStrictEqual(heard(apns), []);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("never rings for a message or an unanswered card they read there", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, sender, notify, computer, using, say, read } = yield* atDesk;
+      yield* (yield* computer)(using);
+      yield* say("Lunch?");
+      const widgetId = yield* postWidget(sql, "choice", { question: "Ship it?" }, [owner], "");
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      yield* read("m_owner_pair");
+      yield* read("m_owner", "chat_team");
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      yield* sender.drainDecisions;
+      yield* sender.recover;
+      assert.deepStrictEqual(heard(apns), ["badge 1", "badge 2"]);
+      // The card is put to them again after that: unread once more.
+      yield* sql`UPDATE avalon_widgets SET revision = 4, updated_at = '2026-11-08T00:01:00.000Z'
+        WHERE widget_id = ${widgetId}`;
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns).at(-1), "ring: Payments team: Ship it?");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("waits while any of their computers is in use, and rings at once with none", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, computer, using, say } = yield* atDesk;
+      const desk = yield* computer;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* computer)(using);
+          yield* desk([]);
+          yield* say("Laptop in use");
+        }),
+      );
+      assert.deepStrictEqual(heard(apns), ["badge 1"]);
+      // The laptop closed: this one rings now, for both.
+      yield* say("Nobody there");
+      assert.deepStrictEqual(heard(apns), ["ring: priya · 2 new: Nobody there"]);
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns), []);
+      // One that went silent without closing stops counting too.
+      yield* desk(using);
+      yield* TestClock.adjust("2 minutes");
+      yield* say("Lid shut");
+      assert.deepStrictEqual(heard(apns), ["ring: priya · 3 new: Lid shut"]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("urgent rings at once; muting or quiet hours that start meanwhile still count", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, sender, notify, computer, using, say } = yield* atDesk;
+      const mark = yield* computer;
+      yield* mark(using);
+      const messageId = yield* postMessage(sql, from, "posted", { chatId, body: "Server down" });
+      yield* queuePersonPush({
+        orgId,
+        personId: owner,
+        senderId: member,
+        chatId,
+        messageId,
+        urgent: true,
+      });
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.deepStrictEqual(heard(apns), ["ring: priya: Server down"]);
+      yield* say("Later is fine");
+      yield* sql`UPDATE avalon_chat_members SET muted_until = '2027-01-01T00:00:00.000Z'
+        WHERE member_id = 'm_owner_pair'`;
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns), ["badge 2", "badge 2"]);
+      yield* sql`UPDATE avalon_chat_members SET muted_until = NULL WHERE member_id = 'm_owner_pair'`;
+      // 20:59 in New York; quiet hours start at 21:00.
+      yield* TestClock.setTime(Date.parse("2026-11-08T01:59:00Z"));
+      yield* mark(using);
+      yield* say("Good night");
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns), ["badge 3", "quiet: priya · 3 new: Good night"]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("several rings of the bell become one that lists them all", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { devices, sender, notify } = yield* seed;
+      yield* devices.register(caller("sess-member", member), {
+        orgId,
+        token: memberPhone,
+        platform: "ios",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      const { computer } = yield* AvalonPushPresence;
+      yield* (yield* computer)([{ _tag: "person", orgId, personId: member }]);
+      yield* notify(yield* ringBell([{ id: "a", title: "Send deck", line: "Yours" }]));
+      yield* notify(yield* ringBell([{ id: "b", title: "Book van", line: "Yours" }]));
+      yield* TestClock.adjust("2 minutes");
+      yield* sender.drainHolds;
+      assert.deepStrictEqual(heard(apns), [
+        "badge 1",
+        "badge 2",
+        "ring: 2 notifications: Book van · Yours\nSend deck · Yours",
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("a restart while alerts wait rings for each, a question asked again too", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, sender, notify, computer, using, say } = yield* atDesk;
+      const first = yield* postWidget(sql, "choice", { question: "Ship it?" }, [owner], "");
+      yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          widget_id, question, safe, asked_at, due_at, act_at, state)
+        VALUES ('q1', 'org_01', 'lead_fin', ${owner}, 'chat_team', 'choice', ${first}, 'Ship it?', 0,
+          ${NOW}, ${NOW}, ${NOW}, 'open')`;
+      yield* notify({ _tag: "widget", orgId, widgetId: first });
+      const choices = "\n1 · Yes\n2 · No";
+      assert.deepStrictEqual(heard(apns), [`ring: Payments team: Ship it?${choices}`]);
+      const mark = yield* computer;
+      yield* mark(using);
+      yield* TestClock.adjust("1 minute");
+      const again = yield* postWidget(sql, "choice", { question: "Ship it today?" }, [owner], "");
+      yield* sql`UPDATE avalon_messages SET created_at = '2026-11-08T00:01:00.000Z'
+        WHERE message_id = (SELECT message_id FROM avalon_widgets WHERE widget_id = ${again})`;
+      yield* sql`UPDATE avalon_questions SET raise_widget_id = ${again}`;
+      yield* notify({ _tag: "widget", orgId, widgetId: again });
+      yield* say("Held when it stopped");
+      yield* sender.drainDecisions;
+      assert.deepStrictEqual(heard(apns), ["badge 2", "badge 3"]);
+      // Its sockets closed with it.
+      yield* mark([]);
+      yield* (yield* restart).recover;
+      assert.sameMembers(heard(apns), [
+        "ring: priya: Held when it stopped",
+        `ring: Payments team: Ship it today?${choices}`,
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
 });

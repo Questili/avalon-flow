@@ -6,6 +6,7 @@ import {
 import { guardWorkflowDefinitions } from "./avalon/workflowDefinitions.ts";
 import { authorizeAttachmentReadOnHost } from "./avalon/chat/attachmentAccess.ts";
 import { admitSecretAnswer } from "./avalon/chat/secretAnswer.ts";
+import { hearComputerActivity } from "./avalon/push/computerActivity.ts";
 import {
   gateAvalonFile,
   loadAvalonAppConnection,
@@ -2975,7 +2976,7 @@ export const layerServerConfigWsRpc = (options: {
 
 export const layerServerLifecycleAndTelemetryWsRpc = (
   currentSessionId: AuthSessionId,
-  chatOnly = false,
+  avalonSession?: EnvironmentAuth.AuthenticatedSession,
 ) =>
   ServerLifecycleAndTelemetryWsRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -2984,6 +2985,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
+      const atComputer = yield* hearComputerActivity(avalonSession);
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
           Effect.flatMap((clientIds) =>
@@ -3005,8 +3007,8 @@ export const layerServerLifecycleAndTelemetryWsRpc = (
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           // A teammate's client keeps no host work running.
-          chatOnly
-            ? Effect.void
+          avalonSession !== undefined && isChatOnly(avalonSession.scopes)
+            ? atComputer(input)
             : Ref.update(rpcClientIds, (clientIds) => {
                 const next = new Set(clientIds);
                 next.add(RpcClientId.make(metadata.client.id));
@@ -3019,6 +3021,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (
                     input,
                   ),
                 ),
+                Effect.andThen(atComputer(input)),
               ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
           Stream.unwrap(
@@ -3495,10 +3498,7 @@ export const layerWsRpc = (
       settingsClient,
       directFileAttachments,
     }),
-    layerServerLifecycleAndTelemetryWsRpc(
-      currentSession.sessionId,
-      isChatOnly(currentSession.scopes),
-    ),
+    layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId, currentSession),
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerOrchestrationReadWsRpc,
     layerOrchestrationDispatchWsRpc({
