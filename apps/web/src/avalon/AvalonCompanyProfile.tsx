@@ -300,7 +300,7 @@ function ProfileDialog(
       setAll(true);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.note !== null) toastManager.add({ type: "success", title: m(done.note) });
+    if (done.note !== null) toastManager.add({ type: "info", title: m(done.note) });
     props.onClose();
   };
   const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);
