@@ -1048,7 +1048,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Written from what is set, holding only what the reader may see. Changing a copy changes nothing. The same text, without the bank details, is company.yaml in Download everything.",
+    "note": "Written from what is set, holding only what the reader may see. Changing a copy changes nothing. The same text, without the bank details, is company.json in Download everything.",
     "form": false
   },
   {

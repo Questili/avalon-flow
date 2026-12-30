@@ -898,7 +898,7 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
       Written from what is set, holding only what the reader may see. Changing a copy changes
-      nothing. The same text, without the bank details, is company.yaml in Download everything.
+      nothing. The same text, without the bank details, is company.json in Download everything.
     proof: [apps/server/src/avalon/work/companyFile.test.ts]
     walk: [web, phone]
 
