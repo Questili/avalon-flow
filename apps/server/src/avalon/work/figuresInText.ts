@@ -14,12 +14,8 @@ const AMOUNT = new RegExp(
   "iu",
 );
 
-// "3k" or "250 thousand" is a sum only where the words around it are about money, not a count of things.
-const NOT_PLURAL_COUNT = `(?:${AVALON_MONEY_WORD}|was|has|does|goes|this|yes|its|towards|always|perhaps|besides|otherwise|seems|sounds|looks|feels|works|covers|includes|remains|means|takes|makes|gets|gives|keeps|fits|needs|pays|costs|leaves|brings|comes|buys|exceeds|equals)`;
-const THOUSANDS = new RegExp(
-  `${FIGURE}\\s?(?:k|thousand|million|billion)\\b(?![ \\t]+(?!${NOT_PLURAL_COUNT}\\b)(?:[\\p{L}]{2,}(?<![su])s|people)\\b)`,
-  "iu",
-);
+// "3k" is a sum only where the words around it are about money: "3k followers" is a count.
+const THOUSANDS = new RegExp(`${FIGURE}\\s?k\\b`, "iu");
 
 const MONEY_CONTEXT =
   /\b(?:budget|cost|costs|price|priced|pay|pays|paid|payment|fee|fees|invoice|invoiced|quote|quoted|salary|rate|owe|owed|owes|spend|spent|charge|charged|bill|billed|refund|deposit|advance|revenue|profit|loss|discount|money|amount|cash)\b/i;
