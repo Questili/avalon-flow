@@ -338,7 +338,6 @@ export function EngineGovernPeople(props: {
                   pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
                 )}
                 me={null}
-                agentLine={null}
                 picked={[]}
                 disabled={blocked}
                 onPress={(row) => {

@@ -426,7 +426,7 @@ describe("WakeupRunner (recovery)", () => {
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('other-member', ${orgId}, 'other-direct', 'person', ${person}, 'member', '2026-11-26')`;
         }
-        yield* sql`DROP TABLE avalon_doc_comments`;
+        yield* sql`CREATE TABLE avalon_engine_record_notes (unreadable TEXT)`;
         yield* wake("tidewater-second", seat === "codex" ? "direct" : "other-direct");
         const sent = carriedSend(yield* carryProjection);
         const [first, row] = yield* carryRows;
@@ -612,7 +612,7 @@ describe("WakeupRunner (recovery)", () => {
       yield* Deferred.await(started);
       const [, row] = yield* carryRows;
       const stop = yield* AvalonStop.AvalonStop;
-      yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+      yield* stop.attach(yield* AvalonStop.makeFanOut());
       const threads = yield* ThreadManagement.ThreadManagementService;
       yield* threads
         .streamStoredEventsFrom({
@@ -1096,7 +1096,7 @@ describe("WakeupRunner (recovery)", () => {
           const now = yield* Clock.currentTimeMillis;
           if (ending === "stops") {
             const stop = yield* AvalonStop.AvalonStop;
-            yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+            yield* stop.attach(yield* AvalonStop.makeFanOut());
             assert.deepStrictEqual(
               yield* stop.interrupt(
                 [{ _tag: "person", orgId, personId: AvalonPersonId.make("owner") }],
@@ -2567,7 +2567,7 @@ describe("WakeupRunner (recovery)", () => {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threads = yield* ThreadManagement.ThreadManagementService;
         const stop = yield* AvalonStop.AvalonStop;
-        yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+        yield* stop.attach(yield* AvalonStop.makeFanOut());
 
         const wake = yield* run();
         const { threadId, runId } = yield* Deferred.await(firstRun);
@@ -2703,7 +2703,7 @@ describe("WakeupRunner (recovery)", () => {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threads = yield* ThreadManagement.ThreadManagementService;
         const stop = yield* AvalonStop.AvalonStop;
-        yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+        yield* stop.attach(yield* AvalonStop.makeFanOut());
         const wake = yield* run();
         const { threadId, runId } = yield* Deferred.await(firstRun);
         const [row] = yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"

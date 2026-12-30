@@ -3,13 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, AuthAvalonTasksScope, sessionGrantsScope } from "./auth.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
-import {
-  AvalonFileId,
-  AvalonMessage,
-  AvalonMessageFileChip,
-  AvalonMessagesSendInput,
-  AVALON_MESSAGE_FILE_REFS_CAP,
-} from "./avalonChat.ts";
+import { AvalonFileId } from "./avalonChat.ts";
 import {
   AVALON_FILES_TRASH_DAYS,
   AvalonFileName,
@@ -111,60 +105,8 @@ describe("Files contracts", () => {
     expect(() => label({ orgId: "org", id: "F-2", label: "team" })).toThrow();
   });
 
-  it("sends a mention as the file's id alone, at most eight, with or without words", () => {
-    const send = decode(AvalonMessagesSendInput);
-    const base = { chatId: "chat", clientMessageId: "c1", body: "" };
-    expect(send({ ...base, fileRefs: [{ id: "F-4" }] })).toEqual({
-      ...base,
-      fileRefs: [{ id: "F-4" }],
-    });
-    // A name or a path sent beside the id is never kept.
-    expect(
-      send({ ...base, fileRefs: [{ id: "F-4", name: "Q1 layoffs.md", path: "Money" }] }),
-    ).toEqual({ ...base, fileRefs: [{ id: "F-4" }] });
-    const many = Array.from({ length: AVALON_MESSAGE_FILE_REFS_CAP + 1 }, (_, n) => ({
-      id: `F-${n + 1}`,
-    }));
-    expect(() => send({ ...base, fileRefs: many })).toThrow();
-    expect(() => send({ ...base, fileRefs: [] })).toThrow();
-    expect(() => send(base)).toThrow();
-  });
-
   it("keeps a file in Trash thirty days", () => {
     expect(AVALON_FILES_TRASH_DAYS).toBe(30);
-  });
-
-  it("draws a file the reader can't open with no name, no place and no size", () => {
-    const chip = decode(AvalonMessageFileChip);
-    expect(chip({ _tag: "locked", id: "F-4", name: "Termination – Ravi.pdf", bytes: 3 })).toEqual({
-      _tag: "locked",
-      id: "F-4",
-    });
-    expect(chip({ _tag: "gone", id: "F-4", name: "x" })).toEqual({ _tag: "gone", id: "F-4" });
-  });
-
-  it("leaves a message that mentions no file exactly as it was", () => {
-    const message = {
-      orgId: "org",
-      chatId: "chat",
-      messageId: "m1",
-      seq: 1,
-      author: { _tag: "system" },
-      authorRole: "member",
-      kind: "text",
-      body: "Hello",
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      createdAt: "2026-12-01T00:00:00.000Z",
-      editedAt: null,
-    };
-    const encode = Schema.encodeSync(Schema.toCodecJson(AvalonMessage));
-    expect(encode(decode(AvalonMessage)(message) as AvalonMessage)).toEqual(message);
   });
 
   it("guards every Files method with the chat grant, and gated actions with the files handover", () => {

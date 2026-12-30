@@ -600,7 +600,6 @@ it.effect(
       const interruptedWakeups: Array<AvalonWakeupId> = [];
       yield* stop.attach({
         pause: () => Effect.void,
-        resume: () => Effect.void,
         interrupt: (_orgId, wakeupId) =>
           Effect.sync(() => {
             interruptedWakeups.push(wakeupId);
@@ -2954,7 +2953,6 @@ const recordStops = Effect.fn("test.recordStops")(function* () {
   const stopped: Array<AvalonWakeupId> = [];
   yield* stop.attach({
     pause: () => Effect.void,
-    resume: () => Effect.void,
     interrupt: (_orgId, wakeupId) =>
       Effect.sync(() => {
         stopped.push(wakeupId);
@@ -3198,7 +3196,6 @@ it.effect(
       const aborted: Array<AvalonWakeupId> = [];
       yield* stop.attach({
         pause: () => Effect.void,
-        resume: () => Effect.void,
         abort: (_orgId, wakeupId) => Effect.sync(() => void aborted.push(wakeupId)),
       });
       yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;

@@ -24,7 +24,6 @@ export const AVALON_ENGINE_PAGE_COPY = {
   alikeChoose: msg(
     "This looks like one that's already here. If it's the same, choose that one instead.",
   ),
-  noChangesRecordedYet: msg("No changes recorded yet."),
   startedWith: (count: number) => msg`What it started with (${{ count }})`,
   needsWait: msg("What needs it waits until it is connected."),
   gone: msg("This isn't here any more"),

@@ -54,7 +54,7 @@ export const SHELL_QUIET_EVENT_PREFIX = "shell:quiet:";
 export const agentParty = (agentId: AvalonAgentId) => `agent:${agentId}`;
 
 /**
- * What a told fact is compared on, from its own fields: its late band, stage, threshold crossings,
+ * What a told fact is compared on, from its own fields: its late band, threshold crossings,
  * and due day. Only open facts are told, so who has one in hand is never part of it.
  */
 export const factSig = (fact: AvalonPulseFact, at: number, zone: string) => {
@@ -64,15 +64,13 @@ export const factSig = (fact: AvalonPulseFact, at: number, zone: string) => {
   const band =
     age > 0
       ? `late:${age}`
-      : fact.stage !== undefined
-        ? fact.stage
-        : m === undefined ||
-            comingDue(fact) ||
-            fact.sense === "entry_late" ||
-            fact.sense === "entry_check" ||
-            m.threshold <= 0
-          ? ""
-          : String(Math.floor(m.value / m.threshold));
+      : m === undefined ||
+          comingDue(fact) ||
+          fact.sense === "entry_late" ||
+          fact.sense === "entry_check" ||
+          m.threshold <= 0
+        ? ""
+        : String(Math.floor(m.value / m.threshold));
   // "open" stays so rows told before holds left the signature still match.
   return `${band}|open|${dueToday(fact, at, zone) ? `due:${dayIn(at, zone)}` : ""}`;
 };

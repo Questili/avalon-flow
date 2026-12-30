@@ -9,7 +9,6 @@ import {
   createAvalonPagedList,
   AVALON_WORK_PAGE,
   type AvalonPage,
-  AVALON_PEOPLE_PICKER,
   avalonPeoplePicker,
 } from "./avalonWorkList.ts";
 
@@ -302,22 +301,18 @@ describe("avalonPeoplePicker", () => {
         { who: { _tag: "person", personId: AvalonPersonId.make("dev") }, line: "On Lumen Grove" },
         { who: { _tag: "person", personId: AvalonPersonId.make("meera") }, line: "On Lumen Grove" },
       ],
-      agentLine: AVALON_PEOPLE_PICKER.agentStarts,
       query,
     });
   const names = (rows: ReadonlyArray<{ readonly name: string }>) => rows.map((row) => row.name);
 
-  it("suggests who has it, you, then the project's people; agents say what happens; the rest A to Z", () => {
+  it("suggests who has it, you, then the project's people; then agents; the rest A to Z", () => {
     const view = picker();
     expect(view.suggested.map((row) => [row.name, row.line])).toEqual([
       ["Meera Iyer", "Has it"],
       ["You", null],
       ["Dev Malhotra", "On Lumen Grove"],
     ]);
-    expect(view.agents.map((row) => row.line)).toEqual([
-      AVALON_PEOPLE_PICKER.agentStarts,
-      AVALON_PEOPLE_PICKER.agentStarts,
-    ]);
+    expect(names(view.agents)).toEqual(["Chief of staff", "Finance"]);
     expect(names(view.everyone)).toEqual(["Aanya Desai", "Arjun Rao", "Zoya Sheikh"]);
     expect(view.everyone[0]?.line).toBe("Invited, hasn't joined yet");
     expect(view.everyoneTitle).toBe("Everyone else · 3");
@@ -336,23 +331,12 @@ describe("avalonPeoplePicker", () => {
     expect(names(picker("de").suggested)).toEqual(["Dev Malhotra"]);
     expect(names(picker("de").everyone)).toEqual(["Aanya Desai"]);
     expect(picker("zz").empty).toBe("No one named “zz”");
+    // Part of a name still finds them.
+    expect(names(picker("zo").everyone)).toEqual(["Zoya Sheikh"]);
+    expect(names(picker("fin").agents)).toEqual(["Finance"]);
     // With nobody suggested the rest is just People.
     expect(picker("zoya").everyoneTitle).toBe("People");
     // Empty groups are left out.
     expect(picker("zoya").groups.map((group) => group.title)).toEqual(["People"]);
-  });
-
-  it("says an agent given the work starts at once with your access, and that a mention is not giving", () => {
-    const view = picker();
-    expect(view.agents.every((row) => row.line === AVALON_PEOPLE_PICKER.agentStarts)).toBe(true);
-    expect(view.note).toBe("Mentioning someone in a chat doesn't give them the task.");
-    // With adds people to it without giving it: no hand-over to explain.
-    expect(
-      avalonPeoplePicker({ choices, me: AvalonPersonId.make("rhea"), agentLine: null, query: "" })
-        .note,
-    ).toBeNull();
-    // Part of a name still finds them.
-    expect(names(picker("zo").everyone)).toEqual(["Zoya Sheikh"]);
-    expect(names(picker("fin").agents)).toEqual(["Finance"]);
   });
 });

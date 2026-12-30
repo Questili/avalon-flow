@@ -64,13 +64,8 @@ function settings(orgId = orgA, timeZone = "Asia/Kolkata") {
   return decodeSettings({
     orgId,
     timeZone,
-    morningBrief: "09:00",
-    eveningSummary: "18:30",
-    dream: "03:00",
+    dream: "09:00",
     fullRebuildWeekday: 0,
-    ownerCheckWeekday: 1,
-    ownerCheck: "09:00",
-    quietHours: { from: "21:00", to: "08:00" },
   });
 }
 
@@ -334,13 +329,7 @@ describe("AvalonTriggerScheduler", () => {
         const scheduler = yield* AvalonTriggerScheduler.AvalonTriggerScheduler;
         const inbox = yield* AvalonTriggerInbox.AvalonTriggerInbox;
         for (const orgId of [orgA, orgB]) {
-          for (const routine of [
-            "morning_brief",
-            "evening_summary",
-            "dream",
-            "dream_full",
-            "owner_check",
-          ]) {
+          for (const routine of ["dream", "dream_full"]) {
             yield* store.put(
               trigger({
                 id: routine,
@@ -372,14 +361,11 @@ describe("AvalonTriggerScheduler", () => {
         yield* TestClock.setTime(millis(timestamp));
         assert.isNull((yield* store.get(orgA, trigger({ id: "disabled" }).id))?.nextRunAt);
         for (const [id, next] of [
-          ["morning_brief", "2026-11-07T03:30:00.000Z"],
-          ["evening_summary", "2026-11-09T13:00:00.000Z"],
-          ["dream", "2026-11-07T21:30:00.000Z"],
-          ["dream_full", "2026-11-07T21:30:00.000Z"],
-          ["owner_check", "2026-11-09T03:30:00.000Z"],
+          ["dream", "2026-11-07T03:30:00.000Z"],
+          ["dream_full", "2026-11-08T03:30:00.000Z"],
         ])
           assert.strictEqual((yield* store.get(orgA, trigger({ id }).id))?.nextRunAt, next);
-        assert.isNull((yield* store.get(orgB, trigger({ id: "morning_brief" }).id))?.nextRunAt);
+        assert.isNull((yield* store.get(orgB, trigger({ id: "dream" }).id))?.nextRunAt);
         yield* scheduler.recompute(settings(orgB, "America/New_York"));
         yield* scheduler.runDue();
         yield* TestClock.adjust("210 minutes");
@@ -390,18 +376,19 @@ describe("AvalonTriggerScheduler", () => {
         yield* scheduler.runDue();
         assert.lengthOf(yield* inbox.listPending(orgA), 2);
         assert.lengthOf(yield* inbox.listPending(orgB), 1);
-        yield* scheduler.recompute({ ...settings(), morningBrief: "10:00" });
+        yield* scheduler.recompute({ ...settings(), dream: "10:00" });
         assert.strictEqual(
-          (yield* store.get(orgA, trigger({ id: "morning_brief" }).id))?.nextRunAt,
+          (yield* store.get(orgA, trigger({ id: "dream" }).id))?.nextRunAt,
           "2026-11-08T04:30:00.000Z",
         );
         assert.strictEqual(
-          (yield* store.get(orgB, trigger({ id: "morning_brief" }).id))?.nextRunAt,
+          (yield* store.get(orgB, trigger({ id: "dream" }).id))?.nextRunAt,
           "2026-11-08T14:00:00.000Z",
         );
         assert.isNull((yield* store.get(orgA, once.id))?.nextRunAt);
         const overdue = trigger({
           id: "overdue",
+          subject: { type: "routine", routine: "dream" },
           nextRunAt: "2026-11-07T14:00:00.000Z",
         });
         const interval = trigger({
@@ -415,7 +402,7 @@ describe("AvalonTriggerScheduler", () => {
         const unarmedInterval = trigger({ ...interval, id: "unarmed-interval", nextRunAt: null });
         yield* store.put(unarmedInterval);
         yield* TestClock.adjust("3 seconds");
-        const changed = { ...settings(orgA, "UTC"), morningBrief: "16:00" };
+        const changed = { ...settings(orgA, "UTC"), dream: "16:00" };
         yield* scheduler.recompute(changed);
         assert.strictEqual(
           (yield* store.get(orgA, unarmedInterval.id))?.nextRunAt,
@@ -444,7 +431,7 @@ describe("AvalonTriggerScheduler", () => {
         yield* TestClock.adjust("1 second");
         yield* scheduler.recompute(changed);
         assert.deepStrictEqual(yield* store.list(orgA), unchanged);
-        yield* scheduler.recompute({ ...changed, eveningSummary: "19:00" });
+        yield* scheduler.recompute({ ...changed, fullRebuildWeekday: 3 });
         assert.deepStrictEqual(
           yield* store.get(orgA, interval.id),
           unchanged.find((value) => value.id === interval.id),
@@ -460,6 +447,7 @@ describe("AvalonTriggerScheduler", () => {
       const inbox = yield* AvalonTriggerInbox.AvalonTriggerInbox;
       const due = "2026-11-07T03:00:00.000Z";
       const value = trigger({
+        subject: { type: "routine", routine: "dream" },
         timeZone: "UTC",
         schedule: { type: "fixed_time", timeOfDay: "03:00" },
         nextRunAt: due,
@@ -470,7 +458,7 @@ describe("AvalonTriggerScheduler", () => {
         ...store,
         fire: (...args) =>
           scheduler
-            .recompute({ ...settings(orgA, "UTC"), morningBrief: "05:00" })
+            .recompute({ ...settings(orgA, "UTC"), dream: "05:00" })
             .pipe(Effect.andThen(store.fire(...args))),
       });
       yield* Effect.gen(function* () {

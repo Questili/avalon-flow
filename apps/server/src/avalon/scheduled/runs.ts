@@ -47,7 +47,6 @@ export const manualScheduledFire = (fireId: string) =>
   fireId.startsWith("scheduled-now:") ||
   /^schedule:.*:now:\d+$/.test(fireId);
 
-// Company settings will supply these defaults here.
 const scheduledRunCap = (person: { readonly access: AvalonPersonAccess }) =>
   avalonOwnerLevel(person.access) ? 60 : 20;
 

@@ -241,7 +241,6 @@ const MEMBER = [
   "avalon.visuals.outside.load",
   "avalon.widgets.act",
   "avalon.work.companyFile",
-  "avalon.work.discuss",
   "avalon.work.looked",
   "kin.app.requirement",
   "kin.orgs.list",
@@ -462,7 +461,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.docs.recipes",
           "avalon.docs.render",
           "avalon.docs.undoRecipe",
-          "avalon.docs.clearRecipeLabel",
           "avalon.docs.labelRecipe",
           "avalon.docs.startWhatWeSell",
         ] as const;

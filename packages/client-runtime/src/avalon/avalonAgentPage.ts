@@ -64,11 +64,8 @@ export const AVALON_AGENT_PAGE = {
   charterNone: "Nothing written yet. Add a few lines so it knows what to focus on.",
   loadFailed: "Couldn't load this agent",
   ownerLevelOnly: "Only owners see this agent's details.",
-  notTeamAgent:
-    "Not the team agent. Everyone in the company can message it, except anyone you restrict.",
   modelFailed: "Couldn't change the model.",
   characterFailed: "Couldn't save the character.",
-  nothingWaiting: "Nothing is waiting on it.",
   defaultsUnchosen: "Until you choose, they start on your first agent's.",
   model: "Model",
   modelDetail: "Applies from its next reply.",
@@ -104,7 +101,6 @@ export const AVALON_AGENT_PAGE = {
   playbooksDetail:
     "Playbooks are how this agent does a kind of work. Open one to read it; an owner changes them in Files.",
   activity: "In hand",
-  activityNone: "Nothing right now. Reminders, follow-ups and work it starts show up here.",
   pause: "Pause",
   resume: "Resume",
   pausedLine: (name: string) =>
@@ -118,7 +114,6 @@ export const AVALON_AGENT_PAGE = {
   characterField: "Character",
   characterPlaceholder:
     "Who it is: an archetype, what it loves, what it pushes back on, how it writes.",
-  setOnComputer: "Character, model and effort are set on your computer.",
   introPlaceholder: "What teammates can ask it for, in a line.",
 } as const;
 
@@ -269,11 +264,6 @@ export function avalonAgentModelLine(
 export function avalonAgentUsageLine(used: AvalonAgentPage["usedThisMonth"]): string {
   if (used.turns === 0) return "No replies yet this month.";
   return `${used.turns} ${used.turns === 1 ? "reply" : "replies"} this month.`;
-}
-
-/** The company's quiet hours, or null when it has none. */
-export function avalonAgentQuietLine(hours: AvalonAgentPage["quietHours"]): string | null {
-  return hours.from === hours.to ? null : `Quiet hours ${hours.from}–${hours.to}`;
 }
 
 /** The line put in its chat when the owner asks it to rewrite its own character. */

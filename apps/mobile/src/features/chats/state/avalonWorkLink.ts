@@ -1,8 +1,5 @@
 import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
-import {
-  avalonSearchHitRecord,
-  type AvalonSearchHitView,
-} from "@t3tools/client-runtime/avalon/avalonDocs";
+import { type AvalonSearchHitView } from "@t3tools/client-runtime/avalon/avalonDocs";
 
 import { avalonLinkPlace } from "./avalonLinkStack";
 import type { AvalonWorkTarget } from "./useAvalonWork";
@@ -36,20 +33,18 @@ export function useAvalonWorkLink() {
   };
 }
 
-/** Opens what a search found: a doc at the section the words are in, a record in its Space. */
+/** Opens what a search found: a doc at the section the words are in, or memory. */
 export function useAvalonOpenHit(target: AvalonWorkTarget) {
   const openRecord = useAvalonWorkLink();
   const base = { environmentId: String(target.environmentId), orgId: String(target.orgId) };
   return (hit: AvalonSearchHitView) => {
-    const record = avalonSearchHitRecord(hit);
     // What memory keeps opens where the owner sees and forgets it.
-    if (record === null) openRecord("AvalonMemory", { ...base, find: hit.title });
-    else if (record.kind === "doc")
+    if (hit.kind === "memory") openRecord("AvalonMemory", { ...base, find: hit.title });
+    else
       openRecord("AvalonDoc", {
         ...base,
-        doc: record.key,
-        ...(record.section === null ? {} : { section: record.section }),
+        doc: hit.key,
+        ...(hit.section === null ? {} : { section: hit.section.id }),
       });
-    else openRecord("AvalonRecordLanding", { ...base, key: record.key });
   };
 }

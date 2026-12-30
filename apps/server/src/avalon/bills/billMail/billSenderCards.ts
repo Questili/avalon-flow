@@ -119,10 +119,9 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
         address: string;
         subject: string;
         receivedAt: number;
-        knownBiller: number;
         unconfirmed: number;
       }>`SELECT s.address, m.card_subject AS subject, m.received_at AS "receivedAt",
-        s.known_biller AS "knownBiller", a.sender_check IS NOT 'passed' AS unconfirmed
+        a.sender_check IS NOT 'passed' AS unconfirmed
       FROM avalon_bill_senders s
       JOIN avalon_bill_sender_mail m ON m.org_id = s.org_id AND m.mail_key = (
         SELECT held.mail_key FROM avalon_bill_sender_mail held
@@ -172,7 +171,7 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
         address: string;
       }>`SELECT address FROM avalon_bill_senders
         WHERE org_id = ${orgId} AND state = 'approved' ORDER BY address`).map((row) => row.address);
-      for (const { address, subject, receivedAt, knownBiller, unconfirmed } of candidates) {
+      for (const { address, subject, receivedAt, unconfirmed } of candidates) {
         const date = formatAvalonWhen(receivedAt, "date", {
           zone,
           locale: yield* textLocale(orgId),
@@ -209,7 +208,6 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
               ...(resembling === undefined
                 ? []
                 : [`This is NOT your approved billing address ${resembling}.`]),
-              ...(knownBiller === 1 ? ["Avalon Flow filed a bill from this sender before."] : []),
               "Approval lets Avalon Flow suggest expenses from this address, including mail held for up to 30 days.",
               "Only expenses you keep count in Money.",
             ].join(" ");

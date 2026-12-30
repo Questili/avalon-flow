@@ -1,9 +1,7 @@
 import { sessionIsChatOnly, type SessionGrantInput } from "@t3tools/contracts/auth";
 import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
-import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type AvalonPlacesRefused } from "./avalonNavigation.ts";
-import { avalonSectionOn } from "./avalonShell.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import {
@@ -283,24 +281,6 @@ export function avalonAccessEnded(connection: AvalonConnectionOutcome | null): b
 
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export type AvalonDockRefused = AvalonPlacesRefused;
-
-/**
- * Which places someone besides the owner reaches: switched on for them, while the company has that
- * place's section on. Leading a project opens none. Their own switches stay as set while it is off.
- */
-export type AvalonPlaceReach = AvalonDockRefused;
-export function avalonPlaceReach(
-  me: {
-    readonly places?: AvalonDockRefused | undefined;
-    readonly shell?: AvalonShell | undefined;
-  } | null,
-): AvalonPlaceReach | null {
-  if (me === null || me.places === undefined) return null;
-  return {
-    money: avalonSectionOn(me.shell, "money") && me.places.money,
-    clients: avalonSectionOn(me.shell, "clients") && me.places.clients,
-  };
-}
 
 /**
  * What the viewer may reach, as one string: their kind, places and led projects. A read keyed on it

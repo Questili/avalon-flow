@@ -23,7 +23,7 @@
 
 **Let a device back in, round four** (2026-12-10, `fix/let-device-back-in` after merging avalon `ded34d3eeeb`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). Let back in acts only through the device's row, its key's newest owner-scope session (a teammate's: newest binding on that key), as well as only for the sign-out the row was shown for; a mark's time always moves forward. The lift also revokes the key's unspent T3 Connect links. It signs nothing in and changes no person's level, places, bindings or removal. No model change.
 
-Confirmed against `6cfa093cfc`
+Confirmed against `6cfa093cfc`. Read again on 2026-12-31 for the removal of routines, company quiet hours and requests nothing sends: no level, place, binding or removal step changes.
 
 **Reminders and follow-ups** (2026-12-10, `fix/reminders-and-follow-ups` on avalon `df7880ef022`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). A due follow-up now names its setter by the same rule as a due reminder (`AvalonAudience.memorySetter`), only while the run's origin is theirs; Start again clears a Scheduled delete; Remove on a stopped follow-up hides it for the remover only. No person's level, places, bindings or removal step changes. No model change.
 

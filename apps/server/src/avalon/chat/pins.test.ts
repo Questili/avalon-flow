@@ -20,7 +20,7 @@ import {
   worksInTasks,
   writeAs,
 } from "../spaceEngine/tasks.testkit.ts";
-import { discussSpaceRecord } from "../work/taskDiscuss.ts";
+import { openRecordChat } from "../work/recordChat.testkit.ts";
 import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import * as Chat from "./layer.ts";
 import { AvalonIdentity, type PersonIdentity } from "./AvalonIdentity.ts";
@@ -274,11 +274,7 @@ it.effect("a chat about a record tells each person only what they are shown of i
     const { orgId } = rhea;
     const record = yield* addHalfShown(orgId, rhea.personId, zoya.personId);
     const discuss = (person: PersonIdentity) =>
-      discussSpaceRecord([person], {
-        orgId,
-        record,
-        ...(person === rhea ? { withPersonId: zoya.personId } : {}),
-      });
+      openRecordChat(person, { orgId, record, also: [zoya.personId] });
     const full = {
       key: record,
       space: "audit",
@@ -305,9 +301,7 @@ it.effect("a chat about a record tells each person only what they are shown of i
       late: false,
       closedAt: null,
     } as const;
-    const opened = yield* discuss(rhea);
-    if (opened._tag !== "chat") return assert.fail("Expected a chat");
-    const { chatId } = opened.chat;
+    const { chatId } = yield* discuss(rhea);
     yield* chats.send(rhea, {
       chatId,
       clientMessageId: "m-1",
@@ -320,7 +314,7 @@ it.effect("a chat about a record tells each person only what they are shown of i
       const again = yield* discuss(person);
       const listed = (yield* listOf(person)).find((chat) => chat.chatId === chatId);
       const dialog = (yield* groups.members([person], { chatId })).chat;
-      for (const chat of [again._tag === "chat" ? again.chat : undefined, listed, dialog]) {
+      for (const chat of [again, listed, dialog]) {
         assert.strictEqual(chat?.title, task.title);
         assert.deepStrictEqual(chat?.task, task);
       }

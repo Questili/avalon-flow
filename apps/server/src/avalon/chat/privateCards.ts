@@ -861,15 +861,7 @@ export const cardsForViewer = Effect.fn("AvalonPrivateCards.forViewer")(function
       const notice = withheld.get(message.widgetId);
       if (notice === undefined) return [message];
       if (message.kind === "widget_action") return [];
-      const {
-        attachments: _a,
-        refs: _r,
-        fileRefs: _f,
-        embeds: _e,
-        links: _l,
-        askRef: _ar,
-        ...rest
-      } = message;
+      const { attachments: _a, refs: _r, embeds: _e, links: _l, askRef: _ar, ...rest } = message;
       return [
         {
           ...rest,

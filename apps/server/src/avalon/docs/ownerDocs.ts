@@ -18,14 +18,13 @@ import type {
   AvalonDocStartWhatWeSellInput,
   AvalonDocRenderInput,
   AvalonDocRenderResult,
-  AvalonRecipeClearLabelResult,
+  AvalonRecipeLabelResult,
   AvalonRecipeLabelInput,
   AvalonRecipesInput,
   AvalonRecipesResult,
   AvalonRecipeUndoInput,
   AvalonRecipeUndoResult,
   AvalonSearchInput,
-  AvalonSearchKind,
 } from "@t3tools/contracts/avalonDocs";
 import {
   AvalonRecordId,
@@ -55,7 +54,7 @@ import {
 } from "./access.ts";
 import { recordsOpen } from "./homes.ts";
 import { docLook, docLookedAt } from "./looks.ts";
-import { docSearchIndexed, type DocSearchHit, searchDocs } from "./search.ts";
+import { type DocSearchHit, searchDocs } from "./search.ts";
 import { docLinkedFromOf, docLinksOf, docSeq, updateDoc } from "./store.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
@@ -583,13 +582,11 @@ export const search = Effect.fn("AvalonDocs.search")(
   function* (people: ReadonlyArray<PersonIdentity>, input: AvalonSearchInput, offset = 0) {
     const now = yield* Clock.currentTimeMillis;
     const limit = offset + (input.limit ?? 20);
-    const asks = (kind: AvalonSearchKind) =>
-      input.kinds === undefined || input.kinds.length === 0 || input.kinds.includes(kind);
     const viewer = yield* viewerOf(people, input.orgId);
     const team = viewer.teammate ? viewer.person.personId : undefined;
     // Memory is the owner level's alone: a teammate's search never reads it.
     const memory =
-      input.everything === true && team === undefined && asks("memory")
+      input.everything === true && team === undefined
         ? yield* Effect.serviceOption(AvalonMemoryChanges).pipe(
             Effect.flatMap((changes) =>
               changes._tag === "None"
@@ -603,15 +600,13 @@ export const search = Effect.fn("AvalonDocs.search")(
             Effect.orElseSucceed(() => null),
           )
         : [];
-    const found = asks("docs")
-      ? yield* searchDocs(input.orgId, {
-          text: input.text,
-          closed: input.closed,
-          limit,
-          viewer: team === undefined ? "owner" : "team",
-          scope: team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-        })
-      : { hits: [], indexed: yield* docSearchIndexed() };
+    const found = yield* searchDocs(input.orgId, {
+      text: input.text,
+      closed: input.closed,
+      limit,
+      viewer: team === undefined ? "owner" : "team",
+      scope: team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
+    });
     const keyed = found.hits.filter((hit) => hit.keyed);
     const worded = found.hits.filter((hit) => !hit.keyed);
     const shown = ({ keyed: _, updatedAt, ...hit }: DocSearchHit) => ({
@@ -918,5 +913,5 @@ export const labelRecipe = Effect.fn("AvalonDocs.labelRecipe")(function* (
     input.commit,
     input.sensitive,
     ownerAtSave(person, (yield* AvalonIdentity).owner),
-  )) satisfies AvalonRecipeClearLabelResult;
+  )) satisfies AvalonRecipeLabelResult;
 }, workFailure);

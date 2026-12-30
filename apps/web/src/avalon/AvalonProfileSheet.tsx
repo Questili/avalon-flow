@@ -268,7 +268,6 @@ function useAvalonProfileOf(
   const profile = held?.profiles.find((entry) => entry.personId === personId) ?? null;
   const { zone } = useAvalonWorkZone({ environmentId, orgId }, profile !== null);
   const holding: AvalonProfileHolding = {
-    companyQuiet: held?.quietHours,
     companyZone: zone,
     isOwner: held?.ownerPersonId === personId,
   };

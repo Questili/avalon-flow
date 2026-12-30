@@ -58,7 +58,6 @@ describe("AvalonHostCare", () => {
         domain: "chief-of-staff",
         charter: "",
         model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
-        workerProjects: [],
       })).lead;
       const care = yield* HostCare.AvalonHostCare;
       yield* care.failed({
@@ -83,7 +82,6 @@ describe("AvalonHostCare", () => {
         domain: "chief-of-staff",
         charter: "",
         model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
-        workerProjects: [],
       })).lead;
       const care = yield* HostCare.AvalonHostCare;
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
@@ -135,7 +133,6 @@ describe("AvalonHostCare", () => {
           domain: "chief-of-staff",
           charter: "",
           model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
-          workerProjects: [],
         })).lead;
         const care = yield* HostCare.AvalonHostCare;
         const sql = yield* SqlClient.SqlClient;

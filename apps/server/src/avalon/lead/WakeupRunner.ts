@@ -70,7 +70,6 @@ import { AvalonDevClock } from "../DevClock.ts";
 import * as Floor from "../floor/AvalonFloor.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Memory from "../memory/Memory.ts";
-import * as Routines from "../triggers/routines.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { ghApiLayer, AvalonGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
@@ -2847,13 +2846,6 @@ const make = Effect.gen(function* () {
             }
             // At the limit only the owner's own messages run: they hear why once.
             if (atLimit) yield* budget.notifyOwner(orgId, "org");
-            const routines = yield* Effect.serviceOption(Routines.AvalonRoutines);
-            if (Option.isSome(routines))
-              events = yield* Effect.filter(events, (event) =>
-                event._tag === "routine"
-                  ? routines.value.isEnabled(orgId, event.routine)
-                  : Effect.succeed(true),
-              );
             // A finished-task notice T3 steered into a turn already going was answered there. A
             // task's question T3 withdrew, or someone answered, before its run began needs no turn.
             events = yield* Effect.filter(events, (event) =>

@@ -13,7 +13,6 @@ import type { AvalonGroups } from "./chat/AvalonGroups.ts";
 import type { AvalonRefreshHub } from "./chat/AvalonRefreshHub.ts";
 import type { AvalonFloor } from "./floor/AvalonFloor.ts";
 import type { AvalonVisualHosts } from "./chat/AvalonVisualHosts.ts";
-import type { AvalonCompanySettings } from "./companySettings/AvalonCompanySettings.ts";
 import type { AvalonBudget } from "./lead/AvalonBudget.ts";
 import type { AvalonChatRepository } from "./chat/AvalonChatRepository.ts";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -94,7 +93,6 @@ export type Services =
   | AvalonChatPins
   | AvalonGroups
   | AvalonBudget
-  | AvalonCompanySettings
   | AvalonChatRepository
   | SqlClient.SqlClient
   | AvalonEventQueue

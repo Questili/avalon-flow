@@ -12,10 +12,6 @@ import {
   type AvalonWakeupId,
 } from "@t3tools/contracts/avalonChat";
 import {
-  AVALON_COMPANY_SETTINGS,
-  AVALON_COMPANY_SETTINGS_DEFAULTS,
-} from "@t3tools/contracts/avalonCompanySettings";
-import {
   AvalonBudget as Budget,
   AvalonBudgetLimits,
   type AvalonEvent,
@@ -43,7 +39,6 @@ import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import * as Chat from "../chat/AvalonChatRepository.ts";
 import * as Hub from "../chat/AvalonChatHub.ts";
-import * as CompanySettings from "../companySettings/AvalonCompanySettings.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Queue from "./AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
@@ -158,6 +153,8 @@ const usageJsonValue = (value: unknown): unknown => {
 const defaults: AvalonBudgetLimits = { leadUnits: null, workerUnits: null, teammateUnits: null };
 export const USUAL_LIMITS = { leadUnits: 5_000_000, workerUnits: 6_000_000 };
 const RESET_JITTER_MINUTES = 6 * 60;
+/** How much of the daily limit or an AI plan is used when the owner is told. */
+const WARN_AT_PERCENT = 80;
 const CHAT_TAGS = ["chat.message", "widget.action", "chat.reaction"];
 const decodeLimits = Schema.decodeUnknownEffect(AvalonBudgetLimits);
 const decodeStoredLimits = Schema.decodeUnknownEffect(Schema.fromJsonString(AvalonBudgetLimits));
@@ -315,16 +312,6 @@ const make = Effect.gen(function* () {
   const queue = yield* Queue.AvalonEventQueue;
   const chat = yield* Chat.AvalonChatRepository;
   const hub = yield* Hub.AvalonChatHub;
-  const settings = yield* CompanySettings.AvalonCompanySettings;
-  const warningSettings = Effect.fn("AvalonBudget.warningSettings")(
-    (orgId: AvalonOrgId) => settings.get(orgId),
-    Effect.map(({ values }) => values),
-    Effect.catch(() =>
-      Effect.logWarning("Avalon could not read company settings. Using defaults.").pipe(
-        Effect.as(AVALON_COMPANY_SETTINGS_DEFAULTS),
-      ),
-    ),
-  );
   const period = Effect.fn("AvalonBudget.period")(function* (orgId: AvalonOrgId) {
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* cache.ownerTimeZone(orgId);
@@ -577,15 +564,8 @@ const make = Effect.gen(function* () {
     ownerSpent: number,
     limit: number | null,
   ) {
-    if (
-      limit === null ||
-      limit <= 0 ||
-      ownerSpent < (AVALON_COMPANY_SETTINGS.dailyLimitWarnAtPercent.floor / 100) * limit
-    )
-      return;
-    const { dailyLimitWarnAtPercent } = yield* warningSettings(orgId);
-    if (dailyLimitWarnAtPercent !== "off" && ownerSpent >= (dailyLimitWarnAtPercent / 100) * limit)
-      yield* ownerNotice(orgId, dailyLimitWarnAtPercent);
+    if (limit === null || limit <= 0 || ownerSpent < (WARN_AT_PERCENT / 100) * limit) return;
+    yield* ownerNotice(orgId, WARN_AT_PERCENT);
   });
   const recordPlanStatus = Effect.fn("AvalonBudget.recordPlanStatus")(
     function* (orgId: AvalonOrgId, route: PlanRoute) {
@@ -603,11 +583,10 @@ const make = Effect.gen(function* () {
         return yield* Effect.logDebug("Avalon provider plan reading unavailable");
       const { accountKey, providerName } = reading;
       if (reading.windows.length === 0) return;
-      const { planWarnAtPercent } = yield* warningSettings(orgId);
       const zone = yield* cache.ownerTimeZone(orgId);
       for (const { id, kind, usedPercent, resetsAt } of reading.windows) {
         const exhausted = usedPercent >= 100;
-        const nearLimit = planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent;
+        const nearLimit = usedPercent >= WARN_AT_PERCENT;
         const period = kind === "weekly" ? "week" : "month";
         const text = formatAvalonWhen(resetsAt, "dayTime", {
           zone,
@@ -632,10 +611,7 @@ const make = Effect.gen(function* () {
         );
       }
 
-      if (planWarnAtPercent === "off") return;
-      const warnings = reading.windows.filter(
-        ({ usedPercent }) => usedPercent >= planWarnAtPercent,
-      );
+      const warnings = reading.windows.filter(({ usedPercent }) => usedPercent >= WARN_AT_PERCENT);
       const isMarked = ({ kind, resetMinute }: (typeof warnings)[number]) =>
         sql`SELECT 1 FROM avalon_provider_plan_notices
           WHERE org_id = ${orgId} AND provider_instance_id = ${route.instanceId}
@@ -1109,6 +1085,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(AvalonBudget, make).pipe(
-  Layer.provideMerge(CompanySettings.layer),
-);
+export const layer = Layer.effect(AvalonBudget, make);

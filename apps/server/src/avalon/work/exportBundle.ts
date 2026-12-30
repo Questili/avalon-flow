@@ -77,7 +77,6 @@ export const EXPORT_READS = [
   "avalon_doc_sequences",
   "avalon_doc_links",
   "avalon_doc_changes",
-  "avalon_doc_comments",
   "avalon_doc_comment_files",
   "avalon_doc_looks",
   "avalon_doc_versions",
@@ -96,7 +95,6 @@ export const EXPORT_READS = [
   "avalon_schedules",
   "avalon_scheduled_memory",
   "avalon_trigger_settings",
-  "avalon_company_settings",
   "avalon_budget_limits",
   "avalon_agent_defaults",
   "avalon_agent_instructions",
@@ -612,7 +610,6 @@ const make = Effect.fn("AvalonExport.make")(function* (
   ) {
     const checked = yield* scanner
       .scan({
-        orgId,
         files: [{ path: `${name}.jsonl`, content: new TextEncoder().encode(words) }],
       })
       .pipe(Effect.option);
@@ -831,7 +828,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.json  How the company is set up, in the same form as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Settings that company.json doesn't hold: quiet hours, warning and run settings, models new agents start on, your own agent instructions and allowed visual hosts.",
+    "settings.txt and settings.jsonl  Settings that company.json doesn't hold: the model new agents start on, your own agent instructions and allowed visual hosts.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing senders.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",

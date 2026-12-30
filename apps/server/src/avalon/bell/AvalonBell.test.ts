@@ -41,7 +41,7 @@ roles:
   crew: { jobs: { see: "holder = me", show: [item, holder, due, finished], do: [edit] } }
 `;
 
-/** A company with quiet hours from nine to eight, and what its bell rang, moved and took back. */
+/** A company whose people are quiet from nine to eight, and what its bell rang, moved and took back. */
 const company = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES (${orgId}, 'Co', '2026-12-01')`;
@@ -55,6 +55,7 @@ const company = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${id}, ${orgId}, ${id}, ${id}, '2026-12-01', ${access})`;
+  yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"21:00","to":"08:00"}'`;
   const rang: Array<AvalonPushNotification> = [];
   const settled: Array<AvalonPushSettled> = [];
   const moved: Array<string> = [];

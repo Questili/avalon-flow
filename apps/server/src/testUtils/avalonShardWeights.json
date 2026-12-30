@@ -97,7 +97,6 @@
   "src/avalon/cli/openRemote.test.ts": 4.74,
   "src/avalon/cli/people.test.ts": 1.41,
   "src/avalon/clientBuilds.test.ts": 5.89,
-  "src/avalon/companySettings/AvalonCompanySettings.test.ts": 3.9,
   "src/avalon/connections/ConfirmAsk.test.ts": 5.36,
   "src/avalon/connections/ConnectionsService.test.ts": 20.05,
   "src/avalon/connections/DevFakes.test.ts": 4.96,

@@ -126,8 +126,7 @@ describe("a brief", () => {
 });
 
 describe("the phone's brief sheet", () => {
-  const checkIn = (scheduleId: string, numbers?: AvalonCheckIn["numbers"]) =>
-    ({ scheduleId, ...(numbers === undefined ? {} : { numbers }) }) as unknown as AvalonCheckIn;
+  const checkIn = (scheduleId: string) => ({ scheduleId }) as unknown as AvalonCheckIn;
   it("lists the weekly brief with the briefs, and leaves every other check-in to its agent", () => {
     const company = ["checkin-morning", "sched-1", "checkin-weekly"].map((id) => checkIn(id));
     expect(avalonWeeklyBrief(company)?.scheduleId).toBe("checkin-weekly");
