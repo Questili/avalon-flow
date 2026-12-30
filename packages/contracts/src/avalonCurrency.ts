@@ -226,6 +226,8 @@ for (const [factor, names] of [
   [1_000_000_000n, "billion billions bn mrd"],
 ] as const)
   for (const word of names.split(" ")) scales.set(word, factor);
+/** RegExp source, for "iu": what multiplies the figure before it. */
+export const AVALON_SCALE_WORD = [...scales.keys()].join("|");
 // A rough figure is still the figure: "~90k", "about 9 lakh".
 const ROUGHLY = /^(?:~|≈|about|around|approx\.?|approximately|roughly|nearly|almost)\s*/iu;
 
@@ -402,7 +404,7 @@ export const parseAvalonMoney = (
       }
       const candidates = avalonWrittenWith(word.toUpperCase(), unit);
       if (!candidates) return invalid;
-      if (/^(?:[£元₩₨]|rs|रु)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
+      if (/^(?:[£元₩₨]|rs|रु|rupees?)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
         usual = candidates.values().next().value;
       codes = codes ? codes.filter((c) => candidates.has(c)) : [...candidates];
       if (!codes.length || (format.fixed && !codes.includes(format.fixed))) return conflict;
@@ -417,7 +419,10 @@ export const parseAvalonMoney = (
   if (single && !format.decimalMark) {
     const marks = marksOf(format.locale);
     const fractionFits = decimals === 3 || multiplier !== 1n;
-    if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
+    // Nobody types a third decimal in a currency with two, so the mark parts the thousands.
+    if (typed && decimals === 2 && multiplier === 1n)
+      format = { ...format, decimalMark: single === "." ? "," : "." };
+    else if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
       format = { ...format, decimalMark: "." };
     } else if (
       marks

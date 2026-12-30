@@ -91,12 +91,28 @@ describe("one currency table", () => {
       ["12 34 567", "INR", 123456700],
     ] as const)
       expect(parseAvalonMoney(text, home)).toMatchObject({ money: { currency: home, minor } });
-    expect(parseAvalonMoney("1,250", "EUR", { locale: "de-DE" })).toMatchObject({
-      error: '"1,250" can be read two ways. Type 1250 or 1.25.',
-    });
-    expect(parseAvalonMoney("1.250", "EUR", { locale: "de-DE" })).toMatchObject({
-      money: { minor: 125000 },
-    });
+    for (const [locale, home] of [
+      ["de-DE", "EUR"],
+      ["en-IN", "INR"],
+      [undefined, "USD"],
+    ] as const)
+      for (const text of ["1,250", "1.250"]) {
+        expect(parseAvalonMoney(text, home, { locale }), text).toMatchObject({
+          money: { minor: 125_000, currency: home },
+        });
+      }
+    expect(parseAvalonMoney("1.250k", "INR")).toHaveProperty("error");
+    for (const source of ["file", "tool"] as const)
+      expect(parseAvalonMoney("1.250", "INR", { source })).toMatchObject({ reason: "decimal" });
+    for (const source of [undefined, "file", "tool"] as const) {
+      for (const text of ["500 rupees", "1 rupee"])
+        expect(parseAvalonMoney(text, "USD", { source })).toMatchObject({
+          money: { currency: "INR" },
+        });
+      expect(parseAvalonMoney("500 rupees", "LKR", { source })).toMatchObject({
+        money: { currency: "LKR" },
+      });
+    }
     for (const text of ["2 cr", "2Cr.", "₹2 CR"])
       expect(parseAvalonMoney(text, "INR"), text).toMatchObject({
         money: { minor: 2_000_000_000, currency: "INR" },
@@ -157,7 +173,6 @@ it("accepts unambiguous groups but asks before treating a fraction as thousands"
     });
   }
   for (const [number, currency] of [
-    ["1.200", "EUR"],
     ["1.000", "JPY"],
     ["1,234", "KWD"],
     ["1.234", "BHD"],
@@ -168,7 +183,7 @@ it("accepts unambiguous groups but asks before treating a fraction as thousands"
     ["1,234", 1234000],
   ] as const)
     expect(parseAvalonMoney(text, "KWD", { locale: "ar-KW" })).toMatchObject({ money: { minor } });
-  expect(parseAvalonMoney("1.234", "USD", { locale: "en-US" })).toMatchObject({
+  expect(parseAvalonMoney("1.234", "USD", { source: "file" })).toMatchObject({
     error: '"1.234" has too many decimal places. Did you mean 1234?',
   });
   expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "," })).toMatchObject({

@@ -324,7 +324,13 @@ export const meantFields = (
   { fields, mail }: MeaningAsk,
   said: Extract<MailMeaningReply, { readonly kind: "record" }>["fields"],
   plan: Pick<AvalonEngineFeedPlan, "currency" | "dateFormat" | "decimalMark">,
-  company: { readonly home: string; readonly zone: string; readonly bank?: boolean },
+  company: {
+    readonly home: string;
+    readonly zone: string;
+    readonly bank?: boolean;
+    /** The reader is also asked whether it was paid or given back. */
+    readonly own?: boolean;
+  },
 ): ReadonlyMap<string, Found> => {
   const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
   const found = new Map<string, Found>();
@@ -343,10 +349,16 @@ export const meantFields = (
         const [hit] = hits;
         if (hit === undefined) return { say: `${quoted(printed)} isn't in the mail.` };
         if (kind === "money")
-          return amountIn(whole, hits, plan.currency ?? company.home, {
-            source: company.bank && field.signed ? "bank" : "file",
-            decimalMark: plan.decimalMark,
-          });
+          return amountIn(
+            whole,
+            hits,
+            plan.currency ?? company.home,
+            {
+              source: company.bank && field.signed ? "bank" : "file",
+              decimalMark: plan.decimalMark,
+            },
+            company.own || company.bank ? undefined : mail.subject,
+          );
         if (figure === "day")
           return dayIn(tidy(printed), means, {
             timed: kind === "datetime",

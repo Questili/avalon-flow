@@ -499,6 +499,7 @@ const make = Effect.gen(function* () {
       bank: company.c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount !== undefined,
       home: yield* homeCurrency(asker.orgId),
       zone: yield* ownerZone(asker.orgId),
+      own: isOwn,
     });
     const target = isOwn ? ownTargetIn(company) : undefined;
     return target === undefined ? meant : ownMeant(target, mail, meant);
@@ -541,6 +542,7 @@ const make = Effect.gen(function* () {
           at === undefined ? places : places.filter(({ index }) => index === at),
           plan.currency ?? asker.home ?? "",
           { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
+          lone === undefined ? mail.subject : undefined,
         );
       }
       if ("say" in found) {

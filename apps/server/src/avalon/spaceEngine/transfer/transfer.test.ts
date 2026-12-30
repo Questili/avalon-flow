@@ -283,33 +283,63 @@ const importPaste = Effect.fnUntraced(function* (
 });
 
 describe("SpaceTransfer", () => {
-  it.effect("refuses a shifted amount or a quote that swallows the next expense", () =>
+  it.effect("joins an amount its comma split, and says what it leaves out", () =>
     Effect.gen(function* () {
       yield* seed;
-      const read = (rows: string) =>
-        checkPaste("rhea", "spending", "expenses", "What for,Amount,Notes\n" + rows);
-      for (const rows of [
-        "Lamp,1,200,",
-        "Lamp,1,200,\nBook,2,500,",
-        "Lamp,₹123,456.70,",
-        "Lamp,-2,500,",
-      ]) {
-        const error = yield* Effect.flip(read(rows));
-        assert.include(error.message, "line 2");
-        assert.include(error.message, "quotes");
+      const read = (rows: string, headers = "What for,Amount,Notes") =>
+        checkPaste("rhea", "spending", "expenses", `${headers}\n${rows}`);
+      for (const [rows, amounts] of [
+        ["Lamp,1,200,", ["1,200"]],
+        ["Lamp,1,200,Office", ["1,200"]],
+        ["Lamp,1,200,\nBook,2,500,", ["1,200", "2,500"]],
+        ["Lamp,1,200,\nBook,55,Desk", ["1,200", "55"]],
+        ["Lamp,₹123,456.70,", ["₹123,456.70"]],
+        ["Lamp,Rs 1,200,Office", ["Rs 1,200"]],
+        ["Lamp,-2,500,", ["-2,500"]],
+      ] as const) {
+        const check = yield* read(rows);
+        assert.isTrue(check.ready, rows);
+        assert.deepStrictEqual(
+          check.preview.map((one) => one.values.amount),
+          [...amounts],
+        );
+        assert.include(check.notices.join(), `Line 2 has a comma inside an amount. It is read as`);
       }
-      assert.isTrue((yield* read("Lamp,1,200")).ready);
-      assert.isTrue((yield* read("Lamp,40,Office,\nBook,55,Desk")).ready);
+      // One or the other, and never 1 without a word.
+      for (const [rows, headers] of [
+        ["Lamp,1,200,", "What for,Amount,Tax paid"],
+        ["Lamp,1,200,\nBook,55,7", undefined],
+        ["Lamp,1,200,DR\nPen,40,Desk,DR", undefined],
+        ["Lamp,1,20,000", undefined],
+        ["Lamp,1,20,000,Office", undefined],
+        ["Lamp,1,234,567", undefined],
+        ["Lampe,12,50,Office", undefined],
+      ] as const) {
+        const check = yield* read(`${rows}\nTea,30`, headers);
+        assert.notInclude(
+          check.preview.map((one) => one.line),
+          2,
+          rows,
+        );
+        assert.include(check.notices.join(), "Left out line 2, where an amount may be split.");
+      }
+      const alone = yield* Effect.flip(read("Lamp,1,20,000,Office"));
+      assert.include(alone.message, "line 2 in quotes");
+
+      const spare = yield* read("Lamp,40,Office,DR\nBook,55,Desk");
+      assert.isTrue(spare.ready);
+      assert.strictEqual(spare.willAdd, 2);
+      assert.include(spare.notices.join(), "Left out on line 2, with no heading: DR");
       for (const separator of [",", ";", "\t"]) {
         const text = "What for,Amount,Notes\nLamp,40,Office,\nBook,55".replaceAll(",", separator);
-        assert.isTrue((yield* checkPaste("rhea", "spending", "expenses", text)).ready);
+        const padded = yield* checkPaste("rhea", "spending", "expenses", text);
+        assert.isTrue(padded.ready);
+        assert.deepStrictEqual(padded.notices, []);
       }
+      assert.isTrue((yield* read("Lamp,1,200")).ready);
       for (const [rows, line] of [
-        ["Lamp,1,200,Office", 2],
-        ["Lamp,40,Office,DR", 2],
         ['Lamp,40,"Office\nBook,55,Desk', 2],
         ['"Desk\nlamp",40,"Office', 3],
-        ["Lamp,1,200,\nBook,55,Desk", 2],
       ] as const) {
         const error = yield* Effect.flip(read(rows));
         assert.include(error.message, `line ${line}`);
@@ -318,7 +348,7 @@ describe("SpaceTransfer", () => {
         "rhea",
         "spending",
         "expenses",
-        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,',
+        'What for,Amount,Notes\nLamp,"1,200","Office\n""West""",\nBook,55,Desk,\nDesk,1,200,Office',
       );
     }).pipe(Effect.provide(withDatabase("file"))),
   );
@@ -1577,17 +1607,21 @@ describe("SpaceTransfer", () => {
         [1234, 12500],
       );
 
-      // Comma-only 3+ place fields (like Tax rate "19,000") ask decimalMark without inflating by 1000x.
-      const rateCsv =
-        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No";
-      const rateAsk = yield* checkPaste("rhea", "invoices", "invoices", rateCsv);
-      assert.isFalse(rateAsk.ready);
-      assert.isTrue(rateAsk.asks.decimalMark);
-      assert.deepStrictEqual(rateAsk.problems, []);
-      const rateComma = yield* checkPaste("rhea", "invoices", "invoices", rateCsv, {
-        mapping: { ...rateAsk.mapping, decimalMark: "," },
-      });
-      assert.isTrue(rateComma.ready, JSON.stringify(rateComma.problems));
+      // A percent with three decimals is a rate, never thousands of percent.
+      const rate = yield* checkPaste(
+        "rhea",
+        "invoices",
+        "invoices",
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No\r\nPrint;Orbit Dental;100,00;7,500%;No",
+      );
+      assert.isTrue(rate.ready, JSON.stringify([rate.problems, rate.asks]));
+      assert.isUndefined(rate.asks.decimalMark);
+      assert.deepStrictEqual(
+        rate.preview.map((one) => one.values.tax_percent),
+        ["19", "7.5"],
+      );
+      // Any other number with three places still asks.
+      assert.deepInclude(parseNumberCell("19,000", { places: 3 }), { ok: false, ask: "decimal" });
       // 1. 1.234 in a two-place field is refused, never inflated to 1234.
       const twoPlace = yield* checkPaste(
         "rhea",
@@ -2335,7 +2369,7 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("blocks bare $ and ¥ in an INR company until compatible currencies are given", () =>
+  it.effect("reads a file of bare $ or ¥ as USD or JPY, changeable, and asks when mixed", () =>
     Effect.gen(function* () {
       yield* seed;
       const mixed =
@@ -2365,15 +2399,39 @@ describe("SpaceTransfer", () => {
         "What for,Amount,Bought on\nTea,£50,2026-12-20\nTaxi,500元,2026-12-20\nFare,Rs. 150,2026-12-20",
       );
 
-      // Dollar-only file becomes ready once USD is chosen, and saves in USD.
-      const dollars = "What for,Amount,Bought on\r\nUS SaaS,$50,2026-12-20";
-      const dAsk = yield* checkPaste("rhea", "spending", "expenses", dollars);
-      assert.isFalse(dAsk.ready);
-      assert.isTrue(dAsk.asks.currency);
-      const dUsd = yield* checkPaste("rhea", "spending", "expenses", dollars, {
-        mapping: { ...dAsk.mapping, currency: "USD" },
+      const file = (...rows: ReadonlyArray<string>) =>
+        ["What for\tAmount\tBought on", ...rows.map((row) => `${row}\t2026-12-20`)].join("\n");
+      for (const [sheet, currency] of [
+        [file("US SaaS\t$50", "Domain\t$1,200.50"), "USD"],
+        [file("Tokyo train\t¥1500"), "JPY"],
+      ] as const) {
+        const assumed = yield* checkPaste("rhea", "spending", "expenses", sheet);
+        assert.isTrue(assumed.ready, JSON.stringify(assumed.problems));
+        assert.isTrue(assumed.asks.currency);
+        assert.strictEqual(assumed.mapping.currency, currency);
+      }
+      const dollars = file("US SaaS\t$50");
+      const canadian = yield* checkPaste("rhea", "spending", "expenses", dollars, {
+        mapping: { ...first.mapping, currency: "CAD" },
       });
-      assert.isTrue(dUsd.ready);
+      assert.isTrue(canadian.ready);
+      assert.strictEqual(canadian.mapping.currency, "CAD");
+      yield* importPaste("rhea", "spending", "expenses", dollars);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, rhea, { kind: "expenses" }))!.rows;
+      const saved = rows.find((one) => one.cells.what === "US SaaS")!;
+      assert.deepStrictEqual([saved.cells.amount, saved.currency], [5_000, "USD"]);
+      // A bare amount beside it may be rupees, so nothing is taken for granted.
+      const bare = yield* checkPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        file("US SaaS\t$50", "Tea\t700"),
+      );
+      assert.isFalse(bare.ready);
+      assert.isTrue(bare.asks.currency);
+      assert.isUndefined(bare.mapping.currency);
     }).pipe(Effect.provide(testLayer)),
   );
 
