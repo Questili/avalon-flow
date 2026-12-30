@@ -384,7 +384,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Puts a chase unless this person has one for the item that is active or was stopped after `changedAt`. */
+  /**
+   * Puts a chase unless this person has one for the item that is active or was stopped after
+   * `changedAt`. With `due`, an active one goes on by the promise's date now.
+   */
   const chase = Effect.fn("AvalonWatchdogs.chase")(function* (
     orgId: AvalonOrgId,
     lead: Lead,
@@ -392,19 +395,24 @@ const make = Effect.gen(function* () {
     person: AvalonPersonId,
     nextStep: string,
     changedAt: number,
+    due?: string,
   ) {
     if (item.chat === undefined)
       return yield* Effect.logDebug("Avalon watchdog chase skipped: item has no chat", {
         orgId,
         itemId: item.id,
       });
-    const [existing] = yield* sql<{ stoppedAt: number | null }>`SELECT stopped_at AS "stoppedAt"
+    const [existing] = yield* sql<{ stoppedAt: number | null; due: string | null }>`SELECT
+        stopped_at AS "stoppedAt", CASE WHEN json_valid(request_json)
+          THEN json_extract(request_json, '$.due') END AS due
       FROM avalon_ping_items WHERE org_id = ${orgId} AND person = ${person} AND item_id = ${item.id}
       ORDER BY item_id`.pipe(NodeSqliteClient.readOnly);
     // An answered chase stays answered until what prompted it (a due date, a review request) moves.
     if (
       existing !== undefined &&
-      (existing.stoppedAt === null || !(changedAt > existing.stoppedAt))
+      (existing.stoppedAt === null
+        ? due === undefined || existing.due === due
+        : !(changedAt > existing.stoppedAt))
     )
       return;
     yield* pings
@@ -417,6 +425,7 @@ const make = Effect.gen(function* () {
           owner: lead.owner,
           ownerChatId: lead.chatId,
           nextStep,
+          ...(due === undefined ? {} : { due }),
         },
         item,
       )
@@ -465,6 +474,7 @@ const make = Effect.gen(function* () {
         AvalonPersonId.make(person.personId),
         `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${dueWords(due, clock)}. What's the status?`,
         dueAt,
+        due,
       );
     }
   });

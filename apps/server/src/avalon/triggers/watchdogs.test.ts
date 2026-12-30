@@ -509,7 +509,14 @@ describe("chases", () => {
           yield* Ref.set(items, [item("both", { owner: "alice", due: iso(NOW + HOUR) })]);
           yield* TestClock.adjust(2 * HOUR);
           yield* service.run("promise_overdue", orgId);
-          assert.isNull((yield* ping)?.stoppedAt);
+          const again = yield* ping;
+          assert.isNull(again?.stoppedAt);
+          // Still open and re-dated to a day that passed too: it goes on by the new date.
+          yield* Ref.set(items, [item("both", { owner: "alice", due: iso(NOW + HOUR / 2) })]);
+          yield* service.run("promise_overdue", orgId);
+          const redated = yield* ping;
+          assert.isNull(redated?.stoppedAt);
+          assert.include(redated?.request, iso(NOW + HOUR / 2));
         }),
     ),
   );
