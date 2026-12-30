@@ -1,4 +1,5 @@
 import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -150,3 +151,25 @@ export const seedMeasuredWeek = Effect.gen(function* () {
       (${orgId}, 'late', 'started', ${dueAt}, 'start', '{}', ${dueAt + hour}),
       (${orgId}, 'missed', 'armed', ${dueAt}, 'start', '{}', ${from})`;
 });
+
+const decodeHead = Schema.decodeSync(MemoryItemHead);
+/** An open promise in memory, said by a handle. */
+export const promise = (id: string, due: string | null, by = "nadia") =>
+  decodeHead({
+    orgId,
+    path: `commitments/${id}.md`,
+    id,
+    kind: "commitment",
+    title: `Send ${id}`,
+    status: "open",
+    due,
+    recorded_at: "2026-10-01T09:00:00.000Z",
+    valid_from: "2026-10-01T09:00:00.000Z",
+    invalid_at: null,
+    superseded_by: null,
+    review_by: null,
+    source: "chat:shared",
+    said_by: by,
+    trust: "external",
+    links: [],
+  });

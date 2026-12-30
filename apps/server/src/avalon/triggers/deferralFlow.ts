@@ -66,6 +66,7 @@ const make = Effect.gen(function* () {
           owner: owner.ownerPersonId,
           ownerChatId: owner.ownerChatId,
           nextStep: `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${ownerDateTime(dueAt, clock)}. What's the status?`,
+          ...(item.due === null ? {} : { due: item.due }),
         },
         item,
       )

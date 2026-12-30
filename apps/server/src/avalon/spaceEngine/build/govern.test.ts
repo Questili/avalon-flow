@@ -24,6 +24,8 @@ import * as SpaceLive from "../live/SpaceLive.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
+import { quietUnder, quietWith } from "../waits/goingQuiet.ts";
+import { EVERYTHING, readSpaceWaits } from "../waits/query.ts";
 import { makeSpaceBuild } from "./build.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { sqlGoingBacks } from "./goingBack.ts";
@@ -181,6 +183,12 @@ const started = Effect.gen(function* () {
       }),
     drafts: yield* sqlDrafts,
     engine: ENGINE_ID,
+    quiet: {
+      with: (org, space) =>
+        quietWith(org, space).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      under: (org, after) =>
+        quietUnder(org, after).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    },
     people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     check: (ask) =>
       Stream.sync((): AvalonEngineCheckProgress => {
@@ -1738,5 +1746,103 @@ examples:
       yield* asks("take_role", "names"),
       "Nothing changes in what they see and do: another role gives them the same.\nWhat they added stays.",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+const LOANS = `space: loans
+name: Camera kit
+kinds:
+  loans:
+    title: what
+    fields:
+      what: {type: text, need: true}
+      who: {type: person, need: true}
+      back: {type: date}
+    stages: {out: {}, home: {}}
+    moves:
+      return: {from: [out], to: home}
+    done: "stage = 'home'"
+    waits: {on: who, by: back, say: Return it}
+screens:
+  home:
+    all: {list: loans, show: [what, who, back]}
+examples:
+  - say: A lens is lent and comes back.
+    today: 2026-12-22
+    people: {zoya: owner}
+    steps:
+      - {add: loans, as: one, with: {what: Lens, who: zoya, back: 2026-12-24}}
+      - {expect: {one.done: false}}
+      - {move: one, by: return}
+      - {expect: {one.done: true}}
+`;
+it.effect("whoever pauses, archives or changes a Space is told whose reminders stop", () =>
+  Effect.gen(function* () {
+    const { engine, build, saidBy, putLive, publishBody, done } = yield* started;
+    yield* publishBody("loans", LOANS);
+    const lend = (what: string, back?: string) =>
+      done("rhea", {
+        do: "add",
+        kind: "loans",
+        with: { what, who: "zoya", ...(back === undefined ? {} : { back }) },
+      });
+    yield* lend("Tripod", "1970-01-03");
+    yield* lend("Lens", "1969-12-20");
+    const [light] = yield* lend("Light", "1970-01-09");
+    // With no day yet nobody is asked for it.
+    yield* lend("Someday");
+    const ask = (action: "pause" | "archive") => build.propose(rhea, "loans", { do: action });
+    const all = "3 open things: Lens, Tripod and Light.";
+
+    // Only the owner hears, before the tap, and the way out keeps it on.
+    const pause = yield* ask("pause");
+    assert.include(pause.detail, `Reminders stop for ${all}`);
+    assert.strictEqual(pause.no, "Keep it running");
+    assert.include((yield* ask("archive")).detail, `Reminders stop for ${all}`);
+    const shown = yield* build.people(rhea, { space: "loans" });
+    assert.deepEqual(shown.quiet, { count: 3, first: ["Lens", "Tripod", "Light"] });
+
+    // A change that asks for them no more, or without a day, says so; other words don't.
+    const cardOf = Effect.fnUntraced(function* (body: string) {
+      const { problems } = yield* build.draftSave(rhea, { space: "loans", body });
+      assert.deepEqual(problems, []);
+      const report = yield* saidBy("loans");
+      assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
+      return (yield* build.askToPublish(rhea, "loans")).card.lines.join("\n");
+    });
+    const wait = "    waits: {on: who, by: back, say: Return it}\n";
+    assert.include(yield* cardOf(LOANS.replace(wait, "")), `Reminders stop for ${all}`);
+    assert.include(
+      yield* cardOf(LOANS.replace("by: back, say", "say")),
+      `Reminders stop for ${all}`,
+    );
+    assert.include(
+      yield* cardOf(LOANS.replace("by: back, say", "by: back, while: \"what != 'Lens'\", say")),
+      "Reminders stop for 1 open thing: Lens.",
+    );
+    // What isn't stored yet can't be worked out before it is live.
+    const fresh = LOANS.replace("      back:", "      note: {type: text}\n      back:");
+    assert.include(
+      yield* cardOf(fresh.replace("by: back, say", 'by: back, while: "not blank(note)", say')),
+      `Reminders may stop for ${all}`,
+    );
+    assert.notInclude(yield* cardOf(LOANS.replace("Return it", "Bring it back")), "Reminders");
+    yield* putLive("loans");
+
+    // Paused, they can still be found, and what came back meanwhile is nobody's any more.
+    const asked = readSpaceWaits({ orgId, who: EVERYTHING, moment: "1970-01-01T10:00" });
+    assert.lengthOf(yield* asked, 4);
+    yield* engine.pause(as("rhea"), { orgId, space: "loans", paused: true });
+    assert.lengthOf(yield* asked, 0, "nobody is reminded while it is paused");
+    assert.strictEqual((yield* build.people(rhea, { space: "loans" })).quiet?.count, 3);
+    yield* engine.pause(as("rhea"), { orgId, space: "loans", paused: false });
+    yield* done("rhea", { do: "move", id: light!, by: "return" });
+    assert.strictEqual((yield* build.archive(rhea, "loans")).quiet, 2);
+    assert.strictEqual((yield* build.archived(rhea)).spaces[0]?.quiet, 2);
+    yield* build.bringBack(rhea, { space: "loans" });
+    const { notes } = yield* build.notes(rhea, { space: "loans" });
+    const said = notes.map((note) => note.say);
+    assert.include(said, "Paused it. Reminders stopped for 3 open things.");
+    assert.include(said, "Archived it. Reminders stopped for 2 open things.");
   }).pipe(Effect.provide(layer)),
 );

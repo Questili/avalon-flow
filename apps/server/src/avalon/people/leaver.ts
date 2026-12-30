@@ -32,6 +32,7 @@ import type { C } from "../spaceEngine/lang.ts";
 import { heldRecords } from "../spaceEngine/many/held.ts";
 import { commandsOf, unitFor, type Picked } from "../spaceEngine/many/units.ts";
 import { checkInSource } from "../scheduled/personal.ts";
+import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 import { sharedChatOf } from "../triggers/deferralOrigin.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
@@ -460,13 +461,23 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
   const privateScope = avalonPrivateScopeId(gone.personId);
   const memoryStore = yield* Effect.serviceOption(ScopedMemoryStore);
   if (Option.isSome(memoryStore)) {
-    yield* memoryStore.value.deleteScope(orgId, privateScope);
     const store = memoryStore.value;
+    const kept = new Set<string>();
+    const countKept = Effect.fnUntraced(function* (path: string, content: string) {
+      const read = yield* parseFrontMatter(orgId, path, content).pipe(Effect.result);
+      if (read._tag === "Failure") return;
+      const { id, kind, status, invalid_at } = read.success.frontMatter;
+      if (kind === "commitment" && status === "open" && invalid_at === null) kept.add(id);
+    });
+    const own = yield* store.readScope(orgId, privateScope, new Set([privateScope]));
+    for (const [path, slot] of own) yield* countKept(path, slot.content);
+    yield* store.deleteScope(orgId, privateScope);
     const admitted = new Set([AVALON_SCOPE_COMPANY]);
     const theirs = new RegExp(`^private_to: ["']?${RegExp.escape(gone.personId)}["']?$`, "m");
     const company = yield* store.readScope(orgId, AVALON_SCOPE_COMPANY, admitted);
     for (const [path, slot] of company) {
       if (!theirs.test(slot.content)) continue;
+      yield* countKept(path, slot.content);
       yield* store
         .eraseTransform(
           { orgId, scopeId: AVALON_SCOPE_COMPANY, path },
@@ -482,6 +493,16 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
           ),
         );
     }
+    // Nobody else could read these, so only how many there were is said.
+    if (kept.size > 0)
+      yield* tellOwners({
+        orgId,
+        news: {
+          id: `leaver-promises:${gone.personId}:${removedAt}`,
+          title: `${gone.displayName} left`,
+          line: `${plural(kept.size, "open promise was", "open promises were")} kept for them alone, so nobody else can read ${kept.size === 1 ? "it" : "them"}. Ask them what ${kept.size === 1 ? "it was" : "they were"}`,
+        },
+      });
   } else {
     yield* sql`DELETE FROM avalon_memory_chunks WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
     yield* sql`DELETE FROM avalon_memory_slot_versions WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;

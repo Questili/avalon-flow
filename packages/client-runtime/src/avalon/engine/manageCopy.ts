@@ -1,4 +1,7 @@
-import { msg } from "gt-i18n";
+import type { AvalonEnginePeople } from "@t3tools/contracts/avalonEngine";
+import { type M, msg, part, plural } from "gt-i18n";
+
+import { formatConjunctionList } from "../../listFormat.ts";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const AVALON_ENGINE_MANAGE_COPY = {
@@ -75,6 +78,17 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   archiveRolesDetailSidebar: msg(
     "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.",
   ),
+  /** The way out of pausing or archiving one with something open in it. */
+  keepItRunning: msg({ context: "button, leaves a Space on" })`Keep it running`,
+  /** On an archived Space: what went with it still open. */
+  quietSince: (count: number) =>
+    msg`${plural(
+      { count },
+      {
+        one: part`Nobody is reminded of ${{ count }} open thing in it.`,
+        other: part`Nobody is reminded of ${{ count }} open things in it.`,
+      },
+    )}`,
   itIsPaused: msg("It is paused"),
   itIsOn: msg("It is on"),
   pausedDetail: msg("People can read it, but nothing in it can be changed."),
@@ -111,3 +125,39 @@ export const AVALON_ENGINE_MANAGE_COPY = {
     "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   ),
 };
+
+/** What is open in a Space nobody is reminded of: once it is paused or archived, or now. Null when nothing is. */
+export function avalonQuietSays(
+  quiet: AvalonEnginePeople["quiet"],
+  when: "asking" | "paused",
+  locale: string,
+  m: M,
+): string | null {
+  if (quiet === undefined) return null;
+  const { count, first } = quiet;
+  const more = count - first.length;
+  const names = formatConjunctionList(
+    more > 0 ? [...first, m(msg({ context: "ends a list of names" })`${{ more }} more`)] : first,
+    locale,
+    m,
+  );
+  return when === "asking"
+    ? m(
+        msg`${plural(
+          { count },
+          {
+            one: part`Reminders stop for ${{ count }} open thing: ${{ names }}.`,
+            other: part`Reminders stop for ${{ count }} open things: ${{ names }}.`,
+          },
+        )}`,
+      )
+    : m(
+        msg`${plural(
+          { count },
+          {
+            one: part`Nobody is reminded of ${{ count }} open thing here: ${{ names }}.`,
+            other: part`Nobody is reminded of ${{ count }} open things here: ${{ names }}.`,
+          },
+        )}`,
+      );
+}

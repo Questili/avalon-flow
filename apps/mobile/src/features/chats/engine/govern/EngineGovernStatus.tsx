@@ -1,4 +1,7 @@
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_MANAGE_COPY,
+  avalonQuietSays,
+} from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
@@ -24,7 +27,8 @@ import type {
   useAvalonEnginePeople,
 } from "./useAvalonEngineGovern";
 
-const withParts = (say: string, stay: string | null) => (stay === null ? say : `${say} ${stay}`);
+const together = (...said: ReadonlyArray<string | null>) =>
+  said.filter((one) => one !== null).join(" ");
 
 /** Whether a Space is on: pausing it, putting it away, and everything done to it so far. */
 export function EngineGovernStatus(props: {
@@ -56,7 +60,9 @@ export function EngineGovernStatus(props: {
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
 
-  const { stays } = people.value;
+  const { stays, quiet } = people.value;
+  const stops = avalonQuietSays(quiet, "asking", locale, m);
+  const cancel = stops === null ? {} : { cancelText: m(AVALON_ENGINE_MANAGE_COPY.keepItRunning) };
   const held = governHeld(people.value);
   const blocked = governBlocked({ online, may, busy });
 
@@ -92,7 +98,8 @@ export function EngineGovernStatus(props: {
     if (paused) return void runPause(false);
     void Dialog.confirm({
       title: gt`Pause ${{ name: spaceName }}?`,
-      message: withParts(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail), stay),
+      message: together(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail), stops, stay),
+      ...cancel,
       confirmText: gt({ context: "button, pauses a Space" })`Pause`,
       onConfirm: () => void runPause(true),
     });
@@ -102,12 +109,14 @@ export function EngineGovernStatus(props: {
     clear();
     void Dialog.confirm({
       title: gt`Archive ${{ name: spaceName }}?`,
-      message: withParts(
+      message: together(
         !held
           ? m(AVALON_ENGINE_MANAGE_COPY.archiveDetailAllSpaces)
           : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailAllSpaces),
+        stops,
         stay,
       ),
+      ...cancel,
       confirmText: gt({ context: "button, archives a Space" })`Archive`,
       destructive: true,
       onConfirm: () => void runArchive(),
@@ -123,7 +132,14 @@ export function EngineGovernStatus(props: {
           label={
             paused ? m(AVALON_ENGINE_MANAGE_COPY.itIsPaused) : m(AVALON_ENGINE_MANAGE_COPY.itIsOn)
           }
-          {...(paused ? { description: m(AVALON_ENGINE_MANAGE_COPY.pausedDetail) } : {})}
+          {...(paused
+            ? {
+                description: together(
+                  m(AVALON_ENGINE_MANAGE_COPY.pausedDetail),
+                  avalonQuietSays(quiet, "paused", locale, m),
+                ),
+              }
+            : {})}
           accessory={
             <ThemedSwitch
               accessibilityLabel={paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
