@@ -1607,17 +1607,21 @@ describe("SpaceTransfer", () => {
         [1234, 12500],
       );
 
-      // Comma-only 3+ place fields (like Tax rate "19,000") ask decimalMark without inflating by 1000x.
-      const rateCsv =
-        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No";
-      const rateAsk = yield* checkPaste("rhea", "invoices", "invoices", rateCsv);
-      assert.isFalse(rateAsk.ready);
-      assert.isTrue(rateAsk.asks.decimalMark);
-      assert.deepStrictEqual(rateAsk.problems, []);
-      const rateComma = yield* checkPaste("rhea", "invoices", "invoices", rateCsv, {
-        mapping: { ...rateAsk.mapping, decimalMark: "," },
-      });
-      assert.isTrue(rateComma.ready, JSON.stringify(rateComma.problems));
+      // A percent with three decimals is a rate, never thousands of percent.
+      const rate = yield* checkPaste(
+        "rhea",
+        "invoices",
+        "invoices",
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No\r\nPrint;Orbit Dental;100,00;7,500%;No",
+      );
+      assert.isTrue(rate.ready, JSON.stringify([rate.problems, rate.asks]));
+      assert.isUndefined(rate.asks.decimalMark);
+      assert.deepStrictEqual(
+        rate.preview.map((one) => one.values.tax_percent),
+        ["19", "7.5"],
+      );
+      // Any other number with three places still asks.
+      assert.deepInclude(parseNumberCell("19,000", { places: 3 }), { ok: false, ask: "decimal" });
       // 1. 1.234 in a two-place field is refused, never inflated to 1234.
       const twoPlace = yield* checkPaste(
         "rhea",
