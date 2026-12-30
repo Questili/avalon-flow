@@ -6,11 +6,13 @@ import {
   AvalonMemberId,
   AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
+import type { ClientActivityReportInput } from "@t3tools/contracts/background";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -29,6 +31,7 @@ import * as Chat from "../chat/layer.ts";
 import { dormantLeadDependencies } from "../lead/layer.testkit.ts";
 import * as Avalon from "../layer.ts";
 import * as Presence from "./AvalonPushPresence.ts";
+import { hearComputerActivity } from "./computerActivity.ts";
 import { layerTrusting, watcher } from "./AvalonPushPresence.testkit.ts";
 import { makeAvalonPushHandlers } from "./rpcHandlers.ts";
 
@@ -206,5 +209,34 @@ it.effect("refuses push streams for a chat or org the caller cannot access", () 
       orgId: AvalonOrgId.make("org-other"),
     }).pipe(Stream.runHead, Effect.flip);
     assert.include(denied, { _tag: "AvalonPushError", reason: "not_member" });
+  }).pipe(Effect.provide(root)),
+);
+
+it.effect("counts someone at a computer only while its app reports recent input in view", () =>
+  Effect.gen(function* () {
+    const { services, person } = yield* seedDirect;
+    const presence = Context.get(services, Presence.AvalonPushPresence);
+    const active = presence.atComputer(person.orgId, person.personId);
+    const using: ClientActivityReportInput = {
+      clientId: "browser",
+      clientKind: "web",
+      visible: true,
+      focused: true,
+      recentlyInteracted: true,
+      scopes: [],
+      observedAt: DateTime.makeUnsafe(0),
+    };
+    yield* Effect.gen(function* () {
+      const hear = yield* hearComputerActivity(session);
+      const after = (report: Partial<ClientActivityReportInput>) =>
+        Effect.andThen(hear({ ...using, ...report }), active);
+      assert.isTrue(yield* after({}));
+      assert.isFalse(yield* after({ recentlyInteracted: false }), "a tab left open");
+      assert.isTrue(yield* after({ clientKind: "desktop-renderer" }));
+      assert.isFalse(yield* after({ visible: false }), "a window out of view");
+      assert.isFalse(yield* after({ clientKind: "mobile" }), "the phone app");
+      assert.isTrue(yield* after({}));
+    }).pipe(Effect.scoped);
+    assert.isFalse(yield* active, "its connection closed");
   }).pipe(Effect.provide(root)),
 );

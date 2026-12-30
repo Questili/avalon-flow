@@ -38,6 +38,8 @@ export class AvalonPushSender extends Context.Service<
     readonly drainDecisions: Effect.Effect<void>;
     readonly lostDecisions: Effect.Effect<number>;
     readonly drainWithdrawals: Effect.Effect<void>;
+    /** Waits for every alert held for someone at a computer to be rung or dropped. */
+    readonly drainHolds: Effect.Effect<void>;
     /**
      * One bounded pass over what pushes told that is still live: whatever no longer stands, by the
      * check reconcile uses, is withdrawn. Heals a batch a restart lost or a gateway refused.

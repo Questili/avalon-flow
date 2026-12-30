@@ -147,6 +147,12 @@ desktop app it alerts you while Avalon Flow is open in a window you aren't looki
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
 and decisions, Check-ins, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
+While you are using Avalon Flow on a computer, your phone waits before it rings. The alert shows on the computer
+at once, and the count on your iPhone's app icon goes up. If you haven't read it after two minutes, on
+any device, your phone rings once for everything that came in that chat. Only recent typing, clicking,
+scrolling or pointer movement in a window you can see counts, so a tab left open doesn't keep your phone quiet for
+long. This holds even while you also have the phone app open. Urgent messages, reminders and security notices never wait.
+
 **Notifications**, the bell, has two parts. First what needs you: an agent's question, a record waiting for your step,
 an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
 new device. Tap a line to open what it is about. The number on it counts what needs you; a dot
