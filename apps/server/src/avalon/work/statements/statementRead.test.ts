@@ -1694,6 +1694,85 @@ describe("statement files", () => {
     }
   });
 
+  it("leaves out and counts a line with two figures in one column, and still checks the rest", async () => {
+    const at = (cells: ReadonlyArray<readonly [number, string]>) =>
+      cells.map(([x, text]) => ({ x, text }));
+    const page = (...rows: ReadonlyArray<ReadonlyArray<readonly [number, string]>>) =>
+      pdf([[at([[35, "Currency: INR"]]), at([[35, "Opening Balance: 1000.00"]]), ...rows.map(at)]]);
+    const head = [
+      [35, "Date"],
+      [100, "Description"],
+      [300, "Debit"],
+      [400, "Credit"],
+      [500, "Balance"],
+    ] as const;
+    const row = (day: string, name: string, x: number, amount: string, balance: string) =>
+      [
+        [35, day],
+        [100, name],
+        [x, amount],
+        [500, balance],
+      ] as const;
+    const cafe = row("2026-04-01", "Cafe", 300, "100.00", "900.00");
+    const twice = [
+      [35, "2026-04-02"],
+      [100, "Gas"],
+      [285, "15.00"],
+      [318, "50.00"],
+      [500, "850.00"],
+    ] as const;
+    const refund = row("2026-04-03", "Refund", 400, "25.00", "875.00");
+    for (const rows of [
+      [cafe, twice, [[100, "pump 4"]] as const, refund],
+      [refund, twice, cafe],
+      [cafe, twice.slice(0, -1), refund],
+    ])
+      for (const own of [undefined, {}]) {
+        const result = await readStatementFile(page(head, ...rows), undefined, own && { own });
+        if (result._tag !== "read") return assert.fail(JSON.stringify(result));
+        const { statement } = result;
+        assert.deepStrictEqual(
+          statement.rows
+            .map((one) => [one.date, one.description, one.amountMinor, one.direction])
+            .toSorted(),
+          [
+            ["2026-04-01", "Cafe", 10_000, "debit"],
+            ["2026-04-03", "Refund", 2_500, "credit"],
+          ],
+        );
+        assert.strictEqual(statement.left, 1);
+        assert.strictEqual(statement.check.status, "unchecked");
+        assert.include(statement.check.line, "Possible payments left unread: 1.");
+      }
+    // The gap excuses no other line.
+    const wrong = await readStatementFile(
+      page(head, cafe, twice, row("2026-04-03", "Refund", 400, "25.00", "999.00")),
+    );
+    assert.strictEqual(wrong._tag, "unreadable");
+    // Without a balance on the line left out, nothing says which way the next unsigned amount went.
+    const amounts = [
+      [35, "Date"],
+      [100, "Description"],
+      [300, "Amount"],
+      [500, "Balance"],
+    ] as const;
+    const next = row("2026-04-03", "Refund", 300, "25.00", "875.00");
+    const known = await read(page(amounts, cafe, twice, next));
+    assert.deepStrictEqual(
+      known.statement.rows.map((one) => one.direction),
+      ["debit", "credit"],
+    );
+    for (const options of [{}, { own: {} }]) {
+      const unknown = await readStatementFile(
+        page(amounts, cafe, twice.slice(0, -1), next),
+        undefined,
+        options,
+      );
+      if (unknown._tag !== "unreadable") return assert.fail(unknown._tag);
+      assert.include(unknown.reason, "couldn't tell whether the amount on 2026-04-03");
+    }
+  });
+
   it("never guesses which way money went when the balances disagree", async () => {
     // No other balance vouches for the columns, so their person says.
     const crossed = text(

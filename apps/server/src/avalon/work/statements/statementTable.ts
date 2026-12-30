@@ -92,6 +92,10 @@ const TOO_LARGE =
   "Its figures run past what Avalon Flow can add up exactly, so it couldn't check them. Send a shorter period.";
 const BALANCES_DIFFER =
   "The balances in this statement don't agree. Check the amounts, and which came in or went out, before importing.";
+const NOT_ENOUGH = {
+  status: "unchecked",
+  line: "There aren't enough balances to check the statement's totals.",
+} as const;
 const NO_WAY = "The balances don't show which amounts are purchases. Check the payment directions.";
 export type TableResult =
   | { readonly _tag: "read"; readonly statement: Statement }
@@ -815,6 +819,8 @@ type Draft = {
   column: Direction | "Dr/Cr" | null;
   signedAmount: boolean;
   balanceMinor: number | null;
+  /** Its amount can't be told, so it is left out: it only marks where the balances have a gap. */
+  skipped?: true;
 };
 
 /** How a statement reads: its currency, and the date order its region uses when it doesn't show one. */
@@ -1096,7 +1102,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     isProved = false;
     const found = rowsOf(carries);
     if ("reason" in found) return refused(found.reason);
-    if (found.drafts.length === 0)
+    if (found.drafts.every((draft) => draft.skipped))
       return refused("Avalon Flow found the table's columns but no transactions in it.");
     const { drafts } = found;
     const reversed = drafts[0]!.date > drafts.at(-1)!.date;
@@ -1129,7 +1135,8 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       balances[side] = doubts[side].length > 0 ? null : row.balanceMinor;
       if (last) drafts.pop();
       else drafts.shift();
-      if (!drafts.length) return refused("This statement has a balance but no payments.");
+      if (drafts.every((draft) => draft.skipped))
+        return refused("This statement has a balance but no payments.");
     }
     const isRunning = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
     const marked =
@@ -1147,7 +1154,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       );
     // An unsigned amount goes by the balance before it. Without one, a single answer can't settle all.
     const isUnproved =
-      doubts.openingMinor.length > 0 &&
+      (doubts.openingMinor.length > 0 || drafts.some((draft) => draft.skipped)) &&
       drafts.some((draft) => draft.balanceMinor !== null) &&
       drafts.some((draft) => draft.loose !== null) &&
       !drafts.some((draft) => draft.signedAmount || draft.printed.includes("+"));
@@ -1163,7 +1170,9 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       drafts.every((draft) => draft.loose === null)
     )
       settled = settleAs(
-        drafts.map((draft) => ({ ...draft, loose: draft.direction === "credit" ? -1 : 1 })),
+        drafts.map((draft) =>
+          draft.skipped ? draft : { ...draft, loose: draft.direction === "credit" ? -1 : 1 },
+        ),
         asks,
       );
     const { left } = found;
@@ -1337,11 +1346,31 @@ const draftsIn = (
           (cells.get(role) ?? []).filter((cell) => parseAmount(typed(cell, tidy), digits, kind))
             .length > 1,
       )
-    )
-      return {
-        reason:
-          "Two figures share one column on " + date + ". Choose the bank's CSV or Excel file.",
-      };
+    ) {
+      left += 1;
+      const stated = (cells.get("balance") ?? []).flatMap(
+        (cell) => parseAmount(typed(cell, tidy), digits, kind) ?? [],
+      );
+      const [only] = stated;
+      drafts.push({
+        loose: null,
+        payee: "",
+        printed: "",
+        date,
+        description: joined(cells.get("description")),
+        reference: null,
+        amountMinor: 0,
+        direction: null,
+        column: null,
+        signedAmount: false,
+        balanceMinor:
+          only === undefined || stated.length > 1 || only.conflictingSign
+            ? null
+            : balanceValue(only, kind),
+        skipped: true,
+      });
+      continue;
+    }
     const debit = firstAmount(cells.get("debit"), digits, kind, tidy);
     const credit = firstAmount(cells.get("credit"), digits, kind, tidy);
     const amount = firstAmount(cells.get("amount"), digits, kind, tidy);
@@ -1487,7 +1516,9 @@ const settleWay = (
     const other = by(plus, opposite);
     return addsUp(own) || !addsUp(other) ? own : other;
   }
-  const marks = new Set(drafts.flatMap((draft) => (draft.loose === null ? [draft.direction] : [])));
+  const marks = new Set(
+    drafts.flatMap((draft) => (draft.loose === null && !draft.skipped ? [draft.direction] : [])),
+  );
   const [mark] = marks;
   if (marks.size === 1 && mark != null && loose.every((draft) => draft.loose === 1))
     return by(otherWay(mark));
@@ -1537,7 +1568,9 @@ const statementOf = (
   isRunning: boolean,
   isOwn: boolean,
 ): TableResult => {
-  const step = isRunning ? undefined : dailyStep(drafts);
+  const step = isRunning
+    ? undefined
+    : dailyStep(drafts.filter((draft) => !draft.skipped || draft.balanceMinor !== null));
   const basis = { ...facts, kind };
   const settled = step === undefined ? settleOrder(drafts, basis) : settleDays(drafts, basis, step);
   if (settled.problem !== undefined) {
@@ -1575,7 +1608,7 @@ const statementOf = (
       reason: `The ${balance} and ${source} disagree ${where}. Check that row in the bank's export.`,
     };
   }
-  const printed = drafts.map((draft, index): StatementRow => {
+  const printed = drafts.map((draft, index): CheckedRow => {
     return {
       index,
       date: draft.date,
@@ -1586,6 +1619,7 @@ const statementOf = (
       balanceMinor: draft.balanceMinor,
       foreign: foreignIn(draft.description, currency, foreign),
       ...(isOwn && draft.payee !== "" ? { payee: draft.payee.slice(0, 200) } : {}),
+      ...(draft.skipped ? { skipped: true } : {}),
     };
   });
   const rows = step === undefined ? printed : dayEndRows(printed, step);
@@ -1601,7 +1635,7 @@ const statementOf = (
     statement: {
       ...facts,
       currency,
-      rows,
+      rows: rows.filter((row) => !row.skipped),
       check,
     },
   };
@@ -1610,7 +1644,8 @@ const statementOf = (
 const movement = (kind: Statement["kind"], direction: Direction, minor: number) =>
   (direction === "credit") === (kind === "account") ? BigInt(minor) : -BigInt(minor);
 
-type Movement = Pick<Draft, "date" | "balanceMinor" | "amountMinor" | "direction"> & {
+type CheckedRow = StatementRow & Pick<Draft, "skipped">;
+type Movement = Pick<Draft, "date" | "balanceMinor" | "amountMinor" | "direction" | "skipped"> & {
   readonly signedAmount?: boolean;
 };
 type Balances = Pick<Statement, "kind" | "openingMinor" | "closingMinor">;
@@ -1634,7 +1669,7 @@ const dailyStep = (rows: ReadonlyArray<Movement>) => {
 };
 
 /** An end-of-day balance says nothing about the balance after an earlier row that day. */
-const dayEndRows = (rows: ReadonlyArray<StatementRow>, step = dailyStep(rows)) => {
+const dayEndRows = (rows: ReadonlyArray<CheckedRow>, step = dailyStep(rows)) => {
   return step === undefined
     ? rows
     : rows.map((row, index) =>
@@ -1653,6 +1688,7 @@ const settleDays = (
   let net = 0n;
   let unsigned = 0n;
   const pending: number[] = [];
+  let hasGap = false;
   for (
     let index = step === 1 ? 0 : rows.length - 1;
     index >= 0 && index < rows.length;
@@ -1660,7 +1696,10 @@ const settleDays = (
   ) {
     const row = rows[index]!;
     const direction = row.direction ?? (signed ? (kind === "card" ? "debit" : "credit") : null);
-    if (direction === null) {
+    if (row.skipped) {
+      directions[index] = "debit";
+      hasGap = true;
+    } else if (direction === null) {
       pending.push(index);
       unsigned += BigInt(row.amountMinor);
     } else {
@@ -1668,7 +1707,10 @@ const settleDays = (
       net += movement(kind, direction, row.amountMinor);
     }
     if (rows[index + step]?.date === row.date) continue;
-    const change = previous === null ? null : BigInt(row.balanceMinor!) - BigInt(previous);
+    const change =
+      previous === null || hasGap || row.balanceMinor === null
+        ? null
+        : BigInt(row.balanceMinor) - BigInt(previous);
     if (pending.length > 0) {
       // Only the two extremes prove that every unmarked amount went the same way.
       if (change === null || (change !== net + unsigned && change !== net - unsigned))
@@ -1680,6 +1722,7 @@ const settleDays = (
     net = 0n;
     unsigned = 0n;
     pending.length = 0;
+    hasGap = false;
   }
   return { directions, lastStated: previous, reversed: step === -1 };
 };
@@ -1698,6 +1741,12 @@ const settleDirections = (
   for (let position = 0; position < drafts.length; position++) {
     const index = reversed ? drafts.length - 1 - position : position;
     const draft = drafts[index]!;
+    if (draft.skipped) {
+      if (pending !== undefined) return { problem: "unknown", index: pending } as const;
+      previous = draft.balanceMinor === null ? null : BigInt(draft.balanceMinor);
+      directions[index] = "debit";
+      continue;
+    }
     const balance = draft.balanceMinor ?? (position === drafts.length - 1 ? closingMinor : null);
     if (draft.balanceMinor !== null) lastStated = draft.balanceMinor;
     let direction = draft.direction;
@@ -1727,7 +1776,7 @@ const settleDirections = (
     directions[index] = direction;
   }
   if (pending !== undefined) return { problem: "unknown", index: pending } as const;
-  const fits = closingMinor === null || previous === BigInt(closingMinor);
+  const fits = closingMinor === null || previous === null || previous === BigInt(closingMinor);
   return { directions, closing: previous, lastStated, fits, reversed };
 };
 
@@ -1765,7 +1814,7 @@ const money = signedMoney;
  */
 export const checkBalances = (
   kind: "account" | "card",
-  rows: ReadonlyArray<StatementRow>,
+  rows: ReadonlyArray<CheckedRow>,
   opening: number | null,
   closing: number | null,
   currency: string,
@@ -1773,7 +1822,12 @@ export const checkBalances = (
   const sign = (row: StatementRow) => movement(kind, row.direction, row.amountMinor);
   const tooLarge = { status: "off", line: TOO_LARGE } as const;
   let previous = opening === null ? null : BigInt(opening);
+  let isBorneOut = false;
   for (const row of rows) {
+    if (row.skipped) {
+      previous = row.balanceMinor === null ? null : BigInt(row.balanceMinor);
+      continue;
+    }
     if (row.balanceMinor === null) {
       if (previous !== null) previous += sign(row);
       continue;
@@ -1785,8 +1839,14 @@ export const checkBalances = (
             line: `The running balance doesn't follow on ${row.date} (row ${row.index + 1}): ${money(previous, currency)} ${sign(row) >= 0n ? "+" : "−"} ${money(row.amountMinor, currency)} isn't the ${money(row.balanceMinor, currency)} shown. A row may be missing or misread.`,
           }
         : tooLarge;
+    isBorneOut ||= previous !== null;
     previous = BigInt(row.balanceMinor);
   }
+  // Totals can't come out with a payment missing, but the balances either side of it still can.
+  if (rows.some((row) => row.skipped))
+    return isBorneOut
+      ? { status: "adds_up", line: "The balances shown follow from one another." }
+      : NOT_ENOUGH;
   const total = (some: ReadonlyArray<StatementRow>, each: (row: StatementRow) => bigint) =>
     some.reduce((sum, row) => sum + each(row), 0n);
   // Without a printed opening, start at the first printed balance and check only
@@ -1796,10 +1856,7 @@ export const checkBalances = (
   const initial = opening ?? first;
   const end = closing ?? rows.at(-1)?.balanceMinor ?? null;
   if (initial === null || end === null || (opening === null && firstIndex === rows.length - 1))
-    return {
-      status: "unchecked",
-      line: "There aren't enough balances to check the statement's totals.",
-    };
+    return NOT_ENOUGH;
   const start = BigInt(initial);
   const checked = opening === null ? rows.slice(firstIndex + 1) : rows;
   const net = total(checked, sign);
