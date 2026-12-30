@@ -293,7 +293,7 @@ const literalsOf = (
     return SchemaAST.isLiteral(ast) ? [String(ast.literal)] : [];
   });
 
-export function readDeclared(): Declared {
+function readDeclared(): Declared {
   const tools = [...AVALON_TOOLKITS, TasksKeyToolkit].flatMap(
     (toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>,
   );
@@ -316,7 +316,7 @@ export function readDeclared(): Declared {
   };
 }
 
-export function readSources(root: string, dir: string): Sources {
+function readSources(root: string, dir: string): Sources {
   const sources = new Map<string, string>();
   const walk = (at: string) => {
     for (const entry of NodeFS.readdirSync(NodePath.join(root, at), { withFileTypes: true })) {
