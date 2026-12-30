@@ -184,9 +184,10 @@ import { avalonInboxWorkingChats } from "@t3tools/client-runtime/avalon/avalonCh
 import { avalonAskInPlace } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
   avalonLatestOwnMessage,
+  avalonOtherPersonHere,
   avalonSeenByMembers,
 } from "@t3tools/client-runtime/avalon/avalonSeenBy";
-import { AvalonSeenByLine, AvalonTypingLine, useAvalonTypingSender } from "./AvalonGroupLive";
+import { AvalonSeenByLine, AvalonTypingLine } from "./AvalonGroupLive";
 import {
   deliverAvalonOutbox,
   avalonLocalPreviews,
@@ -244,6 +245,7 @@ import { useAvalonChatStops } from "@t3tools/client-runtime/avalon/react/useAval
 import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import { makeAvalonTypingSenderHook } from "@t3tools/client-runtime/avalon/react/avalonGroupLiveHooks";
 import { makeAvalonChatReactionHooks } from "@t3tools/client-runtime/avalon/react/useAvalonChatReactions";
 import {
   useAvalonChatWorkTrail,
@@ -280,6 +282,7 @@ const decodeChatId = Schema.decodeUnknownOption(AvalonChatId);
 const { useAvalonChatSession } = makeAvalonChatSessionHooks(avalonHookApp);
 const { useAvalonChatFeedState } = makeAvalonChatFeedStateHooks(avalonHookApp, avalonOutbox);
 const { useAvalonChatReactions } = makeAvalonChatReactionHooks(avalonHookApp);
+const { useAvalonTypingSender } = makeAvalonTypingSenderHook(avalonHookApp);
 const { useAvalonComposerState } = makeAvalonComposerHooks(avalonHookApp, avalonOutbox);
 
 // Typing, read marks and a task chat's task change often: the feed reads the chat without them,
@@ -828,7 +831,11 @@ function AvalonChatFeed(props: {
     direct: session.direct !== false,
     holdWaiting: waiting.stopped,
   });
-  const seenMembers = avalonSeenByMembers(groupMembers, session.handles);
+  const groupLive = {
+    peers: session.quiet.peers,
+    members: avalonSeenByMembers(groupMembers, session.handles),
+    viewerMemberId,
+  };
   const ownLatest =
     groupMembers === null ? null : avalonLatestOwnMessage(live.messages, props.viewer.personId);
 
@@ -1169,12 +1176,7 @@ function AvalonChatFeed(props: {
         mentionNames={session.mentionNames}
         seenBy={
           ownLatest?.messageId === message.messageId && connected ? (
-            <AvalonSeenByLine
-              peers={session.quiet.peers}
-              seq={ownLatest.seq}
-              members={seenMembers}
-              viewerMemberId={viewerMemberId}
-            />
+            <AvalonSeenByLine live={groupLive} seq={ownLatest.seq} />
           ) : null
         }
         {...(group === undefined
@@ -1445,13 +1447,7 @@ function AvalonChatFeed(props: {
           ListEmptyComponent={empty}
           ListFooterComponent={
             <>
-              {groupMembers === null || !connected ? null : (
-                <AvalonTypingLine
-                  peers={session.quiet.peers}
-                  members={seenMembers}
-                  viewerMemberId={viewerMemberId}
-                />
-              )}
+              {groupMembers === null || !connected ? null : <AvalonTypingLine live={groupLive} />}
               <AvalonPresenceLines
                 environmentId={environmentId}
                 presence={
@@ -1568,14 +1564,7 @@ function AvalonChatFeed(props: {
               typing={{
                 environmentId,
                 chatId: props.chatId,
-                enabled:
-                  connected &&
-                  (groupMembers ?? []).some(
-                    (member) =>
-                      member.leftAt === null &&
-                      member.principal._tag === "person" &&
-                      member.principal.personId !== props.viewer.personId,
-                  ),
+                enabled: connected && avalonOtherPersonHere(groupMembers, props.viewer.personId),
               }}
               sentAt={sentAt}
               stop={

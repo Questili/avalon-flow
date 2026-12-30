@@ -1084,7 +1084,6 @@ export const AVALON_TEAM_PAGE = {
   people: "People",
   teamAgentDetail: "The agent everyone on your team can chat with",
   teamAgentRestricted: "Everyone can chat with it, except people you've restricted",
-  companyChatDetail: "One chat for the whole team; the team agent answers when nobody is named",
   suggested: (name: string) => `${name} (suggested)`,
   /** The People section's line while nobody is restricted from messaging anyone. */
   reachNone: "Everyone can message everyone. To limit who someone can message, open their row.",
