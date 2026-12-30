@@ -1,25 +1,27 @@
 // apps/server/src/avalon. One agent at overlap 1, two events in one direct chat.
 // First is a person or an unowed trigger (not a page); second is an owner
-// message, eligible for steering. Count answers per request, not bubbles.
+// message, eligible for steering. Only avalon_send answers; words outside it are
+// asked for once, then shown under a line saying so. Count answers per request.
 // oxlint-disable-next-line no-unassigned-vars -- TLA-ts initializes both lanes.
 let firstKind!: "person" | "trigger";
 let first = "queued";
 let second = "absent";
 let active = 0;
 let runner = "idle";
-let sendVoice = false;
 let stopped = false;
 let abort = "none";
 let restart = "up";
 let sent = false;
-let skipped = "none";
-let firstText = false;
-let secondText = false;
+let skipped = false;
+// Words written outside a tool and not sent since.
+let words = false;
+let nudged = false;
+// The second message was heard after the turn's send, skip or unanswered nudge.
+let late = false;
 let firstReplies = 0;
 let secondReplies = 0;
 let afterStop = false;
 let steeredAfterStop = false;
-let triggerTextPosted = false;
 
 /** @fair */
 export function arrive() {
@@ -28,13 +30,11 @@ export function arrive() {
 }
 
 // lead/AvalonEventQueue.ts:1115-1161. Claim and active count in one transaction.
-// reply/turnVoice.ts:30-38: mixed claims have text voice from the start.
 /** @fair */
 export function claim() {
   if (restart === "down" || active >= 1 || (first !== "queued" && second !== "queued")) return;
   active += 1;
   runner = "starting";
-  sendVoice = firstKind === "trigger" && first === "queued" && second !== "queued";
   if (first === "queued") first = "claimed";
   if (second === "queued") second = "claimed";
 }
@@ -64,6 +64,7 @@ export function steer() {
 export function adopt() {
   if (second !== "steering" || restart === "down" || stopped || abort !== "none") return;
   second = "claimed";
+  late = sent || skipped || nudged;
 }
 
 // lead/AvalonStop.ts:1385-1400: committed Stop, not an attempted interrupt.
@@ -75,15 +76,18 @@ export function stop() {
   if (second === "claimed" || second === "steering") second = "stopped";
 }
 
-// reply/classify.ts:202-218: one genuine final prose segment per slot.
-export function draft() {
-  if (runner !== "running" || restart === "down" || stopped || abort !== "none") return;
-  if (skipped === "latest" || (skipped === "original" && second !== "claimed")) return;
-  if (second === "claimed") secondText = true;
-  else firstText = true;
+// Someone waits: on their own message, or on one heard before the turn's words were due.
+const owed = () =>
+  (first === "claimed" && firstKind === "person") || (second === "claimed" && !late);
+
+// reply/AvalonReplyBridge.ts wordsAfterWork: text outside a tool, whatever it was meant as.
+export function write() {
+  if (runner !== "running" || restart === "down" || stopped || abort !== "none" || sent || skipped)
+    return;
+  words = true;
 }
 
-// reply/AvalonReplyBridge.ts:2400-2424. Ordinary asks cannot silently skip.
+// reply/AvalonReplyBridge.ts skip: refused while someone waits.
 export function skip() {
   if (
     runner !== "running" ||
@@ -91,31 +95,23 @@ export function skip() {
     stopped ||
     abort !== "none" ||
     sent ||
-    skipped !== "none"
+    skipped ||
+    owed()
   )
     return;
-  if (second === "claimed" ? !secondText : !sendVoice && !firstText) return;
-  skipped = second === "claimed" ? "latest" : "original";
+  skipped = true;
 }
 
-// reply/AvalonReplyBridge.ts:750-781,1736-1746,1810-1828,1923-1925:
-// Stop check, receipt and replied_at commit with the post (or held send).
+// reply/AvalonReplyBridge.ts send: the Stop check, receipt and replied_at commit with
+// the post (or held send), for every message heard so far.
 export function send() {
-  if (
-    runner !== "running" ||
-    restart === "down" ||
-    stopped ||
-    abort !== "none" ||
-    sent ||
-    skipped !== "none"
-  )
+  if (runner !== "running" || restart === "down" || stopped || abort !== "none" || sent || skipped)
     return;
   sent = true;
+  words = false;
   afterStop = afterStop || stopped;
   if (first === "claimed") firstReplies += 1;
-  if (second === "claimed") secondReplies += 1;
-  firstText = false;
-  secondText = false;
+  if (second === "claimed" && !late) secondReplies += 1;
 }
 
 // lead/WakeupRunner.ts:1863-1876 closes steering before the bridge flushes.
@@ -132,48 +128,34 @@ export function providerEnds(result: "completed" | "failed") {
   runner = result;
 }
 
-// reply/AvalonReplyBridge.ts:1384-1399,1427-1436,1464-1468,1513-1516,2803.
-// Per AvalonReplyBridge.test.ts:5376 & verification/avalon/reply/README.md, a failed run posts its
-// finished held text; only a completed send-voice trigger turn suppresses plain text.
+// reply/turnVoice.ts needsNudge: a completed run that owes an answer, or left words, is asked once.
 /** @fair */
-export function flushOriginal() {
-  if ((runner !== "completed" && runner !== "failed") || restart === "down" || abort !== "none")
-    return;
-  const failed = runner === "failed";
-  if (
-    !stopped &&
-    firstText &&
-    !sent &&
-    (failed || !sendVoice) &&
-    !(skipped === "original" && sendVoice)
-  ) {
-    firstReplies += 1;
-    afterStop = afterStop || stopped;
-    triggerTextPosted = triggerTextPosted || (sendVoice && !failed);
-  }
-  runner = failed ? "failedSteer" : "flushSteer";
+export function nudge() {
+  if (runner !== "completed" || restart === "down" || stopped || abort !== "none") return;
+  if (nudged || sent || skipped || !(owed() || words)) return;
+  nudged = true;
+  runner = "running";
 }
 
-// A later steer is a new text slot even after a trigger send/skip. One
-// rescue for missing person text is represented by its successful answer.
+// reply/AvalonReplyBridge.ts showUnsent and failureNotice: after the nudge someone still waiting
+// gets the words, marked, or "didn't reply". A failed run shows no words of its own.
 /** @fair */
-export function flushLatest() {
-  if (
-    (runner !== "flushSteer" && runner !== "failedSteer") ||
-    restart === "down" ||
-    abort !== "none"
-  )
+export function settle() {
+  if ((runner !== "completed" && runner !== "failed") || restart === "down" || abort !== "none")
     return;
-  const success = runner === "flushSteer";
-  if (!stopped && second === "claimed" && secondReplies === 0 && (secondText || success)) {
-    secondReplies += 1;
-    afterStop = afterStop || stopped;
-    if (first === "claimed" && firstReplies === 0) firstReplies += 1;
-  } else if (!stopped && success && first === "claimed" && !sendVoice && firstReplies === 0) {
-    firstReplies += 1;
-    afterStop = afterStop || stopped;
+  if (runner === "failed") {
+    runner = "failure";
+    return;
   }
-  runner = success ? "finish" : "failure";
+  if (!stopped && !sent && !skipped && (owed() || words)) {
+    if (!nudged) return;
+    if (owed()) {
+      if (first === "claimed") firstReplies += 1;
+      if (second === "claimed" && !late) secondReplies += 1;
+      afterStop = afterStop || stopped;
+    }
+  }
+  runner = "finish";
 }
 
 // lead/ChatSharing.ts:111-129 (show earlier) vs demotion: the latter
@@ -217,18 +199,18 @@ export function finishOrRecover() {
   const unresolved = release ? "queued" : runner === "failure" ? "failed" : "done";
   if (first === "claimed") first = firstReplies > 0 ? "done" : unresolved;
   if (second === "claimed" || second === "steering")
-    second = secondReplies > 0 ? "done" : unresolved;
+    second = secondReplies > 0 ? "done" : late && !stopped ? "queued" : unresolved;
   if (retry && abort === "none" && restart !== "down") retried = true;
   if (restart === "down") restart = "recovered";
   active -= 1;
   runner = "idle";
-  sendVoice = false;
   stopped = false;
   abort = "none";
   sent = false;
-  skipped = "none";
-  firstText = false;
-  secondText = false;
+  skipped = false;
+  words = false;
+  nudged = false;
+  late = false;
 }
 
 export function atMostOneActiveTurnPerAgent() {
@@ -240,7 +222,7 @@ export function neverTwoRepliesPerMessage() {
 }
 
 export function skipNeverSilencesPerson() {
-  return (skipped !== "latest" || secondText) && (skipped !== "original" || sendVoice || firstText);
+  return !skipped || !owed();
 }
 
 export function stopPostsNothing() {
@@ -253,10 +235,6 @@ export function noSteerIntoStoppedWakeup() {
 
 export function repliedAskNeverRequeuedOnAbort() {
   return (first !== "queued" || firstReplies === 0) && (second !== "queued" || secondReplies === 0);
-}
-
-export function triggerPlainTextNeverPostsInSendVoice() {
-  return !triggerTextPosted;
 }
 
 /** @eventually */
