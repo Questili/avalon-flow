@@ -1534,3 +1534,13 @@ examples:
               fonts.receipts: up to date,
             },
         }
+      - { expect: { bill.came_for: 2027-01-05, fonts.received_from: 2027-01-05 } }
+      - {
+          add: expenses,
+          as: old,
+          with: { what: Fonts, subscription: fonts, amount: 9, bought: 2026-12-05 },
+        }
+      - { expect: { fonts.received_from: 2026-12-05 } }
+      - { edit: old, with: { came_for: null } }
+      - { edit: bill, with: { came_for: null } }
+      - { expect: { fonts.received_from: 2026-12-05 } }
