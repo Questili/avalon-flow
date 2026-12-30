@@ -1473,6 +1473,8 @@ export const AvalonChatMembersResult = Schema.Struct({
   canClear: Schema.optional(Schema.Boolean),
   /** The host would let the caller delete it. Absent from older hosts. */
   canDelete: Schema.optional(Schema.Boolean),
+  /** Someone the caller adds with `showEarlier` would read earlier messages. Absent when not. */
+  canShowEarlier: Schema.optional(Schema.Boolean),
   /** Members the caller may not take out: owner-level people, for a teammate. Absent from older hosts. */
   keptIn: Schema.optional(Schema.Array(AvalonMemberId)),
   /** Only people who can already read this invoice may be invited to its discussion. */
@@ -1503,7 +1505,7 @@ export type AvalonChatWorkingResult = typeof AvalonChatWorkingResult.Type;
 export const AvalonGroupAddMemberInput = Schema.Struct({
   chatId: AvalonChatId,
   principal: AvalonPrincipal,
-  /** When adding a person to an already-shared group, true shows history from `shared_from_seq`. */
+  /** For a person added to an already-shared group: they read from `shared_from_seq` on. */
   showEarlier: Schema.optional(Schema.Boolean),
 });
 export type AvalonGroupAddMemberInput = typeof AvalonGroupAddMemberInput.Type;

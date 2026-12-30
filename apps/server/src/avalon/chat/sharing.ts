@@ -209,6 +209,27 @@ export const recordJoin = Effect.fn("AvalonChatSharing.recordJoin")(function* (
   });
 });
 
+/**
+ * Whether someone this person adds now with `showEarlier` would read anything from before their
+ * join, by the same floor `recordJoin` gives them.
+ */
+export const hasEarlierToShow = Effect.fn("AvalonChatSharing.hasEarlierToShow")(function* (
+  chat: Pick<AvalonChat, "orgId" | "chatId">,
+  chooser: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM avalon_chats c
+    JOIN avalon_chat_members mine ON mine.org_id = c.org_id AND mine.chat_id = c.chat_id
+      AND mine.principal_kind = 'person' AND mine.person_id = ${chooser} AND mine.left_at IS NULL
+    WHERE c.org_id = ${chat.orgId} AND c.chat_id = ${chat.chatId}
+      AND c.kind <> 'direct' AND c.task_record_id IS NULL
+      AND MAX(c.shared_from_seq, COALESCE(mine.joined_seq, 0)) <= c.last_seq
+      AND EXISTS (SELECT 1 FROM avalon_chat_members other WHERE other.org_id = c.org_id
+        AND other.chat_id = c.chat_id AND ${sql.literal(nonOwnerMemberSql("other"))})
+    LIMIT 1`;
+  return rows.length > 0;
+});
+
 /** SQL predicate for whether `chatAlias` (`avalon_chats`) is shared right now. */
 export const chatSharedSql = (chatAlias: string) =>
   `(${chatAlias}.task_record_id IS NOT NULL OR EXISTS (SELECT 1 FROM avalon_chat_members sm

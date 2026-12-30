@@ -355,6 +355,13 @@ no name typed, it is named after them. Anyone can start a plain group and run th
 (shown as **Runs this group**). A teammate can add only people and agents they may message, and
 never a pair an owner restricted from messaging each other. A teammate who runs a group can clear it only when no owner is
 in it and no Confirm card is waiting, and can delete it only when no owner is in it.
+
+Someone you add later sees only messages sent after they join. To let them read what came before,
+turn on **Show earlier messages** as you add them. They then see earlier messages, files and
+agents' answers, amounts included, even if an agent wouldn't have shown them that itself. They
+never see messages from when only owners were in the group, more than you can see there yourself, or
+a card that isn't for them.
+
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
