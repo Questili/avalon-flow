@@ -47,6 +47,7 @@ import { AvalonBillSendersSection } from "./AvalonBillSenders";
 import { AvalonCompanyExportSection } from "./AvalonCompanyExport";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { avalonClient } from "./state/avalonClient";
 import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./state/useAvalonMoney";
@@ -118,12 +119,15 @@ function Permitted(props: AvalonWorkTarget) {
     );
   }
   return (
-    <Profile
-      {...props}
-      profile={state.value}
-      stale={state.stale || link === "offline"}
-      onRefresh={refresh}
-    />
+    <View className="flex-1">
+      <Profile
+        {...props}
+        profile={state.value}
+        stale={state.stale || link === "offline"}
+        onRefresh={refresh}
+      />
+      <EngineDoneToast target={props} />
+    </View>
   );
 }
 

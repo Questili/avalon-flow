@@ -7,10 +7,12 @@ import {
   avalonCompanyEditSections,
   avalonCompanyFirstFields,
   avalonCompanyNamed,
+  avalonCompanyClash,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
   avalonCountryName,
   avalonDeviceRegion,
+  avalonCompanyGroups,
   avalonCompanyInput,
   avalonCompanyRead,
   type AvalonCompanyDraft,
@@ -20,9 +22,11 @@ import {
   AVALON_OFFLINE_PAGE,
   avalonFailureText,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import {
+  AVALON_FORM_MERGED,
+  avalonFormTyped,
+} from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
@@ -34,6 +38,7 @@ import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
+import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
@@ -51,13 +56,12 @@ import {
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
 import { AvalonGateFailed } from "./AvalonWorkParts";
+import { avalonHostKeptTarget, useAvalonGate, useAvalonHost } from "./useAvalonHost";
 import {
-  avalonHostConnected,
-  avalonHostKeptTarget,
-  useAvalonGate,
-  useAvalonHost,
-} from "./useAvalonHost";
-import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./useAvalonCompany";
+  useAvalonCompanyProfile,
+  useAvalonCompanySave,
+  useAvalonCountryNeeded,
+} from "./useAvalonCompany";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /**
@@ -250,11 +254,11 @@ function ProfileDialog(
     readonly onClose: () => void;
   },
 ) {
-  const { environmentId, orgId, profile } = props;
-  const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
+  const { orgId, profile } = props;
+  const saveOver = useAvalonCompanySave(props);
   const waiting = useAvalonCountryNeeded(props);
   const region = avalonDeviceRegion();
-  const [opened, setOpened] = useState<AvalonCompanyDraft>(() => avalonCompanyDraftOf(profile));
+  const [base, setBase] = useState(profile);
   const [draft, setDraft] = useState<AvalonCompanyDraft>(() =>
     avalonCompanyDraftOf(profile, region, waiting),
   );
@@ -268,35 +272,36 @@ function ProfileDialog(
   const m = useMessages();
   const first = all ? null : avalonCompanyFirstFields(profile, draft, m);
   const save = async () => {
-    if (!avalonFormTyped(opened, draft)) return props.onClose();
-    const moved = rebaseAvalonDraft(opened, draft, avalonCompanyDraftOf(profile));
-    if (moved.changed) {
-      setOpened(moved.opened);
-      setDirtyFrom(moved.opened);
-      setDraft(moved.draft);
-      setAll(true);
-      setProblems({});
-      return setProblem(AVALON_COMPANY.changed);
-    }
-    const checked = avalonCompanyInput(orgId, profile, draft);
+    if (!avalonFormTyped(avalonCompanyDraftOf(base), draft)) return props.onClose();
     setProblem(null);
-    if (!checked.ok) {
-      const { problems } = checked;
+    setProblems({});
+    setSaving(true);
+    const done = await saveOver({
+      base,
+      draft,
+      live: profile,
+      draftOf: avalonCompanyDraftOf,
+      groups: avalonCompanyGroups,
+      check: (latest, typed) => avalonCompanyInput(orgId, latest, typed),
+      saved: (one) => avalonCompanyClash(one, m),
+      m,
+    });
+    setSaving(false);
+    if (done._tag === "invalid") {
+      const { problems } = done.checked;
       // A problem is never left behind the fold.
       if (first?.some((field) => problems[field.id] !== undefined) !== true) setAll(true);
       return setProblems(problems);
     }
-    setProblems({});
-    const { input } = checked;
-    if (input === null) return props.onClose();
-    setSaving(true);
-    const outcome = await avalonListSend({
-      online: () => avalonHostConnected(environmentId),
-      send: () => set({ environmentId, input }),
-    });
-    setSaving(false);
     props.onRefresh();
-    if (!outcome.ok) return setProblem(outcome.changed ? AVALON_COMPANY.changed : outcome.problem);
+    if (done._tag === "clash") {
+      setBase(done.base);
+      setDirtyFrom(avalonCompanyDraftOf(done.base));
+      setDraft(done.draft);
+      setAll(true);
+    }
+    if (done._tag !== "saved") return setProblem(done.problem);
+    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
     props.onClose();
   };
   const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);

@@ -14,7 +14,12 @@ import type { AvalonBillSenderAction } from "../avalonBillSenders.ts";
 import type { AvalonClosedDays } from "../avalonDays.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
-import { avalonWorkReadState } from "../avalonWorkForms.ts";
+import {
+  avalonSaveMerged,
+  avalonWorkReadState,
+  type AvalonCompanyChecked,
+  type AvalonMergedSave,
+} from "../avalonWorkForms.ts";
 import { avalonWorkAgent, type AvalonWorkPlace } from "../avalonWorkHome.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
 
@@ -79,6 +84,25 @@ export function makeAvalonCompanyHooks<R, ER>(
     });
     const state = avalonWorkReadState(useAtomValue(enabled ? atom : noCompanyAtom));
     return { state, refresh: () => registry.refresh(atom) };
+  }
+
+  /** Saves a company form together with what others saved since it opened (`avalonSaveMerged`). */
+  function useAvalonCompanySave({ environmentId, orgId }: AvalonScreenTarget) {
+    const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
+    const read = useAtomCommand(avalonClient.companyRead, { reportFailure: false });
+    return <D extends object, C extends AvalonCompanyChecked>(
+      form: Omit<AvalonMergedSave<D, C>, "send" | "read">,
+    ) =>
+      avalonSaveMerged({
+        ...form,
+        send: (input) =>
+          avalonListSend({
+            online: () => avalonHostConnected(environmentId),
+            send: () => set({ environmentId, input }),
+          }),
+        read: async () =>
+          Option.getOrNull(AsyncResult.value(await read({ environmentId, input: { orgId } }))),
+      });
   }
 
   /** Billing senders for the company. `enabled` is off where the host would refuse. */
@@ -206,6 +230,7 @@ export function makeAvalonCompanyHooks<R, ER>(
   return {
     useAvalonAskAgent,
     useAvalonCompanyProfile,
+    useAvalonCompanySave,
     useAvalonBillSenders,
     useAvalonHomeCurrency,
     useAvalonCountryNeeded,
