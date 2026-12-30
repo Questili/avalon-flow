@@ -642,17 +642,6 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
             message:
               "Avalon Flow doesn't watch that repo: it isn't the owner's or their organisations', or GitHub isn't connected.",
           });
-        if (input.agentId !== undefined && input.agentId !== null) {
-          const sql = yield* SqlClient.SqlClient;
-          const [targetLead] = yield* sql`SELECT 1 FROM avalon_leads l
-              JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-              WHERE l.org_id = ${lead.orgId} AND l.agent_id = ${input.agentId} LIMIT 1`;
-          if (targetLead === undefined)
-            return yield* new AvalonChatError({
-              reason: "not_found",
-              message: "That agent doesn't exist or is retired.",
-            });
-        }
         const changed =
           input.watch === undefined &&
           input.mentions === undefined &&

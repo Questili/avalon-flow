@@ -727,9 +727,9 @@ to its own posts, and a mention of you doesn't call it unless you tell it in cha
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
 Avalon Flow_"). Routine reviews and triage stay on GitHub by default: the agent posts there, writes any lasting finding
 to shared memory, and messages you only when it stopped to ask or hit a blocker, in one line with the link.
-You can choose per repo, in chat, that each update waits for your next check-in or goes to a group or
-channel chat, and that a dedicated agent handles that repo's automated GitHub work; an agent applies it
-with `avalon_github_watch`. During quiet hours a message arrives silently.
+Each watched repo's row in **Settings → Connections → GitHub** says which agent handles it and where its
+news goes. Change either there, or ask an agent: news can stay on GitHub, wait for the agent's next
+check-in, or go to a chat that agent is in and only owners read. During quiet hours a message arrives silently.
 Two limits keep an agent from looping on a thread: it
 works on one issue or pull request at most five times an hour, then posts one comment saying it has
 stopped until the hour is up; and on a new issue it answers people at most three times after its
