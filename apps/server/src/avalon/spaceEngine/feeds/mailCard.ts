@@ -12,6 +12,7 @@ import { AvalonServer } from "../../AvalonServer.ts";
 import type { Company } from "../types.ts";
 import { rightsOf } from "../service/rights.ts";
 import { transferFields } from "../transfer/columns.ts";
+import type { OwnPlanAsked, OwnPlanTap } from "./ownPlan.ts";
 import { type SealedFeed, SpaceFeeds } from "./SpaceFeeds.ts";
 
 type Person = { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId };
@@ -99,6 +100,42 @@ export const takeMailFromCard = Effect.fn("SpaceFeeds.takeFromCard")(function* (
         own === true
           ? `New mail from ${plan.address} is read from now on. You are asked about each new shop in the Space under What I paid, where you can stop it too.`
           : `Mail from ${plan.address} is added on its own from now on. Change or stop it in the Space under Manage, From mail.`,
+    })),
+    Effect.catchTags({
+      AvalonChatError: (error) =>
+        Effect.succeed({ title: "Nothing changed", text: error.message, refused: true as const }),
+    }),
+  );
+});
+
+/** All of the asker's subscriptions as one card, or how far their old mail is read by now. */
+export const proposeSubscriptions = Effect.fn("SpaceFeeds.proposeSubscriptions")(function* (
+  person: Person,
+  asked: OwnPlanAsked,
+) {
+  return yield* (yield* feedsHere).proposePlan(as(person), { orgId: person.orgId, ...asked });
+});
+
+/** The tap on that card, with the lines its person took off. Refused, nothing of it is there. */
+export const takePlanFromCard = Effect.fn("SpaceFeeds.takePlanFromCard")(function* (
+  tap: Person,
+  input: OwnPlanTap,
+) {
+  return yield* Effect.flatMap(feedsHere, (feeds) =>
+    feeds.takePlan(as(tap), { orgId: tap.orgId, ...input }),
+  ).pipe(
+    Effect.map(({ leftOut, linked, owed, payments, spaceName, subscriptions }) => ({
+      title: subscriptions === 1 ? "1 subscription added" : `${subscriptions} subscriptions added`,
+      text: [
+        payments === 0
+          ? "No old payments were added."
+          : `${payments} old ${payments === 1 ? "payment" : "payments"}, ${owed.join(" and ")} owed to you.`,
+        ...(linked === 0
+          ? []
+          : [`${linked} already there ${linked === 1 ? "goes" : "go"} under them.`]),
+        ...(leftOut.length === 0 ? [] : [`Left out: ${leftOut.join(", ")}.`]),
+        `Their receipts are added on their own from now on. See and stop them in ${spaceName}, under What I paid.`,
+      ].join(" "),
     })),
     Effect.catchTags({
       AvalonChatError: (error) =>

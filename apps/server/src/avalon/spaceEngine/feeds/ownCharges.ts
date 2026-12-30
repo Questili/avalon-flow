@@ -248,6 +248,40 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
     ON CONFLICT DO UPDATE SET says = excluded.says, said_at = excluded.said_at`;
 });
 
+/**
+ * Shops whose receipts are added without asking, but only onto a subscription they are for: a yes given
+ * on the card for a whole plan. Whatever else is bought there still asks.
+ */
+export const shopsFollowed = Effect.fn("SpaceFeeds.shopsFollowed")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ shop: string; name: string }>`SELECT shop, name
+    FROM avalon_engine_own_follows WHERE org_id = ${orgId} AND person_id = ${person} ORDER BY name`;
+});
+export const followShop = Effect.fn("SpaceFeeds.followShop")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  name: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_engine_own_follows (org_id, person_id, shop, name, said_at)
+    VALUES (${orgId}, ${person}, ${shopKey(name)}, ${name}, ${yield* Clock.currentTimeMillis})
+    ON CONFLICT DO NOTHING`;
+});
+export const unfollowShop = Effect.fn("SpaceFeeds.unfollowShop")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  shop: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const theirs = sql`org_id = ${orgId} AND person_id = ${person} AND shop = ${shop}`;
+  yield* sql`DELETE FROM avalon_engine_own_follows WHERE ${theirs}`;
+  // A yes to all of that shop would go on adding what they just stopped.
+  yield* sql`DELETE FROM avalon_engine_own_shops WHERE ${theirs} AND says = 'yes'`;
+});
+
 /** What one sender told of a charge, as its mail printed it. */
 export type Told = {
   readonly feedId: string;
@@ -564,6 +598,15 @@ type Edge = {
 const KIND = 10;
 /** A card adds its own few percent to the day's rate. */
 const RATE_PERCENT = 10;
+/** An amount in another currency's units, at its day's rate, where the host holds one. */
+export const makeInHome = (home: string) =>
+  Effect.fn("SpaceFeeds.inHome")(function* ({ minor, currency }: Money, day: string) {
+    if (currency === home) return minor;
+    const [from, to] = [yield* perEuroOn(currency, day), yield* perEuroOn(home, day)];
+    return from === undefined || to === undefined
+      ? undefined
+      : (minor / 10 ** currencyDigits(currency) / from) * to * 10 ** currencyDigits(home);
+  });
 /** Whether two amounts in two currencies are about the same on a day, where the host holds rates. */
 export const makeWorth = () => {
   const held = new Map<string, number | undefined>();

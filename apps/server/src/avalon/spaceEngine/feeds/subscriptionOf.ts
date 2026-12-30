@@ -17,12 +17,26 @@ export type Subscribed = {
   readonly id: string;
   readonly title: string;
   readonly payback: string | null;
+  /** The currency it is billed in. */
+  readonly currency: string | null;
 };
-export type SubscriptionFound =
-  | { readonly _tag: "one"; readonly one: Subscribed }
+type Picked<A> =
+  | { readonly _tag: "one"; readonly one: A }
   /** Likely one of these, and only a person can tell. */
-  | { readonly _tag: "ask"; readonly among: ReadonlyArray<Subscribed> }
+  | { readonly _tag: "ask"; readonly among: ReadonlyArray<A> }
   | undefined;
+export type SubscriptionFound = Picked<Subscribed>;
+type Money = { readonly minor: number; readonly currency: string };
+/** A subscription at the receipt's shop, as far as telling them apart goes. */
+export type MayBe<A> = {
+  readonly one: A;
+  /** What it costs now, and what each earlier receipt of it said. */
+  readonly now: Money | undefined;
+  readonly before: ReadonlyArray<Money>;
+  readonly renews: string | null;
+  readonly every: string | null;
+  readonly isDone: boolean;
+};
 type Receipt = {
   readonly shop: string;
   readonly minor: number;
@@ -64,6 +78,63 @@ const moneyIn = (row: RawRow, field: string) => {
     : [];
 };
 
+/** Which of a shop's subscriptions a payment is for. `isWorth` compares two currencies on a day. */
+export const pickSubscription = Effect.fn("SpaceFeeds.pickSubscription")(function* <A>(
+  here: ReadonlyArray<MayBe<A>>,
+  { minor, currency, day }: Pick<Receipt, "minor" | "currency" | "day">,
+  isWorth: ReturnType<typeof makeWorth>,
+) {
+  const money = { minor, currency };
+  const all = yield* Effect.forEach(
+    here,
+    Effect.fnUntraced(function* ({ one, now, before, renews, every, isDone }) {
+      const off = fromRenewal(day, renews, every);
+      const isDue = off === undefined || off <= DAYS;
+      const isSame = now?.currency === currency;
+      return {
+        one,
+        off,
+        isDone,
+        isExact: [...(now === undefined ? [] : [now]), ...before].some(
+          (each) => each.minor === minor && each.currency === currency,
+        ),
+        isNear:
+          now !== undefined &&
+          isDue &&
+          (isSame ? isNearAmount(money, now) : (yield* isWorth(money, now, day)) === true),
+        mayBe:
+          now !== undefined &&
+          isDue &&
+          (!isSame || (minor <= now.minor * TIMES && now.minor <= minor * TIMES)),
+      };
+    }),
+  );
+  type One = (typeof all)[number];
+  const asks = (some: ReadonlyArray<One>): Picked<A> => ({
+    _tag: "ask",
+    among: some.map((each) => each.one),
+  });
+  const sure = (some: ReadonlyArray<One>): Picked<A> => {
+    // Two at one price: those that renew about then, and any that can't be told by its day.
+    const dated = some.some((each) => each.off !== undefined && each.off <= DAYS)
+      ? some.filter((each) => each.off === undefined || each.off <= DAYS)
+      : some;
+    const [only, ...others] = dated;
+    if (only === undefined) return undefined;
+    return others.length === 0 ? { _tag: "one", one: only.one } : asks(dated);
+  };
+  const live = all.filter((each) => !each.isDone);
+  const exact =
+    sure(live.filter((each) => each.isExact)) ??
+    // An old payment of one cancelled since.
+    sure(all.filter((each) => each.isDone && each.isExact));
+  if (exact !== undefined) return exact;
+  const near = live.filter((each) => each.isNear);
+  if (near.length === 1) return sure(near);
+  const maybe = live.filter((each) => each.isNear || each.mayBe);
+  return maybe.length === 0 ? undefined : asks(maybe);
+});
+
 /** Reads the subscriptions this person may open once, for however many receipts follow. */
 export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(function* (
   orgId: AvalonOrgId,
@@ -80,14 +151,21 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
       ? []
       : yield* everyRow(orgId, who, { kind: kind.name });
   const isWorth = makeWorth();
-  const held = new Map<string, ReadonlyArray<{ id: string; minor: number; currency: string }>>();
+  const held = new Map<
+    string,
+    ReadonlyArray<{ id: string; minor: number; currency: string; day: string | null }>
+  >();
   /** Its receipts so far, with what each says was paid. */
   const receiptsOf = Effect.fn("SpaceFeeds.receiptsOf")(function* (id: string) {
     const had = held.get(id);
     if (had !== undefined || subscription === undefined) return had ?? [];
     const linked = { field: subscription.link, to: id };
     const found = (yield* everyRow(orgId, who, { kind: target.kind, linked })).flatMap((row) =>
-      moneyIn(row, target.amountField).map((money) => ({ ...money, id: row.id })),
+      moneyIn(row, target.amountField).map((money) => ({
+        ...money,
+        id: row.id,
+        day: textIn(row, target.dayField),
+      })),
     );
     held.set(id, found);
     return found;
@@ -96,6 +174,7 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
     id: row.id,
     title: textIn(row, subscription?.title) ?? "",
     payback: textIn(row, subscription?.payback),
+    currency: row.currency,
   });
   /** One they chose themselves, if they may. */
   const named = (id: string) => {
@@ -116,58 +195,18 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
         textIn(row, subscription.payer) === payer &&
         isOneShop(shop, textIn(row, from) ?? textIn(row, title) ?? ""),
     );
-    const money = { minor, currency };
-    const all = yield* Effect.forEach(
-      here,
-      Effect.fnUntraced(function* (row) {
-        const before = yield* receiptsOf(row.id);
-        const [now] = moneyIn(row, amount);
-        const { on, every } = kind.repeat ?? {};
-        const off = fromRenewal(day, textIn(row, on), textIn(row, every));
-        const isDue = off === undefined || off <= DAYS;
-        const isSame = now?.currency === currency;
-        return {
-          one: asOne(row),
-          off,
-          isDone: isRowDone(kind, row),
-          isExact: [...(now === undefined ? [] : [now]), ...before].some(
-            (one) => one.minor === minor && one.currency === currency,
-          ),
-          isNear:
-            now !== undefined &&
-            isDue &&
-            (isSame ? isNearAmount(money, now) : (yield* isWorth(money, now, day)) === true),
-          mayBe:
-            now !== undefined &&
-            isDue &&
-            (!isSame || (minor <= now.minor * TIMES && now.minor <= minor * TIMES)),
-        };
-      }),
+    const { on, every } = kind.repeat ?? {};
+    const all = yield* Effect.forEach(here, (row) =>
+      Effect.map(receiptsOf(row.id), (before): MayBe<Subscribed> => ({
+        one: asOne(row),
+        now: moneyIn(row, amount)[0],
+        before,
+        renews: textIn(row, on),
+        every: textIn(row, every),
+        isDone: isRowDone(kind, row),
+      })),
     );
-    type One = (typeof all)[number];
-    const asks = (some: ReadonlyArray<One>): SubscriptionFound => ({
-      _tag: "ask",
-      among: some.map((each) => each.one),
-    });
-    const sure = (some: ReadonlyArray<One>): SubscriptionFound => {
-      // Two at one price: those that renew about then, and any that can't be told by its day.
-      const dated = some.some((each) => each.off !== undefined && each.off <= DAYS)
-        ? some.filter((each) => each.off === undefined || each.off <= DAYS)
-        : some;
-      const [only, ...others] = dated;
-      if (only === undefined) return undefined;
-      return others.length === 0 ? { _tag: "one", one: only.one } : asks(dated);
-    };
-    const live = all.filter((each) => !each.isDone);
-    const exact =
-      sure(live.filter((each) => each.isExact)) ??
-      // An old payment of one cancelled since.
-      sure(all.filter((each) => each.isDone && each.isExact));
-    if (exact !== undefined) return exact;
-    const near = live.filter((each) => each.isNear);
-    if (near.length === 1) return sure(near);
-    const maybe = live.filter((each) => each.isNear || each.mayBe);
-    return maybe.length === 0 ? undefined : asks(maybe);
+    return yield* pickSubscription(all, { minor, currency, day }, isWorth);
   });
   return { find, named, receiptsOf };
 });

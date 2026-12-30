@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
+import { SealedOwnPlan } from "../spaceEngine/feeds/ownPlanSealed.ts";
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
 const MAIL_ACTIONS = {
@@ -84,6 +85,14 @@ export const isMoneyAskPlan = (plan: CardPlan) => plan.kind === "bill_duplicate"
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
   plan.kind === "mail_send" || plan.kind === "mail_cancel";
+
+/** Whose subscriptions a card lists, read from that person's own mail: it is theirs alone. */
+export const ownPlanPerson = (plans: ReadonlyArray<CardPlan>) =>
+  plans.flatMap((plan) =>
+    plan.kind === "space_manage" && plan.change.do === "take_subscriptions"
+      ? [plan.change.plan.own]
+      : [],
+  )[0];
 
 const stalePlan = Symbol("staleCardPlan");
 /** An outcome that says the card's record changed since it was made. */
@@ -684,6 +693,8 @@ export const CardPlan = Schema.Union([
         /** Whose own mailbox it reads. */
         own: Schema.optional(Schema.String),
       }),
+      /** All of one person's subscriptions, with their old payments (`spaceEngine/feeds/ownPlan.ts`). */
+      Schema.Struct({ do: Schema.Literal("take_subscriptions"), plan: SealedOwnPlan }),
     ]),
   }),
   PrintLookPlan,

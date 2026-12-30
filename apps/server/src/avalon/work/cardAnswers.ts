@@ -49,7 +49,7 @@ import {
   planFor,
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
-import { takeMailFromCard } from "../spaceEngine/feeds/mailCard.ts";
+import { takeMailFromCard, takePlanFromCard } from "../spaceEngine/feeds/mailCard.ts";
 import { importAhead, importFromCard } from "../spaceEngine/build/importCard.ts";
 import { takeLook } from "../spaceEngine/prints/offerLook.ts";
 import { iso } from "../dayText.ts";
@@ -125,6 +125,13 @@ const answer = Effect.fn("AvalonCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const subscriptions =
+    input.plan?.kind === "space_manage" && input.plan.change.do === "take_subscriptions";
+  if (input.off?.length && !subscriptions)
+    return yield* new AvalonChatError({
+      reason: "invalid_state",
+      message: "No line of this card can be taken off.",
+    });
   if (input.plan?.kind === "filing") return yield* runFilingChoice({ ...input, plan: input.plan });
   if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
   if (input.plan?.kind === "space_publish") {
@@ -142,6 +149,14 @@ const answer = Effect.fn("AvalonCardAnswers.answer")(function* (
         message: "Change a Space from its card's own buttons.",
       });
     const { change, version } = input.plan;
+    if (change.do === "take_subscriptions")
+      return yield* takePlanFromCard(input, {
+        space: input.plan.space,
+        version,
+        sealed: change.plan,
+        off: input.off ?? [],
+        requestId: `own-plan:${input.widget.widgetId}`,
+      });
     return change.do === "take_mail"
       ? yield* takeMailFromCard(input, { ...change, version })
       : yield* manageFromCard(input, { ...input.plan, change });
