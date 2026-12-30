@@ -75,6 +75,7 @@ import {
 } from "./AvalonPushDevices.ts";
 import { AvalonDesktopNotices } from "./AvalonDesktopNotices.ts";
 import { AvalonPushPresence } from "./AvalonPushPresence.ts";
+import { type HeldAlert, makeComputerHolds } from "./computerHold.ts";
 import {
   bellTopic,
   cardTopic,
@@ -156,7 +157,7 @@ export type AvalonPushOutcome = {
  */
 export type AvalonPushDelivery = "ring" | "quiet" | "badge";
 
-type Recipient = {
+export type Recipient = {
   readonly ordinary?: boolean;
   readonly covers?: Coverage;
   readonly reason?: AvalonWhyCode | undefined;
@@ -164,12 +165,14 @@ type Recipient = {
   readonly delivery: AvalonPushDelivery;
   /** False when a ring is exempt from quiet hours (urgent, direct owner timed, heads-up). */
   readonly quietReCheck?: boolean | undefined;
+  /** It comes at a time someone set (a reminder), so it never waits for them to leave a computer. */
+  readonly timed?: boolean;
   /** What a tap opens for them, from what they may open. */
   readonly subject?: AvalonPushSubject;
   readonly landing?: AvalonPushLanding | undefined;
 };
 
-type Push = {
+export type Push = {
   readonly category: AvalonPushCategory;
   /** Where an Android phone shows it, so each kind can be silenced on its own. */
   readonly channel: AvalonPushChannel;
@@ -201,6 +204,8 @@ type Push = {
   readonly desktop?: false;
   readonly recoveryAt?: number;
   readonly editedAt?: string | null;
+  /** It waited while its person was at a computer (`computerHold.ts`) and may ring now. */
+  readonly released?: true;
 };
 
 /** APNs refuses a regular push whose JSON payload is longer than this many bytes. */
@@ -1007,6 +1012,7 @@ const make = Effect.gen(function* () {
                   ...told,
                   delivery: "ring",
                   quietReCheck: !(mode === "urgent" || (ownerTimed && chat.direct)),
+                  timed: ownerTimed,
                 },
       );
     }
@@ -1645,6 +1651,42 @@ const make = Effect.gen(function* () {
     return "dropped" as const;
   });
 
+  const stillUnread = Effect.fn("AvalonPushSender.stillUnread")(
+    function* (
+      orgId: AvalonOrgId,
+      personId: AvalonPersonId,
+      { topic, chatId, source, widgetId, told }: HeldAlert,
+    ) {
+      if (chatId === undefined || source === undefined) {
+        const news = yield* unreadBell(orgId, personId, Number(topic.slice(2))).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        return news.length > 0;
+      }
+      if (yield* topics.unseen(orgId, personId, chatId, source, widgetId)) return true;
+      // Noted, so the recovery pass never rings what they read here.
+      for (const messageId of [source, ...(told.covers ? [told.covers.anchor] : [])])
+        yield* decisions.record({
+          orgId,
+          personId,
+          chatId,
+          messageId,
+          outcome: "suppressed",
+          reason: "read_at_computer",
+        });
+      return false;
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("Avalon couldn't check whether a held push was read.", {
+        error: error._tag,
+      }).pipe(Effect.as(true)),
+    ),
+  );
+  const holds = yield* makeComputerHolds({
+    unread: stillUnread,
+    ring: (orgId, personId, alerts): Effect.Effect<void> => ringHeld(orgId, personId, alerts),
+  });
+
   const sendBanner = Effect.fn("AvalonPushSender.sendBanner")(function* (
     stream: { phones: Map<string, PhoneBurst>; desktop: Map<AvalonPersonId, LastRing> } | undefined,
     release: Effect.Effect<void>,
@@ -1812,6 +1854,25 @@ const make = Effect.gen(function* () {
       }
       yield* desktop.offer(orgId, push, notices);
     }
+    // Only a phone the recovery pass reaches waits, and only for the first alert about a message.
+    const held = new Set<AvalonPersonId>();
+    for (const told of push.recipients) {
+      if (!targets.some((device) => device.personId === told.personId && device.withdraws))
+        continue;
+      const before = yield* topics.previous(orgId, told.personId, push.topic);
+      if (push.source !== undefined && before?.messageId === push.source) continue;
+      if (!(yield* holds.take(orgId, push, told))) continue;
+      held.add(told.personId);
+      yield* decisions.record({
+        orgId,
+        personId: told.personId,
+        chatId: push.chatId,
+        messageId: push.source,
+        outcome: "suppressed",
+        reason: "at_computer",
+      });
+    }
+    const waits = (device: AvalonPushDevice) => device.withdraws && held.has(device.personId);
     // Each phone's send starts at once; only its tries at the gateway take one of the slots, so a
     // big org doesn't flood APNs, and one waiting to retry doesn't hold up a phone not yet tried.
     const slots = yield* Semaphore.make(SEND_CONCURRENCY);
@@ -1822,6 +1883,15 @@ const make = Effect.gen(function* () {
       (device) => {
         const recipient = recipients.get(device.personId);
         if (recipient === undefined) return Effect.succeed("failed" as const);
+        if (waits(device))
+          return sendTo(
+            orgId,
+            push,
+            device,
+            { ...recipient, delivery: "badge", reason: "at_computer" },
+            slot,
+            undefined,
+          );
         let burst: PhoneBurst | undefined;
         if (stream !== undefined && recipient.delivery === "ring") {
           const key = `${device.personId}\u0000${device.token}`;
@@ -1840,7 +1910,11 @@ const make = Effect.gen(function* () {
     for (const [index, device] of targets.entries()) {
       const row = reserved.get(device.personId);
       if (row && device.withdraws && results[index] === "retry") row.state = "retry";
-      if (results[index] === "sent" && recipients.get(device.personId)?.delivery !== "badge") {
+      if (
+        results[index] === "sent" &&
+        recipients.get(device.personId)?.delivery !== "badge" &&
+        !waits(device)
+      ) {
         delivered.add(device.personId);
         if (row && (device.withdraws || push.topic.startsWith("b:"))) row.state ??= "ok";
       }
@@ -1849,8 +1923,9 @@ const make = Effect.gen(function* () {
       const { personId, covers } = recipient;
       const row = reserved.get(personId);
       if (row?.state === "ok") yield* topics.acknowledge(orgId, personId, push.topic, row.version);
-      if (covers !== undefined && delivered.has(personId)) {
+      if (covers !== undefined && (delivered.has(personId) || held.has(personId))) {
         coverage.push(covers);
+        if (!delivered.has(personId)) continue;
         yield* decisions.record({
           orgId,
           personId,
@@ -2482,7 +2557,11 @@ const make = Effect.gen(function* () {
     };
     for (const recipient of push.recipients) {
       const { personId } = recipient;
-      if (mode === "recover" && recipient.delivery === "badge") continue;
+      if (
+        mode === "recover" &&
+        (recipient.delivery === "badge" || holds.has(orgId, personId, push.topic, push.source))
+      )
+        continue;
       const row = yield* topics.previous(orgId, personId, push.topic);
       if (
         row !== undefined &&
@@ -2501,7 +2580,14 @@ const make = Effect.gen(function* () {
       if (mode === "restate") continue;
       if (typeof mode === "object" && mode.shown.has(personId)) continue;
       if (mode !== "initial") {
-        if (row !== undefined && (push.seq === undefined || (row.seq ?? 0) >= push.seq)) continue;
+        // A card or notice has no position: one posted since the topic's last push was never told.
+        if (
+          row !== undefined &&
+          (push.seq === undefined
+            ? row.messageId === (push.source ?? null) || row.sentAt >= (push.recoveryAt ?? 0)
+            : (row.seq ?? 0) >= push.seq)
+        )
+          continue;
         if (yield* topics.alreadyHandled(orgId, personId, push.source, push.recoveryAt ?? 0))
           continue;
       }
@@ -2521,6 +2607,52 @@ const make = Effect.gen(function* () {
       );
     return total;
   });
+
+  /**
+   * What waited while this person was at a computer, written again from its rows as they are now
+   * (muted, quiet hours, taken back): one ring, by the newest that still stands.
+   */
+  const ringHeld = Effect.fn("AvalonPushSender.ringHeld")(
+    function* (orgId: AvalonOrgId, personId: AvalonPersonId, alerts: ReadonlyArray<HeldAlert>) {
+      const ring = Number(alerts.at(-1)!.topic.slice(2));
+      const bell = alerts[0]!.topic.startsWith("b:");
+      // Several rings of the bell become its newest, whose one banner lists them all.
+      if (bell && alerts.length > 1)
+        yield* sql`UPDATE avalon_bell SET ring = ${ring} WHERE org_id = ${orgId}
+          AND person_id = ${personId} AND replaced = 0 AND read_at IS NULL
+          AND ring IN ${sql.in(alerts.map((alert) => Number(alert.topic.slice(2))))}`;
+      for (const { source, widgetId, told } of alerts.toReversed()) {
+        const push = bell
+          ? yield* bellPush(orgId, personId, ring)
+          : widgetId !== undefined
+            ? yield* widgetPush(orgId, widgetId)
+            : source === undefined
+              ? undefined
+              : yield* messagePush(orgId, source);
+        const now = push?.recipients.find((one) => one.personId === personId);
+        if (push === undefined || now === undefined) continue;
+        const { reason, quietReCheck } = now;
+        // Messages already say how their person's hours and time away sound; the bell doesn't.
+        const silenced = bell && quietReCheck && (yield* holdNow(orgId, personId)) !== undefined;
+        const delivery = silenced ? "quiet" : now.delivery;
+        yield* publish(
+          orgId,
+          {
+            ...push,
+            // Its turn may be over, and with it which card its words told of: that was read then.
+            recipients: [{ ...told, delivery, reason, quietReCheck }],
+            desktop: false,
+            released: true,
+          },
+          "initial",
+        );
+        return;
+      }
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Avalon couldn't ring for what waited at a computer.", { cause }),
+    ),
+  );
 
   let before: { message?: number; bell?: number } = {};
   let recovered: { readonly sentAt: number; readonly rowid: number } | undefined;
@@ -2608,6 +2740,7 @@ const make = Effect.gen(function* () {
     settle,
     reconcile,
     drainWithdrawals: FiberSet.awaitEmpty(batches),
+    drainHolds: holds.drain,
     noteDecision: Effect.fn("AvalonPushSender.noteDecision")((decision) =>
       decisions.record(decision),
     ),

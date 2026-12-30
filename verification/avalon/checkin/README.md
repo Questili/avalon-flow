@@ -33,6 +33,7 @@ The owner's loose morning check-in over two days: when it comes, what it tells, 
 - Which fact a post names, late bands and other reasons a fact counts as changed, the cap of 200, a fact taken in hand by the check-in's own turn, and three failed check-ins in a row keeping a fact back.
 - A turn that used `avalon_send` and then failed before its answer: the next check-in may tell the same again, and the owner is told it stopped partway.
 - Outside mail lines, declined nudges, urgent relays, and lines whose reader left or may no longer be reached.
+- The two minutes a phone waits while its person is at a computer (`push/computerHold.ts`). The ring is decided again when they end, so quiet hours that began meanwhile still silence it (tested in `AvalonPushSender.test.ts`).
 
 **Confirmed** on 2026-12-25 against `4e7143e3ba8` with the check-in fix of `fix/avalon-models-true-again`, by reading these files against every action. Of `AvalonPushSender.ts` only who is rung and how was read, and of `ScheduledTaskService.ts` only the due-task loop and restart recovery.
 

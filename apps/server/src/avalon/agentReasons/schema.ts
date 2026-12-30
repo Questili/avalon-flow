@@ -83,6 +83,8 @@ export const AvalonWhyCode = Schema.Union([
     "mail_rule_nothing",
     "push_sent",
     "watching_chat",
+    "at_computer",
+    "read_at_computer",
     "no_longer_reads",
     "muted",
     "quiet_hours",
