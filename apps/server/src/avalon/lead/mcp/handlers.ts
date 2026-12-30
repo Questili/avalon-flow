@@ -47,7 +47,7 @@ import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { chatPeople, prepareSendFiles } from "../../files/chatFiles.ts";
 import { pageFor } from "../../chat/htmlRefs.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
+import { askQuestion, askRecipient, inAskTurn } from "../../questions/askTool.ts";
 import { AvalonHandoff } from "../Handoff.ts";
 import { AvalonEventQueue } from "../AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../LevelGate.ts";
@@ -82,6 +82,24 @@ const pageFailed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
     Effect.mapError(failure),
   );
+
+/** A new question to the person in this turn's own chat, held once for words of theirs it hasn't read. */
+const heldAsk = Effect.fn("AvalonLeadToolkit.heldAsk")(
+  function* (
+    caller: Effect.Success<ReturnType<typeof resolveLead>>,
+    input: { readonly question?: string | undefined; readonly to?: string | undefined },
+  ) {
+    const bridge = yield* Effect.serviceOption(AvalonReplyBridge);
+    if (Option.isNone(bridge) || input.question === undefined) return undefined;
+    const lead = { ...caller, wakeupId: AvalonWakeupId.make(caller.wakeupId) };
+    const lane = yield* laneFor(lead);
+    if (Option.isNone(lane)) return undefined;
+    const { target, direct } = yield* askRecipient(lead, lane.value.chatId, input.to, false);
+    return target === direct ? yield* bridge.value.holdAsk(lead) : undefined;
+  },
+  // The ask itself says why it can't go.
+  Effect.orElseSucceed(() => undefined),
+);
 
 const admitted = (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
@@ -314,6 +332,9 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
   avalon_ask: McpToolAccess.actsAsCaller(
     Effect.fn("AvalonLeadToolkit.ask")(function* (input) {
       const lead = yield* resolveLead(yield* McpInvocationContext);
+      const held = yield* heldAsk(lead, input);
+      if (held !== undefined)
+        return yield* new AvalonChatError({ reason: "invalid_state", message: held });
       return yield* inAskTurn(lead, "avalon_ask", input, (lead, chatId) =>
         askQuestion(lead, chatId, input),
       );

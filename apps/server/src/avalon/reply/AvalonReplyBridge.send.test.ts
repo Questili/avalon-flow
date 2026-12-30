@@ -1693,17 +1693,16 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
-const claimCorrection = Effect.fn("test.claimCorrection")(function* (
+const personWrites = Effect.fn("test.personWrites")(function* (
   turn: Effect.Success<ReturnType<typeof setupSend>>,
+  body: string,
+  id: string,
+  who: PersonIdentity = turn.owner,
 ) {
-  const { services, owner, orgId, chatId, chats, wakeupId } = turn;
+  const { services, orgId, chatId, chats } = turn;
   const queue = Context.get(services, AvalonEventQueue.AvalonEventQueue);
-  const msg = yield* chats.send(owner, {
-    chatId,
-    body: "Actually, check May.",
-    clientMessageId: "may",
-  });
-  const eventId = AvalonEventId.make("may");
+  const msg = yield* chats.send(who, { chatId, body, clientMessageId: id });
+  const eventId = AvalonEventId.make(id);
   yield* queue.enqueue({
     _tag: "chat.message",
     orgId,
@@ -1715,9 +1714,95 @@ const claimCorrection = Effect.fn("test.claimCorrection")(function* (
     chatId,
     messageId: msg.messageId,
   });
-  const claimed = yield* queue.steer({ orgId, agentId, wakeupId, n: 1 });
-  return { queue, messageId: msg.messageId, eventIds: claimed.map((event) => event.eventId) };
+  return { queue, messageId: msg.messageId };
 });
+const claimCorrection = Effect.fn("test.claimCorrection")(function* (
+  turn: Effect.Success<ReturnType<typeof setupSend>>,
+) {
+  const { orgId, wakeupId } = turn;
+  const written = yield* personWrites(turn, "Actually, check May.", "may");
+  const claimed = yield* written.queue.steer({ orgId, agentId, wakeupId, n: 1 });
+  return { ...written, eventIds: claimed.map((event) => event.eventId) };
+});
+
+it.effect.each(["sent again", "forgotten", "forgotten once read", "dropped"] as const)(
+  "a triggered send held for a person's words is never lost (%s)",
+  (kind) =>
+    Effect.gen(function* () {
+      const turn = yield* setupSend({ sendOnly: "default" });
+      const { bridge, orgId, wakeupId, fake, runId, text: body, complete, posted, sql } = turn;
+      const request = { orgId, wakeupId, text: body, level: "now" } as const;
+      const { eventIds } =
+        kind === "forgotten once read"
+          ? yield* claimCorrection(turn)
+          : yield* personWrites(turn, "Actually, check May.", "may").pipe(
+              Effect.as({ eventIds: [] }),
+            );
+      if (eventIds.length > 0) yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
+      const held = yield* Effect.flip(bridge.send(request));
+      assert.include(held, { reason: "person wrote" });
+      assert.include(held.message, 'Rhea: "Actually, check May."');
+      assert.deepStrictEqual(yield* posted, []);
+      if (kind === "sent again") {
+        // Once a turn: words newer still don't hold it a second time.
+        yield* personWrites(turn, "And June.", "june");
+        yield* bridge.send(request);
+      }
+      if (eventIds.length > 0) fake.items = [steered("may", 2, wakeupId, runId)];
+      fake.onFollowUp =
+        kind === "dropped"
+          ? bridge.skip({ orgId, wakeupId }).pipe(Effect.orDie, Effect.asVoid)
+          : bridge.send(request).pipe(Effect.orDie, Effect.asVoid);
+      yield* complete;
+      assert.strictEqual(fake.rescues, kind === "sent again" ? 0 : 1);
+      assert.deepStrictEqual(
+        (yield* posted).map((row) => row.body),
+        kind === "dropped" ? [] : [body],
+      );
+      assert.strictEqual(
+        yield* endingOf(sql, wakeupId),
+        {
+          "sent again": "sent",
+          forgotten: "nudged_sent",
+          "forgotten once read": "rescued_sent",
+          dropped: "nudged_skipped",
+        }[kind],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["read by the model", "shown by a chat read", "sent by a key", "older"] as const)(
+  "a send isn't held for words the turn needn't be handed (%s)",
+  (kind) =>
+    Effect.gen(function* () {
+      const turn = yield* setupSend({ sendOnly: "default" });
+      const { bridge, orgId, wakeupId, fake, runId, text: body, posted, sql } = turn;
+      if (kind === "read by the model") {
+        const { eventIds } = yield* claimCorrection(turn);
+        yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
+        fake.items = [steered("may", 2, wakeupId, runId)];
+      } else {
+        const { messageId } = yield* personWrites(turn, "Actually, check May.", "may");
+        yield* TestClock.adjust("1 second");
+        if (kind === "shown by a chat read")
+          fake.items = [
+            {
+              ...tool("look", 1, "mcp__avalon__avalon_chat_read", runId, { chatId: turn.chatId }),
+              startedAt: yield* DateTime.now,
+            },
+          ];
+        if (kind === "sent by a key")
+          yield* sql`UPDATE avalon_messages SET client_message_id = 'send:key:s:1' WHERE message_id = ${messageId}`;
+        if (kind === "older")
+          yield* sql`UPDATE avalon_events SET received_at = -1 WHERE event_id = 'may'`;
+      }
+      yield* bridge.send({ orgId, wakeupId, text: body, level: "now" });
+      assert.deepStrictEqual(
+        (yield* posted).map((row) => row.body),
+        [body],
+      );
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect("a recovered routine owes an answer only after the stored correction is complete", () =>
   Effect.gen(function* () {
@@ -1797,7 +1882,15 @@ it.effect.each([
     if (kind === "routine" || skips)
       fake.items = [april, tool("skip", 2, "mcp__avalon__avalon_skip", runId)];
     if (routine || skips) yield* bridge.skip(key);
-    else if (kind !== "plain") yield* bridge.send({ ...key, text: "April is 19.", level: "now" });
+    else if (kind !== "plain") {
+      const april = { ...key, text: "April is 19.", level: "now" } as const;
+      // Held back once for the correction it hadn't read; the second try goes as written.
+      assert.include(
+        (yield* Effect.flip(bridge.send(april))).message,
+        'Rhea: "Actually, check May."',
+      );
+      yield* bridge.send(april);
+    }
     if (kind === "deleted")
       yield* turn.chats.deleteMessage(turn.owner, { chatId: turn.chatId, messageId });
     if (kind === "restart") {
