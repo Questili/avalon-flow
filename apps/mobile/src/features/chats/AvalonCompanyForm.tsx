@@ -15,10 +15,7 @@ import {
   type AvalonCompanyFieldId,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentType } from "react";
@@ -172,7 +169,7 @@ function CompanyForm(props: Editing) {
       setAll(true);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
+    if (done.note !== null) sayAvalonEngineDone({ environmentId, orgId }, m(done.note), null);
     leave();
     navigation.goBack();
   };

@@ -882,7 +882,12 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Manages agents**           | Create and change agents, their check-ins and the team rules                 | What agents remember                                                  |
 | **Manages connections**      | Connect company services and approve their tools, including GitHub           | Everyone's mail rules and the calls agents made                       |
 | **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash | Document templates and **What we sell**                               |
-| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export                        |
+| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export; the details below     |
+
+Some changes wait for an owner even when a teammate holds the switch: the legal name, country,
+currency, start of the financial year, tax ids, bank details, document footer, and what people and
+agents can open. Owners get a card with the old and new values, and nothing changes until one of
+them taps **Change**. The rest of what the teammate saved goes through at once.
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Send** on its card in their own
@@ -891,6 +896,12 @@ company calendar, and adds or changes an event once the teammate who asked taps 
 turns on **Can see money papers**, and turning that off turns the books off.
 
 When a chat has several people in it, an agent does only what every one of them may do.
+
+### Seeing and undoing changes
+
+**Settings → Company details → Changes** lists who changed company details, people's access and
+services, when, and what it was before. **Undo** puts an entry back. Anything changed again since
+stays as it is now, and someone who was removed has to be invited again.
 
 ## Running Avalon Flow on your own host
 

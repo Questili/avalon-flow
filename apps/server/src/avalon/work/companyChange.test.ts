@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
   AvalonChoiceCardState,
   AvalonPersonId,
@@ -319,6 +320,9 @@ it.effect("a teammate's bank change waits for an owner, and an overtaken card sa
         `Bank account number: ${before} → 000777888999`,
         "Document footer: Pay to 4821 → Pay in 15 days",
       ]);
+      // Drawn on the card, not only in the text behind it: nobody approves what they can't see.
+      const [drawn] = decodeAvalonAskBlocks(asked!.card.blocks)!.show;
+      assert.include(drawn, { type: "text", text: asked!.card.detail ?? "" });
       assert.isTrue(Exit.isFailure(yield* Effect.exit(tap(dev, asked!.widget))));
 
       // An owner changed one of them meanwhile: the tap saves neither, and asks again as it is now.

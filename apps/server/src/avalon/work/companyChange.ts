@@ -1,3 +1,4 @@
+import { AVALON_ASK_BLOCKS_VERSION } from "@t3tools/contracts/avalonAsk";
 import {
   AVALON_CHOICE_CARD_TTL_MS,
   AvalonAgentId,
@@ -310,6 +311,17 @@ const askOwners = Effect.fn("AvalonCompanyChange.askOwners")(function* (
     render: () => ({
       question: cutText(`${byName} asks to change company settings. Change them?`, 240),
       detail: says.join("\n"),
+      // What an ask draws: its detail alone is for the bell and older phones.
+      blocks: {
+        v: AVALON_ASK_BLOCKS_VERSION,
+        show: [{ type: "text", text: says.join("\n"), fallback: cutText(says.join("\n"), 600) }],
+        ask: [],
+        buttons: plans.map((plan, i) => ({
+          id: `option-${i + 1}`,
+          label: companyChangeShown(plan).button,
+          does: "answer" as const,
+        })),
+      },
       options: [
         { label: "Change", kind: "yes" as const },
         { label: "No", kind: "no" as const },

@@ -21,10 +21,7 @@ import {
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 
 import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
@@ -432,7 +429,7 @@ function BrandDialog(
       setDraft(done.draft);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
+    if (done.note !== null) toastManager.add({ type: "success", title: m(done.note) });
     props.onClose();
   };
   return (

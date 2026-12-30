@@ -269,70 +269,74 @@ export const create = Effect.fn("AvalonLeadProvision.create")(function* (input: 
   return yield* transaction(
     sql,
     "AvalonLeadProvision.create",
-    Effect.gen(function* () {
-      // A re-run reports the creator's live lead of that name and domain. Writable transactions
-      // open with BEGIN IMMEDIATE, so this read-then-insert can't race another create.
-      const live = yield* leadsIn(orgId, { liveOnly: true });
-      const same = live.find(
-        (lead) =>
-          lead.ownerPersonId === owner.personId &&
-          lead.name === input.name &&
-          lead.domain === input.domain,
-      );
-      if (same !== undefined) return { _tag: "existing" as const, lead: same };
-      if (unsafeName.test(input.name)) return yield* nameUnsafe();
-      const taken = namedLike(live, input.name);
-      if (taken !== undefined) return yield* nameTaken(taken.name);
-      const agentId = AvalonAgentId.make(`lead-${SecureRandom.uuidV4Unsafe()}`);
-      const now = yield* DateTime.now;
-      yield* repo.insertAgent({
-        orgId,
-        agentId,
-        displayName: input.name,
-        role: "lead",
-        ownerPersonId: owner.personId,
-        createdAt: DateTime.formatIso(now),
-      });
-      const chat = yield* chats.createDirect(owner, { orgId, agentId });
-      for (const personId of yield* holders(orgId, "agents"))
-        if (!isOwnerHimself(owner, personId))
-          yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
-      // Both were decoded by the caller, so re-encoding them can't fail.
-      const modelsJson = encodeLeadModel(model);
-      const inserted = yield* AvalonLevels.insertLeadAtL0({
-        orgId,
-        agentId,
-        name: input.name,
-        since: DateTime.toEpochMillis(now),
-        modelsJson,
-        ownerChatId: chat.chatId,
-        domain: input.domain,
-        charter: input.charter,
-        createdByPersonId: person.personId,
-      });
-      if (!inserted) return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
-      const intro = input.intro?.trim() ?? "";
-      if (intro !== "")
-        yield* sql`UPDATE avalon_leads SET public_intro = ${intro}
-          WHERE org_id = ${orgId} AND agent_id = ${agentId}`.pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+    // The first one answers for the team.
+    changingCompany(
+      { orgId, by: person.personId },
+      Effect.gen(function* () {
+        // A re-run reports the creator's live lead of that name and domain. Writable transactions
+        // open with BEGIN IMMEDIATE, so this read-then-insert can't race another create.
+        const live = yield* leadsIn(orgId, { liveOnly: true });
+        const same = live.find(
+          (lead) =>
+            lead.ownerPersonId === owner.personId &&
+            lead.name === input.name &&
+            lead.domain === input.domain,
         );
-      const [lead] = yield* leadsIn(orgId, { liveOnly: true, agentId });
-      if (lead === undefined)
-        return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
-      if (
-        live.length === 0 &&
-        avalonCharacterSeat(input.domain) === CHIEF_OF_STAFF_DOMAIN &&
-        (yield* LeadAccess.teamAgent(orgId).pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
-        )) === null
-      ) {
-        yield* switchTeamAgent(orgId, person.personId, lead);
-      } else {
-        yield* leadsChanged(orgId);
-      }
-      return { _tag: "created" as const, lead };
-    }),
+        if (same !== undefined) return { _tag: "existing" as const, lead: same };
+        if (unsafeName.test(input.name)) return yield* nameUnsafe();
+        const taken = namedLike(live, input.name);
+        if (taken !== undefined) return yield* nameTaken(taken.name);
+        const agentId = AvalonAgentId.make(`lead-${SecureRandom.uuidV4Unsafe()}`);
+        const now = yield* DateTime.now;
+        yield* repo.insertAgent({
+          orgId,
+          agentId,
+          displayName: input.name,
+          role: "lead",
+          ownerPersonId: owner.personId,
+          createdAt: DateTime.formatIso(now),
+        });
+        const chat = yield* chats.createDirect(owner, { orgId, agentId });
+        for (const personId of yield* holders(orgId, "agents"))
+          if (!isOwnerHimself(owner, personId))
+            yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
+        // Both were decoded by the caller, so re-encoding them can't fail.
+        const modelsJson = encodeLeadModel(model);
+        const inserted = yield* AvalonLevels.insertLeadAtL0({
+          orgId,
+          agentId,
+          name: input.name,
+          since: DateTime.toEpochMillis(now),
+          modelsJson,
+          ownerChatId: chat.chatId,
+          domain: input.domain,
+          charter: input.charter,
+          createdByPersonId: person.personId,
+        });
+        if (!inserted) return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
+        const intro = input.intro?.trim() ?? "";
+        if (intro !== "")
+          yield* sql`UPDATE avalon_leads SET public_intro = ${intro}
+          WHERE org_id = ${orgId} AND agent_id = ${agentId}`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+          );
+        const [lead] = yield* leadsIn(orgId, { liveOnly: true, agentId });
+        if (lead === undefined)
+          return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
+        if (
+          live.length === 0 &&
+          avalonCharacterSeat(input.domain) === CHIEF_OF_STAFF_DOMAIN &&
+          (yield* LeadAccess.teamAgent(orgId).pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+          )) === null
+        ) {
+          yield* switchTeamAgent(orgId, person.personId, lead);
+        } else {
+          yield* leadsChanged(orgId);
+        }
+        return { _tag: "created" as const, lead };
+      }),
+    ),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(orgId)));
 });
 

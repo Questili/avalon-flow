@@ -9,6 +9,7 @@ import {
 import { AVALON_AGENTS_COPY } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
+import { useMessages } from "gt-react";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
 import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
@@ -58,7 +59,8 @@ type AvalonReachSection = React.ComponentType<{
 const { useMayRestrict, useAvalonReachData } = makeAvalonReachHooks(avalonHookApp);
 
 function useAvalonReach(target: AvalonReachTarget) {
-  const { change, input, failed, busy, note } = useAvalonReachData(target);
+  const m = useMessages();
+  const { change, input, failed, busy, note } = useAvalonReachData(target, m);
   const [asking, setAsking] = useState<AvalonReachChange | null>(null);
   return {
     input,

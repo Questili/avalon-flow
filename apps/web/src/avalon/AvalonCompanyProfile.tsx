@@ -23,10 +23,7 @@ import {
   avalonFailureText,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
@@ -42,6 +39,7 @@ import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
+import { AvalonCompanyChangesRow } from "./AvalonCompanyChanges";
 import { AvalonCompanyTextRow } from "./AvalonCompanyText";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
@@ -302,7 +300,7 @@ function ProfileDialog(
       setAll(true);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
+    if (done.note !== null) toastManager.add({ type: "success", title: m(done.note) });
     props.onClose();
   };
   const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);
@@ -488,7 +486,12 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   };
   return (
     <AvalonSettingsSection title={AVALON_COMPANY.export.title} problem={problem}>
-      {readable ? <AvalonCompanyTextRow {...props} /> : null}
+      {readable ? (
+        <>
+          <AvalonCompanyChangesRow {...props} />
+          <AvalonCompanyTextRow {...props} />
+        </>
+      ) : null}
       {allowed ? (
         <AvalonSettingsRow
           title={AVALON_COMPANY_SETTINGS.exportRow}

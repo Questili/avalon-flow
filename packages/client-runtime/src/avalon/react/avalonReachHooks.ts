@@ -3,6 +3,7 @@ import type { AvalonReachParty } from "@t3tools/contracts/avalonLead";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { M } from "gt-i18n";
 import { useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
@@ -13,6 +14,7 @@ import {
   type AvalonReachInput,
 } from "../avalonReach.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { AVALON_WAITS_FOR_OWNER, avalonWaitsForOwner } from "../avalonWaitsForOwner.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 
 interface AvalonReachPair {
@@ -29,7 +31,7 @@ export function makeAvalonReachHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAtomValue(avalonClient.reachSet.permissionAtom(environmentId));
 
   /** The restrictions, people and agents, once all three are read; what was read stays up. */
-  function useAvalonReachData({ environmentId, orgId }: AvalonScreenTarget) {
+  function useAvalonReachData({ environmentId, orgId }: AvalonScreenTarget, m: M) {
     const reachAtom = avalonClient.reach({ environmentId, input: { orgId } });
     const reach = useAtomValue(reachAtom);
     const people = useAtomValue(avalonClient.people({ environmentId, input: { orgId } }));
@@ -60,7 +62,11 @@ export function makeAvalonReachHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         registry.refresh(reachAtom);
         const [a, b] = pair.names;
         setNote({
-          text: restricted ? AVALON_REACH_COPY.done(a, b) : AVALON_REACH_COPY.lifted(a, b),
+          text: avalonWaitsForOwner(result.value)
+            ? m(AVALON_WAITS_FOR_OWNER)
+            : restricted
+              ? AVALON_REACH_COPY.done(a, b)
+              : AVALON_REACH_COPY.lifted(a, b),
           failed: false,
         });
         return;

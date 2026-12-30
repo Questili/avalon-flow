@@ -392,18 +392,12 @@ export const make = Effect.gen(function* () {
     if (caller === undefined) return yield* denied;
     return caller;
   });
-  /** One change of who is here and what they have, by whoever this session is; null: by nobody. */
+  /** One change of who is here and what they have, by whoever this session is. */
   const changing =
-    (session: AuthenticatedSession | null, orgId: AvalonOrgId) =>
+    (session: AuthenticatedSession, orgId: AvalonOrgId) =>
     <A, E, R>(change: Effect.Effect<A, E, R>) =>
       changingCompany(
-        {
-          orgId,
-          by:
-            session === null
-              ? null
-              : callerIn(session, orgId).pipe(Effect.map((one) => one.personId)),
-        },
+        { orgId, by: callerIn(session, orgId).pipe(Effect.map((one) => one.personId)) },
         change,
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   /** A person sees and removes their own devices; teammates' are owner level or `people`. */
@@ -936,13 +930,14 @@ export const make = Effect.gen(function* () {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
     const [orgId, inviteId, secret] = parts as [string, string, string];
-    return yield* changing(
-      null,
-      identity.owner.orgId,
-    )(
+    // Whoever invited them chose what they start with.
+    let invitedBy: string | null = null;
+    return yield* changingCompany(
+      { orgId: identity.owner.orgId, by: Effect.sync(() => invitedBy) },
       Effect.gen(function* () {
         const now = (yield* DateTime.now).epochMilliseconds;
         const { row, parent, inviterId } = yield* openInvite(inviteId, hash(secret), now);
+        invitedBy = inviterId;
         const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
           Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
@@ -1073,7 +1068,10 @@ export const make = Effect.gen(function* () {
           expiresAt: DateTime.formatIso(issued.expiresAt),
         };
       }),
-    ).pipe(Effect.mapError(sqlError("AvalonPeople.accept")));
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("AvalonPeople.accept")),
+    );
   });
   const list = Effect.fn("AvalonPeople.list")(function* (
     session: AuthenticatedSession,

@@ -9,6 +9,8 @@ export const {
   useAvalonAskAgent,
   useAvalonCompanyProfile,
   useAvalonCompanyFile,
+  useAvalonCompanyHistory,
+  useAvalonCompanyUndo,
   useAvalonCompanySave,
   useAvalonBillSenders,
   useAvalonHomeCurrency,
