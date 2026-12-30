@@ -1535,8 +1535,6 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
-export { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "./avalonSessionSettings.ts";
-
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,

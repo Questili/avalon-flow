@@ -30,6 +30,7 @@ const notes = {
 };
 const tools = { servers: [notes], disabledSkills: [], fingerprint: "tools" } as never;
 const relay = { upstream: notes } as never;
+const commands = { size: 1 } as never;
 const scopeOf = (threadId: ThreadId) =>
   ({ thread: { threadId, providerSessionId: `session:${threadId}` } }) as never;
 
@@ -59,6 +60,7 @@ it.effect(
             routed.push(input.threadId);
             return input.tools;
           }),
+        stdio: () => Effect.succeed(commands),
         upstream: () => Effect.succeed(relay),
         forgetThread: (threadId) => Effect.sync(() => void forgotten.push(threadId)),
       });
@@ -91,10 +93,12 @@ it.effect(
       for (const threadId of [lead, task, dream]) {
         assert.deepStrictEqual((yield* route(threadId)).servers, [], threadId);
         assert.isUndefined(yield* gateway.upstream(scopeOf(threadId), "notes"), threadId);
+        assert.isUndefined(yield* gateway.stdio(threadId, `session:${threadId}`), threadId);
       }
       assert.deepStrictEqual(forgotten, [lead, task, dream]);
       assert.deepStrictEqual((yield* route(person)).servers, [notes] as never);
       assert.strictEqual(yield* gateway.upstream(scopeOf(person), "notes"), relay);
+      assert.strictEqual(yield* gateway.stdio(person, `session:${person}`), commands);
       assert.deepStrictEqual(routed, [person]);
 
       // Each refusal lands in the gate's record as an outside tool server, against the turn, its

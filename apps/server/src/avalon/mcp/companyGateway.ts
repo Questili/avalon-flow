@@ -72,6 +72,11 @@ export const companyGateway = <E, R>(base: Layer.Layer<McpGateway.McpGateway, E,
           yield* gateway.forgetThread(input.threadId);
           return { ...input.tools, servers: [] };
         }),
+        stdio: Effect.fn("AvalonMcp.gatewayStdio")(function* (threadId, credentialId) {
+          return (yield* company(threadId))
+            ? undefined
+            : yield* gateway.stdio(threadId, credentialId);
+        }),
         upstream: Effect.fn("AvalonMcp.gatewayUpstream")(function* (scope, name) {
           if (!(yield* company(scope.thread.threadId))) return yield* gateway.upstream(scope, name);
           yield* refuse(scope.thread.threadId);

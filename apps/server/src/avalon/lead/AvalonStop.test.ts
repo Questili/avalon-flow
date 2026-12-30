@@ -2115,8 +2115,7 @@ describe("AvalonStop", () => {
           },
         ],
       });
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.adjust("1 second");
+      yield* Effect.repeat(TestClock.adjust("1 second"), { times: 4 });
       assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
       assert.lengthOf(yield* line, 1);
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),

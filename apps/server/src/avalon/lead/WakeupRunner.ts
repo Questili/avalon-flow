@@ -2213,6 +2213,28 @@ const make = Effect.gen(function* () {
       yield* cancelQueuedSteers(final.runs);
       const ended = result.run?.status === "completed" ? "completed" : "failed";
       const personStopped = yield* wasStopped(row);
+      // A steer sent as the person tapped Stop starts a run of its own, which nobody follows.
+      if (personStopped)
+        for (const leftover of final.runs)
+          if (ThreadManagementService.isActiveRun(leftover) && isSteerRun(wakeupId, leftover))
+            yield* threads
+              .interruptThread({
+                projectId,
+                threadId,
+                runId: leftover.id,
+                commandId: CommandId.make(
+                  `${STORED_ID.ownerStop}${wakeupId}:${leftover.id}:leftover`,
+                ),
+              })
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Avalon could not stop a leftover steer", {
+                    orgId,
+                    wakeupId,
+                    cause,
+                  }),
+                ),
+              );
       // The org stop switch hands back events not already ended by a person's Stop.
       const stopped = ended === "failed" && !personStopped && (yield* paused(row.orgId));
       const status =

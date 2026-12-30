@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_RESTORE_ACTION,
   AVALON_RETIRE_ACTION,
+  AVALON_RETIRE_NEXT_CHOOSE,
   AVALON_RETIRE_NEXT_TEAM_AGENT,
   avalonNextTeamAgentChoices,
   avalonRestoreProblem,
@@ -189,7 +190,7 @@ export function AvalonRetireAgent(props: {
               </span>
               <Menu>
                 <MenuTrigger render={<Button size="sm" variant="outline" />}>
-                  {nextName ?? "Choose an agent"}
+                  {nextName ?? AVALON_RETIRE_NEXT_CHOOSE}
                   <ChevronDownIcon aria-hidden />
                 </MenuTrigger>
                 <MenuPopup align="end" side="bottom">

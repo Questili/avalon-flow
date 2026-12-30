@@ -63,6 +63,7 @@ export function avalonRetireCopy(name: string): {
   };
 }
 
+export const AVALON_RETIRE_NEXT_CHOOSE = "Choose an agent";
 export const AVALON_RETIRE_NEXT_TEAM_AGENT = "Who should the team talk to instead?";
 
 /**

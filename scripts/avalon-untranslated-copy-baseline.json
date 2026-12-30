@@ -50,7 +50,7 @@
   "apps/mobile/src/features/chats/widgets/AvalonTaskCard.tsx": 2,
   "apps/mobile/src/features/chats/widgets/AvalonVisual.tsx": 5,
   "apps/web/src/avalon/AvalonAgentPage.tsx": 22,
-  "apps/web/src/avalon/AvalonAgentRetire.tsx": 5,
+  "apps/web/src/avalon/AvalonAgentRetire.tsx": 4,
   "apps/web/src/avalon/AvalonBills.tsx": 3,
   "apps/web/src/avalon/AvalonBrand.tsx": 2,
   "apps/web/src/avalon/AvalonCards.tsx": 5,

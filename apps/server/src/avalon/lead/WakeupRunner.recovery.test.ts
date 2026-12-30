@@ -2449,6 +2449,95 @@ describe("WakeupRunner (recovery)", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
+  it.effect("a Stop also ends a steer that started a run of its own as it was tapped", () =>
+    Effect.gen(function* () {
+      const firstRun = yield* Deferred.make<{ threadId: ThreadId; runId: RunId }>();
+      const wakeupOf = yield* Deferred.make<AvalonWakeupId>();
+      const finishFirst = yield* Deferred.make<void>();
+      const finishLate = yield* Deferred.make<void>();
+      const lateRunning = yield* Deferred.make<void>();
+      // The steer lands after the stopped run ended and before the wake-up looks for what follows.
+      const waiter = Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+          ...threads,
+          waitForThread: (input: Parameters<typeof threads.waitForThread>[0]) =>
+            Effect.gen(function* () {
+              const result = yield* threads.waitForThread(input);
+              const root = yield* Deferred.await(firstRun);
+              if (input.runId !== root.runId || (yield* Deferred.isDone(lateRunning)))
+                return result;
+              const wakeupId = yield* Deferred.await(wakeupOf);
+              yield* threads
+                .sendToThread({
+                  commandId: CommandId.make("late-steer"),
+                  projectId: input.projectId,
+                  threadId: root.threadId,
+                  messageId: MessageId.make(AvalonIdentity.steerMessageId(wakeupId, 1)),
+                  text: "One more thing.",
+                  attachments: [],
+                  mode: "steer",
+                  createdBy: "system",
+                  creationSource: "server",
+                })
+                .pipe(Effect.orDie);
+              yield* Deferred.await(lateRunning);
+              return result;
+            }),
+        })),
+      );
+      yield* Effect.gen(function* () {
+        yield* privateRequest("first");
+        const sql = yield* SqlClient.SqlClient;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const stop = yield* AvalonStop.AvalonStop;
+        yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+        const wake = yield* run();
+        const { threadId, runId } = yield* Deferred.await(firstRun);
+        const [row] = yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"
+          FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY wakeup_id`;
+        yield* threads.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.id === runId &&
+              event.payload.status === "running",
+          ),
+          Stream.runHead,
+        );
+        yield* Deferred.succeed(wakeupOf, row!.wakeupId);
+        assert.deepStrictEqual(
+          yield* stop.interrupt(
+            [{ _tag: "person", orgId, personId: AvalonPersonId.make("owner") }],
+            { orgId, wakeupId: row!.wakeupId },
+          ),
+          { interrupted: true },
+        );
+        yield* Fiber.join(wake);
+        yield* worker.drain();
+        const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+        assert.deepStrictEqual(
+          runs.map((one) => one.status),
+          ["interrupted", "interrupted"],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              beforeTurn: ({ runOrdinal, threadId, runId }) =>
+                runOrdinal === 1
+                  ? Deferred.succeed(firstRun, { threadId, runId }).pipe(Effect.asVoid)
+                  : Deferred.succeed(lateRunning, undefined).pipe(Effect.asVoid),
+              holdRunning: (ordinal) => [finishFirst, finishLate][ordinal - 1],
+            },
+            Layer.mergeAll(waiter, ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers))),
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime),
+  );
+
   it.effect(
     "answers a message whose steer never reached the thread in exactly one later wake-up",
     () =>
