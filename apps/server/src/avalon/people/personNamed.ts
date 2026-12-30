@@ -59,6 +59,9 @@ export const personNamed = Effect.fn("AvalonPeople.personNamed")(function* (
 
 const pick = (one: NamedPerson): NamedPerson => ({ id: one.id, name: one.name, tags: one.tags });
 
+const PICK_ONE =
+  "Pick the one meant from what was said and pass that id. Ask only if you can't tell.";
+
 /** A miss in words for an agent: who it could be, or the nearest names to ask about. */
 export const personMiss = (
   typed: string,
@@ -72,7 +75,7 @@ export const personMiss = (
         const tags = tagsOf(one.tags);
         return `${one.name} (${tags.length === 0 ? "no roles" : tags.join(", ")}) is ${one.id}`;
       })
-      .join("; ")}. Ask which one is meant, then pass their personId.`;
+      .join("; ")}. ${PICK_ONE}`;
   return `No one called ${shown} is in the company.${
     match.nearest.length === 0
       ? ""
@@ -98,7 +101,7 @@ export const personOrAgentNamed = Effect.fn("AvalonPeople.personOrAgentNamed")(f
   const agents = yield* sql<{ id: string; name: string }>`SELECT agent_id AS id,
     display_name AS name FROM avalon_agents
     WHERE org_id = ${orgId} AND retired_at IS NULL AND display_name = ${agentName} COLLATE NOCASE
-    ORDER BY agent_id LIMIT 2`;
+    ORDER BY agent_id LIMIT 6`;
   if (person._tag === "found" && agents.length === 0)
     return { _tag: "person", personId: person.item.id } as const;
   if (person._tag === "none" && agents.length === 1)
@@ -112,15 +115,15 @@ export const personOrAgentNamed = Effect.fn("AvalonPeople.personOrAgentNamed")(f
   const agentList = agents.map((a) => `${a.name} (${a.id})`).join(", ");
   const message =
     person._tag === "none"
-      ? `More than one agent is named ${shown}: ${agentList}. Ask which one is meant, then pass their id.`
+      ? `More than one agent is named ${shown}: ${agentList}. ${PICK_ONE}`
       : `${shown} matches both ${
           person._tag === "found"
             ? `person ${person.item.name} (${person.item.id})`
             : `${person.items.length} people (${person.items
-                .slice(0, 4)
+                .slice(0, 6)
                 .map((p) => `${p.name} (${p.id})`)
                 .join(", ")})`
-        } and agent ${agentList}. Ask which one is meant, then pass their id.`;
+        } and agent ${agentList}. ${PICK_ONE}`;
   return yield* new AvalonChatError({ reason: "invalid_state", message });
 });
 

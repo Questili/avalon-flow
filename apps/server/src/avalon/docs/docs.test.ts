@@ -5108,6 +5108,8 @@ it.effect("doc_create refuses ambiguous person/agent and duplicate agent names w
     assert.strictEqual(reasonOf(clash), "invalid_state");
     assert.include(clash.message, "p-alex");
     assert.include(clash.message, "a-alex");
+    // The agent chooses from what was said; the person is asked only when that doesn't tell.
+    assert.include(clash.message, "Ask only if you can't tell");
 
     // Explicit ids, marked forms, and me/you/owner still resolve without a question.
     for (const okOwner of ["Alex (agent)", "Alex (a-alex)", "p-alex", "me", "you", "owner"]) {
