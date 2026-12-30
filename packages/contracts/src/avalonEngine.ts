@@ -513,6 +513,8 @@ export const AvalonEngineActResult = Schema.Union([
     ),
     /** Said of one sent with `undoes`, when some stayed on records this person can't open. */
     stayed: Schema.optional(Words),
+    /** What went along with what was asked, such as the bank match of a payment taken back. */
+    also: Schema.optional(Words),
   }),
   /** It looks like one that is already here. Send again with `notSameAs` to keep both. */
   Schema.TaggedStruct("same", { step: NonNegativeInt, like: Schema.Array(AvalonEngineRow) }),

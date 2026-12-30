@@ -5,6 +5,7 @@ import {
   avalonAddNext,
   avalonAddTakenBack,
   avalonAdded,
+  avalonAlso,
   avalonUndoSays,
   type AvalonAdded,
 } from "@t3tools/client-runtime/avalon/engine/added";
@@ -257,7 +258,7 @@ export function EngineForm(props: EngineFormProps) {
     const gone = await acts.run(gt`Undo`, one.back, undefined, {
       send: async () => {
         const said = await props.takeBack(one);
-        if (said._tag === "done") setLeft(avalonUndoSays(said, m));
+        if (said._tag === "done") setLeft(avalonUndoSays(said, m) ?? avalonAlso(said, m));
         return said;
       },
     });

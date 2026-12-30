@@ -1,4 +1,8 @@
-import { avalonAdded, avalonUndoSays } from "@t3tools/client-runtime/avalon/engine/added";
+import {
+  avalonAdded,
+  avalonAlso,
+  avalonUndoSays,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import {
   avalonActIdle,
   avalonActLooks,
@@ -37,7 +41,7 @@ import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
-import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoHow, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal, type EngineFormBegun } from "./EngineFormDialog";
 import { EngineGiveAccessDialog } from "./EngineGiveAccessDialog";
@@ -193,14 +197,20 @@ export function useEngineActs(input: {
         timeout: ENGINE_UNDO_FOR,
         place,
         undone: gt`Removed`,
-        undo: back === undefined ? null : async () => (await engineTakeBack(host, back, m)).why,
+        undo:
+          back === undefined
+            ? null
+            : async () => {
+                const { why, also } = await engineTakeBack(host, back, m);
+                return engineUndoHow(why, also);
+              },
       });
       return;
     }
     if (row === undefined) return;
     if (command.do === "reverse") {
       if (page.about?.row.id === row.id) host.open(null);
-      toastAvalonDone(gt`Removed`, null);
+      toastAvalonDone(gt`Removed`, null, avalonAlso(answer, m) ?? "");
       return;
     }
     const can = [
@@ -262,7 +272,7 @@ export function useEngineActs(input: {
                 refocus();
               });
               ownSaved(commands, said);
-              return avalonUndoSays(said, m);
+              return engineUndoHow(avalonUndoSays(said, m), avalonAlso(said, m));
             },
     });
   };

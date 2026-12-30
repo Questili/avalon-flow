@@ -720,7 +720,8 @@ describe("EnginePage", () => {
       undoPersonId: me,
       act: async (commands) => {
         sent.push(...commands);
-        return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }] };
+        const also = commands[0]?.do === "reverse" ? "Also removed the bank match." : undefined;
+        return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }], also };
       },
     } satisfies Partial<EngineHost>;
     const show = (loading: boolean, saves: number) => (
@@ -739,6 +740,7 @@ describe("EnginePage", () => {
     await screen.rerender(show(false, 1));
     await undo.click();
     await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Also removed the bank match.")).toBeVisible();
     expect(sent.at(-1)).toEqual({ do: "reverse", id: "items:7" });
   });
 

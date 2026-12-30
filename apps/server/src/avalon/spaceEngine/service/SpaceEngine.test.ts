@@ -2598,6 +2598,134 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("taking back a payment takes its bank matches along, or changes nothing", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    for (const [person, space, role] of [
+      ["dev", "bank", "bookkeeper"],
+      ["dev", "invoices", "bookkeeper"],
+      ["nita", "spending", "spending_keeper"],
+    ] as const)
+      yield* store.setRoles(orgId, { space, person, roles: [role], by: "rhea" });
+    const day = "2026-12-10";
+    const line = (name: string, direction: string) => ({
+      do: "add" as const,
+      kind: "bank_lines",
+      as: name,
+      with: { statement: "$dec", day, what: name, direction, amount: 50_000 },
+    });
+    const received = (name: string) => ({
+      do: "add" as const,
+      kind: "payments",
+      as: name,
+      with: { invoice: "$inv", how: "money received", amount: 100_000, paid_on: day },
+      notSameAs: [],
+    });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "accounts", as: "main", with: { name: "Main", opened_on: "2026-12-01" } },
+      {
+        do: "add",
+        kind: "statements",
+        as: "dec",
+        with: { account: "$main", starts: "2026-12-01", ends: TODAY, opening: 0, closing: 0 },
+      },
+      line("first", "in"),
+      line("second", "in"),
+      line("third", "in"),
+      line("rent", "out"),
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Menu", client, typed_total: 300_000, tax_percent: 0 },
+      },
+      { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+      received("paid"),
+      { do: "add", kind: "expenses", as: "studio", with: { what: "Rent", amount: 50_000 } },
+      {
+        do: "add",
+        kind: "money_out",
+        as: "rented",
+        with: { expense: "$studio", amount: 50_000, paid_on: day },
+      },
+    ]);
+    const at = (name: string) => idOf(made, name);
+    const match = (name: string, to: Readonly<Record<string, string>>) => ({
+      do: "add" as const,
+      kind: "explanations",
+      with: { line: at(name), ...to },
+    });
+    const answers = (...names: ReadonlyArray<string>) =>
+      Effect.forEach(names, (name) =>
+        Effect.map(store.record(orgId, owner, at(name)), (row) => row?.cells.answer),
+      );
+    const also = "Also removed the bank match.";
+
+    // Both lines it came in on are free again, and a second try after a lost answer says the same.
+    yield* act("rhea", [
+      match("first", { money_in: at("paid") }),
+      match("second", { money_in: at("paid") }),
+      match("rent", { money_out: at("rented") }),
+    ]);
+    const reverse = [{ do: "reverse" as const, id: at("paid") }];
+    const gone = yield* act("dev", reverse, "take-back");
+    assert.include(gone, { _tag: "done", also });
+    assert.deepEqual(yield* act("dev", reverse, "take-back"), gone);
+    assert.deepEqual(yield* answers("first", "second", "rent"), [
+      "unexplained",
+      "unexplained",
+      "explained",
+    ]);
+    assert.isUndefined(yield* store.record(orgId, owner, at("paid")));
+
+    // Someone who can't open the bank changes nothing in it, and isn't told of it.
+    const kept = yield* act("nita", [{ do: "reverse", id: at("rented") }]);
+    assert.include(kept, { _tag: "refused", say: "A rule in this Space doesn't allow this." });
+    assert.deepEqual(yield* answers("rent"), ["explained"]);
+
+    // Undo on the payment's own page does the same. What else holds the payment holds its match too.
+    const again = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "payments",
+        as: "late",
+        with: { invoice: at("inv"), how: "money received", amount: 50_000, paid_on: day },
+      },
+    ]);
+    const late = idOf(again, "late");
+    yield* act("rhea", [match("third", { money_in: late })]);
+    const refund = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "payments",
+        as: "refund",
+        with: { invoice: at("inv"), how: "refund", amount: 20_000, paid_on: day },
+      },
+    ]);
+    const held = yield* act("rhea", [{ do: "reverse", id: late }]);
+    assert.strictEqual(held._tag, "refused");
+    assert.deepEqual(yield* answers("third"), ["explained"]);
+    yield* act("rhea", [{ do: "reverse", id: idOf(refund, "refund") }]);
+    const { undo } = yield* engine.history(as("rhea"), { orgId, record: late });
+    assert.isTrue(undo?.allowed);
+    const undone = yield* engine.undo(as("rhea"), {
+      orgId,
+      requestId: "undo-late",
+      record: late,
+    });
+    assert.include(undone, { _tag: "undone", say: `Undid adding this payment. ${also}` });
+    assert.deepEqual(yield* answers("third"), ["unexplained"]);
+    assert.isUndefined(yield* store.record(orgId, owner, late));
+
+    // The match taken back by itself is only that.
+    const [left] = (yield* store.list(orgId, owner, { kind: "explanations" }))!.rows;
+    assert.notProperty(yield* act("rhea", [{ do: "reverse", id: left!.id }]), "also");
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it.effect("Money's Payments in only lists and totals money received", () =>
   Effect.gen(function* () {
     const { client } = yield* seed;

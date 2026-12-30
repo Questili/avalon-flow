@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 
 import { companyDetailValue, type CompanyDetailName } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
-import type { Cmd, Outcome, RawRow, Refusal, Shown, SpaceStore, Who } from "../types.ts";
+import { kindOfId } from "../reader.ts";
+import type { Cmd, Outcome, RawRow, Refusal, Shown, SpaceStore, Who, Written } from "../types.ts";
 import { mayPay, type Paying, payingOf } from "./paying.ts";
 import { rightsOf } from "./rights.ts";
 import { beginsAs, toldBy } from "./shapes.ts";
@@ -169,3 +170,57 @@ export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(functi
   const { field: _field, ...rest } = both;
   return { ...rest, step: 0 };
 });
+
+/** What Bank calls the match of a line with a payment. Its rule `match_stands` keeps the payment there. */
+const BANK_MATCH = "explanations";
+type Reversing = Extract<Cmd, { readonly do: "reverse" }>;
+/** Most matches one payment is looked up with. With more, the rule says to remove them by hand. */
+const MOST_MATCHES = 50;
+
+/**
+ * Tries these. What was refused because a bank line is matched to a payment that goes is tried once
+ * more with the matches going in the same save, so the line is free again and never half of it is done.
+ */
+export const takingMatches = Effect.fn("SpaceEngine.takingMatches")(function* <
+  S extends SentCmd,
+  E,
+  R,
+>(
+  { store, org, who }: Pick<Asker, "store" | "org" | "who">,
+  commands: ReadonlyArray<S>,
+  attempt: (commands: ReadonlyArray<S | Reversing>) => Effect.Effect<Outcome, E, R>,
+) {
+  const tried = yield* attempt(commands);
+  // Hidden: the rule reads money received and paid, and they may open only one of the two.
+  if (!("no" in tried) || (tried.rule !== "match_stands" && tried.rule !== "hidden")) return tried;
+  const goes = new Set(commands.flatMap((one) => (one.do === "reverse" ? [one.id] : [])));
+  const { fields = {} } = (yield* store.company(org)).c.kinds[BANK_MATCH] ?? {};
+  const matches = new Set<string>();
+  for (const to of goes)
+    for (const { name, ty } of Object.values(fields)) {
+      if (ty.t !== "link" || ty.to !== kindOfId(to)) continue;
+      const linked = { field: name, to };
+      const found = yield* store.list(org, who, { kind: BANK_MATCH, linked, size: MOST_MATCHES });
+      for (const { id } of found?.rows ?? []) if (!goes.has(id)) matches.add(id);
+    }
+  if (matches.size === 0) return tried;
+  const both = yield* attempt([
+    ...[...matches].map((id) => ({ do: "reverse" as const, id })),
+    ...commands,
+  ]);
+  return "ok" in both ? both : tried;
+});
+
+/** Said of a save that took a bank match along nobody named: one it wrote that was there before. */
+export const alsoUnmatched = (
+  commands: ReadonlyArray<SentCmd>,
+  wrote: ReadonlyArray<Pick<Written, "id" | "kind" | "rev">>,
+) =>
+  wrote.some(
+    ({ id, kind, rev }) =>
+      kind === BANK_MATCH &&
+      rev > 1 &&
+      !commands.some((one) => one.do === "reverse" && one.id === id),
+  )
+    ? "Also removed the bank match."
+    : undefined;
