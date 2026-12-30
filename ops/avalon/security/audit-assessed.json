@@ -250,5 +250,122 @@
     "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
     "assessedAt": "2026-12-23",
     "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-9qhm-wq3j-j774",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-q5xr-2c22-5qfr",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-m29p-c7xq-xwj3",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-4f2g-8g52-xpr2",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-3749-gxg9-4qm7",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-g43v-85q5-vxpx",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-v534-89xw-5wvm",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-hvfg-x766-5wj9",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-6pgf-8pq2-6hv6",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-fmgx-xj44-xhxr",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-6jp5-wpxx-g65c",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-wh4r-fjr5-fj52",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-7v6x-962f-pq9p",
+    "package": "node-forge",
+    "version": "1.4.4",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
+    "assessedAt": "2026-12-30",
+    "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
   }
 ]

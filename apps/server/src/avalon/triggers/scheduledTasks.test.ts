@@ -2982,7 +2982,13 @@ it.effect(
             days: [0, 1, 2, 3, 4, 5, 6],
           });
           const checkInId = saved.checkIns[0]!.scheduleId;
-          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-11-07T13:00:00.000Z'
+          // As saved before the clocks changed: kept, scheduled and next due at 13:00Z.
+          const savedAt = hostTime("2027-11-07T13:00:00Z");
+          yield* sql`UPDATE avalon_schedules
+            SET owner_time_json = json_set(owner_time_json, '$.host.at', ${savedAt})
+            WHERE org_id = ${orgId} AND schedule_id = ${checkInId}`;
+          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-11-07T13:00:00.000Z',
+            schedule_json = json_set(schedule_json, '$.timeOfDay', ${savedAt})
             WHERE task_id = (SELECT task_id FROM avalon_schedules WHERE org_id = ${orgId} AND schedule_id = ${checkInId})`;
           const pulses = () =>
             sql`SELECT event_id FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'

@@ -1040,6 +1040,7 @@ const T3_TABLES_THAT_NAME_FILES: ReadonlyArray<string> = [
   "home_widgets",
   "issue_tracker_accounts",
   "issue_tracker_bindings",
+  "launch_notices",
   "layout_command_approvals",
   "mcp_app_model_context",
   "peer_environment_links",
