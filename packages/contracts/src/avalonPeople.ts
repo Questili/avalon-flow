@@ -1,4 +1,3 @@
-import { AvalonShell } from "./avalonShell.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
@@ -289,7 +288,6 @@ export const AvalonAccessMeInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonAccessMeInput = typeof AvalonAccessMeInput.Type;
 /** The caller's own kind, which decides their dock and screens. */
 export const AvalonAccessMeResult = Schema.Struct({
-  shell: Schema.optional(AvalonShell),
   personId: AvalonPersonId,
   access: AvalonPersonAccess,
   // Absent from a host older than places; an owner-level person's are all on.
@@ -363,16 +361,8 @@ export const AvalonPersonProfile = Schema.Struct({
   workHours: Schema.NullOr(AvalonWorkHours),
   /** How they like to be spoken to, in their own words; absent from older hosts. */
   talkStyle: Schema.optional(Schema.String),
-  /** Their own quiet hours; absent, the company's (`AvalonPeopleProfilesResult.quietHours`). */
+  /** Their quiet hours; absent, none. */
   quietHours: Schema.optional(AvalonPersonQuietHours),
-  /**
-   * Deprecated: kept optional on the wire for older installed clients; no longer read or written.
-   */
-  holdOutsideHours: Schema.optional(Schema.Boolean),
-  /**
-   * Deprecated: kept optional on the wire for older installed clients; no longer read or written.
-   */
-  answersRing: Schema.optional(Schema.Boolean),
   /**
    * Hours after a chat's newest message before a read chat moves under Settled (0 settles at
    * once); absent, 12 hours. Only on their own profile.
@@ -404,8 +394,6 @@ export type AvalonPersonProfile = typeof AvalonPersonProfile.Type;
 export const AvalonPeopleProfilesResult = Schema.Struct({
   profiles: Schema.Array(AvalonPersonProfile),
   ownerPersonId: AvalonPersonId,
-  /** The company's quiet hours, which anyone without their own keeps; absent from older hosts. */
-  quietHours: Schema.optional(AvalonPersonQuietHours),
 });
 export type AvalonPeopleProfilesResult = typeof AvalonPeopleProfilesResult.Type;
 
@@ -426,10 +414,6 @@ export const AvalonPeopleUpdateProfileInput = Schema.Struct({
   talkStyle: Schema.optional(Schema.String.check(Schema.isMaxLength(AVALON_PROFILE_TALK_MAX))),
   /** Null goes back to the company's. */
   quietHours: Schema.optional(Schema.NullOr(AvalonPersonQuietHours)),
-  /** Deprecated: kept optional on the wire for older installed clients; accepted and ignored. */
-  holdOutsideHours: Schema.optional(Schema.Boolean),
-  /** Deprecated: kept optional on the wire for older installed clients; accepted and ignored. */
-  answersRing: Schema.optional(Schema.Boolean),
   /** Only their own. */
   chatsSettleAfterHours: Schema.optional(AvalonChatsSettleAfterHours),
   /** Only their own. */

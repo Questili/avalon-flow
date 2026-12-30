@@ -77,11 +77,10 @@ export function AvalonQuietHoursRows(
   const profile = activeSent !== null ? { ...read, quietHours: activeSent } : read;
 
   const holding: AvalonProfileHolding = {
-    companyQuiet: profiles.quietHours,
     companyZone: zone,
     isOwner: profiles.ownerPersonId === personId,
   };
-  const draft = avalonProfileDraft(profile, holding);
+  const draft = avalonProfileDraft(profile);
   const editable =
     allowed &&
     avalonMayEditProfile({

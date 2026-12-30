@@ -5,16 +5,13 @@ import {
   type AvalonChatId,
   type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
-import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
-import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
-import { type AvalonQuietHours, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
+import { storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
@@ -26,32 +23,18 @@ const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed",
 
 /**
  * Whether a person is inside their working hours at `at`, in their own time zone (else the
- * owner's): their set hours when they have them, else outside the company's quiet hours. Nudges,
- * people_read and the pulse all ask this, so an agent never works it out itself.
+ * owner's); someone who set none is always inside them. Nudges, people_read and the pulse all ask
+ * this, so an agent never works it out itself.
  */
 export const inHoursAt = (
   person: { readonly timeZone: string | null; readonly workHours: string | null },
   ownerZoneId: string,
   at: number,
-  companyQuiet?: AvalonQuietHours,
 ) => {
   const zone = validZone(person.timeZone) ?? validZone(ownerZoneId) ?? "UTC";
   const hours = storedWorkHours(person.workHours);
-  if (hours !== undefined) return workingAt(hours, zone, at);
-  return companyQuiet === undefined || !isInQuietHours(at, zone, companyQuiet);
+  return hours === undefined || workingAt(hours, zone, at);
 };
-
-const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
-
-/** The company's quiet hours when it has set them; undefined when it has none. */
-export const companyQuietHours = Effect.fn("AvalonPulse.companyQuietHours")(function* (
-  orgId: AvalonOrgId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [settings] = yield* sql<{ hours: string | null }>`SELECT quiet_hours_json AS hours
-    FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`;
-  return Option.getOrUndefined(decodeQuiet(settings?.hours ?? undefined));
-});
 
 /** Each teammate (not the owner), and whether they are inside their hours now. */
 export const teamHoursNow = Effect.fn("AvalonPulse.teamHoursNow")(function* (
@@ -60,7 +43,6 @@ export const teamHoursNow = Effect.fn("AvalonPulse.teamHoursNow")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
-  const quiet = yield* companyQuietHours(orgId);
   const people = yield* sql<{ name: string; timeZone: string | null; workHours: string | null }>`
     SELECT p.display_name AS name, p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
     FROM avalon_people p
@@ -72,7 +54,7 @@ export const teamHoursNow = Effect.fn("AvalonPulse.teamHoursNow")(function* (
     ORDER BY p.display_name, p.person_id LIMIT 50`;
   return people.map((person) => ({
     name: person.name,
-    insideTheirHoursNow: inHoursAt(person, zone, at, quiet),
+    insideTheirHoursNow: inHoursAt(person, zone, at),
   }));
 });
 

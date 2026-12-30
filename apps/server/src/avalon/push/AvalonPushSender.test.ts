@@ -190,7 +190,8 @@ const seed = Effect.gen(function* () {
       VALUES (${thumbprint}, 'org_01', '{}', ${person}, 'Phone', 'ios', 'secure_enclave', 1,
         'sess-key', ${state}, ${NOW})`;
   }
-  // The owner's quiet hours are 21:00 to 08:00 in New York; NOW is 19:00 there.
+  // Everyone's quiet hours are 21:00 to 08:00, on New York's clock; NOW is 19:00 there.
+  yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"21:00","to":"08:00"}'`;
   yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
       dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
     VALUES ('org_01', 'America/New_York', '08:00', '18:00', '03:00', 0, 1, '09:00',
@@ -1791,7 +1792,7 @@ describe("AvalonPushSender", () => {
         personId: member,
         deviceId: AuthSessionId.make("sess-laptop"),
       } as const;
-      // 22:30 in New York, inside her company's quiet hours.
+      // 22:30 in New York, inside her quiet hours.
       yield* TestClock.setTime(Date.parse("2026-11-08T03:30:00Z"));
       const linked = yield* ringBell([
         {
@@ -2661,9 +2662,8 @@ describe("AvalonPushSender", () => {
         const at = (day: string, time: string) => Date.parse(`2026-11-${day}T${time}:00${offset}`);
         return Effect.gen(function* () {
           const { notify, sql } = yield* seed;
-          // The company's quiet hours, 22:00 to 07:00 on its clock; the owner has none of his own.
-          yield* sql`UPDATE avalon_trigger_settings SET time_zone = ${zone},
-            quiet_hours_json = '{"from":"22:00","to":"07:00"}'`;
+          yield* sql`UPDATE avalon_trigger_settings SET time_zone = ${zone}`;
+          yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"22:00","to":"07:00"}'`;
           const { turn, tap } = yield* turns(sql);
           const say = (body: string) =>
             Effect.gen(function* () {

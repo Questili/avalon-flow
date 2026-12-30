@@ -511,6 +511,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
         VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access}, ${zone}, ${hours})`;
         yield* signIn(orgId, id);
       }
+      yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"22:00","to":"07:00"}'`;
       const person = (id: string) => ({
         _tag: "person" as const,
         orgId,

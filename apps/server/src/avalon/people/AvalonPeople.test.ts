@@ -2738,7 +2738,6 @@ it.effect(
       const stopped: Array<string> = [];
       yield* stop.attach({
         pause: () => Effect.void,
-        resume: () => Effect.void,
         abort: (_org, wakeupId) => Effect.sync(() => void stopped.push(wakeupId)),
       });
 
@@ -3179,8 +3178,6 @@ it.effect(
         "reason",
         "not_allowed",
       );
-      // Deprecated wire fields from older clients (`answersRing`, `holdOutsideHours`) are accepted
-      // without error and ignored (neither persisted nor returned).
       const ashaAs = (session: Parameters<typeof service.profiles>[0]) =>
         service
           .profiles(session, orgId)
@@ -3189,22 +3186,6 @@ it.effect(
               read.profiles.find((profile) => profile.personId === asha.person.personId),
             ),
           );
-      assert.notProperty(yield* ashaAs(asha.session), "answersRing");
-      assert.notProperty(yield* ashaAs(asha.session), "holdOutsideHours");
-      const ignored = yield* service.updateProfile(asha.session, {
-        orgId,
-        personId: asha.person.personId,
-        answersRing: false,
-        holdOutsideHours: true,
-      });
-      assert.notProperty(ignored, "answersRing");
-      assert.notProperty(ignored, "holdOutsideHours");
-      assert.notProperty(yield* ashaAs(asha.session), "answersRing");
-      assert.notProperty(yield* ashaAs(ownerSession), "answersRing");
-      const [untouched] = yield* sql<{ ring: number | null; hold: number | null }>`
-        SELECT answers_ring AS ring, hold_outside_hours AS hold FROM avalon_people
-        WHERE person_id = ${asha.person.personId}`;
-      assert.deepStrictEqual(untouched, { ring: null, hold: null });
       // How long a read chat stays up before settling is hers alone to set and read; unset by default.
       assert.propertyVal(
         yield* service
@@ -3402,7 +3383,6 @@ it.effect(
         orgId,
         personId: owner.personId,
         workHours: { days: [1, 2, 3, 4, 5], start: "22:00", end: "06:00" },
-        holdOutsideHours: true,
       });
       assert.strictEqual((yield* personClock(orgId, owner.personId)).zone, "Asia/Kolkata");
       yield* TestClock.setTime(Date.parse("2026-11-19T15:30:00.000Z"));
@@ -3413,7 +3393,6 @@ it.effect(
         orgId,
         personId: owner.personId,
         workHours: null,
-        holdOutsideHours: false,
       });
       yield* sql`DELETE FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = 'chief-of-staff'`;
       yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00.000Z"));
@@ -3706,7 +3685,6 @@ it.effect(
       const stopped: Array<string> = [];
       yield* stop.attach({
         pause: () => Effect.void,
-        resume: () => Effect.void,
         abort: (_org, wakeupId) => Effect.sync(() => void stopped.push(wakeupId)),
       });
       const lead = Effect.fn("test.lead")(function* (id: string, name: string) {

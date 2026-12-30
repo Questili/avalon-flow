@@ -164,8 +164,9 @@ const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const at = DateTime.formatIso(DateTime.makeUnsafe(NOW));
   yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Ambermill', ${at})`;
-  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at})`;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
+      quiet_hours_json)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, '{"from":"22:00","to":"07:00"}')`;
   yield* sql`INSERT INTO avalon_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00',
     '02:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
   for (const [agent, name, chat] of [

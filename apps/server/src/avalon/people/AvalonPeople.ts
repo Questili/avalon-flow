@@ -113,12 +113,7 @@ import {
   isOwnerLevelSql,
   ownerLevel,
 } from "./AvalonAccess.ts";
-import {
-  awayAt,
-  AVALON_NO_QUIET_HOURS,
-  leaveAhead,
-  storedWorkHours,
-} from "../triggers/quietHours.ts";
+import { awayAt, leaveAhead, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import {
@@ -2269,13 +2264,6 @@ export const make = Effect.gen(function* () {
     const rows = yield* profileRows(orgId);
     const ownerLevelReader = yield* level(orgId, reader.personId);
     const peopleManager = ownerLevelReader || (yield* holdsPeople(orgId, reader.personId));
-    const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
-      FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonPeople.quietHours")),
-    );
-    const quietHours = Option.getOrElse(decodeQuiet(settings?.hours), () => ({
-      ...AVALON_NO_QUIET_HOURS,
-    }));
     // Whose profile the reader may change: the same check `updateProfile` runs.
     const editable = new Set<string>();
     for (const row of rows)
@@ -2323,7 +2311,6 @@ export const make = Effect.gen(function* () {
       return {
         profiles: rows.map(withEdit),
         ownerPersonId: identity.owner.personId,
-        quietHours,
       };
     // The Team list's open and late counts: owner-level, as people_read's load is.
     const load = yield* loads(orgId, yield* Clock.currentTimeMillis).pipe(
@@ -2336,7 +2323,6 @@ export const make = Effect.gen(function* () {
         return { ...withEdit(profile), load: { open, late } };
       }),
       ownerPersonId: identity.owner.personId,
-      quietHours,
     };
   });
   /**
