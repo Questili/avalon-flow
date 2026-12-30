@@ -75,7 +75,6 @@ export const EXPORT_READS = [
   "avalon_doc_sequences",
   "avalon_doc_links",
   "avalon_doc_changes",
-  "avalon_doc_comments",
   "avalon_doc_comment_files",
   "avalon_doc_looks",
   "avalon_doc_versions",
@@ -94,7 +93,6 @@ export const EXPORT_READS = [
   "avalon_schedules",
   "avalon_scheduled_memory",
   "avalon_trigger_settings",
-  "avalon_company_settings",
   "avalon_budget_limits",
   "avalon_agent_defaults",
   "avalon_agent_instructions",
@@ -609,7 +607,6 @@ const make = Effect.fn("AvalonExport.make")(function* (
   ) {
     const checked = yield* scanner
       .scan({
-        orgId,
         files: [{ path: `${name}.jsonl`, content: new TextEncoder().encode(words) }],
       })
       .pipe(Effect.option);

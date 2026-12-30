@@ -828,7 +828,6 @@ const make = Effect.gen(function* () {
       if (plainFiles.size > 0) {
         const findings = yield* scanner
           .scan({
-            orgId,
             files: [...plainFiles].map(([rel, content]) => ({
               path: rel,
               content: Buffer.from(content, "utf8"),

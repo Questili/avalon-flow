@@ -1275,7 +1275,6 @@ ${body}`;
         "avalon_doc_sequences",
         "avalon_doc_links",
         "avalon_doc_changes",
-        "avalon_doc_comments",
         "avalon_doc_comment_files",
         "avalon_doc_looks",
         "avalon_doc_versions",
@@ -1294,7 +1293,6 @@ ${body}`;
         "avalon_schedules",
         "avalon_scheduled_memory",
         "avalon_trigger_settings",
-        "avalon_company_settings",
         "avalon_budget_limits",
         "avalon_agent_defaults",
         "avalon_agent_instructions",
@@ -1374,13 +1372,11 @@ ${body}`;
             (${from}, 'ops', ${owner}, ${"Use token ghp_INVENTED" + "I".repeat(28)}, ${NOW}),
             (${from}, 'chief', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
 
-        // 1. Company settings: clock/quiet hours, company settings, budget limits, agent defaults,
+        // 1. Company settings: clock, budget limits, agent defaults,
         //    visual hosts, reach limits.
         yield* sql`UPDATE avalon_trigger_settings
-          SET time_zone = 'Europe/Berlin', quiet_hours_json = '{"from":"21:30","to":"07:30"}'
+          SET time_zone = 'Europe/Berlin'
           WHERE org_id = ${from}`;
-        yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev)
-          VALUES (${from}, '{"planWarnAtPercent":85,"dailyLimitWarnAtPercent":"off","milestoneLinking":"automatic","scheduledRunOwnerDailyCap":40,"extraSecret":"INVENTED-settings-extra"}', 2)`;
         yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json)
           VALUES (${from}, '{"leadUnits":500000,"workerUnits":null,"teammateUnits":100000,"extraSecret":"INVENTED-limits-extra"}')`;
         yield* sql`INSERT INTO avalon_agent_defaults (org_id, models_json, scout_model_json)
@@ -1495,8 +1491,6 @@ ${body}`;
         for (const ext of ["jsonl", "txt"]) {
           const settings = zip.get("settings." + ext)!.toString();
           assert.include(settings, "Europe/Berlin");
-          assert.include(settings, "21:30");
-          assert.include(settings, "automatic");
           assert.include(settings, "500000");
           assert.include(settings, "invented-default");
           assert.include(settings, "Keep morning briefs under five bullets.");

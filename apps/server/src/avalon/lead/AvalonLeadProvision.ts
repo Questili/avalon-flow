@@ -19,7 +19,7 @@ import {
   AVALON_LEAD_TRACKING_CAP,
   AvalonLeadTracking,
 } from "@t3tools/contracts/avalonLead";
-import type { ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import type { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { findProviderModel } from "@t3tools/shared/listedModels";
@@ -93,7 +93,6 @@ export class AvalonLeadProvisionError extends Schema.TaggedError<AvalonLeadProvi
   {
     reason: Schema.Literals([
       "not_owner",
-      "unknown_project",
       "no_models",
       "not_found",
       "retired",
@@ -129,14 +128,12 @@ export const LeadSummary = Schema.Struct({
   createdByPersonId: Schema.NullOr(AvalonPersonId),
   ownerChatId: AvalonChatId,
   model: Schema.fromJsonString(AvalonLead.fields.model),
-  workerProjects: Schema.fromJsonString(AvalonLead.fields.workerProjects),
   retiredAt: Schema.NullOr(Schema.String),
   retiredByPersonId: Schema.NullOr(AvalonPersonId),
   pausedAt: Schema.NullOr(Schema.String),
 });
 export type LeadSummary = typeof LeadSummary.Type;
 const decodeLeads = Schema.decodeUnknownEffect(Schema.Array(LeadSummary));
-const encodeProjects = Schema.encodeEffect(Schema.fromJsonString(AvalonLead.fields.workerProjects));
 const encodeRoleTags = Schema.encodeEffect(Schema.fromJsonString(AvalonRoleTags));
 
 export interface CreateLeadInput {
@@ -147,7 +144,6 @@ export interface CreateLeadInput {
   readonly intro?: AvalonLeadIntro | undefined;
   /** Omitted: the company default, else the org's first live lead's. */
   readonly model?: ModelSelection | undefined;
-  readonly workerProjects: ReadonlyArray<ProjectId>;
 }
 
 const refuse = (reason: AvalonLeadProvisionError["reason"], message: string) =>
@@ -203,7 +199,7 @@ export const leadsIn = Effect.fn("AvalonLeadProvision.leadsIn")(function* (
   const rows = yield* sql`SELECT l.org_id AS "orgId", l.agent_id AS "agentId", l.name, l.domain,
       l.charter, l.public_intro AS intro, l.role_tags_json AS "roleTags", l.level, a.owner_person_id AS "ownerPersonId",
       l.created_by_person_id AS "createdByPersonId", l.owner_chat_id AS "ownerChatId",
-      l.models_json AS model, l.worker_projects_json AS "workerProjects", a.retired_at AS "retiredAt",
+      l.models_json AS model, a.retired_at AS "retiredAt",
       a.retired_by_person_id AS "retiredByPersonId", a.paused_at AS "pausedAt"
     FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     WHERE l.org_id = ${orgId} AND a.role = 'lead'
@@ -215,22 +211,6 @@ export const leadsIn = Effect.fn("AvalonLeadProvision.leadsIn")(function* (
   return yield* decodeLeads(rows).pipe(
     Effect.mapError(toPersistenceDecodeError("AvalonLeadProvision.leadsIn")),
   );
-});
-
-/** The deduplicated projects, refused unless each is a live project on this host. */
-const knownProjects = Effect.fn("AvalonLeadProvision.knownProjects")(function* (
-  workerProjects: ReadonlyArray<ProjectId>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const projects = [...new Set(workerProjects)];
-  if (projects.length === 0) return projects;
-  const found = yield* sql<{ projectId: string }>`SELECT project_id AS "projectId"
-      FROM projection_projects
-      WHERE project_id IN ${sql.in(projects)} AND deleted_at IS NULL ORDER BY project_id`;
-  const missing = projects.filter((id) => !found.some((row) => row.projectId === id));
-  if (missing.length > 0)
-    return yield* refuse("unknown_project", `Unknown project: ${missing.join(", ")}.`);
-  return projects;
 });
 
 /** The creator, by the same mapping a paired client gets from AvalonIdentity. */
@@ -301,7 +281,6 @@ export const create = Effect.fn("AvalonLeadProvision.create")(function* (input: 
       if (unsafeName.test(input.name)) return yield* nameUnsafe();
       const taken = namedLike(live, input.name);
       if (taken !== undefined) return yield* nameTaken(taken.name);
-      const projects = yield* knownProjects(input.workerProjects);
       const agentId = AvalonAgentId.make(`lead-${SecureRandom.uuidV4Unsafe()}`);
       const now = yield* DateTime.now;
       yield* repo.insertAgent({
@@ -318,14 +297,12 @@ export const create = Effect.fn("AvalonLeadProvision.create")(function* (input: 
           yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
       // Both were decoded by the caller, so re-encoding them can't fail.
       const modelsJson = encodeLeadModel(model);
-      const workerProjects = yield* encodeProjects(projects).pipe(Effect.orDie);
       const inserted = yield* AvalonLevels.insertLeadAtL0({
         orgId,
         agentId,
         name: input.name,
         since: DateTime.toEpochMillis(now),
         modelsJson,
-        workerProjectsJson: workerProjects,
         ownerChatId: chat.chatId,
         domain: input.domain,
         charter: input.charter,

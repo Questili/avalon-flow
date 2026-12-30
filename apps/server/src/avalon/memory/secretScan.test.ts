@@ -1,16 +1,11 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Bounded synchronous fingerprint hashing shares the scan loop.
-import * as NodeCrypto from "node:crypto";
 import { vi } from "vite-plus/test";
 import { expect, it } from "@effect/vitest";
-import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Persistence from "../persistence/AvalonPersistence.ts";
 import * as Scan from "./secretScan.ts";
 
-const orgId = AvalonOrgId.make("fixture-org");
 const database = Layer.provideMerge(Persistence.layer, makeMigratedSqliteLayer());
 const layer = Scan.layer.pipe(Layer.provideMerge(database));
 const body = "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0iL3oR6";
@@ -94,7 +89,7 @@ it.effect.each(fixtures.map(([rule, hit, miss], i) => ({ rule, hit, miss, id: i 
     Effect.gen(function* () {
       const scanner = yield* Scan.AvalonSecretScan;
       const run = (content: string) =>
-        scanner.scan({ orgId, files: [{ path: "claims/test.md", content: Buffer.from(content) }] });
+        scanner.scan({ files: [{ path: "claims/test.md", content: Buffer.from(content) }] });
       // Assert only metadata so a failed assertion never prints the synthetic matched token.
       expect((yield* run(hit!)).some((finding) => finding.ruleId === rule)).toBe(true);
       expect((yield* run(miss!)).length).toBe(0);
@@ -144,7 +139,6 @@ it.effect("blocks encoded, wrapped and confusable tokens with safe findings", ()
     ];
     for (const content of values) {
       const result = yield* scanner.scan({
-        orgId,
         files: [{ path: "journal/test.md", content: Buffer.from(content) }],
       });
       expect(result.some((f) => f.ruleId === "github-token")).toBe(true);
@@ -161,7 +155,6 @@ it.effect("reports source lines and blocks AWS credential pairs without leaking 
       "safe\n\n" + github.slice(0, 12) + "\n" + github.slice(12),
     ]) {
       const result = yield* scanner.scan({
-        orgId,
         files: [{ path: "claims/test.md", content: Buffer.from(content) }],
       });
       expect(result.every((f) => f.line === 3)).toBe(true);
@@ -172,50 +165,24 @@ it.effect("reports source lines and blocks AWS credential pairs without leaking 
       "AWS_SECRET_ACCESS_KEY=" + body + "aB3d",
     ].join("\n");
     const findings = yield* scanner.scan({
-      orgId,
       files: [{ path: ".env", content: Buffer.from(pair) }],
     });
     expect(findings.some((f) => f.ruleId === "aws-access-key")).toBe(true);
     expect(findings.some((f) => f.ruleId === "secret-assignment")).toBe(true);
   }).pipe(Effect.provide(layer)),
 );
-it.effect("allowlist is exact, org scoped, and read only to scanner callers", () =>
-  Effect.gen(function* () {
-    const scanner = yield* Scan.AvalonSecretScan;
-    const sql = yield* SqlClient.SqlClient;
-    const hash = NodeCrypto.createHash("sha256")
-      .update("github-token\0")
-      .update(github)
-      .digest("hex");
-    // Fixture stands in for the future APPR owner-signed executor; scanner has no write method.
-    yield* sql`INSERT INTO avalon_secret_allow VALUES (${orgId}, 'claims/test.md', 'github-token', ${hash}, 'signed-fixture', 0)`;
-    const run = (org: AvalonOrgId, path: string, value = github) =>
-      scanner.scan({ orgId: org, files: [{ path, content: Buffer.from(value) }] });
-    expect((yield* run(orgId, "claims/test.md")).length).toBe(0);
-    expect((yield* run(AvalonOrgId.make("other"), "claims/test.md")).length).toBeGreaterThan(0);
-    expect((yield* run(orgId, "claims/other.md")).length).toBeGreaterThan(0);
-    expect((yield* run(orgId, "claims/test.md", github.replace("a", "z"))).length).toBeGreaterThan(
-      0,
-    );
-    expect(Object.keys(scanner)).toEqual(["scan"]);
-    yield* sql`DROP TABLE avalon_secret_allow`;
-    expect((yield* run(orgId, "claims/test.md").pipe(Effect.result))._tag).toBe("Failure");
-  }).pipe(Effect.provide(layer)),
-);
-it.effect("fails closed when decoded findings or the allowlist exceed their bounds", () =>
+it.effect("fails closed when decoded findings exceed their bounds", () =>
   Effect.gen(function* () {
     const scanner = yield* Scan.AvalonSecretScan;
     const content = Buffer.from(
       Array.from({ length: 1100 }, () => Buffer.from(github).toString("base64")).join("\n"),
     );
     expect(
-      (yield* scanner
-        .scan({ orgId, files: [{ path: "claims/many.md", content }] })
-        .pipe(Effect.result))._tag,
+      (yield* scanner.scan({ files: [{ path: "claims/many.md", content }] }).pipe(Effect.result))
+        ._tag,
     ).toBe("Failure");
     const exhausted = yield* scanner
       .scan({
-        orgId,
         files: Array.from({ length: 8 }, (_, i) => ({
           path: `claims/${i}.md`,
           content: Buffer.from("a".repeat(1024 * 1024 - 100)),
@@ -225,16 +192,12 @@ it.effect("fails closed when decoded findings or the allowlist exceed their boun
     expect(exhausted._tag).toBe("Failure");
     if (exhausted._tag === "Failure")
       expect(exhausted.failure.reason).toBe("Scan work limit exceeded");
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`WITH RECURSIVE entries(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM entries WHERE n < 4097)
-    INSERT INTO avalon_secret_allow SELECT ${orgId}, 'claims/' || n, 'github-token', ${"0".repeat(64)}, 'signed-fixture', 0 FROM entries`;
-    expect((yield* scanner.scan({ orgId, files: [] }).pipe(Effect.result))._tag).toBe("Failure");
   }).pipe(Effect.provide(layer)),
 );
 it.effect("fails closed at file, batch and count limits", () =>
   Effect.gen(function* () {
     const scanner = yield* Scan.AvalonSecretScan;
-    const scan = (files: { path: string; content: Uint8Array }[]) => scanner.scan({ orgId, files });
+    const scan = (files: { path: string; content: Uint8Array }[]) => scanner.scan({ files });
     for (const files of [
       [{ path: "huge", content: Buffer.alloc(1024 * 1024 + 1) }],
       Array.from({ length: 9 }, () => ({ path: "batch", content: Buffer.alloc(1024 * 1024) })),
@@ -270,7 +233,6 @@ it.effect("near misses and private key headers", () =>
     ])
       expect(
         (yield* scanner.scan({
-          orgId,
           files: [{ path: "claims/test.md", content: Buffer.from(content) }],
         })).length,
       ).toBe(0);
@@ -280,7 +242,6 @@ it.effect("near misses and private key headers", () =>
     ])
       expect(
         (yield* scanner.scan({
-          orgId,
           files: [{ path: "claims/test.md", content: Buffer.from(content) }],
         })).some((f) => f.ruleId === "pem-private-key"),
       ).toBe(true);
@@ -290,13 +251,11 @@ it.effect("scans paths without exposing them", () =>
   Effect.gen(function* () {
     const scanner = yield* Scan.AvalonSecretScan;
     const findings = yield* scanner.scan({
-      orgId,
       files: [{ path: `claims/${github}.md`, content: Buffer.from("clean") }],
     });
     expect(findings.some((f) => f.ruleId === "github-token")).toBe(true);
     expect(JSON.stringify(findings).includes(github)).toBe(false);
     const indexFindings = yield* scanner.scan({
-      orgId,
       files: [
         { path: "claims/item.md", content: Buffer.from("clean") },
         {
@@ -323,7 +282,6 @@ it.effect("bounds adversarial rule inputs structurally", () =>
       );
       expect(
         (yield* scanner.scan({
-          orgId,
           files: [{ path: "claims/test.md", content: Buffer.from(content) }],
         })).length,
       ).toBe(0);
@@ -348,7 +306,7 @@ it.effect.each([
       path: `journal/${i}.md`,
       content: Buffer.from(journal.repeat(Math.ceil(bytes / journal.length)).slice(0, bytes)),
     }));
-    expect((yield* scanner.scan({ orgId, files })).length).toBe(0);
+    expect((yield* scanner.scan({ files })).length).toBe(0);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -379,7 +337,7 @@ it.effect("bounds rule executions for random runs, word lines and multi-file inp
         if (this.source.startsWith("(?<![")) executions++;
         return exec.call(this, value);
       });
-      const result = yield* scanner.scan({ orgId, files }).pipe(Effect.result);
+      const result = yield* scanner.scan({ files }).pipe(Effect.result);
       expect(result._tag).toBe("Success");
       expect(executions).toBeLessThanOrEqual(40000);
     }
@@ -403,7 +361,7 @@ it.effect("skips token rules for ordinary path inventories", () =>
         path: `claims/entry-${i + offset}.md`,
         content: Buffer.from("title: Inventory\nstate: open\nnext: Review options"),
       }));
-      expect(yield* scanner.scan({ orgId, files })).toEqual([]);
+      expect(yield* scanner.scan({ files })).toEqual([]);
     }
     expect(executions).toBe(0);
   }).pipe(Effect.provide(layer)),

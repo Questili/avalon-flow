@@ -153,39 +153,27 @@ export const dayRecord = Effect.fn("AvalonDayRecord.read")(function* (input: {
   yield* ensureNotesSchema();
   const written = yield* sql<{
     recordId: string;
-    doc: string | null;
-    title: string | null;
     authorKind: string;
     authorId: string;
     codingAgent: number;
     body: string;
-  }>`SELECT * FROM (
-      SELECT n.record_id AS "recordId", NULL AS doc, NULL AS title, n.author_kind AS "authorKind",
-        n.author_id AS "authorId", n.coding_agent_key IS NOT NULL AS "codingAgent", n.body, n.created_at AS at
-      FROM avalon_engine_record_notes n WHERE n.org_id = ${orgId} AND n.removed_at IS NULL
-        AND n.created_at >= ${from} AND n.created_at < ${until}
-      UNION ALL
-      SELECT n.record_id, r.key, r.title, n.author_kind, n.author_id,
-        n.coding_agent_key IS NOT NULL, n.body, n.created_at
-      FROM avalon_doc_comments n JOIN avalon_docs r ON r.org_id = n.org_id AND r.record_id = n.record_id
-      WHERE n.org_id = ${orgId} AND n.removed_at IS NULL
-        AND n.created_at >= ${from} AND n.created_at < ${until} AND ${docSeenBy(sql, viewer)}
-    ) ORDER BY at`;
+  }>`SELECT n.record_id AS "recordId", n.author_kind AS "authorKind", n.author_id AS "authorId",
+      n.coding_agent_key IS NOT NULL AS "codingAgent", n.body
+    FROM avalon_engine_record_notes n WHERE n.org_id = ${orgId} AND n.removed_at IS NULL
+      AND n.created_at >= ${from} AND n.created_at < ${until} ORDER BY n.created_at`;
   const readers = viewer._tag === "ownerLevel" ? [] : viewer.people;
   for (const note of written) {
     const by = `${nameOf(note.authorKind, note.authorId)}${note.codingAgent === 1 ? " (coding agent)" : ""}`;
-    let subject = `${note.doc} ${note.title}`;
-    if (note.doc === null) {
-      const open = yield* Effect.forEach(readers, (person) =>
-        canPersonSeeRecord(orgId, person, note.recordId),
-      );
-      const record = open.includes(false)
-        ? undefined
-        : yield* resolveRecordForViewer(orgId, systemWho(), note.recordId);
-      if (record === undefined) continue;
-      subject = `${record.id} ${recordTitle(record.cKind, record.row)}`;
-    }
-    notes.push(`${subject}: note by ${by}: "${excerpt(note.body)}"`);
+    const open = yield* Effect.forEach(readers, (person) =>
+      canPersonSeeRecord(orgId, person, note.recordId),
+    );
+    const record = open.includes(false)
+      ? undefined
+      : yield* resolveRecordForViewer(orgId, systemWho(), note.recordId);
+    if (record === undefined) continue;
+    notes.push(
+      `${record.id} ${recordTitle(record.cKind, record.row)}: note by ${by}: "${excerpt(note.body)}"`,
+    );
   }
 
   // Mail is the owner's: a narrower reader sees none of it here.

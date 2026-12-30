@@ -15,7 +15,6 @@ const lead = {
   levelSince: at,
   threadId: null,
   model,
-  workerProjects: ["project-1"],
   ownerChatId: "chat-1",
 };
 const item = {
@@ -187,7 +186,6 @@ const samples = {
         name: "Chief of staff",
         domain: "chief-of-staff",
         charter: "x".repeat(1_000),
-        workerProjects: [],
       },
     ],
   },

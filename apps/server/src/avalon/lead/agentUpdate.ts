@@ -246,7 +246,6 @@ export const runAgentCreation = Effect.fn("AvalonAgentUpdate.create")(function* 
       name: plan.name,
       domain: plan.domain,
       charter: plan.charter,
-      workerProjects: [],
     }).pipe(
       Effect.provideService(ServerSettingsService, settings.value),
       Effect.catchTags({

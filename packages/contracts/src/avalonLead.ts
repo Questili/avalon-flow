@@ -1,7 +1,7 @@
 import { STORED_ID } from "./avalonStoredIds.ts";
-import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -10,7 +10,6 @@ import {
   NodeId,
   NonNegativeInt,
   PositiveInt,
-  ProjectId,
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -76,7 +75,6 @@ export const AvalonLead = Schema.Struct({
   levelSince: CanonicalUtcTimestamp,
   threadId: Schema.NullOr(ThreadId),
   model: ModelSelection,
-  workerProjects: Schema.Array(ProjectId),
   ownerChatId: AvalonChatId,
 });
 export type AvalonLead = typeof AvalonLead.Type;
@@ -149,7 +147,6 @@ export const AvalonLeadCreateInput = Schema.Struct({
   intro: Schema.optional(AvalonLeadIntro),
   // Omitted: the company default, else the org's first live lead's model.
   model: Schema.optional(ModelSelection),
-  workerProjects: Schema.optional(Schema.Array(ProjectId)),
 });
 export type AvalonLeadCreateInput = typeof AvalonLeadCreateInput.Type;
 export const AvalonLeadCreated = Schema.Struct({
@@ -336,7 +333,7 @@ export const AvalonAgentPage = Schema.Struct({
   teamAgent: Schema.Boolean,
   // This month's turns and tokens, by the owner's calendar.
   usedThisMonth: Schema.Struct({ turns: NonNegativeInt, tokens: NonNegativeInt }),
-  // The quiet hours its unprompted messages wait out: the company's.
+  // Always none (equal times): older phones require it. Remove once none are left.
   quietHours: Schema.Struct({ from: TimeOfDay, to: TimeOfDay }),
   // Outside accounts its owner-only turns may use; every agent reaches the same ones.
   connections: Schema.Array(
@@ -994,22 +991,6 @@ export const AvalonEvent = Schema.Union([
     weekly: Schema.optional(Schema.Literal(true)),
     dueAt: Schema.optional(CanonicalUtcTimestamp),
     lateByMs: Schema.optional(NonNegativeInt),
-    foldedRoutines: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          routine: AvalonLeadRoutine,
-          dueAt: CanonicalUtcTimestamp,
-        }),
-      ),
-    ),
-    ownerCheckItems: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          itemId: AvalonMemoryItemId,
-          reason: Schema.Literals(["past_review", "misleading", "old_low_trust", "no_evidence"]),
-        }),
-      ),
-    ),
   }),
   Schema.TaggedStruct("watchdog", {
     ...EventBase,
