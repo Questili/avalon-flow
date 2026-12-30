@@ -26,7 +26,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back github-events assign-member-see
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
   outside-mail-relay-card
   outside-mail-tool-marks phone-view-holds
-  report-pdf-keeps role-card-parity viewport-context-fence)
+  report-pdf-keeps role-card-parity subscriptions-one-card viewport-context-fence)
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "${ALL[@]}"; exit 0; fi
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE=$2; shift 2; fi
 if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi
