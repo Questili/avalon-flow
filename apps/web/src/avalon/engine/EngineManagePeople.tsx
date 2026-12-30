@@ -171,7 +171,6 @@ export function EngineManagePeople(
                 left.map((one) => ({ who: principal(one.id), name: one.name })),
               )}
               me={null}
-              agentLine={null}
               searchLabel={gt`Search people`}
               onPick={(row) => {
                 const who = left.find(

@@ -41,7 +41,7 @@ const usable = (element: HTMLElement | null) =>
 
 /**
  * The one picker for a person or an agent, under the button that opens it: search (focused),
- * Suggested, Agents with what each does, then everyone else A to Z. One pick closes it. A
+ * Suggested, Agents, then everyone else A to Z. One pick closes it. A
  * combobox, not a menu, so typing searches and the arrows move through who matches.
  */
 export function AvalonPeoplePickerButton(
@@ -134,9 +134,6 @@ export function AvalonPeoplePickerButton(
             <p className="px-2 py-1.5 text-sm text-muted-foreground">{view.empty}</p>
           )}
         </ComboboxList>
-        {view.note === null ? null : (
-          <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{view.note}</p>
-        )}
       </ComboboxPopup>
     </Combobox>
   );
