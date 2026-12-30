@@ -616,7 +616,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from Settings, with Pause, Resume and Delete.",
+    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from Settings, with Pause, Resume, Edit, Run now and Delete.",
     "form": false
   },
   {

@@ -280,7 +280,7 @@ describe("the owner's own devices", () => {
   it("shows a refused list as a refusal, not as a failed load", async () => {
     setup({ devices: "refused" });
     await using _screen = await render(screen());
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Refused.");
+    await expect.element(page.getByRole("alert")).toHaveTextContent("You can't do that here.");
     await expect.element(page.getByText("Couldn't load devices")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
