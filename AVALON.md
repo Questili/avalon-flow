@@ -102,7 +102,7 @@ Avalon Flow uses GitHub's standard hosted runners for checks and the web, relay,
 
 Release, signed desktop publish, native device builds, and production relay deploy are separate workflows and keep their upstream runner setup. Workflows the fork does not use are disabled in Actions settings rather than deleted so the files still merge cleanly.
 
-No upstream secrets exist here. CI's task cache token is optional, so CI runs without it, just slower.
+No upstream secrets exist here. Test results are shared through Avalon Flow's own task cache ([`cacheDeployment.ts`](infra/task-cache/src/cacheDeployment.ts)). Pushes to `main` and pull requests into `main` from branches in this repository write to it; other pull requests from this repository only read it. A pull request from a fork gets neither the cache token nor an identity the cache accepts, so its CI runs every test.
 
 ## Syncing upstream
 

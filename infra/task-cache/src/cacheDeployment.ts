@@ -20,8 +20,8 @@ export const avalonCache = {
   workersDev: "avalonflow",
   stateStore: "avalon-flow-cache-state",
   adopt: false,
-  // Matches the scope row: only pushes to main may write.
-  pullRequestsWrite: false,
+  // The scope row's pull_requests must be 1 too, or the cache refuses these writes.
+  pullRequestsWrite: true,
   tracing: false,
 } as const;
 
