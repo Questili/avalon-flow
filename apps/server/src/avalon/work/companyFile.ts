@@ -25,7 +25,7 @@ import { handoverRows, holds } from "../people/handoverRows.ts";
 import { awakeSources } from "../spaceEngine/asleep.ts";
 import { defsOf } from "../spaceEngine/build/whole.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { USUAL_HOURS } from "../spaceEngine/workdays.ts";
+import { workWeekOf } from "../spaceEngine/workdays.ts";
 import { readProfile } from "./companyProfile.ts";
 import { ownerOnly, readOwnerZone, workFailure } from "./recordRows.ts";
 import { type AvalonViewer, viewerOfPeople } from "./teamView.ts";
@@ -79,6 +79,14 @@ const keyed = <A>(all: ReadonlyArray<A>, nameOf: (one: A) => string) => {
   });
 };
 
+const clock = (minute: number) =>
+  [Math.floor(minute / 60), minute % 60].map((part) => String(part).padStart(2, "0")).join(":");
+/** The hours the Spaces count by until the company says its own. */
+const usualHours = () => {
+  const { opens, open } = workWeekOf(undefined);
+  return [clock(opens), clock(opens + open)];
+};
+
 const detailsOf = (profile: AvalonCompanyProfile, timeZone: string) => {
   const { bank, brand, tax, secondTax } = profile;
   const chosen = profile.homeCurrency !== AVALON_NO_CURRENCY;
@@ -99,7 +107,7 @@ const detailsOf = (profile: AvalonCompanyProfile, timeZone: string) => {
     },
     time: {
       days_off: profile.daysOff?.map((day) => WEEK[day]),
-      open: profile.openHours ? [profile.openHours.from, profile.openHours.to] : [...USUAL_HOURS],
+      open: profile.openHours ? [profile.openHours.from, profile.openHours.to] : usualHours(),
       holidays: Object.fromEntries(
         (profile.holidays ?? [])
           .toSorted((a, b) => a.day.localeCompare(b.day))
