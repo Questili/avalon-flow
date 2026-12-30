@@ -269,8 +269,13 @@ own chat ("add what I pay to Figma to Spending"), and tap its card.
   mail list shows what was settled, and **Add it anyway** adds it and asks again next time.
 - **Changed your mind:** **Take out** removes an expense a mail added, and **Never add this shop** beside
   it leaves that shop out from then on too. **Yes, always** brings the shop back.
-- **This month too:** a new sender is read from now on. Switch on **Also read this month's mail** before
-  you turn it on to take what came since the 1st.
+- **Subscriptions:** a receipt goes under the subscription it is for. The amount decides between two
+  plans at one shop. If the price is new or two plans cost the same, you are asked which one, and your
+  answer settles every other receipt with that price. **None of these** adds it on its own.
+- **Older mail:** a new sender is read from now on. To read what came before, switch on **Also read
+  older mail** and choose the day, or later choose **Read older mail** in the sender's menu. It runs in
+  the background, carries on after a restart, and shows how many mails are done. A payment that is
+  already there isn't added again.
 
 For a statement, choose **Pick from a statement** and give it your card's or your bank's PDF, Excel or CSV
 file, also one with a password. Tick what you paid for the company and add it.

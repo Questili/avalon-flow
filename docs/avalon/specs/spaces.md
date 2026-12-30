@@ -207,6 +207,15 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   cut out of it: every bank writes its numbers in its own way. Nothing with a digit in it goes, in any
   script, nor what counts by one. People's names do, which the guide says. Without a model the lines still
   show, in the bank's words, and a shop's standing yes counts only when nothing else is in the line.
+- **A receipt finds its subscription by payer, shop and amount** (`feeds/subscriptionOf.ts`), and which
+  kind and fields those are is the Space's `takes.subscriptions`. Any price it had before counts as its
+  price. Two that fit are told apart by which renews about then, else the person is asked. A subscription
+  that is the company's or somebody else's is never named to them.
+- **Old mail needs no saved place of its own.** Every mail found is a row before it is read, and each is
+  finished in its own transaction, so a restart lists again (seconds) and reads only what still waits.
+- **A mail in words already read twice needs no model** (`feeds/mailShapes.ts`). What is kept is a hash
+  of the mail's words without its links, numbers and months, and where the values stood. Any doubt, such
+  as a value that reads two ways, goes to the model. Deleting the feed deletes them.
 - **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
   reached its last page. A page that fails ends the listing and the next begins at the first page, or
   what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long
