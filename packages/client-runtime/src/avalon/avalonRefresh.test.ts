@@ -108,16 +108,16 @@ describe("avalonRefreshTriggers", () => {
 
   it("keeps whether the host streams a read through a reconnect", () => {
     const { registry, revisions, triggers, heard } = setup();
-    const pulse = triggers.serves("pulse")(target);
-    const unmount = registry.mount(pulse);
-    expect(registry.get(pulse)).toBeNull();
-    heard({ streams: ["pulse"] });
-    expect(registry.get(pulse)).toBe(true);
+    const open = triggers.serves("open")(target);
+    const unmount = registry.mount(open);
+    expect(registry.get(open)).toBeNull();
+    heard({ streams: ["open"] });
+    expect(registry.get(open)).toBe(true);
     // Reconnecting: what the host said still stands, so nothing reading it starts over.
     registry.set(revisions, AsyncResult.initial(true));
-    expect(registry.get(pulse)).toBe(true);
+    expect(registry.get(open)).toBe(true);
     heard({});
-    expect(registry.get(pulse)).toBe(false);
+    expect(registry.get(open)).toBe(false);
     unmount();
   });
 
@@ -132,12 +132,12 @@ describe("avalonRefreshTriggers", () => {
       () => Atom.make(1),
     );
     const registry = AtomRegistry.make();
-    const pulse = triggers.serves("pulse")(target);
-    const unmount = registry.mount(pulse);
-    expect(registry.get(pulse)).toBeNull();
+    const open = triggers.serves("open")(target);
+    const unmount = registry.mount(open);
+    expect(registry.get(open)).toBeNull();
     expect(asked).toBe(1);
-    registry.refresh(pulse);
-    registry.get(pulse);
+    registry.refresh(open);
+    registry.get(open);
     expect(asked).toBe(2);
     unmount();
   });
@@ -151,16 +151,16 @@ describe("avalonRefreshTriggers", () => {
     const kept = (at: typeof target) => {
       const fresh = AtomRegistry.make();
       fresh.set(session, 3);
-      return [fresh.get(triggers("memory")(at)), fresh.get(triggers.serves("pulse")(at))];
+      return [fresh.get(triggers("memory")(at)), fresh.get(triggers.serves("open")(at))];
     };
     for (const at of [target, other]) {
       registry.get(triggers("memory")(at));
-      registry.get(triggers.serves("pulse")(at));
+      registry.get(triggers.serves("open")(at));
     }
-    heard({ memory: 1, boot: "a", streams: ["pulse"] });
+    heard({ memory: 1, boot: "a", streams: ["open"] });
     for (const at of [target, other]) {
       registry.get(triggers("memory")(at));
-      registry.get(triggers.serves("pulse")(at));
+      registry.get(triggers.serves("open")(at));
     }
     const before = registry.get(memory);
     await ends.end(target.environmentId, "session_lapsed");

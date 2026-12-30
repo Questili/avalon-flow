@@ -62,7 +62,6 @@ export function AvalonResultGate(
     me.places,
     me.refused,
     me.leads?.map((lead) => lead.recordId),
-    me.shell?.rev,
   ]);
   return <Fragment key={key}>{props.children(me)}</Fragment>;
 }

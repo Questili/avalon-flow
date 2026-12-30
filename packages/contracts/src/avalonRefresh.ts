@@ -22,18 +22,12 @@ export const AVALON_REFRESH_TOPICS = [
   "timeZone",
   "visualHosts",
   "connections",
-  "workChoices",
-  "moneyBudgets",
   "moneyStatements",
   "billSenders",
   "pulse",
   "budget",
-  "workLists",
-  "imports",
   "stop",
   "pins",
-  "shell",
-  "numbers",
   "scheduled",
   "bell",
 ] as const;
@@ -53,22 +47,15 @@ export const AvalonRefreshes = Schema.Struct({
   timeZone: Schema.optional(NonNegativeInt),
   visualHosts: Schema.optional(NonNegativeInt),
   connections: Schema.optional(NonNegativeInt),
-  workChoices: Schema.optional(NonNegativeInt),
-  moneyBudgets: Schema.optional(NonNegativeInt),
   moneyStatements: Schema.optional(NonNegativeInt),
   billSenders: Schema.optional(NonNegativeInt),
+  /** What needs attention: the host's `avalon.open.subscribe` builds again on it. */
   pulse: Schema.optional(NonNegativeInt),
   budget: Schema.optional(NonNegativeInt),
-  /** A list's definition: made, renamed, archived, its fields or numbering. Absent from older hosts. */
-  workLists: Schema.optional(NonNegativeInt),
-  /** Imports and undos of a file going on and done. Absent from older hosts. */
-  imports: Schema.optional(NonNegativeInt),
   /** The company stop switch (`avalon.org.get`), for every member. Absent from older hosts. */
   stop: Schema.optional(NonNegativeInt),
   /** Live cards pinned in chats. Absent from older hosts. */
   pins: Schema.optional(NonNegativeInt),
-  shell: Schema.optional(NonNegativeInt),
-  numbers: Schema.optional(NonNegativeInt),
   /** Scheduled items and their runs (`avalon.scheduled.*`). Absent from older hosts. */
   scheduled: Schema.optional(NonNegativeInt),
   /** What bells hold (`avalon.bell.list`): the read shows each person only their own. */
@@ -88,8 +75,8 @@ export const AvalonRefreshes = Schema.Struct({
 });
 export type AvalonRefreshes = typeof AvalonRefreshes.Type;
 
-/** `pulse`: `avalon.pulse.subscribe`; `open`: `avalon.open.subscribe`. */
-export const AVALON_STREAMS = ["pulse", "money", "open"] as const;
+/** `open`: `avalon.open.subscribe`. */
+export const AVALON_STREAMS = ["open"] as const;
 
 export const AvalonRefreshesSubscribeInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonRefreshesSubscribeInput = typeof AvalonRefreshesSubscribeInput.Type;
