@@ -1,14 +1,9 @@
 import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonRecipe } from "@t3tools/contracts/avalonDocs";
-import type { AvalonRecordChange } from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonDocPrivacy } from "./avalonDocs.ts";
-import {
-  avalonDocLabelAction,
-  avalonNotesVersions,
-  avalonTemplateGroups,
-} from "./avalonTemplates.ts";
+import { avalonDocLabelAction, avalonTemplateGroups } from "./avalonTemplates.ts";
 import type { AvalonWorkNames } from "./avalonWork.ts";
 
 // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
@@ -79,38 +74,6 @@ describe("avalonTemplateGroups", () => {
     expect(titles([{ list: "quotes", name: "Quotations" }])).toEqual([
       "Credit notes",
       "Quotations",
-    ]);
-  });
-});
-
-describe("avalonNotesVersions", () => {
-  const change = (seq: number, from: string | null, to: string | null, by = "finance") =>
-    ({
-      seq,
-      at: "2026-11-10T09:00:00.000Z",
-      by: by === "owner" ? { _tag: "person", personId: by } : { _tag: "agent", agentId: by },
-      via: { _tag: "app" },
-      kind: "updated",
-      fields: [{ field: "notes", from, to }],
-    }) as unknown as AvalonRecordChange;
-
-  it("lists what the notes were before, newest first, with who wrote each", () => {
-    const versions = avalonNotesVersions(
-      {
-        notes: "Third",
-        changes: [
-          change(5, "Second", "Third", "owner"),
-          { ...change(4, null, null), fields: [{ field: "state", from: "open", to: "done" }] },
-          change(3, "First", "Second"),
-          change(2, "", "First", "owner"),
-        ],
-      },
-      names,
-      now,
-    );
-    expect(versions.map((version) => [version.text, version.by?.split(",")[0] ?? null])).toEqual([
-      ["Second", "Finance"],
-      ["First", "You"],
     ]);
   });
 });

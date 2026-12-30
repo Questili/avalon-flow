@@ -259,11 +259,8 @@ export const AVALON_PEOPLE_PICKER = {
   people: "People",
   everyone: (count: number) => `Everyone else · ${count.toLocaleString()}`,
   hasIt: "Has it",
-  onIt: "On it",
   you: "You",
   onProject: (project: string) => `On ${project}`,
-  /** What an agent given the work does, said once per agent row. */
-  agentStarts: "Starts now and works with your access",
   /** Under a picker that hands the work over: naming someone in a chat is not this. */
   mentionNote: "Mentioning someone in a chat doesn't give them the task.",
   someoneElse: "Someone else…",

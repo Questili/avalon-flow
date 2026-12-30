@@ -63,8 +63,6 @@ export const AVALON_WORKING_COPY = {
   stopping: "Stopping…",
   stopFailed: "Couldn't stop it.",
   alreadyDone: "It had already finished.",
-  stopTitle: (name: string) => `Stop ${name}?`,
-  stopMessage: "It stops where it is. Anything it already did stays.",
 } as const;
 
 /**
