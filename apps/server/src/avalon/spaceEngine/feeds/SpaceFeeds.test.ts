@@ -40,7 +40,7 @@ import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { amountsPrinted } from "./amounts.ts";
 import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
-import type { MailMeaningReply } from "./readMeaning.ts";
+import { meantFields, type MailMeaningReply } from "./readMeaning.ts";
 import * as RoutineModel from "../../reader/routineAsk.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
@@ -1194,7 +1194,69 @@ describe("mail read by what it means", () => {
     }).pipe(Effect.provide(withReader)),
   );
 
-  it.effect("does not turn a price in a sentence into a refund", () =>
+  it("takes a price from its sentence, and holds one that may be cut short or money back", () => {
+    const read = (text: string, printed: string, bank = false, subject = "Your order") => {
+      const found = meantFields(
+        {
+          record: "expense",
+          fields: [
+            {
+              name: "amount",
+              label: "Amount",
+              kind: "money",
+              need: true,
+              hasStart: false,
+              signed: true,
+            },
+          ],
+          mail: { subject, text, sender: "", address: "", received: "" },
+        },
+        [{ field: "amount", printed, means: null }],
+        {},
+        { home: "INR", zone: "UTC", bank },
+      ).get("amount")!;
+      return "say" in found ? found.say.replace(/^.*” /u, "") : found.value;
+    };
+    const cut = "may be only part of the amount.";
+    const below = "may be below zero.";
+    for (const [text, printed, want] of [
+      ["Monthly hosting - ₹1,200.00", "₹1,200.00", "₹1,200.00"],
+      ["Your order (₹1,200.00) has shipped", "₹1,200.00", "₹1,200.00"],
+      ["Total – $49.00", "$49.00", "$49.00"],
+      ["₹1,200.00 - Monthly hosting", "₹1,200.00", "₹1,200.00"],
+      ["Invoice INV-22 - $49.00 paid", "$49.00", "$49.00"],
+      ["Amount paid: $20.00 (₹1,700.00)", "₹1,700.00", "₹1,700.00"],
+      ["Amount paid: $20.00 (₹1,700.00)", "$20.00", "$20.00"],
+      ["Pro plan 1 $20.00 $20.00", "$20.00", "$20.00"],
+      ["Paid INR 1,200.00 USD 14.00", "INR 1,200.00", "INR 1,200.00"],
+      ["₹999 to ₹1,200.00", "₹1,200.00", "₹1,200.00"],
+      ["₹999 to ₹1,200.00", "₹999", "₹999"],
+      ["Paid ₹999 to 9876543210", "₹999", "₹999"],
+      ["Paid ₹500 48213", "₹500", "₹500"],
+      ["Paid by credit card (₹500.00)", "₹500.00", "₹500.00"],
+      ["1,000 API credits - $20.00", "$20.00", "$20.00"],
+      ["Your order (₹500.00). Refunds take a week.", "₹500.00", "₹500.00"],
+      ["Total ₹-500.00", "500.00", "₹-500.00"],
+      ["Total (- ₹500.00)", "₹500.00", "-₹500.00"],
+      ["Summe 1 250,00", "1", "isn't in the mail."],
+      ["Summe 1 250,00", "250,00", "isn't in the mail."],
+      ["Summe ₹1 250,00", "₹1", "isn't in the mail."],
+      ["Total ₹12 34 567", "₹12", cut],
+      ["Total 1 23 456", "23 456", cut],
+      ["Total ₹2 to 3 lakh", "₹2", cut],
+      ["Total ₹2 – 3 lakh", "₹2", cut],
+      ["Total 2 L 30 k", "2", cut],
+      ["Refund (₹1,500/-)", "₹1,500", below],
+      ["Your credit note - ₹500.00", "₹500.00", below],
+      ["Books (₹500.00) refunded", "₹500.00", below],
+    ] as const)
+      assert.strictEqual(read(text, printed), want, `${text} | ${printed}`);
+    assert.strictEqual(read("Books (₹500.00)", "₹500.00", false, "Your refund"), below);
+    for (const text of ["Balance - ₹500.00", "Balance (₹500.00)", "Balance ₹500.00 -"])
+      assert.strictEqual(read(text, "₹500.00", true), below, text);
+  });
+
+  it.effect("keeps the sign that is printed, and holds a refund whose sign isn't clear", () =>
     Effect.gen(function* () {
       const { mail, feeds, item } = yield* bank({
         ...BANK,
@@ -1211,11 +1273,10 @@ describe("mail read by what it means", () => {
       yield* mail("Yen", "Books 10万円 on 14-DEC-26", receipt("10"));
       yield* mail("Debit", "Books DR 1250 on 14-DEC-26", receipt("1250"));
       yield* mail("Minus", "Books (-501) on 14-DEC-26", receipt("501"));
-      const held = ["- ₹1,500", "(₹1,500)", "( ₹1,500 )"];
-      for (const price of [...held, "(₹1,500/-)"])
-        yield* mail("Receipt " + price, "Books " + price + " on 14-DEC-26", receipt("₹1,500"));
+      yield* mail("Receipt", "Books (₹1,500.00) sent on 14-DEC-26", receipt("₹1,500.00"));
+      yield* mail("Money back", "Refund - ₹1,600.00 for Books on 14-DEC-26", receipt("₹1,600.00"));
       for (let pass = 0; pass < 3; pass++) yield* feeds.tick();
-      for (const price of held) assert.strictEqual((yield* item("Receipt " + price)).state, "held");
+      assert.strictEqual((yield* item("Money back")).state, "held");
       const rows = yield* everyRow(Asks.orgId, systemWho(), { kind: "expenses" });
       assert.strictEqual(rows.find((row) => row.cells.amount === 12_300)?.currency, "USD");
       assert.strictEqual(rows.find((row) => row.cells.amount === -50_000)?.currency, "TRY");

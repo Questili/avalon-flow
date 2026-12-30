@@ -226,6 +226,8 @@ for (const [factor, names] of [
   [1_000_000_000n, "billion billions bn mrd"],
 ] as const)
   for (const word of names.split(" ")) scales.set(word, factor);
+/** RegExp source, for "iu": what multiplies the figure before it. */
+export const AVALON_SCALE_WORD = [...scales.keys()].join("|");
 // A rough figure is still the figure: "~90k", "about 9 lakh".
 const ROUGHLY = /^(?:~|≈|about|around|approx\.?|approximately|roughly|nearly|almost)\s*/iu;
 
