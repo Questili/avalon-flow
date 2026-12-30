@@ -937,16 +937,9 @@ describe("a bill not read cleanly, fixed and kept", () => {
       ok: true,
       entered: { currency: "KWD", amount: "1.234", tax: "0.125" },
     });
-    expect(avalonBillFixInput({ ...local, amount: "50 CR" })).toMatchObject({
-      ok: false,
-      field: "amount",
-      problem: expect.stringContaining("50 crore"),
-    });
-    expect(avalonBillFixInput({ ...local, amount: "10", tax: "2 Cr" })).toMatchObject({
-      ok: false,
-      field: "tax",
-      problem: expect.stringContaining("2 crore"),
-    });
+    expect(
+      avalonBillFixInput({ ...local, currency: "INR", amount: "2 cr", tax: "" }, "en-IN"),
+    ).toMatchObject({ ok: true, entered: { currency: "INR", amount: "20000000.00" } });
     expect(avalonBillFixInput(local)).toMatchObject({
       ok: false,
       field: "amount",

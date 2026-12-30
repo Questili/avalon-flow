@@ -97,8 +97,16 @@ describe("one currency table", () => {
     expect(parseAvalonMoney("1.250", "EUR", { locale: "de-DE" })).toMatchObject({
       money: { minor: 125000 },
     });
-    expect(parseAvalonMoney("50 CR", "INR")).toMatchObject({
-      error: '"Cr" can mean crore or credit. Write "50 crore" or the full amount.',
+    for (const text of ["2 cr", "2Cr.", "₹2 CR"])
+      expect(parseAvalonMoney(text, "INR"), text).toMatchObject({
+        money: { minor: 2_000_000_000, currency: "INR" },
+      });
+    for (const source of ["file", "tool"] as const)
+      expect(parseAvalonMoney("50 CR", "INR", { source })).toMatchObject({
+        error: '"Cr" can mean crore or credit. Write "50 crore" or the full amount.',
+      });
+    expect(parseAvalonMoney("50.00 CR", "INR", { source: "bank" })).toMatchObject({
+      money: { minor: 5000, currency: "INR" },
     });
   });
 

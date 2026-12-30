@@ -40,9 +40,11 @@ function avalonSpaceMoney(text: string, currency?: string, locale?: string) {
   return "money" in result && result.money.minor >= 0 ? result.money : null;
 }
 
-/** A long amount as it will be read, "₹25,00,000" for "2500000", so a zero too many is seen before it is saved. */
+/** An amount as it will be read, "₹25,00,000" for "2500000", so a zero too many is seen before it is saved. */
 export function avalonAmountTyped(text: string, currency: string | undefined, locale?: string) {
-  const money = /\d{5}/.test(text) ? avalonSpaceMoney(text.trim(), currency, locale) : null;
+  const money = /\d{5}|\d\s*cr\b/i.test(text)
+    ? avalonSpaceMoney(text.trim(), currency, locale)
+    : null;
   return (
     money &&
     formatAvalonMoney(money.minor, money.currency, {
