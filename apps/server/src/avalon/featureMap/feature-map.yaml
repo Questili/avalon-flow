@@ -1922,7 +1922,6 @@ unlisted:
   "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.
   # Connected at one end on purpose (`oneEnded.ts`).
-  "input:memory_write.item.tz": Nothing reads it; taking it out changes what agents read, which waits for the owner's yes to an eval.
   "event:chat.reaction": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
   "event:routine": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
   "event:record.changed": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
