@@ -65,6 +65,9 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join your team** in the phone app, or paste it
 into the desktop app.
 
+A personal AI plan is fine while you work alone. For a team, use a business plan or an API key. The form reminds
+you when it can tell your agents run on a personal plan, and you can still add people.
+
 When they join, **Notifications** tells you. A new teammate opens no Space until you choose one, so tap the notice
 and give them theirs under **Spaces**.
 

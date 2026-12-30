@@ -139,6 +139,7 @@ vi.mock("./avalonClient", async () => {
   const invites = Atom.make(() => answer(host.invites));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [], restrictable: ["zoya"] }));
+  const agentDefaults = Atom.make(R.success({ orgId: "org-1", model: null, chosen: false }));
   const leads = Atom.make(
     R.success({ leads: [{ agentId: "finance", name: "Finance", ownerChatId: "rhea-finance" }] }),
   );
@@ -160,6 +161,7 @@ vi.mock("./avalonClient", async () => {
       invites: () => invites,
       teammateProjects: () => projects,
       reach: () => reach,
+      agentDefaults: () => agentDefaults,
       leads: () => leads,
       inviteCreate: cmd("avalon:invite:create"),
       inviteCancel: cmd("avalon:invite:cancel"),
