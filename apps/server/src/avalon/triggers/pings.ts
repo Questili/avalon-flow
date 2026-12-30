@@ -1,15 +1,13 @@
 import {
   AvalonChatError,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWaitingId,
-  avalonCodeSpan,
-  avalonShownText,
-  type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId, type MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { avalonCodeSpan, avalonShownText } from "@t3tools/contracts/avalonPage";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

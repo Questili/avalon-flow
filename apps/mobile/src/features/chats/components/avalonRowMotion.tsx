@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { LegendListProps } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { avalonSchedule } from "@t3tools/client-runtime/avalon/react/avalonPeopleHooks";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { View, type ScrollViewProps } from "react-native";
 import Animated, {

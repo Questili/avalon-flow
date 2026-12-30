@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- PKCE verifier, challenge and state.
 import * as NodeCrypto from "node:crypto";
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

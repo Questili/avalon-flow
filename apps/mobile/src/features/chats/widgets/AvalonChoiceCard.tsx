@@ -10,16 +10,17 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type {
-  AvalonDocFile,
-  EnvironmentId,
-  AvalonChatId,
-  AvalonChatMembersResult,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonSendTry,
-} from "@t3tools/contracts";
-import { AVALON_CHOICE_DISMISS_ACTION, formatAvalonWhen } from "@t3tools/contracts";
+import {
+  type AvalonChatId,
+  type AvalonChatMembersResult,
+  type AvalonOrgId,
+  type AvalonPersonId,
+  type AvalonSendTry,
+  AVALON_CHOICE_DISMISS_ACTION,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Image as ExpoImage } from "expo-image";
 import {
   clearAvalonAsk,
@@ -40,7 +41,8 @@ import {
 import { avalonCardStopOptions } from "@t3tools/client-runtime/avalon/avalonStopDialog";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, AppState, Pressable, ScrollView, View } from "react-native";

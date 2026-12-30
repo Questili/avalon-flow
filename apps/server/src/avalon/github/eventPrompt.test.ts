@@ -1,4 +1,4 @@
-import type { AvalonGithubTrigger } from "@t3tools/contracts";
+import type { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 import { describe, expect, it } from "@effect/vitest";
 
 import { TRIAGE_SEAT_INSTRUCTIONS, TRIAGE_TOOLS } from "../lead/outsideTriage.ts";

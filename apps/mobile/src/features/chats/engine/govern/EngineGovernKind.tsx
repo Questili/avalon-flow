@@ -25,7 +25,7 @@ import type {
   AvalonEngineAdjustField,
   AvalonEngineAdjustKind,
   AvalonEngineAdjustNumber,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineAdjust";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

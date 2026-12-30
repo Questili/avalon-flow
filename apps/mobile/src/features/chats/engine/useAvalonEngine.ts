@@ -13,7 +13,9 @@ import { avalonPicked, avalonPickRead } from "@t3tools/client-runtime/avalon/eng
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type { AvalonAttachment, AvalonEngineCommand, AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 

@@ -1,12 +1,12 @@
 import * as Schema from "effect/Schema";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_IMPORT_MAX_COLUMNS,
   AVALON_IMPORT_MAX_FILE_BYTES,
   AVALON_IMPORT_MAX_ROWS,
-  AVALON_TEXT_LOCALE,
-  AvalonChatError,
   type AvalonImportDateFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonImport";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import { atOnce, type Turns } from "../turns.ts";
 import { readTable, type Csv, type CsvRow } from "./table.ts";
 

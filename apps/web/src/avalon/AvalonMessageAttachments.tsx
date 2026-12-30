@@ -2,7 +2,8 @@ import {
   avalonAttachmentDisplayUrl,
   avalonLocalImageUrls,
 } from "@t3tools/client-runtime/avalon/avalonAttachments";
-import type { EnvironmentId, AvalonAttachment, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAttachment, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";

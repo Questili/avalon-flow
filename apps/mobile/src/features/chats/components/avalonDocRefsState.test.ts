@@ -1,4 +1,5 @@
-import { EnvironmentId, type AvalonMessageRef } from "@t3tools/contracts";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonDocRefDestination, resolveAvalonDocRefChip } from "./avalonDocRefsState";

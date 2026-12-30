@@ -14,7 +14,7 @@ import * as NodeZlib from "node:zlib";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type * as Contracts from "@t3tools/contracts";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -25,7 +25,9 @@ import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { ASSUMED_SHAPE, caseProblems, estimate, estimateTable, type Prices } from "./estimate.ts";
 import * as Gate from "./gate.ts";
@@ -910,7 +912,7 @@ const buildBaseCache = Effect.fn("avalonGemini.buildBases")(function* (
         ...Avalon.avalonOptions(testCase),
         deviceAccess: setup.world?.deviceAgentAccess !== false,
         browserAccess: setup.world?.browserAgentAccess !== false,
-        agentFeedback: (setup.world?.agentFeedback ?? "off") as Contracts.AgentFeedbackMode,
+        agentFeedback: (setup.world?.agentFeedback ?? "off") as AgentFeedbackMode,
         arm: "tools",
       }),
     );

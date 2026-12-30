@@ -1,9 +1,10 @@
 import { avalonImportTooBig } from "@t3tools/client-runtime/avalon/avalonImport";
-import type { AvalonEngineTransferSource, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonEngineTransferSource } from "@t3tools/contracts/avalonEngineTransfer";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getMessages, msg } from "gt-react-native";
 import { Platform } from "react-native";
 
-import { removeDocumentPickerCacheFiles } from "../../../lib/composerImages";
+import { removePickerCacheFiles } from "../../../lib/composerImages";
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { avalonHostBack } from "../state/useAvalonHost";
 
@@ -46,6 +47,6 @@ export async function pickEngineImportFile(
     console.warn("[avalon-import] could not read the picked file", cause);
     return { _tag: "problem", say: m(msg`Couldn't open that file. Choose it again.`) };
   } finally {
-    if (uri !== undefined) await removeDocumentPickerCacheFiles([uri]);
+    if (uri !== undefined) await removePickerCacheFiles([uri]);
   }
 }

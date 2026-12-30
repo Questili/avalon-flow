@@ -13,13 +13,13 @@ import {
   avalonCurrenciesFound,
   avalonCurrencyChoices,
 } from "@t3tools/client-runtime/avalon/avalonCurrency";
-import {
-  type AvalonEngineTransferCheck,
-  type AvalonEngineTransferLinkAsk,
-  type AvalonEngineTransferLookAlike,
-  type AvalonEngineTransferPreviewRow,
-  type AvalonEngineTransferRowProblem,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineTransferCheck,
+  AvalonEngineTransferLinkAsk,
+  AvalonEngineTransferLookAlike,
+  AvalonEngineTransferPreviewRow,
+  AvalonEngineTransferRowProblem,
+} from "@t3tools/contracts/avalonEngineTransfer";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";

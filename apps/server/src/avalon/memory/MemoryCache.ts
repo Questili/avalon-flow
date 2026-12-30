@@ -1,4 +1,5 @@
-import { type AvalonMemoryItemId, type AvalonOrgId, type MemoryItemHead } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId, MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

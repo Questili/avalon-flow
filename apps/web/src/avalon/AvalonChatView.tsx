@@ -70,13 +70,9 @@ import {
   avalonDocAskPlaceholder,
   avalonPendingRefKey,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
+import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  AuthProvidersManageScope,
   AvalonChatId,
-  avalonComputerNoticeId,
-  avalonNoticesOnlyChat,
-  type EnvironmentId,
   AvalonOrgId,
   type AvalonAttachment,
   type AvalonChatPinsResult,
@@ -84,13 +80,16 @@ import {
   type AvalonMessageRef,
   type AvalonMessage,
   type AvalonPresence,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonComputerNoticeId, avalonNoticesOnlyChat } from "@t3tools/contracts/avalonHostCare";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, Navigate, useRouter } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { ArrowDownIcon, ArrowLeftIcon, ChevronUpIcon, SquareIcon } from "lucide-react";
 import {
   useEffect,
@@ -167,6 +166,7 @@ import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
 import { useAtomCommand } from "../state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { AVALON_OPEN_DIALOG } from "./avalonFocus";
 import { avalonHookApp } from "./avalonHookApp";
 import { AvalonGroupSheet } from "./AvalonGroupSheet";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
@@ -869,7 +869,7 @@ function AvalonChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opening scroll that settles after the feed is gone moves nothing
   useEffect(() => () => void (landScroll.current += 1), []);
 
-  const rail = useAvalonChatRail(rows, listRef, () => {
+  const rail = useAvalonChatRail(environmentId, rows, listRef, () => {
     landScroll.current += 1;
     transition({ type: "navigated", seq: reading.current.latestSeq });
   });
@@ -1790,7 +1790,7 @@ const cursorIsFree = () => {
   return (
     window.matchMedia("(pointer: fine)").matches &&
     !(held instanceof HTMLElement && held.matches("input, textarea, select, [contenteditable]")) &&
-    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+    document.querySelector(AVALON_OPEN_DIALOG) === null
   );
 };
 

@@ -5,7 +5,7 @@
  * the real web client, call agent tools through a real turn with no model. Read
  * `.agents/skills/verify-avalon/SKILL.md` first. `node scripts/avalon-verify.ts help` lists commands.
  */
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

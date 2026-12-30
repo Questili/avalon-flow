@@ -1,10 +1,9 @@
+import { AvalonChatError, type AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   isProviderSendTurnSupportedImageMimeType,
-  type AvalonAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

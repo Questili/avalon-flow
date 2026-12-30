@@ -1,4 +1,4 @@
-import type { AvalonSubscriptionRpcTag } from "@t3tools/contracts";
+import type { AvalonSubscriptionRpcTag } from "@t3tools/contracts/avalonRpcs";
 import { expectTypeOf, it } from "vite-plus/test";
 
 import type { EnvironmentSubscriptionRpcTag } from "../rpc/client.ts";

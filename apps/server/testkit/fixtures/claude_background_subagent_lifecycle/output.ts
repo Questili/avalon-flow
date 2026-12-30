@@ -1,10 +1,10 @@
 import { assert } from "@effect/vitest";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ThreadProjection,
   ProviderReplayTranscript,
-  ThreadId,
-  TurnTokenUsage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {

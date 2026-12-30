@@ -1,12 +1,12 @@
 import {
   AVALON_TURN_CHANGES_SHOWN,
-  type AvalonAgentChange,
   AvalonAgentId as AgentId,
   type AvalonOrgId,
   type AvalonTurnChange,
   type AvalonTurnChanges,
   type AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentChange } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

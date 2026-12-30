@@ -14,15 +14,14 @@ import {
   type AvalonRecordStream,
 } from "@t3tools/client-runtime/avalon/engine/stream";
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import type {
-  AvalonEngineCard,
   AvalonEngineHistoryEntry,
   AvalonEngineHistoryFieldChange,
-  AvalonEngineRecordNote,
-  AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineHistory";
+import type { AvalonEngineRecordNote } from "@t3tools/contracts/avalonEngineNotes";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ArrowRightIcon,

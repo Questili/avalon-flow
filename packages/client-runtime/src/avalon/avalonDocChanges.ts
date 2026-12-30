@@ -1,4 +1,4 @@
-import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
 
 /**
  * What changed between two versions of a doc, as a document to read rather than a patch: whole

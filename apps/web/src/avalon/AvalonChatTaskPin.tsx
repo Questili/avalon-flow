@@ -5,12 +5,9 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
 import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type AvalonChatRecordRef,
-  type AvalonChatTaskRef,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import type { AvalonChatRecordRef, AvalonChatTaskRef } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, FileTextIcon } from "lucide-react";

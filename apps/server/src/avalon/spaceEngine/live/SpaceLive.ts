@@ -1,8 +1,8 @@
+import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonChatError,
   AvalonEngineLiveEvent,
   AvalonEngineLiveSubscribeInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineLive";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

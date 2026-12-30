@@ -1,4 +1,4 @@
-import { isAvalonSalesDomain } from "@t3tools/contracts";
+import { isAvalonSalesDomain } from "@t3tools/contracts/avalonLead";
 
 import { salesRules } from "./instructions.ts";
 

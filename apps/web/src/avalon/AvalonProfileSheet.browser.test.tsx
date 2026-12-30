@@ -1,10 +1,9 @@
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPeopleProfilesResult,
-  type AvalonPersonProfile,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPeopleProfilesResult,
+  AvalonPersonProfile,
+} from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -105,7 +104,7 @@ vi.mock("./useOpenAvalonPeopleChat", () => ({ useOpenAvalonPeopleChat: () => asy
 vi.mock("./avalonClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./avalonClient")>();
   const { AsyncResult: R, Atom } = await import("effect/reactivity");
-  const { AvalonPersonId } = await import("@t3tools/contracts");
+  const { AvalonPersonId } = await import("@t3tools/contracts/avalonChat");
   const allowed = Atom.make(true);
   const denied = Atom.make(false);
   const profile = (personId: string, displayName: string): AvalonPersonProfile => {
@@ -172,7 +171,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
 vi.mock("../state/use-atom-command", async () => {
   const { Cause } = await import("effect");
   const { AsyncResult } = await import("effect/reactivity");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand:
       (command: { readonly label: string }) =>

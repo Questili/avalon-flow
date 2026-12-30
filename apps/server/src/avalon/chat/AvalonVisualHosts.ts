@@ -1,13 +1,12 @@
-import {
-  AvalonChatError,
-  type AvalonOrgId,
-  type AvalonVisualHostInput,
-  type AvalonVisualHosts as Hosts,
-  type AvalonVisualHostsInput,
-  type AvalonVisualOutsideInput,
-  type AvalonVisualOutsideResult,
-  type AvalonVisualSealInput,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonVisualHostInput,
+  AvalonVisualHosts as Hosts,
+  AvalonVisualHostsInput,
+  AvalonVisualOutsideInput,
+  AvalonVisualOutsideResult,
+  AvalonVisualSealInput,
+} from "@t3tools/contracts/avalonVisual";
 import {
   AVALON_VISUAL_MAX_HOSTS,
   AVALON_VISUAL_OPEN,

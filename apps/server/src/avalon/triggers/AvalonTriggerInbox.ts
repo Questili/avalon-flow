@@ -1,11 +1,11 @@
 import { clearWait } from "../scheduled/wait.ts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonOrgId,
   AvalonRoutine,
   AvalonTriggerFireId,
   AvalonTriggerFired,
-  NonNegativeInt,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

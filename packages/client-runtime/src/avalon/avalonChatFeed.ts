@@ -3,13 +3,12 @@ import { avalonNow } from "./avalonNow.ts";
 import { mSource, msg, type M } from "gt-i18n";
 import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "./avalonFold.ts";
 import { avalonMessageText } from "./avalonMessageText.ts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   AvalonChatError,
   AVALON_REPLY_FAILURE_PREFIX,
   type AvalonMessagesRetryInput,
   AvalonTaskCardState,
-  type EnvironmentId,
   type AvalonChatHistoryInput,
   type AvalonChatId,
   type AvalonMessage,
@@ -18,18 +17,21 @@ import {
   type AvalonWidget,
   avalonIsMorningNote,
   avalonNoticeWords,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_MARKDOWN_LINK,
   avalonThreadLinksAsWords,
   avalonPlainTables,
   AVALON_CODE_SPAN,
-  avalonWhenFormat,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPage";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AVALON_VISUAL_FILE_SCHEME } from "@t3tools/shared/avalonVisual";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { avalonAttachmentSummary } from "./avalonAttachments.ts";
 import { avalonMessageOnMyClock } from "./avalonAway.ts";

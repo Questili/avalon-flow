@@ -1,4 +1,4 @@
-import type { AvalonCacheDailyResult } from "@t3tools/contracts";
+import type { AvalonCacheDailyResult } from "@t3tools/contracts/avalonHostCare";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

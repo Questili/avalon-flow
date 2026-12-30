@@ -1,7 +1,12 @@
-import type { AvalonChatId, AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts";
+import type {
+  AvalonChatId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
@@ -56,6 +61,6 @@ export const avalonStopRule = Effect.fn("AvalonStopRule.decide")(
     ) satisfies AvalonStopDecision;
   },
   Effect.mapError((cause) =>
-    isSqlError(cause) ? toPersistenceSqlError("AvalonStopRule.decide")(cause) : cause,
+    SqlError.isSqlError(cause) ? toPersistenceSqlError("AvalonStopRule.decide")(cause) : cause,
   ),
 );

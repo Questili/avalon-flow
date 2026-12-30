@@ -1,10 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
@@ -19,7 +19,7 @@ it.effect("refuses to build session definitions when the owner zone read fails",
     const read = readSessionDefinitions(orgId, "");
     expect(yield* read).toHaveProperty("zone");
     yield* sql`DROP TABLE avalon_trigger_settings`;
-    expect(isSqlError(yield* read.pipe(Effect.flip))).toBe(true);
+    expect(SqlError.isSqlError(yield* read.pipe(Effect.flip))).toBe(true);
   }).pipe(
     Effect.provide(
       Layer.merge(

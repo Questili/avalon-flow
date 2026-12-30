@@ -1,14 +1,14 @@
+import type { AuthSessionState } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  EnvironmentId,
   AvalonChatError,
   AvalonOrgId,
   AvalonWakeupId,
-  type AuthSessionState,
   type AvalonOrgsListResult,
-  type AvalonOwnerTimeZoneRead,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { AvalonOwnerTimeZoneRead } from "@t3tools/contracts/avalonTriggers";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -19,7 +19,9 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
@@ -93,6 +95,7 @@ const fakeHost = Effect.fn("TestAvalonHost.make")(function* (
   const session = (): RpcSession.RpcSession => ({
     client,
     initialConfig: Effect.never,
+    socketOpened: Effect.void,
     subscribeServerConfig: () => Stream.never,
     ready: Effect.void,
     probe: Effect.void,
@@ -117,6 +120,7 @@ const fakeHost = Effect.fn("TestAvalonHost.make")(function* (
   } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
   const route = (id: EnvironmentId) => (other?.target.environmentId === id ? other : supervisor);
   const registryService = {
+    entries: yield* SubscriptionRef.make(new Map()),
     run: (id: EnvironmentId, effect: Effect.Effect<unknown, HostRefused, never>) =>
       Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, route(id)),
     followStream: (id: EnvironmentId, stream: Stream.Stream<unknown, HostRefused, never>) =>

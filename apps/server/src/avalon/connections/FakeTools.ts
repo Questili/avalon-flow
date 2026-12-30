@@ -1,9 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a dev fake's file, read and written in place.
 import * as NodeFS from "node:fs";
 
-import type { AvalonDecisionResponse, AvalonDecisionVerdict } from "@t3tools/contracts";
+import type {
+  AvalonDecisionResponse,
+  AvalonDecisionVerdict,
+} from "@t3tools/contracts/avalonDecisionModel";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- an invented vendor's server for avalon-verify, not Avalon's tools.
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

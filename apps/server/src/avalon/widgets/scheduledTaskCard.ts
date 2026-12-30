@@ -1,17 +1,18 @@
 import { LOST_SETUP } from "../scheduled/personal.ts";
 import {
-  AVALON_SCHEDULED_TASK_CARD_ACTIONS,
   AvalonChatError,
-  AvalonScheduledTaskCard,
-  type AvalonScheduledTaskCardAction,
-  AvalonTriggerId,
-  type AvalonTriggerSchedule,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_SCHEDULED_TASK_CARD_ACTIONS,
+  AvalonScheduledTaskCard,
+  type AvalonScheduledTaskCardAction,
   type MemoryItemEvery,
   avalonScheduledTaskWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerId, type AvalonTriggerSchedule } from "@t3tools/contracts/avalonTriggers";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

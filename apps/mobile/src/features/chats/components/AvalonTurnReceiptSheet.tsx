@@ -8,8 +8,9 @@ import {
   type AvalonTurnReceiptRow,
 } from "@t3tools/client-runtime/avalon/avalonTurnReceipt";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AvalonOrgId, type EnvironmentId, type AvalonMessage } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AvalonOrgId, type AvalonMessage } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 

@@ -8,7 +8,7 @@ import {
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";

@@ -14,15 +14,13 @@ import {
 } from "@t3tools/client-runtime/avalon/react/avalonSettled";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonVisualCardState,
-  AvalonVisualHosts,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonVisualCardState, AvalonVisualHosts } from "@t3tools/contracts/avalonVisual";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   htmlRenderFileName,
-  htmlRenderFrameHeight,
+  htmlRenderFitHeight,
+  htmlRenderHeightFollower,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
 } from "@t3tools/shared/htmlRender";
@@ -34,10 +32,18 @@ import {
 } from "@t3tools/shared/avalonVisual";
 import { avalonVisualSaveBytes } from "@t3tools/shared/avalonVisualSvg";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { Maximize2Icon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useAssetUrlRefresh } from "../assets/assetUrls";
 import { useLongLivedAssetUrl } from "../assets/longLivedAssetUrls";
@@ -121,6 +127,11 @@ function AvalonVisualFrame(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme into the sealed frame's window
   useEffect(postTheme, [theme]);
   const { onHeight, onBlockedHost, onWaits } = props;
+  const [followHeight] = useState(htmlRenderHeightFollower);
+  // A paused height lands later: by then the frame may be gone, or held still under its ask.
+  const applyHeight = useEffectEvent((height: number) => {
+    if (frameRef.current?.isConnected) onHeight?.(height);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the frame's window messages from commit, before its first height report
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -131,7 +142,7 @@ function AvalonVisualFrame(props: {
       const message = readAvalonVisualMessage(event.data);
       if (message === undefined) return;
       if (message.type === "height") {
-        onHeight?.(message.height);
+        followHeight(message.height, frame.clientWidth, (height) => applyHeight(height));
         return;
       }
       if (message.type === "policy") return;
@@ -157,7 +168,7 @@ function AvalonVisualFrame(props: {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onHeight, onBlockedHost, onWaits]);
+  }, [followHeight, onBlockedHost, onWaits]);
   return (
     <>
       <iframe
@@ -497,7 +508,7 @@ export function AvalonVisual(props: {
     setWasFrozen(frozen);
     if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
   }
-  const height = htmlRenderFrameHeight(
+  const height = htmlRenderFitHeight(
     {
       attachmentId,
       title,

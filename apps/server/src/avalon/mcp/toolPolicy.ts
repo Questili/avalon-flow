@@ -1,9 +1,10 @@
-import type { AvalonBlockDetail } from "@t3tools/contracts";
+import type { AvalonBlockDetail } from "@t3tools/contracts/avalonBlocks";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import { t3CallArguments } from "../lead/t3Calls.ts";
 import {
   McpProvidersOffered,

@@ -1,6 +1,6 @@
 // The shape of a definition: which keys may be where and what each holds. Checked before anything reads it,
 // so a slip such as `onlyif` is reported instead of being quietly left out.
-import { AVALON_ENGINE_ICONS } from "@t3tools/contracts";
+import { AVALON_ENGINE_ICONS } from "@t3tools/contracts/avalonEngineIcon";
 
 import { near, Problem } from "./parse.ts";
 

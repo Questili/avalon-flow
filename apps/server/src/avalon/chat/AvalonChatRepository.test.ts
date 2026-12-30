@@ -1,13 +1,6 @@
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { publishStarters, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import * as DateTime from "effect/DateTime";
-import { EventId, STORED_ID } from "@t3tools/contracts";
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import { CommandId, MessageId } from "@t3tools/contracts";
-import { startWakeupRun, authorityLayer } from "./WakeupAuthority.testkit.ts";
-import type { StoredChat } from "./recordChat.ts";
-import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
-import { assert, describe, it } from "@effect/vitest";
 import {
   AvalonOrgId,
   AvalonPersonId,
@@ -21,10 +14,21 @@ import {
   AvalonChatMember,
   AvalonMessage,
   AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  EventId,
+  CommandId,
+  MessageId,
   ThreadId,
   TurnItemId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import { startWakeupRun, authorityLayer } from "./WakeupAuthority.testkit.ts";
+import type { StoredChat } from "./recordChat.ts";
+import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
+import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

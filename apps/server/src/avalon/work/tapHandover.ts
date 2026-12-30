@@ -1,4 +1,4 @@
-import type { AvalonHandoverThing } from "@t3tools/contracts";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
 import * as Context from "effect/Context";
 
 /**

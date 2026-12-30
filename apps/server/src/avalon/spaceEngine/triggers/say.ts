@@ -1,8 +1,8 @@
-import {
-  avalonCurrency,
-  type AvalonEngineTriggerAction,
-  type AvalonEngineTriggerWhen,
-} from "@t3tools/contracts";
+import { avalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineTriggerAction,
+  AvalonEngineTriggerWhen,
+} from "@t3tools/contracts/avalonEngineTriggers";
 
 import type { Automation } from "../automations.ts";
 import type { C } from "../lang.ts";

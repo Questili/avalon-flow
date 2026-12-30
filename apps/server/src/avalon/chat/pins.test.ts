@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the guard reads TypeScript files outside an Effect.
 import { assert, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonChatId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

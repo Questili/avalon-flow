@@ -1,12 +1,9 @@
-import {
-  formatAvalonWhen,
-  avalonWhenParts,
-  type EnvironmentId,
-  type AvalonBillSendersResult,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { formatAvalonWhen, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import {

@@ -1,4 +1,8 @@
-import { type AvalonChoiceOutcome, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import {
+  type AvalonChoiceOutcome,
+  type AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";

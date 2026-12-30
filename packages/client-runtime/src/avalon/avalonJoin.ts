@@ -1,11 +1,7 @@
-import {
-  avalonOwnerLevel,
-  sessionIsChatOnly,
-  type EnvironmentId,
-  type AvalonPersonAccess,
-  type AvalonShell,
-  type SessionGrantInput,
-} from "@t3tools/contracts";
+import { sessionIsChatOnly, type SessionGrantInput } from "@t3tools/contracts/auth";
+import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type AvalonPlacesRefused } from "./avalonNavigation.ts";
 import { avalonSectionOn } from "./avalonShell.ts";
 import { msg } from "gt-i18n";

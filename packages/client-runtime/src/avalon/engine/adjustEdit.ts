@@ -6,8 +6,8 @@ import type {
   AvalonEngineAdjustNumber,
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustView,
-  AvalonEngineIcon,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineAdjust";
+import type { AvalonEngineIcon } from "@t3tools/contracts/avalonEngineIcon";
 
 import { avalonReadNumber } from "./forms.ts";
 

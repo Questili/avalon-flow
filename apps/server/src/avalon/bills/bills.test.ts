@@ -6,29 +6,30 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 import { AvalonBillToolkit } from "./mcp/billTools.ts";
 import {
-  EnvironmentId,
-  type AvalonAttachment,
-  AvalonAgentId,
   AvalonBillBatchCard,
   type AvalonBillRpcs,
   type AvalonBillRead,
   AVALON_BILLS_PER_TURN,
-  type AvalonChatError,
   type AvalonBillsKeepReadChanged,
+  AvalonBillsAddAnywayInput,
+} from "@t3tools/contracts/avalonBills";
+import {
+  type AvalonAttachment,
+  AvalonAgentId,
+  type AvalonChatError,
   AvalonChatId,
-  AvalonEventId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  AvalonBillsAddAnywayInput,
   AvalonWidgetId,
   AvalonWakeupId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

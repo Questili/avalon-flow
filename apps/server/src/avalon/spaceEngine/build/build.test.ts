@@ -4,15 +4,14 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AvalonChatError,
-  EnvironmentId,
   AvalonAgentId,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonWidget,
-  ProviderInstanceId,
-  ThreadId,
-  type AvalonEngineFeedPlan,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineFeedPlan } from "@t3tools/contracts/avalonEngineFeeds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -22,7 +21,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema, McpServer, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import { ServerConfig } from "../../../config.ts";

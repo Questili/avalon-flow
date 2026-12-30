@@ -8,17 +8,15 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AVALON_EXPORT_HOLDS, AVALON_EXPORT_LEAVES } from "@t3tools/contracts/avalonFinance";
 import {
   AVALON_SCOPE_COMPANY,
   avalonPrivateScopeId,
   avalonProjectScopeId,
-  AvalonRecordId,
-  AVALON_EXPORT_HOLDS,
-  AVALON_EXPORT_LEAVES,
-  AvalonOrgId,
-  AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

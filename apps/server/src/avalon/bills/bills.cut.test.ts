@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { AvalonBillsListResult } from "@t3tools/contracts";
+import { AvalonBillsListResult } from "@t3tools/contracts/avalonBills";
 import { readImageDimensions, readJpegOrientation } from "@t3tools/shared/imageDimensions";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";

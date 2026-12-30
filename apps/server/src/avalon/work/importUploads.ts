@@ -1,7 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a random id for a held file; SecureRandom would add a service.
 import * as NodeCrypto from "node:crypto";
 
-import type { AvalonImportUpload, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonImportUpload } from "@t3tools/contracts/avalonImport";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 

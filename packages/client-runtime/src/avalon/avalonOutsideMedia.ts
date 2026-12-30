@@ -1,15 +1,13 @@
+import type { AvalonChatId, AvalonMessageId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   avalonLookupOutsideFavicon,
   avalonLookupOutsideMedia,
   avalonNormalizeOutsideMediaAddress,
-  type AvalonChatId,
-  type AvalonMessageId,
-  type AvalonOrgId,
-  type AvalonOutsideMediaIssueInput,
   type AvalonOutsideMediaItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOutsideMedia";
+import type { AvalonOutsideMediaIssueInput } from "@t3tools/contracts/avalonOutsideMediaRpcs";
 import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";

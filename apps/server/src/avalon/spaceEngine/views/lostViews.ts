@@ -1,4 +1,7 @@
-import { type AvalonEngineViewSpec, AvalonEngineViewSpec as ViewSpec } from "@t3tools/contracts";
+import {
+  type AvalonEngineViewSpec,
+  AvalonEngineViewSpec as ViewSpec,
+} from "@t3tools/contracts/avalonEngineViews";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

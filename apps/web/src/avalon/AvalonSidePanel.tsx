@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AvalonOrgId,
-  AvalonRecordKey,
-  type EnvironmentId,
-  type AvalonMessageLinkTarget,
-} from "@t3tools/contracts";
+import { AvalonOrgId, type AvalonMessageLinkTarget } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";

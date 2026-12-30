@@ -26,13 +26,10 @@ import {
   type AvalonMailRuleLineView,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { makeAvalonMailRulesHooks } from "@t3tools/client-runtime/avalon/react/avalonMailRulesHooks";
-import type {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonConnection,
-  AvalonMailRule,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonConnection } from "@t3tools/contracts/avalonConnections";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";

@@ -16,7 +16,7 @@ import {
   type AvalonJoinStanding,
   type AvalonJoinTarget,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   avalonJoinStandingCopy,
   avalonJoinSwitchCopy,

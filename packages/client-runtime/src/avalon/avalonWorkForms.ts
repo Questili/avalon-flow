@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   isAvalonAuthorizationError,

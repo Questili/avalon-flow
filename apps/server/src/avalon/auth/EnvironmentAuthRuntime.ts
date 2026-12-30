@@ -1,6 +1,6 @@
 export * from "../../auth/EnvironmentAuth.ts";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

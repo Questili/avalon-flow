@@ -1,4 +1,5 @@
-import { ChatAttachmentId, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 
 import type { RightPanelSurface } from "../rightPanelStore";
 import type { AvalonDocWhere } from "./AvalonDocPage";

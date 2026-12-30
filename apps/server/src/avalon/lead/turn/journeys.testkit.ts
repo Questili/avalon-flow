@@ -6,22 +6,23 @@ import { assert } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonMemberId,
-  AvalonMemoryItemId,
   AvalonPersonId,
-  NodeId,
-  ProviderInstanceId,
-  ThreadId,
-  githubWakeHasShell,
   type AvalonChatId,
-  type AvalonConnectionToolAudience,
-  type AvalonConnectionToolMode,
-  type AvalonHandoverThing,
   type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonConnectionToolMode } from "@t3tools/contracts/avalonConnections";
+import type { AvalonConnectionToolAudience } from "@t3tools/contracts/avalonDecisionModel";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { AvalonMemoryItemId, githubWakeHasShell } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   type OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpFailure,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { type Tool, Toolkit } from "effect/ai";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -31,8 +32,11 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Scope from "effect/Scope";
-import { unixPathAddress } from "effect/net/NetAddress";
-import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as AcpSchema from "effect-acp/compat";
 import { createScriptAgent } from "../../../../../../scripts/avalon-verify/script-agent.ts";
 import { ServerConfig, layerTest } from "../../../config.ts";
@@ -566,7 +570,9 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
   const build = journeyTasks(sql);
   const registry = yield* Layer.build(
     AvalonMcp.registry(McpSessions.layer).pipe(
-      Layer.provide(Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") })),
+      Layer.provide(
+        Layer.mock(HttpServer.HttpServer)({ address: NetAddress.unixPathAddress("in-process") }),
+      ),
     ),
   );
   const mcp = Context.get(registry, McpSessions.McpSessionRegistry);

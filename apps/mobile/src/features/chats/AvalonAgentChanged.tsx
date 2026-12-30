@@ -1,5 +1,8 @@
 import { useMessages } from "gt-react-native";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentChange } from "@t3tools/contracts/avalonLead";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -9,13 +12,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  AvalonAgentChange,
-  AvalonAgentId,
-  AvalonOrgId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { View } from "react-native";
 

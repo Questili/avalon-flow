@@ -1,4 +1,4 @@
-import type { AvalonMessage, AvalonMessageLinkTarget } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonMessageLinkTarget } from "@t3tools/contracts/avalonChat";
 
 const AVALON_REPLY_BUTTONS_MAX = 3;
 

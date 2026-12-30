@@ -1,4 +1,4 @@
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

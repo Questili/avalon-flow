@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { avalonAccessAllows, avalonRpcAccess, type AvalonHandoverThing } from "@t3tools/contracts";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { avalonAccessAllows, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 
 import { avalonPlaceReach } from "./avalonJoin.ts";
 import {

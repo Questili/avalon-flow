@@ -1,8 +1,6 @@
-import {
-  isAvalonCurrency,
-  type AvalonEngineTransferField,
-  type AvalonImportDateFormat,
-} from "@t3tools/contracts";
+import { isAvalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineTransfer";
+import type { AvalonImportDateFormat } from "@t3tools/contracts/avalonImport";
 
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";

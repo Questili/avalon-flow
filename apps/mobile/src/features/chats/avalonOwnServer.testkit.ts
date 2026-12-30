@@ -1,7 +1,8 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 /** Our own server, on its own origin, as the phone reaches every environment. */
 export const OWN = "https://remote-env.ambermill-invented.ts.net";

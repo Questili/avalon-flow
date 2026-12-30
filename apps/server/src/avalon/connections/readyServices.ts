@@ -3,7 +3,7 @@ import {
   type AvalonConnectionPreset,
   type AvalonConnectionReach,
   type AvalonConnectionService,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 
 /**
  * One service with an official hosted MCP server. What its tools may do is never written here:

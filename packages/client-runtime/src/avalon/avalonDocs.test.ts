@@ -1,22 +1,23 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
-  type AvalonDocSection,
-  type AvalonDocVersion,
-  type AvalonSearchResult,
-  type AvalonShell,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDocSection,
+  AvalonDocVersion,
+  AvalonSearchResult,
+} from "@t3tools/contracts/avalonDocs";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../state/runtime.ts";

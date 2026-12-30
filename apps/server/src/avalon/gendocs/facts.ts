@@ -1,10 +1,6 @@
-import {
-  type AvalonOrgId,
-  type AvalonSecondTax,
-  paperOf,
-  regionOf,
-  unregisteredTax,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonSecondTax } from "@t3tools/contracts/avalonFinance";
+import { paperOf, regionOf, unregisteredTax } from "@t3tools/contracts/avalonRegion";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 

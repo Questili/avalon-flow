@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, AvalonPersonId, ThreadId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

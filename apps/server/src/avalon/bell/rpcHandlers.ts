@@ -1,4 +1,5 @@
-import { AvalonBellRpcs, AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonBellRpcs } from "@t3tools/contracts/avalonBell";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

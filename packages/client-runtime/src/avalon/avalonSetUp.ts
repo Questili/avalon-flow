@@ -1,4 +1,4 @@
-import { avalonCharacterSeat } from "@t3tools/contracts";
+import { avalonCharacterSeat } from "@t3tools/contracts/avalonLead";
 
 /** A lead in the Chief of staff's seat, by the same reading of its area as the host's. */
 const avalonIsChiefOfStaff = (domain: string) => avalonCharacterSeat(domain) === "chief-of-staff";

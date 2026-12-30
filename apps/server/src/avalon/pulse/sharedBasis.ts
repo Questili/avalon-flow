@@ -1,9 +1,5 @@
-import type {
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonRefreshes,
-} from "@t3tools/contracts";
+import type { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRefreshes } from "@t3tools/contracts/avalonRefresh";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

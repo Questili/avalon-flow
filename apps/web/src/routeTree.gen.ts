@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as GuestRouteImport } from './routes/guest'
@@ -81,6 +82,11 @@ import { Route as ChatAvalonEnvironmentIdOrgIdRecordRecordRouteImport } from './
 import { Route as ChatAvalonEnvironmentIdOrgIdEngineSpaceRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.engine.$space'
 import { Route as ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.engine.$space_.draft'
 
+const WrappedRoute = WrappedRouteImport.update({
+  id: '/wrapped',
+  path: '/wrapped',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -471,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/avalon': typeof ChatAvalonRouteWithChildren
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -542,6 +549,7 @@ export interface FileRoutesByTo {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -614,6 +622,7 @@ export interface FileRoutesById {
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/_chat/avalon': typeof ChatAvalonRouteWithChildren
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
@@ -689,6 +698,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/avalon'
     | '/issues'
     | '/new'
@@ -760,6 +770,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/issues'
     | '/new'
     | '/pull-requests'
@@ -831,6 +842,7 @@ export interface FileRouteTypes {
     | '/guest'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/_chat/avalon'
     | '/_chat/issues'
     | '/_chat/new'
@@ -905,6 +917,7 @@ export interface RootRouteChildren {
   GuestRoute: typeof GuestRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
+  WrappedRoute: typeof WrappedRoute
   AvalonInviteRoute: typeof AvalonInviteRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
@@ -912,6 +925,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/wrapped': {
+      id: '/wrapped'
+      path: '/wrapped'
+      fullPath: '/wrapped'
+      preLoaderRoute: typeof WrappedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/welcome': {
       id: '/welcome'
       path: '/welcome'
@@ -1597,6 +1617,7 @@ const rootRouteChildren: RootRouteChildren = {
   GuestRoute: GuestRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
+  WrappedRoute: WrappedRoute,
   AvalonInviteRoute: AvalonInviteRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,

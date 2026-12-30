@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Hash the model's texts as Files records them.
 import * as NodeCrypto from "node:crypto";
 
-import type { AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";

@@ -1,4 +1,7 @@
-import type { AvalonMemoryRules, AvalonMemorySaveRulesInput } from "@t3tools/contracts";
+import type {
+  AvalonMemoryRules,
+  AvalonMemorySaveRulesInput,
+} from "@t3tools/contracts/avalonMemory";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -70,7 +73,7 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");
-  const { AvalonMemoryRulesChanged } = await import("@t3tools/contracts");
+  const { AvalonMemoryRulesChanged } = await import("@t3tools/contracts/avalonMemory");
   const read = A.make(() => R.success({ ...host.rules! })).pipe(A.keepAlive);
   host.show = () => registry.refresh(read);
   // Spread through a type parameter, so the fake keeps the real command's type.

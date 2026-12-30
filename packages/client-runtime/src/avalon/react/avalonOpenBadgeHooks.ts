@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonOpenRead } from "@t3tools/contracts";
+import type { AvalonOpenRead } from "@t3tools/contracts/avalonOpen";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { avalonOpenSpaceWaitsSummary, type AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import { avalonInboxScreenWithOpen } from "../avalonOpenCounts.ts";

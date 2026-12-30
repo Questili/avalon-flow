@@ -1,14 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type ProviderApprovalDecision,
-  type RuntimeMode,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderApprovalDecision, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

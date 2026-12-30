@@ -1,14 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-react-native";
 import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
-import {
-  AvalonOrgId,
-  ComposerContextId,
-  EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type FileContextRecord,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId, type FileContextRecord } from "@t3tools/contracts/composerContext";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { onTestFinished, vi } from "vite-plus/test";
 
@@ -55,6 +52,11 @@ const storage = vi.hoisted(() => {
   };
 });
 
+const clipboard = vi.hoisted(() => ({
+  blocked: false,
+  write: vi.fn(async (_text: string) => true),
+}));
+
 vi.mock("expo-file-system", () => ({
   Directory: storage.Directory,
   File: storage.File,
@@ -70,9 +72,10 @@ vi.mock("../lib/attachmentUpload", () => ({
 vi.mock("../features/sharing/incoming-share-storage", () => ({
   loadIncomingShareDrafts: async () => [],
 }));
-vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: vi.fn() }));
-vi.mock("./assets", () => ({ assetEnvironment: {} }));
-vi.mock("./attachments", () => ({ attachmentEnvironment: {} }));
+// Android reports a blocked write as copied; only the access check tells.
+vi.mock("expo-clipboard", () => ({ setStringAsync: clipboard.write }));
+vi.mock("../lib/clipboardWriteAccess", () => ({ canWriteClipboard: () => !clipboard.blocked }));
+vi.mock("expo-haptics", () => ({ ImpactFeedbackStyle: {}, impactAsync: async () => undefined }));
 vi.mock("./session", () => ({ environmentSession: {} }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" }));
 
@@ -83,8 +86,7 @@ import {
 import { composerDraftEnvironmentId } from "../lib/composerAttachmentUploadQueue";
 import { startComposerDraftOperation } from "./composerDraftOperations";
 import { createAvalonOutbox } from "@t3tools/client-runtime/avalon/avalonOutbox";
-import { AvalonChatId } from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { avalonDraftKey } from "../features/chats/state/avalonDraftKey";
 import { avalonRescueDraft } from "../features/chats/state/avalonRescueDraft";
 import { sendAvalonDraft } from "../features/chats/state/avalonSendDraft";
@@ -620,6 +622,21 @@ describe("avalonRescueDraft on a lost chat", () => {
     expect(ok).toEqual({ _tag: "copied" });
     expect(copied).toEqual(["Important note"]);
     expect(getComposerDraftSnapshot(key)).toEqual({ text: "", attachments: [] });
+  });
+
+  it("keeps the text when Android blocks the copy but reports it as done", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Important note");
+    clipboard.blocked = true;
+    const blocked = await avalonRescueDraft(host, "org-1", "chat-1");
+    clipboard.blocked = false;
+    expect(clipboard.write).toHaveBeenCalledWith("Important note");
+    expect(getComposerDraftSnapshot(key).text).toBe("Important note");
+    expect(blocked._tag).toBe("copyFailed");
+
+    expect(await avalonRescueDraft(host, "org-1", "chat-1")).toEqual({ _tag: "copied" });
+    expect(getComposerDraftSnapshot(key).text).toBe("");
   });
 
   it("preserves attachments when text copies and offers explicit discard", async () => {

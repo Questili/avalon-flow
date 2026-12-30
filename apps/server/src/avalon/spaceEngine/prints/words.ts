@@ -1,5 +1,5 @@
 // words.ts: what a kind says its printed pages hold, by name, as a screen does. Nothing here knows what a page is for.
-import type { AvalonEnginePrintOption } from "@t3tools/contracts";
+import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
 
 import { COMPANY_DETAIL_TYPES, type CompanyDetailName } from "../companyDetails.ts";
 import type { CKind, KindDef, T, Words } from "../lang.ts";

@@ -1,4 +1,5 @@
-import type { AvalonEngineCommand, AvalonEngineWaitItem } from "@t3tools/contracts";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 

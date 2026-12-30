@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import type { Success } from "effect/Effect";
+
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -15,11 +15,11 @@ import {
   AVALON_CHOICE_CARD_ACTION,
   AvalonChatError,
   AvalonChatId,
-  AvalonFileItem,
   AvalonOrgId,
   AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Chat from "../chat/layer.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
@@ -622,7 +622,7 @@ const hiddenFromMeera = Effect.fn("test.hiddenFromMeera")(function* (
 });
 /** A file of the owner's in `parentId` whose copy is gone. */
 const uncopiedOf = Effect.fn("test.uncopiedOf")(function* (
-  t: Success<typeof setup>,
+  t: Effect.Success<typeof setup>,
   parentId: string,
   name: string,
 ) {

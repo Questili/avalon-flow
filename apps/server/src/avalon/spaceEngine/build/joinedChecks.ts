@@ -1,4 +1,5 @@
-import { type AvalonChatError, type AvalonEngineCheckProgress } from "@t3tools/contracts";
+import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCheckProgress } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Scope from "effect/Scope";

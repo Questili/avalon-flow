@@ -1,5 +1,5 @@
 // A phone screen has no page: a path resolves here, and the host it names is the app's own.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 const NO_PAGE = "https://no-page.invalid/";
 const NO_PAGE_ORIGIN = new URL(NO_PAGE).origin;
 const INLINE = new Set(["data:", "blob:"]);

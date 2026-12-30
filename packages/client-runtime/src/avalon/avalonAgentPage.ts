@@ -1,19 +1,18 @@
 import { avalonDomainSlug } from "./avalonLeadPresentation.ts";
 import { avalonNow } from "./avalonNow.ts";
 import { avalonMidSentence, avalonWorkAllDay, avalonWorkNameOfText } from "./avalonWork.ts";
+import type { AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
 import {
   type AvalonAgentPage,
   type AvalonCharacterSeat,
-  type AvalonPersonAccess,
-  type ModelSelection,
-  type ProviderOptionDescriptor,
-  type ServerProviderModel,
-  formatAvalonWhen,
   avalonCharacterSeat,
-  AVALON_PROVIDER_FACTS,
-  AVALON_DISMISSED_FIELD,
-  AVALON_TAKEN_DEFAULT_FIELD,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { AVALON_PROVIDER_FACTS } from "@t3tools/contracts/avalonProviders";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { AVALON_DISMISSED_FIELD, AVALON_TAKEN_DEFAULT_FIELD } from "@t3tools/contracts/avalonWork";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 
 import { isReasoningSelect } from "../modelTraits.ts";
 

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a throwaway P-256 key on disk, as Apple's .p8 is, and a local HTTP/2 APNs.
-import { STORED_ID } from "@t3tools/contracts";
+import type { AvalonPushToken } from "@t3tools/contracts/avalonPush";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeHttp2 from "node:http2";
@@ -7,7 +8,6 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
-import type { AvalonPushToken } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

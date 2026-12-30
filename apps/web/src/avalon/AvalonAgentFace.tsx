@@ -19,7 +19,7 @@ import {
   type AvalonFaceState,
   type AvalonFaceTurn,
 } from "@t3tools/client-runtime/avalon/avalonFaces";
-import type { AvalonMessage } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
 import {
   useAvalonFaceDozing,
   useAvalonShownFace,

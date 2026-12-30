@@ -1,12 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- random state for GitHub's manifest flow.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  AvalonChatError,
-  type AvalonGitHubAppLooked,
-  type AvalonGitHubHookAllowed,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonGitHubAppLooked,
+  AvalonGitHubHookAllowed,
+} from "@t3tools/contracts/avalonConnections";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,7 +17,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";

@@ -3,7 +3,7 @@ import {
   AvalonChatError,
   type AvalonOrgId,
   AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

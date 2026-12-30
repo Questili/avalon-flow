@@ -2,8 +2,8 @@ import { avalonDeferralReceipt } from "@t3tools/client-runtime/avalon/avalonCard
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { memo, useRef, useState } from "react";
 import { View } from "react-native";

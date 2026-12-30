@@ -1,4 +1,4 @@
-import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
 
 // What to take out around an id its readers can't be told of. An agent writes a record's title
 // beside its id, so the words there may be that title. These functions see the text alone, never

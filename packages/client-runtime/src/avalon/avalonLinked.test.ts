@@ -1,10 +1,9 @@
+import { AvalonChatId, AvalonMessageId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatId,
-  AvalonMessageId,
   AvalonRecordId,
   type AvalonRecordLink,
   type AvalonRecordRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonLinked } from "./avalonLinked.ts";

@@ -1,6 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
-  AVALON_TEXT_LOCALE,
   type AvalonAgentId,
   AvalonChatError,
   type AvalonChatId,
@@ -8,11 +7,11 @@ import {
   AvalonMessageId,
   type AvalonOrgId,
   type AvalonPersonId,
-  AvalonText,
-  AvalonTrimmedText,
   type AvalonWakeupId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { AvalonText, AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

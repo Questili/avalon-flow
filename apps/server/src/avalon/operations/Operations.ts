@@ -1,15 +1,13 @@
+import { EnvironmentAuthorizationError, authScopeRequiredResponse } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  EnvironmentAuthorizationError,
   AvalonChatError,
-  authScopeRequiredResponse,
-  avalonAccessAllows,
   type AvalonAgentId,
   type AvalonChatId,
   type AvalonOrgId,
   type AvalonPersonId,
-  type AvalonRpcs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonAccessAllows, type AvalonRpcs } from "@t3tools/contracts/avalonRpcs";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -19,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError, type SqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
@@ -85,7 +83,7 @@ export interface OperationRunOptions<A, E, R, H = never> {
     R
   >;
   /** Extra writes committed in the same SQLite transaction as the non-transactional operations row. */
-  readonly afterExecuteInTx?: (result: A) => Effect.Effect<void, E | SqlError, R>;
+  readonly afterExecuteInTx?: (result: A) => Effect.Effect<void, E | SqlError.SqlError, R>;
   readonly resultBytes?: (result: A) => number | null;
   readonly statusOf?: (result: A) => "ok" | "error";
   readonly errorOf?: (result: A) => string | null;
@@ -498,7 +496,7 @@ const make = Effect.gen(function* () {
             return out;
           }),
         )
-        .pipe(Effect.catchIf(isSqlError, Effect.die));
+        .pipe(Effect.catchIf(SqlError.isSqlError, Effect.die));
       return { _tag: "done", opId, value };
     }
 
@@ -598,7 +596,7 @@ const make = Effect.gen(function* () {
             yield* afterExecuteInTx(outcome.success);
           }),
         )
-        .pipe(Effect.catchIf(isSqlError, Effect.die));
+        .pipe(Effect.catchIf(SqlError.isSqlError, Effect.die));
     } else if (options.writeRow !== false) {
       yield* record({
         orgId: caller.orgId,

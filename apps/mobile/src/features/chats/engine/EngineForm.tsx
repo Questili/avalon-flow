@@ -31,7 +31,7 @@ import type {
   AvalonEngineDoable,
   AvalonEngineFormField,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";

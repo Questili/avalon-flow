@@ -5,12 +5,12 @@ import {
   type AvalonImportCalls,
 } from "@t3tools/client-runtime/avalon/engine/importing";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import {
-  formatAvalonWhen,
-  type AvalonEngineTransferCheckInput,
-  type AvalonEngineTransferRun,
-  type AvalonEngineTransferUndone,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineTransferCheckInput,
+  AvalonEngineTransferRun,
+  AvalonEngineTransferUndone,
+} from "@t3tools/contracts/avalonEngineTransfer";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
 

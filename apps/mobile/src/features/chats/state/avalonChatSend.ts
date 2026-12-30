@@ -1,4 +1,4 @@
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 /**
  * What the chat picker shows: a list still on its way, one that couldn't be read, or the chats,

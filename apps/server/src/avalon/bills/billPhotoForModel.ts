@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatImageAttachment } from "@t3tools/contracts";
+import type { ChatAttachment, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   IMAGE_ATTACHMENT_MAX_EDGE,
   IMAGE_DIMENSIONS_HEADER_BYTES,

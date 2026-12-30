@@ -1,14 +1,14 @@
 import { RegistryProvider, useAtomInitialValues } from "@effect/atom-react";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonScheduledId,
-  type AvalonScheduledRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonRefreshes } from "@t3tools/contracts/avalonRefresh";
+import { AvalonScheduledId, type AvalonScheduledRow } from "@t3tools/contracts/avalonScheduled";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -26,7 +26,7 @@ vi.mock(import("./useAvalonScheduled"), async () => {
   const Effect = await import("effect/Effect");
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Schema = await import("effect/Schema");
-  const { AvalonChatError: Refusal } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refusal } = await import("@t3tools/contracts/avalonChat");
   const isRefusal = Schema.is(Refusal);
   const command = (name: string) => ({
     label: name,
@@ -40,7 +40,8 @@ vi.mock(import("./useAvalonScheduled"), async () => {
   });
   const Cause = await import("effect/Cause");
   const { avalonRefreshTriggers } = await import("@t3tools/client-runtime/avalon/avalonRefresh");
-  const { EnvironmentId: Env, AvalonOrgId: Org } = await import("@t3tools/contracts");
+  const { AvalonOrgId: Org } = await import("@t3tools/contracts/avalonChat");
+  const { EnvironmentId: Env } = await import("@t3tools/contracts/baseSchemas");
   const revisions = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive);
   state.revisions = revisions;
   const moved = avalonRefreshTriggers(
@@ -72,8 +73,8 @@ vi.mock(import("./useAvalonScheduled"), async () => {
 
 import "~/index.css";
 import { render } from "../../test/render";
-import { AsyncResult, Atom } from "effect/reactivity";
-import type { AvalonRefreshes } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonClient } from "./avalonClient";

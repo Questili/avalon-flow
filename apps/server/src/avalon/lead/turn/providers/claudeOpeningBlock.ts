@@ -1,5 +1,5 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { parseGoalCommand } from "@t3tools/contracts";
+import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
 
 import type { LeadingBlock } from "../../../host/cacheSessions.ts";
 import { TURN_DIVIDER } from "../../context/constants.ts";

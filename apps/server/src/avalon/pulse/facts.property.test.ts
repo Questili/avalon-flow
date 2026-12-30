@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -14,8 +14,9 @@ import {
   type AvalonMailRuleCardAction,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonPersonId, AvalonWidget } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonPersonId, AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { memo, useRef, useState } from "react";
 import { View } from "react-native";

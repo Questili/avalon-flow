@@ -6,16 +6,16 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAttachment,
   AvalonEngineColumn,
   AvalonEngineCommand,
   AvalonEngineDoable,
   AvalonEnginePageView,
   AvalonEngineRow,
-  AvalonEngineSearchHit,
-} from "@t3tools/contracts";
-import type { AvalonEngineSavedView } from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
+import type { AvalonEngineSavedView } from "@t3tools/contracts/avalonEngineViews";
 import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 

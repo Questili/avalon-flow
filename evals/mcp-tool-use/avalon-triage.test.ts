@@ -4,9 +4,10 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import type { AvalonGithubTrigger } from "@t3tools/contracts";
+import type { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 import {
   TRIAGE_REFUSAL,
   TRIAGE_SEAT_INSTRUCTIONS,

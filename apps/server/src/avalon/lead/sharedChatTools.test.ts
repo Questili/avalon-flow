@@ -5,23 +5,23 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
-  AvalonEventId,
   AvalonMemberId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonPersonId,
-  type MemoryItemHead,
-  ProviderInstanceId,
-  ThreadId,
   AvalonWidgetId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEventId,
+  AvalonMemoryItemId,
+  type MemoryItemHead,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,7 +30,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";

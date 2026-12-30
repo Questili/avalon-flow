@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AVALON_OWNER_NAME_UNSET, AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AVALON_OWNER_NAME_UNSET } from "@t3tools/contracts/avalonPeople";
 
 import {
   AVALON_GITHUB_LOGIN,

@@ -1,7 +1,9 @@
 import { textLocale } from "../../work/companyProfile.ts";
 import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import * as AvalonBlocks from "../../blocks/AvalonBlocks.ts";
-import { formatAvalonWhen, type AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

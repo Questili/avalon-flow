@@ -2,13 +2,9 @@
 import "../../chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AvalonAgentId,
-  AvalonEngineWaitsResult,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineCommand,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import { AvalonEngineWaitsResult } from "@t3tools/contracts/avalonEngineWaits";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

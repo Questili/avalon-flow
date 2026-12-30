@@ -1,10 +1,6 @@
-import {
-  avalonWhenFormat,
-  type AvalonAgentId,
-  type AvalonPersonId,
-  type AvalonReachListResult,
-  type AvalonReachParty,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonReachListResult, AvalonReachParty } from "@t3tools/contracts/avalonLead";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 
 import { avalonFailureText } from "./avalonAnswers.ts";
 import { AVALON_TEAM_AGENT_COPY } from "./avalonProfiles.ts";

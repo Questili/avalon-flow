@@ -1,4 +1,5 @@
-import { avalonDraftOpeningLine } from "@t3tools/contracts";
+import { avalonDraftOpeningLine } from "@t3tools/contracts/avalonDocs";
+import { graphemeBounds } from "@t3tools/shared/graphemes";
 
 /** A draft up to this long travels whole on its cards; a longer one as its opening and version. */
 export const DRAFT_TEXT_MAX = 1800;
@@ -15,21 +16,14 @@ export const isLongDraft = (text: string, card?: { readonly whole?: unknown }) =
 
 const SENTENCE_END = /[.!?。！？](?=["'”’)\]]*(\s|$))|[。！？]|\n\s*\n/g;
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
 /**
  * The last place at or before `at` where `text` may be cut without splitting a character; inside a
  * first character longer than that, the last place that splits no code point.
  */
 export const cutAt = (text: string, at: number) => {
   if (at >= text.length) return text.length;
-  let last = 0;
-  // Segmented whole, lazily: a slice would end a cluster where the text does not.
-  for (const { index } of graphemes.segment(text)) {
-    if (index > at) break;
-    last = index;
-  }
-  if (last > 0) return last;
+  const { start } = graphemeBounds(text, at);
+  if (start > 0) return start;
   const next = text.charCodeAt(at);
   return next >= 0xdc00 && next <= 0xdfff ? at - 1 : at;
 };

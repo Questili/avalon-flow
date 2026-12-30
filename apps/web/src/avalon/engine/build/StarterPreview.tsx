@@ -1,4 +1,4 @@
-import type { AvalonEngineStarter } from "@t3tools/contracts";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT } from "gt-react";
 import { useState } from "react";
 

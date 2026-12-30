@@ -1,11 +1,13 @@
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
+import { Sidebar, SidebarProvider } from "../components/ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useAvalonComposerAttachments } from "./AvalonComposerAttachments";
@@ -129,6 +131,28 @@ describe("a tab older than its Avalon host", () => {
       ).toEqual(["receipt"]),
     );
   });
+});
+
+it("reloads by itself on a narrow window whose sidebar is closed", async () => {
+  setup();
+  const { innerWidth: width, innerHeight: height } = window;
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(width, height) };
+  await page.viewport(390, 844);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <SidebarProvider>
+        <Sidebar>Chats</Sidebar>
+        <AvalonUpdatedLine />
+      </SidebarProvider>
+    </AppAtomRegistryProvider>,
+  );
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-mobile="true"][role="dialog"]')).not.toBeNull(),
+  );
+
+  appAtomRegistry.set(serverBuildAtom as Atom.Writable<string | undefined>, "assets/index-bbb.js");
+
+  await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledOnce());
 });
 
 describe("an Avalon chat's typed text", () => {

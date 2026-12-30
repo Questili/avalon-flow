@@ -1,15 +1,18 @@
 import {
   AVALON_PROVIDER_KEY,
   AVALON_PROVIDER_URL,
-  type EnvironmentId,
-  type ProviderInstanceConfig,
-  type ProviderInstanceMutation,
-  type ServerProvider,
   validProviderBaseUrl,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceMutation,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { type M, msg } from "gt-i18n";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext, useState } from "react";
 import { runAtomCommand } from "../state/runtime.ts";
 import type { createServerEnvironmentAtoms } from "../state/server.ts";

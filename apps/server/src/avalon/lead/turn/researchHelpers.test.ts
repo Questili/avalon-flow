@@ -4,8 +4,8 @@ import {
   AvalonChatId,
   AvalonMemberId,
   AvalonPersonId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,11 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build times relative to a fixed clock.
-import {
-  DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION,
-  AvalonAgentId,
-  AvalonPersonId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "@t3tools/contracts/avalonSessionSettings";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

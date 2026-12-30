@@ -1,6 +1,6 @@
 // stories.ts: holds a Space to its own examples. Where one says who takes a step, that person has to
 // be able to, with only the role it gives them and from a page they are drawn.
-import type { AvalonEngineDoable } from "@t3tools/contracts";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 

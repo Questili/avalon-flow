@@ -4,12 +4,9 @@ import {
   environmentSessionGenerationAtom,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type AvalonChatId,
-  type AvalonOrgId,
-  type AvalonPushTopic,
-} from "@t3tools/contracts";
+import type { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPushTopic } from "@t3tools/contracts/avalonPush";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 

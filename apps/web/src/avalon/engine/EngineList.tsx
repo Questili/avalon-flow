@@ -32,7 +32,8 @@ import {
   type AvalonListQuery,
 } from "@t3tools/client-runtime/avalon/engine/lists";
 import { avalonStagesOf } from "@t3tools/client-runtime/avalon/engine/act";
-import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineViewMode } from "@t3tools/contracts/avalonEngineViews";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

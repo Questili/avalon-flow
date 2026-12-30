@@ -1,6 +1,6 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { avalonSpaceCalendarField } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
-import type { AvalonSpaceListBlock } from "@t3tools/contracts";
+import type { AvalonSpaceListBlock } from "@t3tools/contracts/avalonSpace";
 
 import { ListRows } from "./ListRows";
 import type { Drawn } from "./listParts";

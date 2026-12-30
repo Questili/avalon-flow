@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonConnectionId,
-  AvalonOrgId,
   AvalonReadyServiceId,
   type AvalonConnection,
   type AvalonConnectionAddInput,
@@ -10,10 +9,10 @@ import {
   type AvalonConnectionDetail,
   type AvalonConnectionService,
   type AvalonConnectionTool,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 import * as Cause from "effect/Cause";
 import * as Redacted from "effect/Redacted";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   createAvalonConnectionActions,

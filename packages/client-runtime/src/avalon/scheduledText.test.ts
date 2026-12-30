@@ -1,4 +1,4 @@
-import { AvalonPersonId } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { expect, it } from "vite-plus/test";
 import {
   scheduledAllowance,

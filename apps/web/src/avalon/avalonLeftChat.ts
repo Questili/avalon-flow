@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 /** The message in a chat that a page was opened from, and where both are in this tab's history. */
 export type AvalonLeftChat = {

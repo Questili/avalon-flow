@@ -17,14 +17,11 @@ import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled
 import { avalonSameTimeZone } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  AvalonBrief,
-  AvalonCheckInsResult,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonBrief, AvalonCheckInsResult } from "@t3tools/contracts/avalonPulse";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

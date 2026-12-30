@@ -1,12 +1,12 @@
-import { AVALON_SCOPE_OWNERS, AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonGitHubBranchGuard,
   AvalonGitHubNotifyMode,
   AvalonGitHubRepo,
   AvalonGitHubRepoSetInput,
   AvalonGitHubWatch,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import { AVALON_SCOPE_OWNERS } from "@t3tools/contracts/avalonScopes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

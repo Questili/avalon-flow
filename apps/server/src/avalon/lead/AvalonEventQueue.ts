@@ -1,19 +1,17 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import {
-  AvalonEvent,
-  AvalonEventId,
   AvalonAgentId,
   AvalonChatId,
-  type AvalonMailRuleHoldReason,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  NonNegativeInt,
-  TrimmedNonEmptyString,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonEventId } from "@t3tools/contracts/avalonLead";
+import type { AvalonMailRuleHoldReason } from "@t3tools/contracts/avalonMailRules";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { NonNegativeInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { AvalonWhyCode } from "../agentReasons/schema.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

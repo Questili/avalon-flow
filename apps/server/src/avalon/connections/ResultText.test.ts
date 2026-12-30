@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import { extractWebLinks } from "../lead/OutsideContent.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";

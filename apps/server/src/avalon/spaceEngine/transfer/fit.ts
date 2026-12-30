@@ -1,4 +1,5 @@
-import { AVALON_NO_CURRENCY, AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

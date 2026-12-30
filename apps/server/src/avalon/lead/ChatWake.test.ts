@@ -7,7 +7,6 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
   AvalonMemberId,
   AvalonMessage,
   AvalonMessageId,
@@ -15,8 +14,9 @@ import {
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

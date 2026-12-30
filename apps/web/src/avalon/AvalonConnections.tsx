@@ -30,17 +30,17 @@ import { AVALON_MAIL_RULES as RULES } from "@t3tools/client-runtime/avalon/avalo
 import { avalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { formatAvalonTime } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonConnection,
   AvalonConnectionId,
   AvalonConnectionService,
   AvalonConnectionsView,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PlusIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 

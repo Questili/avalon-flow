@@ -1,10 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests create isolated temp directories on disk.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AgentScope, agentFenceFolderId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";

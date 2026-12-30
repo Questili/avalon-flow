@@ -1,4 +1,4 @@
-import type { AvalonAttachment } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import { expect, it, vi } from "vite-plus/test";
 
 import {

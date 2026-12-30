@@ -1,4 +1,8 @@
-import { AvalonAttachment, AvalonChatError, type AvalonChatId } from "@t3tools/contracts";
+import {
+  AvalonAttachment,
+  AvalonChatError,
+  type AvalonChatId,
+} from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

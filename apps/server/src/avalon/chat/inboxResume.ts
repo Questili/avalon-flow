@@ -5,7 +5,7 @@ import {
   type AvalonInboxGroup,
   type AvalonWaitingId,
   type AvalonWaitingItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";

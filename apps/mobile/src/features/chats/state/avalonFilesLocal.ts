@@ -3,7 +3,7 @@ import {
   AVALON_FILES_MAX_BYTES,
   avalonFilesUploadRefused,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, type M } from "gt-react-native";
 import type { ImagePickerAsset, ImagePickerResult } from "expo-image-picker";
@@ -11,7 +11,7 @@ import { Platform } from "react-native";
 
 import {
   createComposerFileAttachment,
-  removeDocumentPickerCacheFiles,
+  removePickerCacheFiles,
   removePersistedComposerAttachmentFile,
   removeTemporaryCapture,
   type DraftComposerFileAttachment,
@@ -86,7 +86,7 @@ export async function avalonFilesPick(
     await Promise.all(drafts.map((draft) => removePersistedComposerAttachmentFile(draft.fileUri)));
     return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(AVALON_FILES.uploadFailed) };
   } finally {
-    if (from === "file") await removeDocumentPickerCacheFiles(picked.map((asset) => asset.uri));
+    if (from === "file") await removePickerCacheFiles(picked.map((asset) => asset.uri));
     if (typeof from === "object") for (const one of picked) await removeTemporaryCapture(one.uri);
   }
 }

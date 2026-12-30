@@ -3,12 +3,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { createCanvas } from "@napi-rs/canvas";
-import {
-  AuthAvalonChatScope,
-  AuthSessionId,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,
@@ -18,7 +15,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient, HttpRouter } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import { ASSET_ROUTE_PREFIX, encodeAssetClaims } from "../../assets/AssetAccess.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";

@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { makeAvalonStopHooks } from "@t3tools/client-runtime/avalon/react/avalonStopHooks";
-import type { AvalonOrgState } from "@t3tools/contracts";
+import type { AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { avalonClient } from "./avalonClient";
 import { avalonHookApp } from "./avalonHookApp";

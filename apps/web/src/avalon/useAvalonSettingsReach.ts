@@ -9,11 +9,12 @@ import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthAccessWriteScope,
   AuthOrchestrationReadScope,
-  type EnvironmentId,
   sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { isHostedStaticApp } from "../hostedPairing";
 import { usePrimaryEnvironmentId } from "../state/environments";

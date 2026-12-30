@@ -1,6 +1,7 @@
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
-import type { EnvironmentId, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonDraftKey } from "./avalonDraft";

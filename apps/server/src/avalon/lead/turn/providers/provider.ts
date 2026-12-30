@@ -1,4 +1,5 @@
-import type { AvalonCapability, ServerSettings } from "@t3tools/contracts";
+import type { AvalonCapability } from "@t3tools/contracts/avalonProviders";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type * as Layer from "effect/Layer";
 import type { CacheUsage } from "../../../host/cacheParts.ts";
 import { avalonProviderOf } from "../providers.ts";

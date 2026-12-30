@@ -1,33 +1,37 @@
 import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
-  CommandId,
   AvalonAgentId,
+  AvalonMessageId,
+  AvalonOrgId,
+  type AvalonPersonId,
+  AvalonWakeupId,
+  AvalonChatId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonEventId,
   type AvalonEvent,
   AvalonLead,
   AvalonDeferralCard,
   type AvalonMemoryItemId,
-  AvalonMessageId,
-  AvalonOrgId,
-  type AvalonPersonId,
   type MemoryItemHead,
-  AvalonWakeupId,
-  AvalonChatId,
+  avalonCharacterSeat,
+} from "@t3tools/contracts/avalonLead";
+import { avalonRouteModel } from "@t3tools/contracts/avalonModelRouting";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  CommandId,
   MessageId,
-  ModelSelection,
   NodeId,
-  type OrchestrationV2Run,
   ProjectId,
   type ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type TurnTokenUsage,
-  avalonCharacterSeat,
-  avalonRouteModel,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -45,7 +49,7 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { reconnect } from "../followDomainEvents.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
@@ -298,7 +302,7 @@ export class WakeupRunner extends Context.Service<
 >()("t3/avalon/lead/WakeupRunner") {}
 
 const runnerCause = (cause: unknown) =>
-  isSqlError(cause) ? toPersistenceSqlError("WakeupRunner")(cause) : cause;
+  SqlError.isSqlError(cause) ? toPersistenceSqlError("WakeupRunner")(cause) : cause;
 const isWakeupError = Schema.is(AvalonWakeupError);
 const LeadRow = Schema.Struct({
   orgId: AvalonOrgId,
@@ -1811,24 +1815,29 @@ const make = Effect.gen(function* () {
         const deliver = Effect.gen(function* () {
           yield* holdFloor();
           if (!(yield* canDeliver)) return false;
-          return yield* threads
-            .sendToThread({
-              commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
-              projectId,
-              threadId,
-              messageId,
-              text: steerText,
-              attachments: [],
-              mode: "steer",
-              createdBy: "system",
-              creationSource: "server",
-            })
-            .pipe(
-              Effect.as(true),
-              Effect.catchTags({
-                ThreadManagementNoSteerableRunError: () => Effect.succeed(false),
-              }),
-            );
+          // With no turn to steer, T3 would start one just for this change.
+          const live = yield* threads.getThreadRecords(threadId, ["runs", "providerTurns"], {
+            runStatuses: ["running"],
+            runningProviderTurnsOnly: true,
+          });
+          if (
+            !live.runs.some((run) =>
+              live.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId),
+            )
+          )
+            return false;
+          yield* threads.sendToThread({
+            commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
+            projectId,
+            threadId,
+            messageId,
+            text: steerText,
+            attachments: [],
+            mode: "steer",
+            createdBy: "system",
+            creationSource: "server",
+          });
+          return true;
         });
         const sent = yield* Effect.raceFirst(
           deliver,
@@ -1953,31 +1962,20 @@ const make = Effect.gen(function* () {
             return false;
           if (fileShown) yield* markFileRead(row, "file").pipe(provideSql);
           if (attachments.some(shownAsPicture)) yield* markFileRead(row, "photo").pipe(provideSql);
-          const send = (mode: "steer" | "queue") =>
-            threads.sendToThread({
-              commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:${mode}`),
-              projectId,
-              threadId,
-              messageId,
-              text,
-              attachments,
-              mode,
-              createdBy: "system",
-              creationSource: "server",
-            });
           if (!(yield* canDeliver)) return false;
           // Past its turn, the steer starts a run this wake-up adopts.
-          return yield* send("steer").pipe(
-            Effect.as(true),
-            Effect.catchTags({
-              ThreadManagementNoSteerableRunError: () =>
-                canDeliver.pipe(
-                  Effect.flatMap((ok) =>
-                    ok ? send("queue").pipe(Effect.as(true)) : Effect.succeed(false),
-                  ),
-                ),
-            }),
-          );
+          yield* threads.sendToThread({
+            commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
+            projectId,
+            threadId,
+            messageId,
+            text,
+            attachments,
+            mode: "steer",
+            createdBy: "system",
+            creationSource: "server",
+          });
+          return true;
         });
         // Once the run ends, only a persisted steer can still be delivered by T3.
         const delivered = yield* Effect.raceFirst(
@@ -2329,7 +2327,8 @@ const make = Effect.gen(function* () {
         yield* stop.settleStopped(row.orgId, row.wakeupId);
       }
       if (status === "completed" && !abandoned)
-        yield* threads.settleThread({
+        yield* threads.closeThread({
+          action: "settle",
           threadId: row.threadId,
           commandId: CommandId.make(`${STORED_ID.settle}${row.wakeupId}`),
           byOwnAgent: true,
@@ -3928,21 +3927,17 @@ const make = Effect.gen(function* () {
                   n: 1,
                   eventIds: events.map((event) => event.eventId),
                 });
-              const send = (mode: "steer" | "queue") =>
-                threads.sendToThread({
-                  commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:1:${mode}`),
-                  projectId: project.id,
-                  threadId,
-                  messageId: MessageId.make(AvalonIdentity.steerMessageId(wakeupId, 1)),
-                  text,
-                  attachments,
-                  mode,
-                  createdBy: "system",
-                  creationSource: "server",
-                });
-              yield* send("steer").pipe(
-                Effect.catchTags({ ThreadManagementNoSteerableRunError: () => send("queue") }),
-              );
+              yield* threads.sendToThread({
+                commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:1:steer`),
+                projectId: project.id,
+                threadId,
+                messageId: MessageId.make(AvalonIdentity.steerMessageId(wakeupId, 1)),
+                text,
+                attachments,
+                mode: "steer",
+                createdBy: "system",
+                creationSource: "server",
+              });
             }
             row = { ...row, runId: run.id };
             yield* sql`UPDATE avalon_wakeups SET run_id = ${run.id}, launched_at = ${yield* Clock.currentTimeMillis}

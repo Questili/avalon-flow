@@ -1,10 +1,12 @@
 import {
-  AVALON_AGENT_INSTRUCTIONS_MAX,
   AvalonChatError,
   type AvalonAgentId,
-  type AvalonAgentInstructionsSetInput,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_AGENT_INSTRUCTIONS_MAX,
+  type AvalonAgentInstructionsSetInput,
+} from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

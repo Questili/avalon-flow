@@ -1,22 +1,23 @@
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonInviteId,
   avalonIsLocalOnlyHost,
   AvalonPeopleCreateInviteInput,
   type AvalonPeopleListInvitesResult,
   AvalonPeopleRpcs,
-  AvalonOrgId,
-  AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AVALON_INVITE_SENT_PATH, inspectAvalonJoinLink } from "@t3tools/shared/avalonJoinLink";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { RpcGroup } from "effect/rpc";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as RpcGroup from "effect/rpc/RpcGroup";
 import { openRemote, remoteLayer } from "./openRemote.ts";
 
 import {

@@ -3,7 +3,7 @@ import {
   AVALON_CURRENCY_CODES,
   AVALON_DEFAULT_HOME_CURRENCY,
   avalonCurrency,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
 import * as DateTime from "effect/DateTime";
 
 import { everyName } from "./asleep.ts";

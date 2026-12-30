@@ -4,11 +4,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import {
   AvalonChatError,
-  type AvalonEngineFeedItemInput,
   type AvalonOrgId,
   type AvalonPersonId,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineFeedItemInput } from "@t3tools/contracts/avalonEngineFeeds";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";

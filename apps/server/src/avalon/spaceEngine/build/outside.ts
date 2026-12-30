@@ -1,8 +1,8 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import {
   codingAgentSource,
@@ -89,7 +89,7 @@ type Mark = {
 const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   orgId: AvalonOrgId,
   ids: Iterable<string>,
-  c?: Effect.Effect<C, SqlError>,
+  c?: Effect.Effect<C, SqlError.SqlError>,
   before = Number.MAX_SAFE_INTEGER,
 ) {
   const sql = yield* SqlClient.SqlClient;

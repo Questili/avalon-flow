@@ -1,4 +1,6 @@
-import { AvalonOrgId, AvalonScheduledId, type EnvironmentId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 

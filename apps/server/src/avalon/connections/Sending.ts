@@ -3,16 +3,16 @@ import { sha256Hex } from "../shortHash.ts";
 import * as NodeCrypto from "node:crypto";
 
 import {
-  AVALON_NO_ADDRESS_REFUSAL,
   AvalonChatError,
-  AvalonDocFile,
   AvalonFileId,
-  type AvalonMailAddress,
   type AvalonOrgId,
   AvalonPersonId,
   type AvalonSendCard,
-  formatAvalonWhen,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonMailAddress } from "@t3tools/contracts/avalonConnections";
+import { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { AVALON_NO_ADDRESS_REFUSAL } from "@t3tools/contracts/avalonLead";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

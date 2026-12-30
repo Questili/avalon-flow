@@ -2,22 +2,24 @@ import { mSource, msg } from "gt-i18n";
 import type { AvalonCardBar, AvalonCardRow } from "./avalonCardBar.ts";
 import { avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import {
+  AvalonChatError,
+  type AvalonPersonId,
+  type AvalonWidget,
+  type AvalonWidgetsActInput,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_AGENT_PAUSED_REFUSAL_END,
   AVALON_SETTER_LEFT_REFUSAL,
   AVALON_START_AGAIN_REACH_REFUSAL,
   AVALON_START_AGAIN_REFUSAL,
   AVALON_DEFERRAL_CARD_ACTIONS,
   type AvalonCardAsker,
-  AvalonChatError,
   AvalonDeferralCard,
   type AvalonDeferralCardAction,
-  type AvalonPersonId,
   type AvalonReminderCardAction,
   type AvalonScheduledTaskCardAction,
-  type AvalonWidget,
-  type AvalonWidgetsActInput,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

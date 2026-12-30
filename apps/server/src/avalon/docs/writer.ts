@@ -1,10 +1,5 @@
-import {
-  type AvalonAgentId,
-  type AvalonChatId,
-  type AvalonPersonId,
-  type AvalonRecordChangeVia,
-  AvalonRecordId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonChatId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { type AvalonRecordChangeVia, AvalonRecordId } from "@t3tools/contracts/avalonWork";
 
 import { shortHash } from "../shortHash.ts";
 

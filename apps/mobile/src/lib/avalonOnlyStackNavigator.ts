@@ -9,6 +9,7 @@ import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
 import { withAvalonUpdateGate } from "../features/chats/AvalonUpdateScreen";
+import { AvalonAiAccountsScreen } from "../features/chats/AvalonAiAccountsScreen";
 import { AVALON_SCREENS } from "../features/chats/routes";
 import { avalonLinkLanding } from "../features/chats/avalonLinkLanding";
 import { readAvalonIsHome } from "../features/chats/state/avalonHome";
@@ -77,12 +78,17 @@ function withAvalon<Config extends StackConfig>(config: Config) {
   // If T3 renames SettingsLegal, Avalon's screens still register, at the end.
   Object.assign(screens, { ...avalonScreens, ...screens });
   screens.Home = { ...(screens.Home as object), screen: AppHomeScreen };
-  if (AVALON_ONLY)
+  if (AVALON_ONLY) {
+    screens.SettingsProviderAccounts = {
+      ...(screens.SettingsProviderAccounts as object),
+      screen: AvalonAiAccountsScreen,
+    };
     for (const name of ["SettingsEnvironmentNew", "ConnectionsNew"]) {
       const screen = screens[name] as { readonly options?: object } | undefined;
       if (screen === undefined) continue;
       screens[name] = avalonRoutes.avalonOnlyPairingScreen(screen, pageRoute(), CONNECT_TO_TEAM);
     }
+  }
   return {
     ...(config as StackConfig),
     screens: avalonRoutes.avalonOnlyScreens(screens, AVALON_ONLY_ROUTES),

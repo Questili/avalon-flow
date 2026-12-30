@@ -1,5 +1,4 @@
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
-import { AvalonChatId } from "@t3tools/contracts";
+import { type AvalonAgentId, type AvalonOrgId, AvalonChatId } from "@t3tools/contracts/avalonChat";
 import { avalonRefsIn } from "@t3tools/shared/avalonMentions";
 import * as Effect from "effect/Effect";
 

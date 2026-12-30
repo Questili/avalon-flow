@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
-import { Toolkit, type Tool } from "effect/ai";
+import * as Toolkit from "effect/ai/Toolkit";
+import type * as Tool from "effect/ai/Tool";
 import type * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import type { LeadToolName } from "../lead/SharedTools.ts";
 import { toolkitRegistration } from "../../mcp/McpHttpServer.ts";

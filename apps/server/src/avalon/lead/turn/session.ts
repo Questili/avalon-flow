@@ -2,15 +2,15 @@ import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   type AvalonCapability,
-  type AvalonOrgId,
   avalonCantDo,
   avalonProviderFacts,
-  type ServerSettings,
-  type ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

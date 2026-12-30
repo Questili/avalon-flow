@@ -1,10 +1,7 @@
-import {
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  AvalonChatError,
-  AvalonDay,
-  NonNegativeInt,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonDay } from "@t3tools/contracts/avalonMoney";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

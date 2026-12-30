@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonTaskChatsMatching } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
-import type { EnvironmentId, AvalonChatTaskRef, AvalonOrgId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonChatTaskRef, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { avalonClient } from "../state/avalonClient";

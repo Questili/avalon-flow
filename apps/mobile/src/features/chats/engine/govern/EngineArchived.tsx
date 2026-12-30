@@ -3,7 +3,8 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { formatAvalonWhen, type AvalonEngineArchived } from "@t3tools/contracts";
+import type { AvalonEngineArchived } from "@t3tools/contracts/avalonEngine";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import {
   type ComponentProps,

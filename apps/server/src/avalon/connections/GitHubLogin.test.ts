@@ -2,7 +2,7 @@
 import "../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AvalonOrgId, AvalonPersonId, type AvalonChatError } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId, type AvalonChatError } from "@t3tools/contracts/avalonChat";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as GitHubClient from "@t3tools/source-control-github/shared/definition";
 import * as ConfigProvider from "effect/ConfigProvider";

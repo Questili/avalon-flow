@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers read the device's clock for React render, outside an Effect runtime.
-import { formatAvalonWhen, AVALON_CHOICE_DISMISS_ACTION } from "@t3tools/contracts";
-import type { AvalonWaitingItem, AvalonWidgetId } from "@t3tools/contracts";
+import {
+  AVALON_CHOICE_DISMISS_ACTION,
+  type AvalonWaitingItem,
+  type AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 
 import { avalonChoiceActInput, avalonChoiceDismissInput } from "./avalonChoicePresentation.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";

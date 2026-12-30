@@ -3,18 +3,20 @@ import {
   AVALON_COMPANY_CHAT_TEAM_ID,
   AvalonAgentId,
   AvalonChatId,
-  AvalonEventId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonMemberId,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  avalonReminderWidgetId,
-  ThreadId,
   type AvalonMessage,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEventId,
+  AvalonMemoryItemId,
+  avalonReminderWidgetId,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

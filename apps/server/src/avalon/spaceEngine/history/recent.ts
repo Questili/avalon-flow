@@ -1,4 +1,5 @@
-import type { AvalonEngineHistoryEntry, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineHistoryEntry } from "@t3tools/contracts/avalonEngineHistory";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

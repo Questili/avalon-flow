@@ -1,4 +1,5 @@
-import { ScheduledTaskError, ScheduledTaskId } from "@t3tools/contracts";
+import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

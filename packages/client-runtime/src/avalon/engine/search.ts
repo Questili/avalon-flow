@@ -4,8 +4,9 @@ import type {
   AvalonEngineSearchHit,
   AvalonEngineSearchInput,
   AvalonEngineSearchResult,
-} from "@t3tools/contracts";
-import { AsyncResult, type Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEngineSearch";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import type { AtomCommandResult } from "../../state/runtime.ts";

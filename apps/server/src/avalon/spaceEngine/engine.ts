@@ -1,6 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
-import { AVALON_NO_CURRENCY } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { daysBetween, dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";

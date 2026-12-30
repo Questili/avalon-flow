@@ -2,9 +2,8 @@ import {
   AvalonBellTarget,
   type AvalonBellItem,
   type AvalonBellPage,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonBell";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

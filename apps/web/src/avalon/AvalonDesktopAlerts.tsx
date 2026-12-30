@@ -5,7 +5,9 @@ import {
   avalonNoticeAction,
 } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, type AvalonOrgId, type AvalonDesktopNotice } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDesktopNotice } from "@t3tools/contracts/avalonPush";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 

@@ -5,7 +5,7 @@ import {
   AVALON_PROFILE_NAME_MAX,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 

@@ -1,5 +1,5 @@
 import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
-import { avalonWhenFormat, avalonWhenParts } from "@t3tools/contracts";
+import { avalonWhenFormat, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const;

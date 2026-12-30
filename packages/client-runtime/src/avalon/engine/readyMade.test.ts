@@ -1,4 +1,5 @@
-import type { AvalonEngineDraftCard, AvalonEngineStarter } from "@t3tools/contracts";
+import type { AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonReadyMade } from "./readyMade.ts";

@@ -1,6 +1,7 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonDocFileLine } from "@t3tools/client-runtime/avalon/avalonInvoices";
-import { EnvironmentId, type AvalonDocFile } from "@t3tools/contracts";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

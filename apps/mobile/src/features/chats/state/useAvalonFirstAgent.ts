@@ -1,7 +1,7 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { makeAvalonFirstAgentHook } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
-import { AuthProvidersManageScope } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";

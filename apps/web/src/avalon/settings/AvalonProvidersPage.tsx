@@ -2,20 +2,20 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_PROVIDER_FACTS,
   avalonAgentDriverAllowed,
-  isManagedDriverAllowed,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useGT, useMessages } from "gt-react";
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
-import { Button } from "../../components/ui/button";
-
-import { ProviderAuthenticationSection } from "../../components/settings/ProviderAuthenticationSection";
 import {
   classifyProviderEnvironmentAccess,
   resolveRemoteOperateAccess,
-} from "../../components/settings/ProviderSettingsPanel.logic";
+} from "@t3tools/client-runtime/provider-instance-settings";
+import { Button } from "../../components/ui/button";
+
+import { ProviderAuthenticationSection } from "../../components/settings/ProviderAuthenticationSection";
 import {
   SettingsPageContainer,
   SettingsRow,

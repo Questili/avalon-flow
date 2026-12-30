@@ -1,11 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  type ManagedPolicyDocument,
-  ProviderInstanceId,
-  ServerSettings,
-  ServerSettingsPatch,
-} from "@t3tools/contracts";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

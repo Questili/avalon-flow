@@ -1,11 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  type AvalonEngineCheckProgress,
-  type AvalonEngineCheckReport,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineCheckProgress,
+  AvalonEngineCheckReport,
+} from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

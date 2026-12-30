@@ -3,17 +3,19 @@ import {
   AvalonMemberId,
   AvalonPersonId,
   type AvalonAttachment,
-  type AvalonEngineNoteAddInput,
-  type AvalonEngineNoteAuthor,
-  type AvalonEngineNoteMention,
-  type AvalonEngineNoteRemoveInput,
-  type AvalonEngineNotesListInput,
-  type AvalonEngineNotesListResult,
-  type AvalonEngineNoteTalkInput,
-  type AvalonEngineNoteTalkResult,
-  type AvalonEngineRecordNote,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineNoteAddInput,
+  AvalonEngineNoteAuthor,
+  AvalonEngineNoteMention,
+  AvalonEngineNoteRemoveInput,
+  AvalonEngineNotesListInput,
+  AvalonEngineNotesListResult,
+  AvalonEngineNoteTalkInput,
+  AvalonEngineNoteTalkResult,
+  AvalonEngineRecordNote,
+} from "@t3tools/contracts/avalonEngineNotes";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

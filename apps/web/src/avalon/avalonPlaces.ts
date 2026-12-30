@@ -1,4 +1,5 @@
-import type { AvalonAgentId, AvalonEngineCard, AvalonMessageLinkTarget } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonMessageLinkTarget } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 
 import { AVALON_ENGINE_PATH, AVALON_FILES_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
 

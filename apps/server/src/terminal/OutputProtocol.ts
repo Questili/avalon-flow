@@ -1,10 +1,7 @@
-import { AVALON_STREAM_METHODS } from "@t3tools/contracts";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type TerminalAttachStreamEvent,
-  type TerminalEvent,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AVALON_STREAM_METHODS } from "@t3tools/contracts/avalonRpcs";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { TerminalAttachStreamEvent, TerminalEvent } from "@t3tools/contracts/terminal";
 import { SOCKET_BYTE_WINDOWED_STREAMS } from "@t3tools/shared/socketFrameParts";
 import type * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -13,7 +10,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Stream from "effect/Stream";
-import type { RpcServer } from "effect/rpc";
+import type * as RpcServer from "effect/rpc/RpcServer";
 
 const MAX_PENDING_CHUNKS = 8;
 const MAX_PENDING_BYTES = 64 * 1024;

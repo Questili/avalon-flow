@@ -1,4 +1,4 @@
-import { avalonRpcAccess, type AvalonRpcAccess } from "@t3tools/contracts";
+import { avalonRpcAccess, type AvalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 
 export type OperationMark =
   | "read"

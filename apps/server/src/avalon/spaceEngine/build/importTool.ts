@@ -1,8 +1,5 @@
-import {
-  AvalonChatError,
-  type AvalonEngineTransferCheck,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineTransferCheck } from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

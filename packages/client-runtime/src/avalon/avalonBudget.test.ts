@@ -1,4 +1,5 @@
-import { AvalonAgentId, AvalonOrgId, type AvalonBudget } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonBudget } from "@t3tools/contracts/avalonLead";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

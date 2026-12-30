@@ -1,11 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build day starts relative to a fixed clock.
 import {
   avalonPeopleChatTeamId,
-  type EnvironmentId,
   type AvalonChatId,
   type AvalonChatMember,
   type AvalonChatSummary,
-  type AvalonLeadsListResult,
   type AvalonMemberId,
   type AvalonMessage,
   type AvalonOrgId,
@@ -13,8 +11,10 @@ import {
   type AvalonPresence,
   type AvalonWakeupId,
   type AvalonWidgetId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { avalonJumpWindow } from "./avalonChatJump.ts";
 import { describe, expect, it } from "vite-plus/test";
 

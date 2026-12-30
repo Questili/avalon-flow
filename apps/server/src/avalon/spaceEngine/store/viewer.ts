@@ -1,7 +1,8 @@
-import { AVALON_NO_CURRENCY, localeOf } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import { localeOf } from "@t3tools/contracts/avalonRegion";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { companyFacts } from "../service/companyFacts.ts";
 import type { Drawing } from "../service/lists.ts";
@@ -94,7 +95,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     kind: string,
     pick: Which,
     only?: ReadonlyArray<string>,
-  ): Effect.fn.Return<ReadonlyArray<Held>, SqlError> {
+  ): Effect.fn.Return<ReadonlyArray<Held>, SqlError.SqlError> {
     if (!opens(kind)) return [];
     const asked = query().records(kind, pick, only);
     return (yield* run<Row>(asked)).map((row) => toRow(c, who, kind, asked, row));

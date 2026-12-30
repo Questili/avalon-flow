@@ -1,4 +1,4 @@
-import { AVALON_INVITE_LOOK_ROUTE, AvalonInviteLookResult } from "@t3tools/contracts";
+import { AVALON_INVITE_LOOK_ROUTE, AvalonInviteLookResult } from "@t3tools/contracts/avalonPeople";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Option from "effect/Option";

@@ -1,11 +1,11 @@
 import {
-  AvalonLevel,
   type AvalonAgentId,
   AvalonChatId,
-  type AvalonLevelsRestoreInput,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonLevel } from "@t3tools/contracts/avalonLead";
+import type { AvalonLevelsRestoreInput } from "@t3tools/contracts/avalonLevels";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

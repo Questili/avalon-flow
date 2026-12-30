@@ -1,12 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  AuthAccessWriteScope,
-  AuthAvalonChatScope,
-  AuthStandardClientScopes,
-  EnvironmentHttpApi,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,10 +22,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as RepairPairing from "./repairPairing.ts";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as SqlClient from "effect/sql/SqlClient";

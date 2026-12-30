@@ -1,7 +1,7 @@
-import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
@@ -91,7 +91,7 @@ export const relaysFor = Effect.fn("AvalonLeadPrompt.relays")(function* (input: 
   const { personId } = input;
   // The asker never gets the other person's words from here. A person's own turn quotes a reply to
   // the relay itself as its answer; anything else they typed there may be about something else.
-  const typedAfter = (only: Fragment) =>
+  const typedAfter = (only: Statement.Fragment) =>
     personId === undefined
       ? sql`(SELECT r.body FROM avalon_messages r
           WHERE r.org_id = w.org_id AND ${typedBy(sql, "r", sql`w.person_id`, sql`w.chat_id`)}

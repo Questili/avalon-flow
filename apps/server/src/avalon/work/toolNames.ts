@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { AvalonOrgId, AvalonWorkPrincipal } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { principalOfText } from "./projectSpine.ts";
 

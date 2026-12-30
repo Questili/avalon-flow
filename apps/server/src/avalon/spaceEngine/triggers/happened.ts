@@ -1,4 +1,5 @@
-import { avalonDueElsewhere, type AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { avalonDueElsewhere } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 

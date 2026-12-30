@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 
 import { everyRow, holderFields, isRowDone } from "../service/chatRefs.ts";

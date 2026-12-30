@@ -1,7 +1,7 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 

@@ -1,14 +1,13 @@
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type KeybindingCommand,
-  type AvalonEngineCard,
-  type ResolvedKeybindingsConfig,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -311,6 +310,35 @@ describe("registerAvalonListCommands", () => {
     // The keys still never reach the coding threads hidden behind Avalon.
     expect(t3).not.toHaveBeenCalled();
     expect(events.every((event) => event.defaultPrevented)).toBe(true);
+  });
+
+  it("the chat steps work while a closed sidebar stays in the page", () => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [avalonHostAtom, AVALON_HOST_READY],
+          [primaryServerKeybindingsAtom, keybindings],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const add = (tag: string) =>
+      stack.adopt(document.body.appendChild(document.createElement(tag)), (made) => made.remove());
+    const chat = add("a");
+    chat.setAttribute("data-avalon-chat-row", "");
+    chat.textContent = "team";
+    const opened = vi.fn((event: Event) => event.preventDefault());
+    chat.addEventListener("click", opened);
+    const sidebar = add("div");
+    sidebar.setAttribute("role", "dialog");
+    sidebar.hidden = true;
+    const { router } = fakeRouter(`/avalon/${STORED_ID.hostSubject}/org/money`);
+    stack.defer(registerAvalonListCommands(router, registry));
+
+    press("]");
+
+    expect(opened).toHaveBeenCalledOnce();
   });
 
   it("routes ⌘1..⌘9 to Notifications, Files, and visible engine Spaces in personal order", () => {

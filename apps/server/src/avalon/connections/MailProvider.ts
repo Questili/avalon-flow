@@ -1,10 +1,10 @@
 import { capText, cutText } from "../text.ts";
-import {
-  avalonEmailOk,
-  type AvalonMailAddress,
-  type AvalonOwnerClientService,
-} from "@t3tools/contracts";
-import type { McpSchema } from "effect/ai";
+import type {
+  AvalonMailAddress,
+  AvalonOwnerClientService,
+} from "@t3tools/contracts/avalonConnections";
+import { avalonEmailOk } from "@t3tools/contracts/avalonWork";
+import type * as McpSchema from "effect/ai/McpSchema";
 import type * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 

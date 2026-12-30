@@ -23,25 +23,23 @@ import {
 import { holdRelay } from "../lead/relayCard.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { AVALON_ASK_SUBMIT_ACTION, decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
-  EnvironmentId,
-  AVALON_ASK_SUBMIT_ACTION,
   AVALON_CHOICE_DISMISS_ACTION,
   AvalonChoiceCardState,
-  decodeAvalonAskBlocks,
   AvalonAgentId,
   AvalonAskId,
   AvalonChatId,
-  AvalonMailRuleCardState,
   AvalonMemberId,
   AvalonMessageId,
   AvalonWakeupId,
   type AvalonWidget,
   AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMailRuleCardState } from "@t3tools/contracts/avalonMailRules";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,9 +1,5 @@
-import type {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonPresence,
-  AvalonWakeupId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonPresence, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

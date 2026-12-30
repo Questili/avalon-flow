@@ -1,21 +1,23 @@
 import {
   AvalonChatError,
-  avalonMailRuleAscii,
-  avalonMailRuleMatchLine,
-  avalonRpcAccess,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonMailRule,
-  type AvalonMailRuleCardState,
-  type AvalonMailRuleHistory,
-  type AvalonMailRulePreview,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  avalonMailRuleAscii,
+  avalonMailRuleMatchLine,
+  type AvalonMailRule,
+  type AvalonMailRuleCardState,
+  type AvalonMailRuleHistory,
+  type AvalonMailRulePreview,
+} from "@t3tools/contracts/avalonMailRules";
+import { avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../state/runtime.ts";

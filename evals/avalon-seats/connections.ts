@@ -2,7 +2,7 @@
  * The connections a live turn has, and what each answers: production's own mail tools, listing and
  * card words. `offline.test.ts` holds the cards and the header's line to what production says.
  */
-import type { AvalonSendCard } from "@t3tools/contracts";
+import type { AvalonSendCard } from "@t3tools/contracts/avalonChat";
 
 import {
   ASKED,

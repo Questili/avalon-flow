@@ -15,7 +15,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonSentences } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import type { EnvironmentId, AvalonPersonId, AvalonWidget } from "@t3tools/contracts";
+import type { AvalonPersonId, AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 

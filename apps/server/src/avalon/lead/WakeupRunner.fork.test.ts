@@ -1,12 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CommandId,
-  AvalonChatId,
-  AvalonPersonId,
-  ThreadId,
-  ProjectId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

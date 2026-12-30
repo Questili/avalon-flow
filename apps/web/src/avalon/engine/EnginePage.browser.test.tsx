@@ -1,12 +1,12 @@
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
-import {
-  AvalonOrgId,
-  formatAvalonWhen,
-  type EnvironmentId,
-  type AvalonEngineCommand,
-  type AvalonEngineDoable,
-  type AvalonEnginePageView,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineCommand,
+  AvalonEngineDoable,
+  AvalonEnginePageView,
+} from "@t3tools/contracts/avalonEngine";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

@@ -1,4 +1,5 @@
-import { EnvironmentAuthInvalidError, AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
+import { AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";

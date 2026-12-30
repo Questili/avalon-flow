@@ -1,5 +1,6 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import type { EnvironmentId, AvalonChatRecordRef } from "@t3tools/contracts";
+import type { AvalonChatRecordRef } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";

@@ -1,4 +1,4 @@
-import type { AvalonEngineRoleLine } from "@t3tools/contracts";
+import type { AvalonEngineRoleLine } from "@t3tools/contracts/avalonEngine";
 
 import type { C, CGrant } from "../lang.ts";
 import { heldIn } from "../roles.ts";

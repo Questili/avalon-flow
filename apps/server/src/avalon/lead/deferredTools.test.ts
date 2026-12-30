@@ -1,6 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 import { make, MAX_PROXY_SCHEMA_BYTES } from "../../mcp/McpToolExposure.ts";
@@ -199,11 +199,11 @@ it.effect.each([
       avalonExposure,
     );
     const found = yield* exposure.search("session", query);
-    const [first] = found;
+    const [first] = found.tools;
     assert.strictEqual(first?.name, name);
     assert.isDefined(first?.inputSchema);
     assert.include(first?.description, "tool_call");
-    assert.isAtMost(utf8(JSON.stringify({ tools: found })), MAX_PROXY_SCHEMA_BYTES);
+    assert.isAtMost(utf8(JSON.stringify({ tools: found.tools })), MAX_PROXY_SCHEMA_BYTES);
   }),
 );
 

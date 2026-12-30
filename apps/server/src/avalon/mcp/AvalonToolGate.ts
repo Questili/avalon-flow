@@ -8,13 +8,13 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import {
   AVALON_BLOCK_NO_TURN_GATES,
-  OrchestratorMcpTarget,
   type AvalonBlockDetail,
   type AvalonBlockRuleId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonBlocks";
+import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
 
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { isDiscoveryTool } from "../lead/toolCatalog.ts";

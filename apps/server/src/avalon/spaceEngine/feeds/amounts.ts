@@ -5,7 +5,7 @@ import {
   avalonWrittenWith,
   parseAvalonMoney,
   type AvalonMoneyOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
 import { capText } from "../../text.ts";
 import { type Found, tidy } from "./readMail.ts";
 

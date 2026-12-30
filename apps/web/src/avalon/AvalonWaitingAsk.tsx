@@ -19,16 +19,16 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type AvalonAskId,
-  type AvalonChatSummary,
-  type AvalonPersonId,
-  type AvalonWaitingItem,
-} from "@t3tools/contracts";
+import type {
+  AvalonAskId,
+  AvalonChatSummary,
+  AvalonPersonId,
+  AvalonWaitingItem,
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState } from "react";
 
 import { Dialog, DialogPanel, DialogPopup } from "../components/ui/dialog";

@@ -1,10 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  OrchestrationV2ForceStopThreadError,
-  ProjectId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ForceStopThreadError } from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

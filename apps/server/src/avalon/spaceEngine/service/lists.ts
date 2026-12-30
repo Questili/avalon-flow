@@ -1,15 +1,15 @@
 // What a list is and how it is drawn, for a page and for a view alike.
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import {
-  AVALON_NO_CURRENCY,
   AVALON_READ_STOPPED,
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEngineListBlock,
   type AvalonEngineRow,
-  localeOf,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
+import { localeOf } from "@t3tools/contracts/avalonRegion";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
 import { goesByOf } from "../build/goesBy.ts";
 import { isStarter } from "../starters/starters.ts";
@@ -54,12 +54,12 @@ export type Drawing = {
   readonly home?: string | undefined;
   readonly people: (
     ids: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+  ) => Effect.Effect<ReadonlyMap<string, string>, SqlError.SqlError>;
   /** Everyone in the company now, to say who can do what this person can't. A draft has only roles. */
   readonly staff?:
     | Effect.Effect<
         ReadonlyArray<{ readonly id: string; readonly name: string; readonly owner: boolean }>,
-        SqlError
+        SqlError.SqlError
       >
     | undefined;
 };

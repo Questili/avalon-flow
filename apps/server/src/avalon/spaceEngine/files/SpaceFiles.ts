@@ -1,11 +1,10 @@
 import {
   type AvalonAttachment,
   AvalonChatError,
-  type AvalonEngineActInput,
-  type AvalonEngineActResult,
   type AvalonOrgId,
   AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineActInput, AvalonEngineActResult } from "@t3tools/contracts/avalonEngine";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

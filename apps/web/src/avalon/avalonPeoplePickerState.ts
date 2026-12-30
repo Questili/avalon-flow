@@ -1,5 +1,6 @@
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonGroupFormAtom } from "./avalonGroupForm";

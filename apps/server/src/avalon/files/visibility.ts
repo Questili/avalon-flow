@@ -1,10 +1,9 @@
-import {
-  AVALON_FILES_TRASH_DAYS,
-  type AvalonFileAudience,
-  type AvalonMessageFileChip,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type {
+  AvalonMessageFileChip,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_FILES_TRASH_DAYS, type AvalonFileAudience } from "@t3tools/contracts/avalonFiles";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

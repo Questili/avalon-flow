@@ -14,7 +14,7 @@ import type {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
-import type { AvalonShell } from "@t3tools/contracts";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

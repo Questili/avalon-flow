@@ -12,7 +12,9 @@ import {
   makeAvalonWaitCalls,
   useAvalonWaitSteps,
 } from "@t3tools/client-runtime/avalon/engine/waitSteps";
-import type { AvalonEngineWaitItem, EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";

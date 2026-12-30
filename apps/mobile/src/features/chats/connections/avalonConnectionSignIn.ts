@@ -3,13 +3,13 @@ import {
   avalonSignInAnswer,
   avalonSignInScheme,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  type EnvironmentId,
   AVALON_SIGN_IN_APP_RETURN_URL,
   AVALON_SIGN_IN_RETURN_BY_SCHEME,
   type AvalonConnectionSignInReturn,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import { useMessages } from "gt-react-native";

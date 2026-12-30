@@ -5,7 +5,7 @@ import {
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { environmentCatalog } from "../connection/catalog";
 import { startAvalonSessionEnds } from "./avalonSessionEnd";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -15,7 +15,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
@@ -42,7 +43,7 @@ vi.mock("./avalonClient", async () => {
 const primaryState = vi.hoisted(() => ({ atom: undefined as unknown }));
 vi.mock("../state/primaryEnvironment", async () => {
   const { Atom } = await import("effect/reactivity");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const atom = Atom.make<EnvironmentId | null>(EnvironmentId.make("invented-host"));
   primaryState.atom = atom;
   return { primaryEnvironmentIdAtom: atom };

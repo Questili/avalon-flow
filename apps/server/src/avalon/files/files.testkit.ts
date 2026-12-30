@@ -8,14 +8,15 @@ import {
   AvalonAgentId,
   type AvalonAttachment,
   type AvalonChatError,
-  type AvalonDocReadersInput,
-  type AvalonDocSight,
-  type AvalonFilesChangeResult,
-  type AvalonFilesUploadResult,
   AvalonOrgId,
   AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocReadersInput, AvalonDocSight } from "@t3tools/contracts/avalonDocs";
+import type {
+  AvalonFilesChangeResult,
+  AvalonFilesUploadResult,
+} from "@t3tools/contracts/avalonFiles";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";

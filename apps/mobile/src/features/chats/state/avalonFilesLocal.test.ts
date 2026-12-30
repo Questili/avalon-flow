@@ -63,7 +63,7 @@ vi.mock("expo-document-picker", () => ({ getDocumentAsync: pickers.documents }))
 vi.mock("../../../lib/composerImages", () => ({
   createComposerFileAttachment: pickers.persist,
   removePersistedComposerAttachmentFile: pickers.remove,
-  removeDocumentPickerCacheFiles: pickers.removeCache,
+  removePickerCacheFiles: pickers.removeCache,
 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "one" }));
 const platform = vi.hoisted(() => ({ OS: "ios" }));

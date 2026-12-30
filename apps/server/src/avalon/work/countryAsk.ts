@@ -1,16 +1,18 @@
 import {
-  AVALON_NO_CURRENCY,
   AvalonAgentId,
-  AvalonAnswerCountryCardInput,
   AvalonChatError,
   AvalonChatId,
-  AvalonCountryCardState,
   type AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import {
+  AvalonAnswerCountryCardInput,
+  AvalonCountryCardState,
+} from "@t3tools/contracts/avalonFinance";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

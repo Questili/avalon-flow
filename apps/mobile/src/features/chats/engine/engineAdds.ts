@@ -6,7 +6,7 @@ import {
   avalonPickAddNow,
   type AvalonPickAdd,
 } from "@t3tools/client-runtime/avalon/engine/picks";
-import type { AvalonEngineCommand, AvalonEngineDoable } from "@t3tools/contracts";
+import type { AvalonEngineCommand, AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import type { useMessages } from "gt-react-native";
 
 /** Adds one from what was typed, asking in the kind's own form when a name isn't enough, and hands it back. */

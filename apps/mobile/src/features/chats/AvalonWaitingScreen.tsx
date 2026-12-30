@@ -50,14 +50,12 @@ import {
 } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  type AvalonLeadsListResult,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -1,13 +1,13 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Reuse the HTTP status phrase table; this does not make HTTP calls.
 import * as NodeHttp from "node:http";
 
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /**
  * A failure no retry fixes: the model account needs signing in again (`signin`), cannot use

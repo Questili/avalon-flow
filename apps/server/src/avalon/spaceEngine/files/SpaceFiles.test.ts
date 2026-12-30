@@ -6,11 +6,10 @@ import { assert, describe } from "@effect/vitest";
 import {
   AvalonAgentId,
   type AvalonAttachment,
-  type AvalonEngineActResult,
-  type AvalonEngineCommand,
   AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineActResult, AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

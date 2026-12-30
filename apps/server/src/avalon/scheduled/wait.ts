@@ -1,4 +1,6 @@
-import { AvalonScheduledId, type AvalonOrgId, type AvalonTriggerFired } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import type { AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";

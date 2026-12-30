@@ -1,5 +1,9 @@
 import type { AvalonChatScreenState } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import type { AvalonAgentId, AvalonChatSummary, AvalonPresence } from "@t3tools/contracts";
+import type {
+  AvalonAgentId,
+  AvalonChatSummary,
+  AvalonPresence,
+} from "@t3tools/contracts/avalonChat";
 
 /** What is stopped right now: the company switch, what it couldn't stop, and agents paused alone. */
 export interface AvalonPauseNow {

@@ -1,13 +1,9 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/AvalonChatService.ts";
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonOpenRead,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonOpenRead } from "@t3tools/contracts/avalonOpen";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

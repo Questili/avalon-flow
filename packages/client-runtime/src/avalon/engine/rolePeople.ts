@@ -4,7 +4,7 @@ import type {
   AvalonEngineRole,
   AvalonEngineRoleChange,
   AvalonEngineRoleNeed,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import type { M } from "gt-i18n";
 
 import { formatConjunctionList } from "../../listFormat.ts";

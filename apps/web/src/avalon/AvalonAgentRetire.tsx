@@ -10,9 +10,10 @@ import {
   avalonRetireProblem,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 

@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 export const AVALON_COMMAND_PREFIX = STORED_ID.prefix;
 // Upstream names a task created with a commandId `scheduled-task:${commandId}`.
 export const AVALON_TASK_PREFIX = `scheduled-task:${AVALON_COMMAND_PREFIX}`;

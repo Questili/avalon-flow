@@ -1,4 +1,5 @@
-import { EnvironmentId, AvalonPersonId, type AvalonWidget } from "@t3tools/contracts";
+import { AvalonPersonId, type AvalonWidget } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 

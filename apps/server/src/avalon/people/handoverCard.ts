@@ -1,10 +1,6 @@
-import {
-  AvalonChatError,
-  AvalonPersonId,
-  type AvalonHandoverThing,
-  type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

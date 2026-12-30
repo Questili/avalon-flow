@@ -15,9 +15,9 @@ import {
   type AvalonGitHubTrigger,
 } from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import { makeAvalonGitHubHooks } from "@t3tools/client-runtime/avalon/react/avalonGitHubHooks";
-import type { AvalonGitHubRepo } from "@t3tools/contracts";
+import type { AvalonGitHubRepo } from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, type TextInputInstance, View } from "react-native";

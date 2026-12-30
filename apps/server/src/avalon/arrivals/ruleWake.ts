@@ -1,17 +1,19 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
+import type {
+  AvalonAgentId,
+  AvalonChatId,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import {
   AvalonMailRuleMatch,
-  formatAvalonWhen,
   avalonMailRuleHasRetiredClass,
   avalonMailRuleMatchLine,
-  type AvalonAgentId,
-  type AvalonChatId,
-  type AvalonEvent,
   type AvalonMailRuleStoredHold,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

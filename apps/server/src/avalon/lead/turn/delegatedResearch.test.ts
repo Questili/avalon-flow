@@ -1,29 +1,31 @@
 // oxlint-disable effecttsgo/node-builtin-import -- In-process scripted agent driving the real Avalon MCP endpoint and Claude session hooks.
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
+import { AvalonAgentId, type AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonEventId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   IsoDateTime,
-  AvalonAgentId,
-  AvalonEventId,
-  type AvalonOrgId,
-  AvalonWakeupId,
   MessageId,
   NodeId,
   NonNegativeInt,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type AvalonEvent,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpThreadReadResult,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { type Tool, Toolkit } from "effect/ai";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpThreadReadResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,8 +34,11 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Scope from "effect/Scope";
-import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
-import { unixPathAddress } from "effect/net/NetAddress";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as NetAddress from "effect/net/NetAddress";
 import { vi } from "vite-plus/test";
 
 import { createScriptAgent } from "../../../../../../scripts/avalon-verify/script-agent.ts";
@@ -315,7 +320,9 @@ it.effect(
       const registry = yield* Layer.build(
         AvalonMcp.registry(McpSessions.layer).pipe(
           Layer.provide(
-            Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") }),
+            Layer.mock(HttpServer.HttpServer)({
+              address: NetAddress.unixPathAddress("in-process"),
+            }),
           ),
         ),
       );
@@ -742,7 +749,9 @@ it.effect(
       const registry = yield* Layer.build(
         AvalonMcp.registry(McpSessions.layer).pipe(
           Layer.provide(
-            Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") }),
+            Layer.mock(HttpServer.HttpServer)({
+              address: NetAddress.unixPathAddress("in-process"),
+            }),
           ),
         ),
       );
@@ -921,7 +930,9 @@ const setupLeadEndpoint = Effect.fn("test.setupLeadEndpoint")(function* (input: 
 
   const registry = yield* Layer.build(
     AvalonMcp.registry(McpSessions.layer).pipe(
-      Layer.provide(Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") })),
+      Layer.provide(
+        Layer.mock(HttpServer.HttpServer)({ address: NetAddress.unixPathAddress("in-process") }),
+      ),
     ),
   );
   const mcp = Context.get(registry, McpSessions.McpSessionRegistry);

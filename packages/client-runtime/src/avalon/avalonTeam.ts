@@ -1,9 +1,14 @@
 import {
-  AVALON_OWNER_NAME_UNSET,
   AvalonChatError,
-  type AvalonInviteId,
   type AvalonOrgId,
   type AvalonOrgsListResult,
+  type AvalonPersonAccess,
+  type AvalonPersonId,
+  avalonOwnerLevel,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_OWNER_NAME_UNSET,
+  type AvalonInviteId,
   type AvalonPeopleCreateInviteInput,
   type AvalonPeopleCreateInviteResult,
   type AvalonPeopleListInvitesResult,
@@ -11,24 +16,22 @@ import {
   type AvalonPeopleRemoveAccessInput,
   type AvalonPeopleRevokeInviteInput,
   type AvalonPeopleSetAccessInput,
-  type AvalonPersonAccess,
-  type AvalonPersonId,
   type AvalonPersonPlaceSwitches,
   type AvalonPersonPlaces,
   type AvalonPersonProfile,
   avalonIsLocalOnlyHost,
-  avalonOwnerLevel,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import { inspectAvalonJoinLink, AVALON_INVITE_SENT_PATH } from "@t3tools/shared/avalonJoinLink";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { AvalonAvatarView } from "./avalonScreenState.ts";
 import { avalonIsAway } from "./avalonAway.ts";
 import { avalonRoleLine } from "./avalonProfiles.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
 export const AVALON_TEAM_TITLE = "Team";
@@ -1066,13 +1069,11 @@ export const AVALON_TEAM_LIST = {
 export function avalonTeamSearch<
   R extends Pick<AvalonTeammate, "name" | "roles" | "line" | "detail">,
 >(rows: ReadonlyArray<R>, query: string): ReadonlyArray<R> {
-  const words = query
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-  if (words.length === 0) return rows;
+  const typed = avalonSearchText(query);
+  if (typed === "") return rows;
+  const words = typed.split(" ");
   return rows.filter((row) => {
-    const text = `${row.name} ${row.roles} ${row.line} ${row.detail}`.toLocaleLowerCase();
+    const text = avalonSearchText(`${row.name} ${row.roles} ${row.line} ${row.detail}`);
     return words.every((word) => text.includes(word));
   });
 }

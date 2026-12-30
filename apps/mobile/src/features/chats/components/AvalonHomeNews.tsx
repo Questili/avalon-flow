@@ -1,6 +1,6 @@
 import { AVALON_HOME, avalonNewsKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
-import type { AvalonBellItem } from "@t3tools/contracts";
+import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

@@ -4,8 +4,9 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import { AVALON_CHATS_PIN } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, AvalonChatId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
 
 import { Label } from "../components/ui/label";

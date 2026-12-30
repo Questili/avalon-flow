@@ -1,4 +1,4 @@
-import type { AvalonEngineDraftView } from "@t3tools/contracts";
+import type { AvalonEngineDraftView } from "@t3tools/contracts/avalonEngine";
 import { msg, type M } from "gt-i18n";
 import { AVALON_READ_COPY, avalonFailure } from "../avalonAnswers.ts";
 import type { AvalonWorkReadState } from "../avalonWorkForms.ts";

@@ -10,15 +10,17 @@ import {
   AvalonWaitingItem,
   AvalonWidget,
   avalonInboxGroupFaces,
-  avalonChatWaiting,
-  avalonComputerNoticeId,
-  avalonNoticesOnlyChat,
-  avalonPreviewText,
   type AvalonChatId,
   type AvalonChatListEvent,
   type AvalonInboxGroup,
   type AvalonChatStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  avalonChatWaiting,
+  avalonComputerNoticeId,
+  avalonNoticesOnlyChat,
+} from "@t3tools/contracts/avalonHostCare";
+import { avalonPreviewText } from "@t3tools/contracts/avalonPage";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";

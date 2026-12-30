@@ -5,22 +5,18 @@ import * as AvalonTriggerSink from "./triggers/AvalonTriggerSink.ts";
 import { expectTypeOf } from "vite-plus/test";
 import { layerWsRpc } from "../ws.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonAgentId, AvalonChatRpcs, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPushToken } from "@t3tools/contracts/avalonPush";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   AuthSessionId,
   CommandId,
   ProjectId,
-  ProviderInstanceId,
   ScheduledTaskId,
-  AuthStandardClientScopes,
-  AvalonAgentId,
-  AvalonChatRpcs,
-  AvalonOrgId,
-  type AvalonPushToken,
-  RpcScopeAuthorization,
-  WsRpcGroup,
-  WS_METHODS,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RpcScopeAuthorization, WsRpcGroup, WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

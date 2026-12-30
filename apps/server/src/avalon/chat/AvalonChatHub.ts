@@ -1,19 +1,19 @@
-import {
-  type AvalonChatError,
-  type AvalonAgentId,
-  type AvalonReaction,
-  type AvalonChat,
-  type AvalonChatId,
-  type AvalonPresence,
-  type AvalonMemberId,
-  type AvalonChatMember,
-  type AvalonMessage,
-  type AvalonMessageId,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  type AvalonWaitingItem,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+import type {
+  AvalonChatError,
+  AvalonAgentId,
+  AvalonReaction,
+  AvalonChat,
+  AvalonChatId,
+  AvalonPresence,
+  AvalonMemberId,
+  AvalonChatMember,
+  AvalonMessage,
+  AvalonMessageId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWaitingItem,
+  AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

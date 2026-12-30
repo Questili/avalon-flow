@@ -1,5 +1,5 @@
-import type { AvalonMessageRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 export type AvalonDocAsk = "ask" | "change" | "suggest";

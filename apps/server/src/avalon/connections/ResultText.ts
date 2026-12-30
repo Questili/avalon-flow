@@ -1,7 +1,7 @@
-import { AVALON_TEXT_LOCALE } from "@t3tools/contracts";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import { cutText, capText } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
-import type { McpSchema } from "effect/ai";
+import type * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 

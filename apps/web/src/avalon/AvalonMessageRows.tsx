@@ -57,20 +57,20 @@ import { openAvalonProfile } from "./avalonProfileState";
 import {
   AVALON_REACTION_EMOJI,
   AvalonOrgId,
-  type EnvironmentId,
   type AvalonMessage,
   type AvalonMessageLink,
   type AvalonMessageRef,
   AvalonPersonId,
   type AvalonReactionEmoji,
-  type AvalonDocFile,
   type AvalonWidget,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import {

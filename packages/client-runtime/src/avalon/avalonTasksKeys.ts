@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mSource, msg, type M } from "gt-i18n";
 import { avalonNow } from "./avalonNow.ts";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
 import {
   AVALON_TASKS_KEY_PATH,
-  avalonIsLocalOnlyHost,
   type AvalonTasksKey,
   type AvalonTasksKeyReach,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTasksKey";
 
 import { avalonCount } from "./avalonCount.ts";
 import { AVALON_DAY_MS } from "./avalonDays.ts";

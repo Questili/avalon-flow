@@ -15,9 +15,11 @@ import {
   avalonMailRuleSetLimitSend,
   type AvalonMailRuleLineView,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
-import type { AvalonAgentId, AvalonConnectionId, AvalonMailRule } from "@t3tools/contracts";
+import type { AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import type { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 

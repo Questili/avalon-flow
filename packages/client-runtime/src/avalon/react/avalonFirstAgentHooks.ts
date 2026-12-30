@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonChatId, ModelSelection } from "@t3tools/contracts";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";

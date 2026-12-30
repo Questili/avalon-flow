@@ -32,7 +32,6 @@ const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({
   hasAgentFeedbackEnvironment: true,
   hasTextGeneratorsEnvironment: true,
   hasSecretProvidersEnvironment: true,
-  hasMcpGatewayEnvironment: true,
 });
 
 // The rows Settings search offers in the Avalon Flow web app, built as

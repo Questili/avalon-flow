@@ -1,4 +1,5 @@
-import type { AvalonAppHelp, AvalonHostStatusRow } from "@t3tools/contracts";
+import type { AvalonAppHelp } from "@t3tools/contracts/avalonApp";
+import type { AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonHelpContact, avalonHelpDetails, type AvalonHelpState } from "./avalonHelp.ts";

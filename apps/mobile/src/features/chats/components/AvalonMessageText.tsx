@@ -14,13 +14,13 @@ import {
   avalonLinkedMarkdown,
   avalonLinkOf,
 } from "@t3tools/client-runtime/avalon/avalonMessageText";
+import type { AvalonBellTarget } from "@t3tools/contracts/avalonBell";
 import {
   AvalonOrgId,
-  type EnvironmentId,
-  type AvalonBellTarget,
   type AvalonMessageLink,
   type AvalonMessageLinkTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { Fragment, use, type ReactNode } from "react";
 import { View } from "react-native";

@@ -1,4 +1,4 @@
-import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts";
+import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts/avalonChat";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";

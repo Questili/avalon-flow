@@ -1,4 +1,5 @@
-import type { AvalonEngineNeed, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineNeed } from "@t3tools/contracts/avalonEngineTriggers";
 import * as Effect from "effect/Effect";
 
 import {

@@ -1,15 +1,13 @@
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import type {
-  EnvironmentId,
-  AvalonDocFile,
-  AvalonOrgId,
-  AvalonRecordKey,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, useGT, useMessages } from "gt-react";
 import { UploadIcon } from "lucide-react";
 import { createContext, use, useSyncExternalStore } from "react";

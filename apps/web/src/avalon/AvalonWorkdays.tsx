@@ -9,7 +9,7 @@ import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";

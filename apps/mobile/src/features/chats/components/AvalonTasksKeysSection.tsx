@@ -11,15 +11,14 @@ import {
   type AvalonTasksKeyRow,
 } from "@t3tools/client-runtime/avalon/avalonTasksKeys";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
   AvalonTasksKeyReach,
   AvalonTasksKeysIssueResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTasksKey";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";

@@ -1,10 +1,8 @@
 import { capText } from "../text.ts";
-import {
-  AVALON_TASK_BRIEF_MAX,
-  type OrchestrationV2Subagent,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AVALON_TASK_BRIEF_MAX } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

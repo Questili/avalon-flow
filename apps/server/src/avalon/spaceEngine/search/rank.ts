@@ -1,4 +1,7 @@
-import type { AvalonEngineSearchHit, AvalonEngineSearchMatchBy } from "@t3tools/contracts";
+import type {
+  AvalonEngineSearchHit,
+  AvalonEngineSearchMatchBy,
+} from "@t3tools/contracts/avalonEngineSearch";
 
 import type { C, CKind } from "../lang.ts";
 import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/shapes.ts";

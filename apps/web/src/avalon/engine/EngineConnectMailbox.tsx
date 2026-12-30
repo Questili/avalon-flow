@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { avalonMyMailboxes } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";

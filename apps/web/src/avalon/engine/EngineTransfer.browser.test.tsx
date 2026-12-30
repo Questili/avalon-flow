@@ -2,22 +2,23 @@ import { avalonImportPlaces } from "@t3tools/client-runtime/avalon/engine/import
 import type { AvalonImportCalls } from "@t3tools/client-runtime/avalon/engine/importing";
 import type { AvalonMailActs } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import type { AvalonSavedFile } from "@t3tools/client-runtime/avalon/engine/transfer";
-import {
-  AvalonOrgId,
-  AvalonPersonId,
-  type EnvironmentId,
-  type AvalonEngineCard,
-  type AvalonEngineFeed,
-  type AvalonEngineFeedItem,
-  type AvalonEngineFeedPlan,
-  type AvalonEngineFeedTry,
-  type AvalonEngineTransferApplyInput,
-  type AvalonEngineTransferCheck,
-  type AvalonEngineTransferCheckInput,
-  type AvalonEngineTransferExport,
-  type AvalonEngineTransferExportInput,
-  type AvalonEngineTransferRun,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineFeed,
+  AvalonEngineFeedItem,
+  AvalonEngineFeedPlan,
+  AvalonEngineFeedTry,
+} from "@t3tools/contracts/avalonEngineFeeds";
+import type {
+  AvalonEngineTransferApplyInput,
+  AvalonEngineTransferCheck,
+  AvalonEngineTransferCheckInput,
+  AvalonEngineTransferExport,
+  AvalonEngineTransferExportInput,
+  AvalonEngineTransferRun,
+} from "@t3tools/contracts/avalonEngineTransfer";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Redacted from "effect/Redacted";
 import { useRef } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

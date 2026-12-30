@@ -15,7 +15,7 @@ import {
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentType } from "react";
 

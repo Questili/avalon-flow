@@ -1,7 +1,7 @@
 import { nativeLane } from "../scheduled/personal.ts";
 import * as DevClock from "../DevClock.ts";
 import * as AvalonEnabled from "../AvalonEnabled.ts";
-import type { CommandId } from "@t3tools/contracts";
+import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -34,7 +34,8 @@ import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
 import { verifyAvalonDocsMigration } from "./migrations/K320_AvalonDocs.ts";
 
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";

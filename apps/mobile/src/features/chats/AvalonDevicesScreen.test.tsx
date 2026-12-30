@@ -1,4 +1,4 @@
-import type { AvalonPersonDevice } from "@t3tools/contracts";
+import type { AvalonPersonDevice } from "@t3tools/contracts/avalonPeople";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -99,7 +99,7 @@ vi.mock("gt-react-native", async () => {
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const Option = await import("effect/Option");
   const { useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
@@ -157,7 +157,7 @@ vi.mock("./state/avalonClient", () => ({
 vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const real = await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>();
   return {
     runAtomCommand: async (_registry: unknown, command: { label: string }, request: unknown) => {

@@ -13,7 +13,8 @@ import {
   avalonJoinReadProblem,
   type AvalonBrowserJoinStanding,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
-import { AuthEnvironmentScopes, type AvalonInviteAppResult } from "@t3tools/contracts";
+import { AuthEnvironmentScopes } from "@t3tools/contracts/auth";
+import type { AvalonInviteAppResult } from "@t3tools/contracts/avalonPeople";
 import {
   avalonJoinOpenInAppLink,
   inspectAvalonJoinLink,

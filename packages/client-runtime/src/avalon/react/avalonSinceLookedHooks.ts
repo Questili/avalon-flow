@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonDocDetail, AvalonRecordId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import type { AvalonRecordId } from "@t3tools/contracts/avalonWork";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
 
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";

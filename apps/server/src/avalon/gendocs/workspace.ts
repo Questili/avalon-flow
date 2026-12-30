@@ -3,10 +3,10 @@ import {
   AvalonChatError,
   type AvalonOrgId,
   AvalonPersonId,
-  type AvalonRecipe,
-  AvalonWorkerId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonRecipe } from "@t3tools/contracts/avalonDocs";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -43,16 +43,17 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { useAtomValue } from "@effect/atom-react";
 import type {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonChatSummary,
-  AvalonLeadsListResult,
   AvalonMessageId,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {

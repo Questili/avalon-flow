@@ -4,7 +4,7 @@ import {
   avalonSwitcherDot,
   avalonSwitcherLabel,
 } from "@t3tools/client-runtime/avalon/avalonListSwitch";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 

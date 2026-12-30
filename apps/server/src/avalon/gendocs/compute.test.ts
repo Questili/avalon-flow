@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import { formatAvalonMoney, AVALON_CURRENCY_CODES } from "@t3tools/contracts";
+import { formatAvalonMoney, AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
 
 import { computeData } from "./compute.ts";
 

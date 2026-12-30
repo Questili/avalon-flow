@@ -1,4 +1,4 @@
-import type { AvalonEngineAdjustView } from "@t3tools/contracts";
+import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
 import { expect, it } from "vite-plus/test";
 
 import {

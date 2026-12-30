@@ -1,5 +1,6 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import type { AvalonOrgId, AvalonRoutine, AvalonTriggerFired } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRoutine, AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,9 +1,9 @@
 import {
-  AVALON_IMPORT_MAX_FILE_BYTES,
   AvalonChatError,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_IMPORT_MAX_FILE_BYTES } from "@t3tools/contracts/avalonImport";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

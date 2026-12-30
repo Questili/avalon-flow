@@ -1,7 +1,8 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 
-import { AvalonChatError, type AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

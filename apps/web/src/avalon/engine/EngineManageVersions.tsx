@@ -4,7 +4,7 @@ import {
   avalonWentBackSays,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 

@@ -1,13 +1,12 @@
-import type {
-  AvalonOrgId,
-  ModelSelection,
-  OrchestratorMcpTarget,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
-  ServerSettings,
-} from "@t3tools/contracts";
-import { avalonAgentDriverAllowed, AvalonLead, avalonProviderFacts } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonLead } from "@t3tools/contracts/avalonLead";
+import { avalonAgentDriverAllowed, avalonProviderFacts } from "@t3tools/contracts/avalonProviders";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import { findProviderModel, isModelHidden } from "@t3tools/shared/listedModels";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -74,18 +73,14 @@ export const leadProviderProblem = (
   }. Helper tasks follow the same rule.`;
 };
 
-export const findProviderModel = (models: ReadonlyArray<ServerProviderModel>, slug: string) =>
-  models.find((model) => model.slug === slug || model.aliases?.includes(slug));
-
 /** The model's name as its provider lists it, else the id it was saved with. */
 export const modelLabel = (
   providers: ReadonlyArray<ServerProvider> | null,
   selection: ModelSelection,
-) =>
-  findProviderModel(
-    providers?.find((provider) => provider.instanceId === selection.instanceId)?.models ?? [],
-    selection.model,
-  )?.name ?? selection.model;
+) => {
+  const provider = providers?.find((entry) => entry.instanceId === selection.instanceId);
+  return (provider && findProviderModel(provider, selection.model))?.name ?? selection.model;
+};
 
 /**
  * Whether a snapshot's list says what the provider offers, so a model missing from it is gone.
@@ -119,7 +114,7 @@ export const providerModelProblem = (
   slug: string,
 ): string | undefined => {
   if (provider === undefined || !provider.enabled || !provider.installed) return undefined;
-  const model = findProviderModel(provider.models, slug);
+  const model = findProviderModel(provider, slug);
   if (model === undefined && hasFinalModelList(provider))
     return `${slug} isn't offered by ${provider.displayName ?? provider.instanceId} on this server any more.`;
   if (
@@ -165,16 +160,6 @@ export const modelNotOffered = (
     failure.code === "api_error_404" ||
     isExplicitModelError(failure));
 
-/** A model the owner hid from this host's model list; Avalon's agent pickers leave it out too. */
-const hiddenModel = (
-  settings: ServerSettings,
-  provider: ServerProvider,
-  model: ServerProviderModel,
-) =>
-  !model.isCustom &&
-  (settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels.includes(model.slug) ??
-    false);
-
 /**
  * The models a helper task (`delegate_task`) may run on: the ones Avalon's agent picker offers, on an
  * installed provider agents may run on, less those the owner hid. Current models first.
@@ -189,7 +174,7 @@ const avalonHelperModels = (settings: ServerSettings, providers: ReadonlyArray<S
     )
     .flatMap((provider) =>
       provider.models
-        .filter((model) => !hiddenModel(settings, provider, model))
+        .filter((model) => !isModelHidden(settings, provider, model.slug))
         .map((model) => ({ provider, model })),
     )
     .toSorted((a, b) => Number(a.model.isLegacy === true) - Number(b.model.isLegacy === true));
@@ -224,9 +209,9 @@ const helperModelProblem = (
     return `${instanceId} isn't available on this server right now`;
   if (provider.models.length === 0) return unreadable;
   const listed =
-    selection.model === undefined ? undefined : findProviderModel(provider.models, selection.model);
+    selection.model === undefined ? undefined : findProviderModel(provider, selection.model);
   if (listed === undefined) return `${instanceId} doesn't offer it`;
-  if (hiddenModel(settings, provider, listed)) {
+  if (isModelHidden(settings, provider, listed.slug)) {
     const refusedAt = settings.providerModelPreferences?.[instanceId]?.refusedAt?.[listed.slug];
     return refusedAt === undefined
       ? "it's switched off in this server's model list"

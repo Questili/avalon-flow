@@ -1,27 +1,33 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { AVALON_BILL_BATCH_CARD } from "@t3tools/contracts/avalonBills";
 import {
-  AVALON_BILL_BATCH_CARD,
-  AVALON_DOC_CARD,
-  AVALON_HOST_TROUBLE_CARD,
-  AVALON_MAIL_RULE_CARD_TYPE,
-  AvalonMailRuleCardState,
-  AVALON_MEMORY_CHANGES_CARD,
-  AVALON_SECRET_REQUEST_CARD,
-  AvalonSecretRequestCardState,
-  AvalonReminderCard,
-  AvalonRoutineCard,
-  AvalonScheduledTaskCard,
   AvalonTaskCardState,
   avalonTaskCardActive,
-  AvalonVisualCardState,
-  type EnvironmentId,
   type AvalonMessage,
   type AvalonOrgId,
   type AvalonPersonId,
-  type AvalonRoutineSection,
   type AvalonWidget,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import { AVALON_HOST_TROUBLE_CARD } from "@t3tools/contracts/avalonHostCare";
+import {
+  AvalonReminderCard,
+  AvalonRoutineCard,
+  AvalonScheduledTaskCard,
+  type AvalonRoutineSection,
+} from "@t3tools/contracts/avalonLead";
+import {
+  AVALON_MAIL_RULE_CARD_TYPE,
+  AvalonMailRuleCardState,
+} from "@t3tools/contracts/avalonMailRules";
+import { AVALON_MEMORY_CHANGES_CARD } from "@t3tools/contracts/avalonMemory";
+import {
+  AVALON_SECRET_REQUEST_CARD,
+  AvalonSecretRequestCardState,
+} from "@t3tools/contracts/avalonSecretRequest";
+import { AvalonVisualCardState } from "@t3tools/contracts/avalonVisual";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";

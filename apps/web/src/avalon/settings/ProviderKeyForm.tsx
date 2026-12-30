@@ -1,5 +1,6 @@
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
-import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useMessages } from "gt-react";
 
 import { SettingsRow } from "../../components/settings/settingsLayout";

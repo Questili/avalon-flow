@@ -1,7 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
-import type { AvalonChatError } from "@t3tools/contracts";
+import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

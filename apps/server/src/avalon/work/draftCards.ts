@@ -1,20 +1,22 @@
 import { capText } from "../text.ts";
 import {
-  AVALON_DOC_CARD,
   AvalonAgentId,
   AvalonChatError,
   AvalonChoiceCardState,
+  type AvalonOrgId,
+  AvalonPersonId,
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DOC_CARD,
   type AvalonDocCardDraft,
   AvalonDocCardState,
   type AvalonDocSendUpInput,
   type AvalonDraftKind,
-  type AvalonOrgId,
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonWakeupId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

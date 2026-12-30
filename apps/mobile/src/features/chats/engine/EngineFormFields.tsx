@@ -26,7 +26,8 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonAmountTyped } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonPlaces, avalonPlacesLike, type AvalonEngineFormField } from "@t3tools/contracts";
+import type { AvalonEngineFormField } from "@t3tools/contracts/avalonEngine";
+import { avalonPlaces, avalonPlacesLike } from "@t3tools/contracts/avalonPlaces";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, useWindowDimensions, View } from "react-native";

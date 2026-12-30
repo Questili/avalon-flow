@@ -1,4 +1,4 @@
-import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

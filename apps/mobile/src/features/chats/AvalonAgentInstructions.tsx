@@ -9,14 +9,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_AGENT_INSTRUCTIONS_MAX,
-  type EnvironmentId,
-  type AvalonAgentId,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_AGENT_INSTRUCTIONS_MAX } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 

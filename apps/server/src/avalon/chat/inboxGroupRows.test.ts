@@ -8,7 +8,7 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   type AvalonInboxGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

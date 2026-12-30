@@ -1,13 +1,11 @@
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
-  AvalonEventId,
   AvalonPersonId,
-  AvalonScheduledTaskCard,
   type AvalonOrgId,
-  type AvalonTriggerFired,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonEventId, AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
+import type { AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

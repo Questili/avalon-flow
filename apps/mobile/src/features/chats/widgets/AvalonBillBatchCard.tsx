@@ -5,7 +5,7 @@ import {
   type AvalonBillBatchCardView,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonBillBatchReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { memo } from "react";
 import { View } from "react-native";

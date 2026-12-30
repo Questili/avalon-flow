@@ -1,15 +1,19 @@
 import {
   AuthAccessWriteScope,
   AuthStandardClientScopes,
-  AVALON_DEVICE_LINK_TTL_MINUTES,
-  formatAvalonWhen,
-  avalonIsLocalOnlyHost,
-  managedCapabilityDenial,
   sessionGrantsScope,
-  type AvalonPersonDevice,
-  type ManagedPolicySummary,
   type SessionGrantInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import {
+  AVALON_DEVICE_LINK_TTL_MINUTES,
+  avalonIsLocalOnlyHost,
+  type AvalonPersonDevice,
+} from "@t3tools/contracts/avalonPeople";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import {
+  managedCapabilityDenial,
+  type ManagedPolicySummary,
+} from "@t3tools/contracts/managedPolicy";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { avalonFailureText } from "./avalonAnswers.ts";

@@ -1,11 +1,12 @@
-import {
-  type AvalonChatId,
-  type AvalonChatSummary,
-  type AvalonChatTaskRef,
-  type AvalonWaitingItem,
-} from "@t3tools/contracts";
+import type {
+  AvalonChatId,
+  AvalonChatSummary,
+  AvalonChatTaskRef,
+  AvalonWaitingItem,
+} from "@t3tools/contracts/avalonChat";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { AvalonChatState, AvalonInboxState } from "./avalonInboxModel.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";

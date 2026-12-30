@@ -1,6 +1,6 @@
 // usable.ts: whether the people of a Space can use it and do their own job in it, by the pages it draws
 // and by its own examples. All of it is known in a moment, so it is asked before the long search.
-import { AVALON_DEFAULT_HOME_CURRENCY as HOME } from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY as HOME } from "@t3tools/contracts/avalonCurrency";
 
 import type { Source } from "../types.ts";
 import { easeOf } from "./ease.ts";

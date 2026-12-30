@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
-import type { AvalonMessage, AvalonWidget } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonWidget } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonGroupCardRows, avalonMailedPapers } from "./avalonCardGroups.ts";

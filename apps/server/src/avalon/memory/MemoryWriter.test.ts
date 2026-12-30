@@ -1,15 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  AVALON_SCOPE_COMPANY,
   AvalonAgentId,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import {
+  AVALON_SCOPE_COMPANY,
   type AvalonScopeId,
   avalonPrivateScopeId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

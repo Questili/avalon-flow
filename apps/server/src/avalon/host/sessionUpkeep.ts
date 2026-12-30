@@ -1,13 +1,15 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the provider uses independent native UUIDs.
 import * as NodeCrypto from "node:crypto";
-import { AvalonWakeupId, type ServerSettings, STORED_ID } from "@t3tools/contracts";
+import { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -48,7 +50,9 @@ type SendPing = (due: Due, stillDue: Effect.Effect<boolean>) => Effect.Effect<Pi
 const costUnits = (usage: Omit<typeof PingUsage.Type, "cost">) =>
   usage.read * 0.1 + usage.written * 2 + usage.input + usage.output * 5;
 
-const oneOpening = Effect.fn("AvalonSessionUpkeep.oneOpening")(function* (turns: Fragment) {
+const oneOpening = Effect.fn("AvalonSessionUpkeep.oneOpening")(function* (
+  turns: Statement.Fragment,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [sample] = yield* sql<{ read: number; written: number; input: number }>`
     WITH turns AS (${turns})

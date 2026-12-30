@@ -8,7 +8,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as References from "effect/References";
-import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "./assets/AttachmentUpload.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import {
@@ -24,14 +26,10 @@ import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import serverPackage from "../package.json" with { type: "json" };
 import { ASSET_ROUTE_PREFIX, issueAssetUrl } from "./assets/AssetAccess.ts";
 
-import {
-  AuthAvalonChatScope,
-  AuthSessionId,
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";

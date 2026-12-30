@@ -3,11 +3,11 @@ import {
   avalonDocIsGeneratedFile,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type {
-  EnvironmentId,
   AvalonDocDetail,
   AvalonDocFile,
   AvalonDocVersion,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocs";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonDocFilePreview, avalonDocVersionOffers } from "./avalonDocFileLook";

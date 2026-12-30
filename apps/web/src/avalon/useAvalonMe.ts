@@ -1,5 +1,6 @@
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useAvalonHostAt } from "./useAvalonHost";
 

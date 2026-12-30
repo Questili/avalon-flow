@@ -8,13 +8,13 @@ import {
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
-import {
-  formatAvalonWhen,
-  type AvalonEngineCard,
-  type AvalonEngineFeed,
-  type AvalonEngineFeedDo,
-  type AvalonEngineFeedItem,
-} from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineFeed,
+  AvalonEngineFeedDo,
+  AvalonEngineFeedItem,
+} from "@t3tools/contracts/avalonEngineFeeds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useEffect, useEffectEvent, useState } from "react";

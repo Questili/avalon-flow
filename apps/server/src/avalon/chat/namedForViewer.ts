@@ -5,7 +5,7 @@ import {
   type AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

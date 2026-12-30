@@ -1,23 +1,23 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonMemoryRulesChanged,
   AvalonMemoryRulesPairAgain,
   AvalonMemoryRulesTooLarge,
-  avalonWhenFormat,
   type AvalonMemoryRules,
   type AvalonMemorySaveRulesInput,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMemory";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { avalonFailure, avalonPersonWords } from "./avalonAnswers.ts";
 import { AVALON_DEVICE_COPY, type AvalonDevice } from "./avalonDevice.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
 import { avalonNow } from "./avalonNow.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 
 /** The host refuses a rulebook above this, in UTF-8 bytes. */
 export const AVALON_RULES_MAX_BYTES = 256 * 1024;
@@ -391,13 +391,11 @@ export function avalonRuleSearch(
   rows: ReadonlyArray<AvalonRuleRow>,
   query: string,
 ): ReadonlyArray<AvalonRuleRow> {
-  const words = query
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-  if (words.length === 0) return rows;
+  const typed = avalonSearchText(query);
+  if (typed === "") return rows;
+  const words = typed.split(" ");
   return rows.filter((row) => {
-    const rule = row.text.toLocaleLowerCase();
+    const rule = avalonSearchText(row.text);
     return words.every((word) => rule.includes(word));
   });
 }

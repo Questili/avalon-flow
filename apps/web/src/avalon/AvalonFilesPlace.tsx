@@ -1,5 +1,6 @@
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { AvalonOrgId, type EnvironmentId, type AvalonFileId } from "@t3tools/contracts";
+import { AvalonOrgId, type AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";

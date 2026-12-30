@@ -8,7 +8,7 @@ import {
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
 import { ArrowUpRightIcon, MessageSquareIcon } from "lucide-react";

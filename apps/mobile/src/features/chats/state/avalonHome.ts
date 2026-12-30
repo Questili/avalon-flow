@@ -3,8 +3,12 @@ import {
   installForPhoneHome,
   avalonPhoneHome,
 } from "@t3tools/client-runtime/avalon/avalonListSwitch";
-import { Effect, Option, Stream } from "effect";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { appAtomRegistry } from "../../../state/atom-registry";

@@ -1,17 +1,19 @@
 import {
-  EnvironmentId,
   AvalonChatError,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonChatSummary,
-  type AvalonConnectionSaveEditedInput,
-  type AvalonConnectionSendEditedInput,
   type AvalonWaitingItem,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-  STORED_ID,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonConnectionSaveEditedInput,
+  AvalonConnectionSendEditedInput,
+} from "@t3tools/contracts/avalonConnections";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -79,7 +81,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
           await state.keepGate;
           const answer = state.keepAnswers.shift() ?? "kept";
           if (answer === "kept") return AsyncResult.success({ kept: [], skipped: [] });
-          const { AvalonBillsKeepReadChanged } = await import("@t3tools/contracts");
+          const { AvalonBillsKeepReadChanged } = await import("@t3tools/contracts/avalonBills");
           return AsyncResult.failure(
             Cause.fail(
               answer === "changed"

@@ -1,16 +1,15 @@
 import type { SDKMessage, SDKResultSuccess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { assert, it, vi } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonOrgId,
   AvalonWakeupId,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";

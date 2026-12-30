@@ -1,4 +1,4 @@
-import type { AvalonScheduledRow, AvalonScheduledRun } from "@t3tools/contracts";
+import type { AvalonScheduledRow, AvalonScheduledRun } from "@t3tools/contracts/avalonScheduled";
 
 export const scheduledText = {
   agentRuns: "Agent runs",

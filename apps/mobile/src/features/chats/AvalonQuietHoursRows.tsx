@@ -12,12 +12,12 @@ import {
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonPeopleProfilesResult,
-  AvalonPersonId,
   AvalonPersonQuietHours,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/avalonPeople";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

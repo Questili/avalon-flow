@@ -1,4 +1,8 @@
-import { AvalonAgentId, type AvalonTurnChange, type AvalonTurnChanges } from "@t3tools/contracts";
+import {
+  AvalonAgentId,
+  type AvalonTurnChange,
+  type AvalonTurnChanges,
+} from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonTurnReceiptLine, avalonTurnReceiptRows } from "./avalonTurnReceipt.ts";

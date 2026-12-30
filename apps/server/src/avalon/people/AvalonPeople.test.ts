@@ -1,11 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as RpcServer from "effect/rpc/RpcServer";
 import * as AuthHttp from "../../auth/http.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
@@ -14,31 +18,31 @@ import * as Deferred from "effect/Deferred";
 import { assert, describe, it } from "@effect/vitest";
 import {
   AuthAccessWriteScope,
-  AuthAvalonChatScope,
   AuthOrchestrationReadScope,
-  AuthAvalonTasksScope,
-  CLIENT_GUARDED_RPC_SCOPES,
-  AvalonPeopleSetAccessInput,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
-  AuthSessionId,
-  EnvironmentHttpApi,
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope, AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
+import {
   AvalonChatError,
-  AvalonPeopleCreateInviteInput,
-  AvalonPeopleCreateInviteResult,
-  AVALON_INVITE_DEFAULT_TTL_HOURS,
-  AvalonRpcs,
-  avalonHandoverAccess,
-  avalonRpcAccess,
   AvalonAgentId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  ThreadId,
   type AvalonChatId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonPeopleSetAccessInput,
+  AvalonPeopleCreateInviteInput,
+  AvalonPeopleCreateInviteResult,
+  AVALON_INVITE_DEFAULT_TTL_HOURS,
+} from "@t3tools/contracts/avalonPeople";
+import { AvalonRpcs, avalonHandoverAccess, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

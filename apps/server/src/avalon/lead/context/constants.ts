@@ -1,13 +1,12 @@
 import {
-  AvalonEventId,
-  AvalonMailRuleStoredHold,
   AvalonOrgId,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonEvent,
   type AvalonWakeupId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { AvalonMailRuleStoredHold } from "@t3tools/contracts/avalonMailRules";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Schema from "effect/Schema";
 
 import { oneLine } from "../../text.ts";

@@ -1,4 +1,11 @@
-import { AvalonScheduledId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonCheckIn,
+  AvalonCheckInActInput,
+  AvalonCheckInsResult,
+} from "@t3tools/contracts/avalonPulse";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { avalonScheduled } from "./state/avalonScheduled";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
@@ -19,15 +26,8 @@ import { avalonClockText } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { AVALON_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useAvalonPendingGuard } from "@t3tools/client-runtime/avalon/react/avalonPendingGuard";
-import type {
-  AvalonCheckIn,
-  AvalonCheckInActInput,
-  AvalonCheckInsResult,
-  AvalonOrgId,
-  EnvironmentId,
-} from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 

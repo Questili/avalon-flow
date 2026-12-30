@@ -1,6 +1,6 @@
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import type { AvalonReplyButton } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
-import type { AvalonMessageLinkTarget, AvalonReactionEmoji } from "@t3tools/contracts";
+import type { AvalonMessageLinkTarget, AvalonReactionEmoji } from "@t3tools/contracts/avalonChat";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import {

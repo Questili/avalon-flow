@@ -1,16 +1,14 @@
-import {
-  avalonPageGist,
-  avalonPreviewText,
-  avalonShowsGist,
-  type AvalonAgentId,
-  type AvalonChatListEvent,
-  type AvalonChatMember,
-  type AvalonChatSummary,
-  type AvalonInboxGroup,
-  type AvalonMessageId,
-  type AvalonPrincipal,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type {
+  AvalonAgentId,
+  AvalonChatListEvent,
+  AvalonChatMember,
+  AvalonChatSummary,
+  AvalonInboxGroup,
+  AvalonMessageId,
+  AvalonPrincipal,
+} from "@t3tools/contracts/avalonChat";
+import { avalonPageGist, avalonPreviewText, avalonShowsGist } from "@t3tools/contracts/avalonPage";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 
 type Snapshot = Extract<AvalonChatListEvent, { _tag: "snapshot" }>;
 type Building = Omit<AvalonInboxGroup, "rows" | "principals" | "faces"> & {

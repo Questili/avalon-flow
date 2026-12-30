@@ -4,7 +4,7 @@ import type {
   AvalonMessage,
   AvalonPresence,
   AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 
 import { avalonChatWorkingItems, type AvalonWorkingItem } from "../avalonChatWorking.ts";
 import {

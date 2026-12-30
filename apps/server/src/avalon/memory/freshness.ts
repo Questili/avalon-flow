@@ -1,4 +1,4 @@
-import type { MemoryItemFrontMatter } from "@t3tools/contracts";
+import type { MemoryItemFrontMatter } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import { DAY_MS } from "../durations.ts";
 

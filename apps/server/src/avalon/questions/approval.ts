@@ -1,13 +1,13 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
-  AVALON_TEXT_LOCALE,
   AvalonChatError,
   avalonApproveOpeningNote,
-  type AvalonDocKind,
-  AvalonEventId,
   type AvalonOrgId,
   AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocKind } from "@t3tools/contracts/avalonDocs";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

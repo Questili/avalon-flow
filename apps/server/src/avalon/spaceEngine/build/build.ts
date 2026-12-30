@@ -1,15 +1,15 @@
-import {
-  AVALON_NO_CURRENCY,
-  AvalonChatError,
-  type AvalonEngineCheckProgress,
-  type AvalonEngineCheckReport,
-  type AvalonEngineDraftCard,
-  type AvalonEngineDraftView,
-  type AvalonEngineNeed,
-  type AvalonEnginePublishCard,
-  type AvalonEnginePublished,
-  type AvalonEngineRestored,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineCheckProgress,
+  AvalonEngineCheckReport,
+  AvalonEngineDraftCard,
+  AvalonEngineDraftView,
+  AvalonEnginePublishCard,
+  AvalonEnginePublished,
+  AvalonEngineRestored,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineNeed } from "@t3tools/contracts/avalonEngineTriggers";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -21,7 +21,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import {
   migrationNeedsLook,
@@ -113,13 +113,15 @@ export type BuildDeps = {
   readonly goingBacks?: GoingBacks;
   readonly offers?: Effect.Success<typeof sqlOffers>;
   /** Everyone who is or was in the company. */
-  readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
+  readonly people: (
+    orgId: string,
+  ) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError.SqlError>;
   /** Who these automations of a Space act as now, by name. */
   readonly makers?: (
     orgId: string,
     space: string,
     parts: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, SqlError>;
+  ) => Effect.Effect<ReadonlyArray<string>, SqlError.SqlError>;
   /** Which connected apps these name are there for this person, and what the company's agent is called. */
   readonly powers?: (
     orgId: string,
@@ -127,7 +129,7 @@ export type BuildDeps = {
     needs: ReadonlyArray<string>,
   ) => Effect.Effect<
     { readonly needs: ReadonlyArray<AvalonEngineNeed>; readonly agent: string | undefined },
-    SqlError
+    SqlError.SqlError
   >;
   /** Runs in its own process. The last item is always the report. */
   readonly check: (ask: CheckAsk, orgId: string) => Stream.Stream<AvalonEngineCheckProgress>;
@@ -135,9 +137,9 @@ export type BuildDeps = {
   readonly engine: string;
   readonly opened?: TellOpened;
   /** The saved views people have, to count those a change breaks. */
-  readonly views?: (orgId: string) => Effect.Effect<ReadonlyArray<KeptView>, SqlError>;
+  readonly views?: (orgId: string) => Effect.Effect<ReadonlyArray<KeptView>, SqlError.SqlError>;
   /** What owners have switched on themselves, to name what a change stops. */
-  readonly watches?: (orgId: string) => Effect.Effect<ReadonlyArray<Watch>, SqlError>;
+  readonly watches?: (orgId: string) => Effect.Effect<ReadonlyArray<Watch>, SqlError.SqlError>;
   /** Hears a check of this draft that is already running, or starts it. */
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
@@ -484,57 +486,57 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const save: (
     asker: Asker,
     input: DraftSave,
-  ) => Effect.Effect<DraftState, AvalonChatError | SqlError> = Effect.fn("SpaceBuild.save")(
-    function* (asker, input) {
-      yield* owners(asker);
-      const was = yield* drafts.get(asker.orgId, input.space);
-      // Sent again because its answer was lost.
-      if (
-        was?.by === asker.personId &&
-        was.body === input.body &&
-        was.brought === input.brought &&
-        input.rev === was.rev - 1
+  ) => Effect.Effect<DraftState, AvalonChatError | SqlError.SqlError> = Effect.fn(
+    "SpaceBuild.save",
+  )(function* (asker, input) {
+    yield* owners(asker);
+    const was = yield* drafts.get(asker.orgId, input.space);
+    // Sent again because its answer was lost.
+    if (
+      was?.by === asker.personId &&
+      was.body === input.body &&
+      was.brought === input.brought &&
+      input.rev === was.rev - 1
+    )
+      return yield* stateOf(was);
+    if (input.rev !== undefined && input.rev !== (was?.rev ?? 0))
+      return yield* invalid(
+        `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
+      );
+    if (input.rev === undefined && was && !was.brought && !sameHand(asker, was))
+      return yield* invalid(
+        `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
+      );
+    // Ordinary edits invalidate the Settings summary, not the instructions for moving records.
+    const editing = !input.typed && input.back === undefined && !input.ready && !input.brought;
+    const adjust =
+      input.adjust ??
+      (editing &&
+      was?.adjust &&
+      !(yield* store.kept(asker.orgId)).some(
+        (one) => one.space === was.space && one.body === was.body,
       )
-        return yield* stateOf(was);
-      if (input.rev !== undefined && input.rev !== (was?.rev ?? 0))
-        return yield* invalid(
-          `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
-        );
-      if (input.rev === undefined && was && !was.brought && !sameHand(asker, was))
-        return yield* invalid(
-          `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
-        );
-      // Ordinary edits invalidate the Settings summary, not the instructions for moving records.
-      const editing = !input.typed && input.back === undefined && !input.ready && !input.brought;
-      const adjust =
-        input.adjust ??
-        (editing &&
-        was?.adjust &&
-        !(yield* store.kept(asker.orgId)).some(
-          (one) => one.space === was.space && one.body === was.body,
-        )
-          ? remainingPlan(was.adjust, readBody(input.space, input.body).def)
-          : undefined);
-      const draft: SpaceDraft = {
-        orgId: asker.orgId,
-        space: input.space,
-        body: input.body,
-        rev: (was?.rev ?? 0) + 1,
-        by: asker.personId,
-        ...(asker.turn === undefined ? {} : { turn: asker.turn }),
-        at: yield* Clock.currentTimeMillis,
-        keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
-        ...(input.back === undefined ? {} : { back: input.back }),
-        ...(adjust === undefined ? {} : { adjust }),
-        ...(input.typed === undefined ? {} : { typed: input.typed }),
-        ...(input.brought === undefined ? {} : { brought: input.brought }),
-        ...readyIn(input, was),
-      };
-      if (yield* drafts.save(draft, was)) return yield* stateOf(draft);
-      // A check or a tap was written down meanwhile, which this replaces, or somebody's own words.
-      return yield* save(asker, { ...input, rev: was?.rev ?? 0 });
-    },
-  );
+        ? remainingPlan(was.adjust, readBody(input.space, input.body).def)
+        : undefined);
+    const draft: SpaceDraft = {
+      orgId: asker.orgId,
+      space: input.space,
+      body: input.body,
+      rev: (was?.rev ?? 0) + 1,
+      by: asker.personId,
+      ...(asker.turn === undefined ? {} : { turn: asker.turn }),
+      at: yield* Clock.currentTimeMillis,
+      keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
+      ...(input.back === undefined ? {} : { back: input.back }),
+      ...(adjust === undefined ? {} : { adjust }),
+      ...(input.typed === undefined ? {} : { typed: input.typed }),
+      ...(input.brought === undefined ? {} : { brought: input.brought }),
+      ...readyIn(input, was),
+    };
+    if (yield* drafts.save(draft, was)) return yield* stateOf(draft);
+    // A check or a tap was written down meanwhile, which this replaces, or somebody's own words.
+    return yield* save(asker, { ...input, rev: was?.rev ?? 0 });
+  });
 
   /** Throws the draft away, with what was only drafted for it. What is live stays as it is. */
   const discard: (
@@ -545,7 +547,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly savedAt?: number;
       readonly revision?: string;
     },
-  ) => Effect.Effect<void, AvalonChatError | SqlError> = Effect.fn("SpaceBuild.discard")(
+  ) => Effect.Effect<void, AvalonChatError | SqlError.SqlError> = Effect.fn("SpaceBuild.discard")(
     function* (asker, input) {
       yield* owners(asker);
       const { orgId, personId } = asker;
@@ -704,7 +706,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     state: DraftState,
     checkId: string,
     report: AvalonEngineCheckReport,
-  ) => Effect.Effect<void, SqlError> = Effect.fn("SpaceBuild.remember")(
+  ) => Effect.Effect<void, SqlError.SqlError> = Effect.fn("SpaceBuild.remember")(
     function* (state, checkId, report) {
       const now = yield* drafts.get(state.draft.orgId, state.draft.space);
       if (now === undefined || markOf(now) !== markOf(state.draft)) return;
@@ -1133,7 +1135,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       /** Its amounts are in the company's currency, so that has to be known. */
       readonly keepsMoney: boolean;
     },
-    AvalonChatError | SqlError
+    AvalonChatError | SqlError.SqlError
   > = Effect.fn("SpaceBuild.ask")(function* (asker, space, wanted) {
     const state = yield* loaded(asker, space);
     const had = state.draft.check;
@@ -1205,7 +1207,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     orgId: string,
     space: string,
     redraw?: Redraw,
-  ) => Effect.Effect<void, AvalonChatError | SqlError> = Effect.fn("SpaceBuild.recheck")(
+  ) => Effect.Effect<void, AvalonChatError | SqlError.SqlError> = Effect.fn("SpaceBuild.recheck")(
     function* (orgId, space, redraw) {
       for (let tries = 1; tries <= RECHECKS; tries += 1) {
         const draft = yield* drafts.get(orgId, space);
@@ -1380,7 +1382,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     asker: Asker,
     input: DraftTap,
     shipped?: { readonly sources: ReadonlyArray<Source>; readonly awake: ReadonlySet<string> },
-  ) => Effect.Effect<AvalonEnginePublished, AvalonChatError | SqlError> = Effect.fn(
+  ) => Effect.Effect<AvalonEnginePublished, AvalonChatError | SqlError.SqlError> = Effect.fn(
     "SpaceBuild.publish",
   )(function* (asker, input, shipped) {
     const state = yield* loaded(asker, input.draftId);
@@ -1542,7 +1544,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const restoring = Effect.fn("SpaceBuild.restoring")(function* (
     asker: Asker,
     { space, version, over, shown = [] }: Restoring,
-  ): Effect.fn.Return<AvalonEngineRestored, AvalonChatError | SqlError> {
+  ): Effect.fn.Return<AvalonEngineRestored, AvalonChatError | SqlError.SqlError> {
     const { orgId } = asker;
     const isNews = (says: ReadonlyArray<string>) => says.some((one) => !shown.includes(one));
     /** What it stood on when it passed, while the rest of the company goes on. */
@@ -1628,7 +1630,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     string,
     {
       readonly version: number;
-      readonly ended: Deferred.Deferred<Restored, AvalonChatError | SqlError>;
+      readonly ended: Deferred.Deferred<Restored, AvalonChatError | SqlError.SqlError>;
     }
   >();
   /**
@@ -1645,11 +1647,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return had.version === input.version
         ? yield* Deferred.await(had.ended)
         : yield* invalid(`It is already going back to version ${had.version}.`);
-    const ended = Deferred.makeUnsafe<Restored, AvalonChatError | SqlError>();
+    const ended = Deferred.makeUnsafe<Restored, AvalonChatError | SqlError.SqlError>();
     goingBack.set(key, { version: input.version, ended });
     const { goingBacks } = deps;
     const tap = { ...input, orgId: asker.orgId };
-    const told = (kept: Effect.Effect<void, SqlError> = Effect.void) =>
+    const told = (kept: Effect.Effect<void, SqlError.SqlError> = Effect.void) =>
       Effect.andThen(
         Effect.ignore(kept, { log: true }),
         goingBacks?.tell(asker.orgId) ?? Effect.void,

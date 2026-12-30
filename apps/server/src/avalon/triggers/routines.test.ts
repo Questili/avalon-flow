@@ -1,10 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonTriggerId,
-  type AvalonTriggerSettings,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonTriggerId, type AvalonTriggerSettings } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";

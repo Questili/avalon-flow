@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -30,7 +30,6 @@ const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({
   hasAgentFeedbackEnvironment: true,
   hasTextGeneratorsEnvironment: true,
   hasSecretProvidersEnvironment: true,
-  hasMcpGatewayEnvironment: true,
 });
 
 const HELPER = "thread:delegated-task:command%3Amcp%3Aa1%3Adelegate-task%3Ab2";
@@ -66,7 +65,7 @@ describe("avalonCodingLanding", () => {
 });
 
 describe("the Avalon web app's settings", () => {
-  const groups = settingsNavGroups(true, true);
+  const groups = settingsNavGroups(true);
   const paths = (shown: typeof groups) => shown.flatMap((group) => group.paths);
 
   it("lists and finds no coding settings page, and keeps the rest", () => {
@@ -141,6 +140,7 @@ describe("the Avalon web app's settings", () => {
           "welcome-page",
         ],
         "/settings/access": [
+          "all-clients",
           "connect-device-approval",
           "connections-environment",
           "environment-icon",

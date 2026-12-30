@@ -1,4 +1,5 @@
-import type { AvalonOrgId, AvalonPersonId, AvalonRecordId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRecordId } from "@t3tools/contracts/avalonWork";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

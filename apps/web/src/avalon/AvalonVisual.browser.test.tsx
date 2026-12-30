@@ -3,7 +3,8 @@ import "~/index.css";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { AVALON_SETTLE_MS } from "@t3tools/client-runtime/avalon/react/avalonSettled";
-import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   AVALON_VISUAL_OPEN,
   avalonVisualContentSecurityPolicy,
@@ -249,6 +250,40 @@ it("keeps the frame's height while the ask shows, so the page can't slide Allow 
   expect(view.allow().disabled).toBe(false);
   await view.tap();
   expect(host.allowed).toEqual(["tiles.example.com"]);
+});
+
+it("stops a page that keeps growing with its frame", async () => {
+  const view = await visual([{ attachmentId: "chases-its-frame", height: 200 }], false);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  let answered = "";
+  let answers = 0;
+  // Such a page reports again only once its frame has changed.
+  for (let step = 0; step < 100; step++) {
+    if (view.frameHeight() !== answered) {
+      answered = view.frameHeight();
+      answers += 1;
+      await view.post({ type: "height", height: Number.parseInt(answered, 10) + 40 });
+    }
+    await view.wait(50);
+  }
+  expect(answers).toBeGreaterThan(5);
+  expect(answers).toBeLessThan(20);
+});
+
+it("keeps a held-back height off the frame once its ask is open", async () => {
+  const view = await visual([{ attachmentId: "grows-then-asks", height: 200 }]);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  // The last of these is the one the frame pauses on.
+  for (let height = 240; height <= 560; height += 40) await view.post({ type: "height", height });
+  const held = view.frameHeight();
+  expect(held).toBe("520px");
+  await view.post({ type: "blocked", host: "evil.example" });
+  await view.wait(AVALON_SETTLE_MS);
+  expect(view.allow().disabled).toBe(false);
+  await view.wait(1000);
+  expect(view.frameHeight()).toBe(held);
 });
 
 it("a second ask after the first is answered waits again before a tap counts", async () => {

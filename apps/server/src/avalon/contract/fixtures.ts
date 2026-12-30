@@ -1,9 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  OrchestrationV2DomainEventJson,
-  ScheduledTaskUpsertInput,
-  type ManagedPolicyDocument,
-} from "@t3tools/contracts";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import { OrchestrationV2DomainEventJson } from "@t3tools/contracts/orchestrationV2";
+import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";

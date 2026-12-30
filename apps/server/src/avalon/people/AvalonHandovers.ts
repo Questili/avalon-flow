@@ -1,13 +1,15 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
-  AVALON_SCOPED_HANDOVERS,
   AvalonChatError,
   type AvalonChatId,
-  type AvalonHandoverChangeInput,
-  type AvalonHandoverChangeResult,
   type AvalonOrgId,
   AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_SCOPED_HANDOVERS,
+  type AvalonHandoverChangeInput,
+  type AvalonHandoverChangeResult,
+} from "@t3tools/contracts/avalonHandovers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

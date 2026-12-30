@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeURL from "node:url";
 
-import type { AvalonEngineCheckProgress } from "@t3tools/contracts";
+import type { AvalonEngineCheckProgress } from "@t3tools/contracts/avalonEngine";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

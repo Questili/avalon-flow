@@ -1,12 +1,7 @@
-import {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonRecordKey,
-  type AvalonFileChange,
-  type AvalonFileItem,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileChange, AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

@@ -1,5 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
-import { AvalonChatError, type AvalonDocEmbed, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocEmbed } from "@t3tools/contracts/avalonDocs";
 import { avalonDocBlocks, type AvalonDocBlock } from "@t3tools/shared/avalonDocBlocks";
 import {
   AVALON_VISUAL_FILE_SCHEME,

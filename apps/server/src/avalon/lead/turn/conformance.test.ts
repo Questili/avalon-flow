@@ -2,19 +2,16 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_CAPABILITIES,
   AVALON_CAPABILITY_WORDS,
-  AvalonAgentId,
-  AvalonOrgId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
   avalonProviderFacts,
   type AvalonProviderLimit,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AcpSessionShaper,
   type AcpAdapterRuntimeInput,

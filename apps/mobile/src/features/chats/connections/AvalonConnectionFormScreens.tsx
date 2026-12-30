@@ -16,10 +16,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { AvalonConnectionKey, type AvalonConnectionId } from "@t3tools/contracts";
+import { AvalonConnectionKey, type AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { TextInput, type TextInputInstance, View } from "react-native";

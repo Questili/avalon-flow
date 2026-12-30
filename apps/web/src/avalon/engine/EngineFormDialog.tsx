@@ -45,7 +45,7 @@ import type {
   AvalonEngineDoable,
   AvalonEngineFormField,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";

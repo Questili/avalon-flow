@@ -1,4 +1,4 @@
-import type { MemoryItemHead } from "@t3tools/contracts";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 
 import { endedBy, memoryDateMillis, openBy, reviewOverdueBy } from "./frontMatter.ts";

@@ -2,24 +2,29 @@ import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionM
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  CommandId,
-  EventId,
-  MessageId,
   AvalonWakeupId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  CommandId,
+  EventId,
+  MessageId,
   ThreadId,
   ProviderTurnId,
   ProjectId,
-  ProviderInstanceId,
   type RunId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  STORED_ID,
-} from "@t3tools/contracts";
+  ProviderThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ReplyBridge from "../reply/AvalonReplyBridge.ts";
 import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
@@ -81,7 +86,6 @@ import {
   ProviderAdapterSteerDeclinedError,
   ProviderAdapterSteerRunError,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { ProviderDriverKind, ProviderThreadId } from "@t3tools/contracts";
 import {
   provideDeterministicTestRuntime,
   harness,
@@ -2334,14 +2338,7 @@ describe("WakeupRunner (recovery)", () => {
         Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
           ...threads,
           sendToThread: (input: Parameters<typeof threads.sendToThread>[0]) =>
-            input.mode === "steer"
-              ? Effect.fail(
-                  new ThreadManagement.ThreadManagementNoSteerableRunError({
-                    threadId: input.threadId,
-                    mode: input.mode,
-                  }),
-                )
-              : threads.sendToThread(input),
+            threads.sendToThread(input.mode === "steer" ? { ...input, mode: "queue" } : input),
           waitForThread: (input: Parameters<typeof threads.waitForThread>[0]) =>
             Effect.gen(function* () {
               const root = yield* Deferred.await(firstRun);

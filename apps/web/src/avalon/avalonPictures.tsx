@@ -4,14 +4,15 @@ import {
   avalonPersonSeed,
   type AvalonPersonFace,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
-  AvalonOrgId,
   AvalonPersonProfile,
   AvalonPeopleProfilesResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";

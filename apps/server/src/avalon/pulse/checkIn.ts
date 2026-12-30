@@ -1,14 +1,16 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
-  AvalonEvent,
-  AvalonEventId,
-  AvalonPulseOutsideLine,
   type AvalonAgentId,
   AvalonChatId,
   type AvalonPersonId,
-  type AvalonMemoryItemId,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEvent,
+  AvalonEventId,
+  AvalonPulseOutsideLine,
+  type AvalonMemoryItemId,
+} from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

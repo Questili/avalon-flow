@@ -8,12 +8,9 @@ import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { avalonLeadAccounts } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import {
-  AuthProvidersManageScope,
-  PROVIDER_DISPLAY_NAMES,
-  sessionGrantsScope,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useGT, useMessages } from "gt-react-native";
 import {
@@ -24,7 +21,8 @@ import {
   type AvalonPhoneSettingsRow,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Fragment } from "react";
 import { View } from "react-native";
 

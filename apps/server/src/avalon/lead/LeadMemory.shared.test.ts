@@ -5,18 +5,19 @@ import { allTold } from "../bell/bell.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
-  AvalonEventId,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
-  ProviderInstanceId,
-  ThreadId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEventId,
+  AvalonMemoryItemId,
   type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

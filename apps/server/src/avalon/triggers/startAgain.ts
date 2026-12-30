@@ -1,18 +1,20 @@
 import {
-  AVALON_SETTER_LEFT_REFUSAL,
-  AVALON_START_AGAIN_REACH_REFUSAL,
-  AVALON_START_AGAIN_REFUSAL,
   AvalonChatError,
   AvalonChatId,
-  AvalonDeferralCard,
   AvalonPersonId,
   AvalonWidgetId,
   avalonOwnerLevel,
-  type AvalonMemoryItemId,
   type AvalonOrgId,
   type AvalonPersonAccess,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_SETTER_LEFT_REFUSAL,
+  AVALON_START_AGAIN_REACH_REFUSAL,
+  AVALON_START_AGAIN_REFUSAL,
+  AvalonDeferralCard,
+  type AvalonMemoryItemId,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,7 +1,7 @@
 import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 
-import type { AvalonSpaceRow } from "@t3tools/contracts";
+import type { AvalonSpaceRow } from "@t3tools/contracts/avalonSpace";
 import type { ReactNode } from "react";
 
 import { observeResize } from "../../lib/observeResize";

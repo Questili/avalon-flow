@@ -16,10 +16,12 @@ import {
   avalonFormTyped,
   avalonWorkReadState,
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { EnvironmentId, AvalonBrief, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonBrief } from "@t3tools/contracts/avalonPulse";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";

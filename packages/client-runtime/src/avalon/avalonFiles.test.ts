@@ -1,13 +1,8 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read times relative to a fixed local date.
-import {
-  AvalonAgentId,
-  AvalonChatError,
-  AvalonPersonId,
-  type AvalonFileChange,
-  type AvalonFileItem,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatError, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileChange, AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

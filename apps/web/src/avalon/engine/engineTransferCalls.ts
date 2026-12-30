@@ -8,7 +8,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type {
   AvalonEngineTransferExport,
   AvalonEngineTransferExportInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineTransfer";
 
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonHookApp } from "../avalonHookApp";

@@ -6,7 +6,7 @@ import {
   type AvalonChatSummary,
   type AvalonInboxGroup,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonGroupCluster } from "./avalonFaces.ts";

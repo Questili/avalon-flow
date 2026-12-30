@@ -1,6 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
-import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -30,21 +32,19 @@ export function AvalonSignInNotice({ show }: { readonly show: boolean }) {
 
 /** A provider that runs on an API key: how it stands, one button, and its fields only when asked for. */
 export function AvalonKeyAccount(props: {
-  readonly environment: SettingsTarget;
+  readonly environment: Pick<SettingsTarget, "environmentId" | "label">;
   readonly provider: ServerProvider;
-  readonly divider: boolean;
   /** The provider's sign-in row stands right above and already names it. */
   readonly underSignIn: boolean;
 }) {
   const { environment, provider } = props;
   const gt = useGT();
   const m = useMessages();
-  const account = useProviderAccount(
-    serverEnvironment,
-    environment.environmentId,
-    provider,
-    environment.serverConfig.settings.providerInstances[provider.instanceId],
+  const saved = useAtomValue(
+    serverEnvironment.configValueAtom(environment.environmentId),
+    (config) => config?.settings.providerInstances[provider.instanceId],
   );
+  const account = useProviderAccount(serverEnvironment, environment.environmentId, provider, saved);
   const { busy, configured, error, hasKey, installing, ready, run } = account;
   // Each saved change starts a new revision, which closes the fields it was typed in.
   const [openedAt, setOpenedAt] = useState<number | null>(null);
@@ -102,7 +102,7 @@ export function AvalonKeyAccount(props: {
   const options = gt`${{ provider: name }} API key options`;
 
   return (
-    <View className={props.divider ? "border-t border-border-subtle" : undefined}>
+    <View>
       <View
         className={cn(
           "min-h-16 gap-3 px-4 py-3",

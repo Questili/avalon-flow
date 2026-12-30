@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 
 export const offsetOf = (cursor: string | undefined) => {

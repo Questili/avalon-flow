@@ -1,4 +1,5 @@
-import { avalonProviderFacts, ThreadId } from "@t3tools/contracts";
+import { avalonProviderFacts } from "@t3tools/contracts/avalonProviders";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
 import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";

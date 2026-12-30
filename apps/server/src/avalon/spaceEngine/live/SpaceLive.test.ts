@@ -1,12 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonEngineActInput,
   type AvalonEngineActResult,
   type AvalonEngineCommand,
-  AvalonEngineLiveEvent,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
+import { AvalonEngineLiveEvent } from "@t3tools/contracts/avalonEngineLive";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

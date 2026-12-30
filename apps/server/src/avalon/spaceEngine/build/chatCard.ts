@@ -1,12 +1,12 @@
 import {
   AvalonChatError,
-  type AvalonEnginePublishCard,
   type AvalonOrgId,
   type AvalonPersonId,
   AvalonChatId,
   AvalonWakeupId,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

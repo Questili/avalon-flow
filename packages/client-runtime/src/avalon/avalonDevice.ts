@@ -1,4 +1,5 @@
-import { avalonIsLocalOnlyHost, STORED_ID } from "@t3tools/contracts";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { mSource, msg, type M } from "gt-i18n";
 import {
   avalonLeftEverything,

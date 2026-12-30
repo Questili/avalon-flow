@@ -4,22 +4,21 @@ import * as NodeWorkerThreads from "node:worker_threads";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it, vi } from "@effect/vitest";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonEngineActInput,
   AvalonEngineActResult,
   type AvalonEngineCommand,
   AvalonEngineListBlock,
   AvalonEnginePageView,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { classifySqliteError, SqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -2413,8 +2412,8 @@ it.effect("a chart whose figure took too long says so, and is not drawn empty", 
             ...makeMemoryStore({ sources, today: () => TODAY }),
             figure: () =>
               Effect.fail(
-                new SqlError({
-                  reason: classifySqliteError(
+                new SqlError.SqlError({
+                  reason: SqlError.classifySqliteError(
                     Object.assign(new Error("read stopped"), { errcode: 9 }),
                   ),
                 }),

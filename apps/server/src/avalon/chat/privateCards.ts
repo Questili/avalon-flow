@@ -1,6 +1,5 @@
+import { decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
-  decodeAvalonAskBlocks,
-  AVALON_DOC_CARD,
   AvalonChoiceCardState,
   avalonChoiceActionNote,
   type AvalonAskId,
@@ -9,11 +8,12 @@ import {
   type AvalonChatId,
   type AvalonMessage,
   type AvalonOrgId,
-  type AvalonHandoverThing,
   AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

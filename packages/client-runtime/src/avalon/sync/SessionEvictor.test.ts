@@ -1,4 +1,4 @@
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createScopedSyncStore } from "./ScopedSyncStore.ts";

@@ -1,5 +1,6 @@
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -61,15 +61,15 @@ import {
   type AvalonLanded,
 } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
-import {
-  AVALON_NO_CURRENCY,
-  avalonWhenParts,
-  type AvalonEngineCommand,
-  type AvalonEngineDoable,
-  type AvalonEnginePageView,
-  type AvalonEnginePrintOption,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineCommand,
+  AvalonEngineDoable,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
+import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useLayoutEffect, useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";

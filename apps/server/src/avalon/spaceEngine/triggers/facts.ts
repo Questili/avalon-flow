@@ -1,4 +1,4 @@
-import { AvalonEngineTriggerWhen } from "@t3tools/contracts";
+import { AvalonEngineTriggerWhen } from "@t3tools/contracts/avalonEngineTriggers";
 import * as Schema from "effect/Schema";
 
 const [Added, Given, Stage, Late, Figure] = AvalonEngineTriggerWhen.members;

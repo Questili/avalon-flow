@@ -1,12 +1,12 @@
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAttachment,
   AvalonEngineActResult,
   AvalonEngineCard,
   AvalonEngineCommand,
   AvalonEngineDoable,
   AvalonEngineFormField,
   AvalonEngineListBlock,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 
 import type { M } from "gt-i18n";
 

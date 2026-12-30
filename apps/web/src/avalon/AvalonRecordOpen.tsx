@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { makeAvalonRecordLanding } from "@t3tools/client-runtime/avalon/engine/landing";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { useEffect } from "react";

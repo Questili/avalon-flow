@@ -1,12 +1,8 @@
-import {
-  AvalonAgentId,
-  AvalonPersonId,
-  type AvalonFileChange,
-  type AvalonFileItem,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileChange, AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, Activity, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -177,7 +173,7 @@ vi.mock("@effect/atom-react", async () => {
 vi.mock("./state/useAvalonFiles", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const { useState } = await import("react");
   const { avalonFileClosed, avalonFilesDisplay, avalonFilesDisplayControls } =
     await import("@t3tools/client-runtime/avalon/avalonFiles");

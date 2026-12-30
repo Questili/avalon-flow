@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import { parseFrontMatter } from "./frontMatter.ts";
 

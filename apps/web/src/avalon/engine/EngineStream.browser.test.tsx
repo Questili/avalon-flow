@@ -1,11 +1,11 @@
 import type { AvalonRecordStream } from "@t3tools/client-runtime/avalon/engine/stream";
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
-import {
-  AvalonOrgId,
-  type EnvironmentId,
-  type AvalonEngineHistoryEntry,
-  type AvalonEngineUndoOffer,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineHistoryEntry,
+  AvalonEngineUndoOffer,
+} from "@t3tools/contracts/avalonEngineHistory";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

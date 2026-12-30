@@ -1,10 +1,10 @@
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type AvalonEngineLiveEvent,
-  type AvalonEngineLiveSubscribeInput,
-  type AvalonEnginePageView,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineLiveEvent,
+  AvalonEngineLiveSubscribeInput,
+} from "@t3tools/contracts/avalonEngineLive";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +13,9 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -62,6 +64,7 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
   const session = (): RpcSession.RpcSession => ({
     client,
     initialConfig: Effect.never,
+    socketOpened: Effect.void,
     subscribeServerConfig: () => Stream.never,
     ready: Effect.void,
     probe: Effect.void,

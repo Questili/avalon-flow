@@ -1,13 +1,15 @@
 import { capText } from "../text.ts";
 import {
   AVALON_ASK_BLOCKS_VERSION,
-  AvalonChatError,
-  AvalonWakeupId,
   type AvalonAskButton,
   type AvalonAskBlocks,
+} from "@t3tools/contracts/avalonAsk";
+import {
+  AvalonChatError,
+  AvalonWakeupId,
   type AvalonChatId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,15 +1,12 @@
-import {
-  ClaudeSettings,
-  ModelSelection,
-  TextGenerationError,
-  TextGeneratorConfig,
-} from "@t3tools/contracts";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ClaudeSettings, TextGeneratorConfig } from "@t3tools/contracts/settings";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import { makeClaudeTextGeneration } from "../../apps/server/src/textGeneration/ClaudeTextGeneration.ts";

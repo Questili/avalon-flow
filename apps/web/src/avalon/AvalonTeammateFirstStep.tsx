@@ -6,7 +6,7 @@ import {
   avalonOnboardingDismissKey,
 } from "@t3tools/client-runtime/avalon/avalonOnboarding";
 import { avalonDirectory, avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
 import { MessageSquareIcon, XIcon } from "lucide-react";

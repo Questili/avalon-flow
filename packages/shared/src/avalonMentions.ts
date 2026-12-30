@@ -1,4 +1,4 @@
-import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
 
 /** One way a member can be named with `@`: their display name, or a person's handle. */
 export interface AvalonMentionName<Id extends string = string> {

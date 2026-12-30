@@ -7,20 +7,22 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonDeferralCard,
-  AvalonEvent,
-  AvalonEventId,
   AvalonMemberId,
-  AvalonMemoryItemId,
   AvalonPersonId,
   AvalonWakeupId,
   type AvalonWidget,
   AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonDeferralCard,
+  AvalonEvent,
+  AvalonEventId,
+  AvalonMemoryItemId,
   avalonReminderWidgetId,
   AVALON_ASKER_ONLY_REFUSAL,
-  ThreadId,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

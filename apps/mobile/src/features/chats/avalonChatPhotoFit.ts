@@ -3,7 +3,7 @@ import {
   avalonPhotosFit,
   type AvalonPhotoFitStep,
 } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
-import { isProviderSendTurnSupportedImageMimeType } from "@t3tools/contracts";
+import { isProviderSendTurnSupportedImageMimeType } from "@t3tools/contracts/chatAttachment";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

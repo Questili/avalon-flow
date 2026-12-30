@@ -1,9 +1,5 @@
-import {
-  AvalonChatError,
-  AvalonFileId,
-  AvalonFilesGetInput,
-  AvalonFilesSearchInput,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonFileId } from "@t3tools/contracts/avalonChat";
+import { AvalonFilesGetInput, AvalonFilesSearchInput } from "@t3tools/contracts/avalonFiles";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

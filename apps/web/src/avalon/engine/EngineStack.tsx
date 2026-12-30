@@ -5,7 +5,7 @@ import type {
   AvalonLookContext,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
-import type { AvalonEnginePageView } from "@t3tools/contracts";
+import type { AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
 

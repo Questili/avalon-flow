@@ -18,9 +18,9 @@ import type {
   AvalonConnectionId,
   AvalonConnectionPreset,
   AvalonOwnMailbox,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

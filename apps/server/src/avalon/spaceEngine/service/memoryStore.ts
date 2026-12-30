@@ -1,4 +1,5 @@
-import { AvalonChatError, localeOf } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { localeOf } from "@t3tools/contracts/avalonRegion";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";

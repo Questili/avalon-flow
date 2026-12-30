@@ -11,8 +11,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";

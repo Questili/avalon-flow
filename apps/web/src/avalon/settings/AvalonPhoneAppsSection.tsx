@@ -1,9 +1,9 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AVALON_APP_COPY } from "@t3tools/client-runtime/avalon/avalonAppCopy";
 import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { avalonClient } from "../avalonClient";
 import {

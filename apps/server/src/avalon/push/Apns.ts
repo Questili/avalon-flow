@@ -8,7 +8,7 @@ import {
   type AvalonApsEnvironment,
   type AvalonPushSendingStatus,
   type AvalonPushToken,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

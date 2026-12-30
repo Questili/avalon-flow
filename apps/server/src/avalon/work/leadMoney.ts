@@ -6,18 +6,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import {
   AvalonChatError,
+  AvalonPersonId,
+  AvalonChatId,
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonCompanyBank,
   AvalonCompanyBrand,
   AvalonCompanyProfileSetInput,
-  AvalonOwnerTimeZone,
-  AvalonPersonId,
-  AvalonChatId,
   AvalonSacCode,
-  AvalonWakeupId,
-  regionOf,
-  TrimmedNonEmptyString,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFinance";
+import { regionOf } from "@t3tools/contracts/avalonRegion";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonOwnerTimeZone } from "@t3tools/contracts/avalonTriggers";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { AvalonToolText } from "./leadSchemas.ts";
 import { takeLogo } from "../gendocs/brand.ts";

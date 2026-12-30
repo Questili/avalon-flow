@@ -1,12 +1,11 @@
+import { decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
-  decodeAvalonAskBlocks,
   AvalonChoiceCardState,
-  AvalonDeferralCard,
   AvalonTaskCardState,
-  AvalonDocCardState,
-  AVALON_DOC_CARD,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonDocCardState, AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import { AvalonDeferralCard } from "@t3tools/contracts/avalonLead";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

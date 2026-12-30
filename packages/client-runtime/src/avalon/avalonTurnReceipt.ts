@@ -1,4 +1,4 @@
-import type { AvalonTurnChange, AvalonTurnChanges } from "@t3tools/contracts";
+import type { AvalonTurnChange, AvalonTurnChanges } from "@t3tools/contracts/avalonChat";
 
 /** How many entries the line names before "and N more". */
 const NAMED = 2;

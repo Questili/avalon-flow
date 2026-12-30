@@ -1,17 +1,16 @@
+import { AVALON_ROLE_TAGS_MAX, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
 import {
   AVALON_OWNER_NAME_UNSET,
   AVALON_PROFILE_NAME_MAX,
   AVALON_PROFILE_SKILLS_MAX,
   AVALON_PROFILE_TALK_MAX,
-  AVALON_ROLE_TAGS_MAX,
   AvalonGithubLogin,
-  type AvalonAgentId,
-  type AvalonLeadProfile,
   type AvalonPeopleProfilesResult,
   type AvalonPersonProfile,
   type AvalonPersonQuietHours,
   type AvalonWorkHours,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
 
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";

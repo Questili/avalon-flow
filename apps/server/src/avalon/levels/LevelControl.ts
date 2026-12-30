@@ -2,13 +2,15 @@ import {
   type AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonLevel,
-  type AvalonLevelsGetInput,
-  type AvalonLevelsRestoreInput,
-  type AvalonLevelsSetInput,
-  type AvalonLevelsView,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonLevel } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonLevelsGetInput,
+  AvalonLevelsRestoreInput,
+  AvalonLevelsSetInput,
+  AvalonLevelsView,
+} from "@t3tools/contracts/avalonLevels";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

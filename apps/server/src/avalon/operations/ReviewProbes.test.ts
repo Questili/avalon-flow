@@ -4,23 +4,21 @@ import "../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  AuthAdministrativeClientScopes,
-  AuthAvalonChatScope,
-  AuthSessionId,
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonPersonId,
-  ProviderInstanceId,
-  ThreadId,
-  type AvalonDecisionRequest,
-  type AvalonDecisionResponse,
-  type AvalonDecisionVerdict,
-  avalonAccessAllows,
-  avalonRpcAccess,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDecisionRequest,
+  AvalonDecisionResponse,
+  AvalonDecisionVerdict,
+} from "@t3tools/contracts/avalonDecisionModel";
+import { avalonAccessAllows, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

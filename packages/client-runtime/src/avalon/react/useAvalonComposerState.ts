@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
-  EnvironmentId,
   AvalonMessage,
   AvalonMessageId,
   AvalonMessageRef,
   AvalonPresence,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { mSource } from "gt-i18n";
 

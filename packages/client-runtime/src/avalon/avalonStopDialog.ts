@@ -1,6 +1,6 @@
-import type { AvalonPresence } from "@t3tools/contracts";
+import type { AvalonPresence } from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonPresenceLine, type AvalonStopState } from "./avalonLive.ts";

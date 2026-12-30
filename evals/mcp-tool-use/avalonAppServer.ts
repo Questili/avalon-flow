@@ -3,7 +3,7 @@
  * (`lead/turn/providers/codex.ts`). run.ts calls it from runSample; it runs only after run.ts loaded.
  */
 import * as Effect from "effect/Effect";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import {
   CONFINED_CONFIG,

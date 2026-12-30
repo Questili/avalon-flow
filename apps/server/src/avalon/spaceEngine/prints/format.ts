@@ -1,5 +1,6 @@
 // format.ts: one value of a record as it reads on a printed page.
-import { formatAvalonMoney, formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 
 import type { CKind, T } from "../lang.ts";
 import { cellOf, stageLabels, typeIn, type Lookup } from "../service/shapes.ts";

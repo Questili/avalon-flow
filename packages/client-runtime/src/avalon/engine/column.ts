@@ -1,11 +1,11 @@
-import {
-  isCalendarDay,
-  AVALON_ENGINE_MANY_MAX,
-  type AvalonEngineColumn,
-  type AvalonEngineListBlock,
-  type AvalonEngineRow,
-  type AvalonEngineSentField,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineColumn,
+  AvalonEngineListBlock,
+  AvalonEngineRow,
+  AvalonEngineSentField,
+} from "@t3tools/contracts/avalonEngine";
+import { AVALON_ENGINE_MANY_MAX } from "@t3tools/contracts/avalonEngineMany";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import { msg, part, plural, type M } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 

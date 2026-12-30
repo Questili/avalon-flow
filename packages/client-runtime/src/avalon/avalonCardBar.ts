@@ -1,4 +1,7 @@
-import { AVALON_CHOICE_DISMISS_ACTION, type AvalonChoiceOption } from "@t3tools/contracts";
+import {
+  AVALON_CHOICE_DISMISS_ACTION,
+  type AvalonChoiceOption,
+} from "@t3tools/contracts/avalonChat";
 import { mSource, msg, type M } from "gt-i18n";
 
 /** What a card offers, the same on web and phone: buttons in sight, and rows under "…". */

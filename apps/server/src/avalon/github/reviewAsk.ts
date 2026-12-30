@@ -2,11 +2,11 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  type AvalonEvent,
   type AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

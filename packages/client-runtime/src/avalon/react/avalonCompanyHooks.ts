@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AVALON_NO_CURRENCY,
-  type AvalonBillSendersResult,
-  type AvalonCompanyProfile,
-  type AvalonMessageRef,
-} from "@t3tools/contracts";
+import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { avalonAccessMeAtom } from "../avalonAccess.ts";

@@ -1,5 +1,5 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonComputerNotice, AvalonHostStatusRow } from "@t3tools/contracts";
+import type { AvalonComputerNotice, AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

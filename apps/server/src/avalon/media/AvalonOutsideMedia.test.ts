@@ -1,12 +1,12 @@
 import * as NodeZlib from "node:zlib";
 import { assert, describe, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   avalonLookupOutsideFavicon,
   avalonLookupOutsideMedia,
   avalonNormalizeOutsideMediaAddress,
   type AvalonOutsideMediaItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOutsideMedia";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
@@ -241,6 +241,13 @@ describe("extractMessageOutsideMedia and contract lookup helpers", () => {
       "https://cdn.example/this.png",
       "https://media.example/linked.mp4",
     ]);
+  });
+
+  it("finds a picture between two stray backticks", () => {
+    const { mediaAddresses } = extractMessageOutsideMedia(
+      "Use a ` here.\n\n![chart](https://cdn.example/between.png)\n\nAnd a ` there.",
+    );
+    assert.deepStrictEqual(mediaAddresses, ["https://cdn.example/between.png"]);
   });
 
   it("looks up media and favicons cleanly through contract helpers", () => {

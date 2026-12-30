@@ -4,7 +4,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { classifySqliteError, SqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { SQLITE_INTERRUPT } from "../settled.ts";
 
@@ -99,12 +99,12 @@ export const readInTurn = <A, E, R>(
   org: string,
   effect: Effect.Effect<A, E, R>,
   awaited = false,
-): Effect.Effect<A, E | SqlError, R> =>
+): Effect.Effect<A, E | SqlError.SqlError, R> =>
   inTurn(sql, org, NodeSqliteClient.readOnly(sql.withTransaction(effect)), awaited);
 
 const stopped = () =>
-  new SqlError({
-    reason: classifySqliteError(
+  new SqlError.SqlError({
+    reason: SqlError.classifySqliteError(
       Object.assign(new Error("read stopped"), {
         errcode: SQLITE_INTERRUPT,
         errno: SQLITE_INTERRUPT,
@@ -117,7 +117,7 @@ const stopped = () =>
 export const withinLimit = <A, E, R>(
   sql: SqlClient.SqlClient,
   question: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | SqlError, R> =>
+): Effect.Effect<A, E | SqlError.SqlError, R> =>
   Effect.withFiber((fiber) => {
     const [connection] = Context.getOrUndefined(fiber.context, sql.transactionService) ?? [];
     if (

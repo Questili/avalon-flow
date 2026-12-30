@@ -1,15 +1,17 @@
 import { AVALON_CHECK_CONNECTION } from "./avalonAnswers.ts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  AVALON_ASKER_ONLY_REFUSAL,
-  AVALON_SETTER_LEFT_REFUSAL,
   AvalonChatError,
-  EnvironmentAuthorizationError,
-  AvalonDeferralCard,
-  avalonAgentPausedRefusal,
   AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_ASKER_ONLY_REFUSAL,
+  AVALON_SETTER_LEFT_REFUSAL,
+  AvalonDeferralCard,
+  avalonAgentPausedRefusal,
+} from "@t3tools/contracts/avalonLead";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

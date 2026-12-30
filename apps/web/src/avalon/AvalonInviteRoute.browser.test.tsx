@@ -5,13 +5,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthStandardClientScopes,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
   AVALON_INVITE_LOOK_ROUTE,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 

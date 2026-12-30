@@ -10,7 +10,7 @@ import {
   avalonWorkdaysInput,
   avalonWorkdaysRead,
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
-import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

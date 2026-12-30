@@ -8,16 +8,16 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonConnectionId,
   AvalonConnectionPreset,
-  AvalonOrgId,
   AvalonOwnMailbox,
   AvalonPersonMailbox,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";

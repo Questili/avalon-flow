@@ -3,14 +3,14 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   AvalonWidgetId,
   AvalonChatId,
-  AvalonEventId,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
-  RunId,
-  type OrchestrationV2TurnItem,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

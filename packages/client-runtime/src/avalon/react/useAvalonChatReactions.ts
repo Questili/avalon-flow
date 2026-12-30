@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
-  EnvironmentId,
   AvalonChatMember,
   AvalonMessage,
   AvalonReaction,
   AvalonReactionEmoji,
   AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, type M } from "gt-i18n";
 
 import type { AvalonFeedViewer } from "../avalonChatFeed.ts";

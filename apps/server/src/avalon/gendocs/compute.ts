@@ -1,10 +1,7 @@
 import { capText } from "../text.ts";
-import {
-  formatAvalonMoney,
-  AVALON_GST_STATES,
-  avalonCurrency,
-  AvalonDocumentLine,
-} from "@t3tools/contracts";
+import { formatAvalonMoney, avalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import { AvalonDocumentLine } from "@t3tools/contracts/avalonMoneyAnswers";
+import { AVALON_GST_STATES } from "@t3tools/contracts/avalonWork";
 import * as Schema from "effect/Schema";
 
 import type { Money, Value } from "./recipe.ts";

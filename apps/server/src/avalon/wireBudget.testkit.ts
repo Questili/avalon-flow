@@ -1,7 +1,8 @@
 // Loaded first: the chat and trigger modules import each other.
 import "./chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AvalonChatError, AvalonOrgId, AvalonPersonId, AvalonRefreshes } from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonRefreshes } from "@t3tools/contracts/avalonRefresh";
 import { scopesNamed } from "./access/AvalonScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

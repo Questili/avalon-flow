@@ -7,13 +7,14 @@ import {
   type AvalonJoinTarget,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
 import { sendInvitesWith } from "@t3tools/client-runtime/avalon/avalonInviteOnboarding";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { connectPairingUrl } from "../../../connection/onboarding";

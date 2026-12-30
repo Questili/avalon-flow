@@ -1,4 +1,5 @@
-import type { AvalonEngineFeedPlan, AvalonEngineTransferField } from "@t3tools/contracts";
+import type { AvalonEngineFeedPlan } from "@t3tools/contracts/avalonEngineFeeds";
+import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

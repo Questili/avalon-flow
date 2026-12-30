@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { act, createContext, useLayoutEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -73,6 +73,10 @@ vi.mock("react-native", () => {
     ),
   };
 });
+vi.mock("expo-haptics", () => ({
+  ImpactFeedbackStyle: { Light: "light" },
+  impactAsync: async () => {},
+}));
 vi.mock("react-native-enriched-markdown", async () => {
   const { FakeEnrichedMarkdownText } = await import("./avalonMarkdownImages.testkit");
   return { EnrichedMarkdownText: FakeEnrichedMarkdownText };
@@ -100,12 +104,13 @@ vi.mock("../../native/useEnrichedLinkVariants", () => ({
 }));
 vi.mock("../../native/HighlightedCodeBlock", () => ({ HighlightedCodeBlock: () => null }));
 vi.mock("../../native/MermaidCodeBlock", () => ({ MermaidCodeBlock: () => null }));
-vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
+vi.mock("../../lib/useUniwindTheme", () => ({
+  useUniwindTheme: () => ({ "--color-focus": "#2563eb" }),
+}));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <p>{children}</p>,
 }));
-vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));

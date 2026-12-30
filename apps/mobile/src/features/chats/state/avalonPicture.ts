@@ -1,4 +1,5 @@
-import type { EnvironmentId, AvalonAttachment } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import * as Effect from "effect/Effect";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";

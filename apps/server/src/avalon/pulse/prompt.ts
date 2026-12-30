@@ -1,13 +1,7 @@
-import {
-  AvalonAgentId,
-  type AvalonEvent,
-  type AvalonOrgId,
-  AvalonPersonId,
-  MemoryItemEvery,
-  ScheduledTaskSchedule,
-  type AvalonPulseActor,
-  type AvalonPulseFact,
-} from "@t3tools/contracts";
+import { AvalonAgentId, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { type AvalonEvent, MemoryItemEvery } from "@t3tools/contracts/avalonLead";
+import type { AvalonPulseActor, AvalonPulseFact } from "@t3tools/contracts/avalonPulse";
+import { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,7 +1,7 @@
 import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { avalonBillIsPdf } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { M } from "gt-react-native";
 
 import { appAtomRegistry } from "../../../state/atom-registry";

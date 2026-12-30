@@ -5,22 +5,23 @@ import {
   AvalonAgentId,
   type AvalonAuthor,
   AvalonChatId,
+  AvalonMessageId,
+  AvalonOrgId,
+  AvalonPersonId,
+  type AvalonWakeupId,
+  AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonDeferralCard,
   type AvalonDeferralCardAction,
   AvalonEvent,
   AvalonEventId,
   AvalonMemoryItemId,
-  AvalonMessageId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonTriggerId,
-  type AvalonWakeupId,
-  AvalonWidgetId,
   type MemoryItemHead,
   avalonDeferralWidgetId,
-  formatAvalonWhen,
-  avalonWhenParts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerId } from "@t3tools/contracts/avalonTriggers";
+import { formatAvalonWhen, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

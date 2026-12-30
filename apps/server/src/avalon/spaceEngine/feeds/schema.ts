@@ -1,4 +1,7 @@
-import { AvalonEngineFeedPlan, type AvalonEngineFeedState } from "@t3tools/contracts";
+import {
+  AvalonEngineFeedPlan,
+  type AvalonEngineFeedState,
+} from "@t3tools/contracts/avalonEngineFeeds";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

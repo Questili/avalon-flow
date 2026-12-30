@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   avalonChatInbox,
@@ -24,7 +26,7 @@ import {
   type AvalonChatSummary,
   type AvalonChatTaskRef,
   type AvalonWaitingItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 
 type AvalonInboxEvent = Parameters<typeof applyAvalonInboxEvent>[1];
 

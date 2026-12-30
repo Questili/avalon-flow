@@ -2,9 +2,9 @@ import {
   AvalonAgentId,
   AvalonOrgId,
   AvalonPersonId,
-  type AvalonOrgState,
   type AvalonStillRunning,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

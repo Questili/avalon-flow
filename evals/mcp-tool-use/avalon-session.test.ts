@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- launches a child against a temporary checkout.
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { compileClaudeModelSelection } from "../../apps/server/src/claudeModelOptions.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

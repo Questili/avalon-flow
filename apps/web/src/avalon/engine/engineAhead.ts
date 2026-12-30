@@ -5,8 +5,8 @@ import type {
   AvalonEngineListBlock,
   AvalonEnginePageView,
   AvalonEngineRow,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEngine";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext } from "react";
 
 import type { EngineHost } from "./engineHost";

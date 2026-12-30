@@ -1,17 +1,16 @@
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonOwnerTimeZone as OwnerTimeZoneInput,
   AvalonOwnerTimeZoneRead as OwnerTimeZone,
-  type AvalonOrgId,
   type AvalonOwnerTimeZoneGetInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
@@ -40,7 +39,7 @@ const unavailable = new AvalonChatError({
 const isChatError = Schema.is(AvalonChatError);
 const isPersistenceError = Schema.is(PersistenceSqlError);
 const mapError = (cause: unknown): TimeZoneError =>
-  isSqlError(cause)
+  SqlError.isSqlError(cause)
     ? toPersistenceSqlError("AvalonOwnerTimeZone")(cause)
     : isChatError(cause) || isPersistenceError(cause)
       ? cause

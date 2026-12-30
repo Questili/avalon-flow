@@ -3,18 +3,6 @@ import * as mediaPreview from "./mediaPreview.ts";
 
 type ComposerAttachmentFileKind = "image" | "file" | "unsupported-image";
 
-const HEIC_IMAGE_MIME_TYPE = /^image\/hei(?:c|f)$/i;
-const HEIC_IMAGE_EXTENSION = /\.(?:heic|heif)$/i;
-
-/** Finder and some browsers omit the MIME type when dragging HEIC photos. */
-export function isHeicImageFile(file: { readonly name: string; readonly type: string }): boolean {
-  return (
-    HEIC_IMAGE_MIME_TYPE.test(file.type) ||
-    ((file.type === "" || file.type.toLowerCase() === "application/octet-stream") &&
-      HEIC_IMAGE_EXTENSION.test(file.name))
-  );
-}
-
 export function isDngFile(file: { readonly name: string; readonly type: string }): boolean {
   const mimeType = file.type.split(";", 1)[0]?.trim().toLowerCase();
   return (
@@ -46,7 +34,11 @@ export function classifyComposerAttachmentFile(file: {
 }): ComposerAttachmentFileKind {
   if (image.isSvgAttachment({ name: file.name, mimeType: file.type }) || isDngFile(file))
     return "file";
-  if (isHeicImageFile(file) || inferComposerImageMimeType(file)) return "image";
+  if (
+    image.isHeicImage({ name: file.name, mimeType: file.type }) ||
+    inferComposerImageMimeType(file)
+  )
+    return "image";
 
   const mimeType = file.type.toLowerCase();
   if (!mimeType.startsWith("image/")) return "file";

@@ -1,12 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- computes the old card fixture key.
 import * as NodeCrypto from "node:crypto";
-import {
-  AvalonChatError,
-  AvalonChoiceOption,
-  AvalonTrimmedText,
-  AvalonWakeupId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonChoiceOption, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

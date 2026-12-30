@@ -24,12 +24,9 @@ import {
   type AvalonTeamEdits,
   type AvalonTeamList,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import type {
-  AvalonInviteId,
-  AvalonOrgId,
-  AvalonPersonPlaceSwitches,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonInviteId, AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ShareIcon } from "lucide-react";
 import { useMessages } from "gt-react";

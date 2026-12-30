@@ -5,7 +5,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";

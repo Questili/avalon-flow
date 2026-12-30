@@ -1,4 +1,4 @@
-import type { AvalonRecordState } from "@t3tools/contracts";
+import type { AvalonRecordState } from "@t3tools/contracts/avalonWork";
 import {
   CircleCheckIcon,
   CircleDotIcon,

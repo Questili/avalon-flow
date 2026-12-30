@@ -9,14 +9,13 @@ import {
   AvalonMessagesSendInput,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonSearchInput,
-  AvalonSearchMessageHit,
   AvalonRecordName,
   AvalonWidget,
   AvalonWidgetId,
   AvalonTaskCardState,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonSearchInput, AvalonSearchMessageHit } from "@t3tools/contracts/avalonDocs";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as Struct from "effect/Struct";
 import * as Effect from "effect/Effect";
@@ -25,7 +24,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";

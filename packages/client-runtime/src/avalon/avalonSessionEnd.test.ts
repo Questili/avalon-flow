@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures pin the outbox clock to a fixed ISO time.
-import { AvalonChatId, type EnvironmentId } from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createAvalonOutbox, type AvalonOutboxStorage } from "./avalonOutbox.ts";

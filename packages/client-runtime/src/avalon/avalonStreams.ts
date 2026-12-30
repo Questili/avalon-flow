@@ -7,15 +7,15 @@ import { queryPersistenceKey } from "../state/runtime.ts";
 import {
   AVALON_CHAT_WS_METHODS,
   AvalonChatError,
-  type EnvironmentId,
   type AvalonOrgId,
   type AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
   type AvalonChatId,
   type AvalonChatsSubscribeInput,
   type AvalonChatStreamEvent,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,7 @@
-import { AvalonChatId, AvalonOrgId, EnvironmentId, type AvalonPushTopic } from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPushTopic } from "@t3tools/contracts/avalonPush";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, initializeGT } from "gt-react-native/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 

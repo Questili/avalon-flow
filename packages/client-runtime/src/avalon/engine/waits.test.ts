@@ -1,14 +1,16 @@
+import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import {
-  EnvironmentId,
-  AvalonOrgId,
   avalonOpenApply,
   avalonOpenDiff,
-  type AvalonBellItem,
-  type AvalonEngineWaitItem,
   type AvalonOpenRead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOpen";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeAvalonBarOrder } from "./barOrder.ts";

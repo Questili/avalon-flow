@@ -1,5 +1,5 @@
 import { assert, describe } from "@effect/vitest";
-import { AVALON_CODING_AGENT_UNNAMED } from "@t3tools/contracts";
+import { AVALON_CODING_AGENT_UNNAMED } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
 
 import { addRecord, openStudio } from "../access/studio.testkit.ts";

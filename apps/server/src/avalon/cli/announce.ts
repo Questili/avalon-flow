@@ -1,4 +1,5 @@
-import { AvalonRefreshRpcs, type AvalonOrgId, type AvalonRefreshTopic } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonRefreshRpcs, type AvalonRefreshTopic } from "@t3tools/contracts/avalonRefresh";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -6,8 +7,8 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { FetchHttpClient } from "effect/http";
-import { RpcGroup } from "effect/rpc";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import type { resolveCliAuthConfig } from "../../cli/config.ts";
 import * as ServerConfig from "../../config.ts";

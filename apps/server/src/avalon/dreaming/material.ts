@@ -1,11 +1,13 @@
-import { AvalonEvent, type AvalonOrgId, type MemoryTrust, STORED_ID } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, type MemoryTrust } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
@@ -413,7 +415,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
     };
   },
   Effect.mapError((cause) =>
-    isSqlError(cause) ? toPersistenceSqlError("DreamMaterial.collect")(cause) : cause,
+    SqlError.isSqlError(cause) ? toPersistenceSqlError("DreamMaterial.collect")(cause) : cause,
   ),
 );
 

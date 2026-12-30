@@ -1,4 +1,5 @@
-import { STORED_ID } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as HelpersMcp from "./helpersMcp.ts";
@@ -46,7 +47,6 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Cause from "effect/Cause";
 import * as Stream from "effect/Stream";
-import type { AvalonOrgId } from "@t3tools/contracts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import * as Clock from "effect/Clock";
 import * as Scan from "../memory/secretScan.ts";

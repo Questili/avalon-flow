@@ -1,12 +1,9 @@
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
-  type AvalonDocDetail,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { commandRun } from "../../test/commandRun";

@@ -3,25 +3,22 @@ import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AvalonAgentId,
   type AvalonChatError,
   AvalonChatId,
-  type AvalonEvent,
   AvalonFileId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   type AvalonOrgId,
   AvalonPersonId,
   type AvalonWidgetId,
   AvalonWakeupId,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { type AvalonEvent, AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

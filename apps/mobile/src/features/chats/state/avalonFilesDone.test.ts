@@ -1,5 +1,6 @@
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
-import { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../../state/atom-registry";

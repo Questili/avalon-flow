@@ -229,13 +229,15 @@ function destructiveLast(items: ReadonlyArray<AppBarMenuItem>): AppBarMenuItem[]
 /**
  * The right side of an iOS bar, in UIKit's order (from the edge inwards): the overflow, the
  * primary buttons, what fits, then search. A bar with neither primary nor search keeps UIKit's own
- * overflow, so T3's coding screens are unchanged.
+ * overflow, so T3's coding screens are unchanged: they pass their `plain` entries.
  */
 export function iosHeaderEntries({
   search,
+  plain,
   ...input
 }: {
   readonly search?: AppBarAction | "native" | undefined;
+  readonly plain?: ReadonlyArray<HeaderEntry<AppBarAction, AppBarMenu>>;
   readonly actions: ReadonlyArray<AppBarAction>;
   readonly menus: ReadonlyArray<AppBarMenu>;
   readonly room: number;
@@ -244,7 +246,7 @@ export function iosHeaderEntries({
   const action = (item: AppBarAction) => ({ kind: "action" as const, item });
   const menu = (item: AppBarMenu) => ({ kind: "menu" as const, item });
   if (!search && ![...input.menus, ...input.actions].some((item) => item.primary === true)) {
-    return [...input.actions.map(action), ...input.menus.map(menu)];
+    return plain ?? [...input.actions.map(action), ...input.menus.map(menu)];
   }
   const fit = fitHeader({ ...input, platform: "ios", room: input.room - (search ? 1 : 0) });
   const overflow: AppBarMenu[] =

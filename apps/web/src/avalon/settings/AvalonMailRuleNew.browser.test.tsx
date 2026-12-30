@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  AvalonMailRule,
-  AvalonMailRuleCreateInput,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailRule, AvalonMailRuleCreateInput } from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -36,7 +33,7 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const granted = A.make("granted" as const);
   const holdsMailbox = A.make(true);
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");

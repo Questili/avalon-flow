@@ -20,7 +20,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { AvalonEngineManyPick } from "@t3tools/contracts";
+import type { AvalonEngineManyPick } from "@t3tools/contracts/avalonEngineMany";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

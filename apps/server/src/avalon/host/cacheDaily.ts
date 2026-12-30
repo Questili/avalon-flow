@@ -1,9 +1,9 @@
-import {
-  AvalonGithubTrigger,
-  type AvalonCacheDailyInput,
-  type AvalonCacheDailyResult,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonCacheDailyInput,
+  AvalonCacheDailyResult,
+} from "@t3tools/contracts/avalonHostCare";
+import { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import { ServerConfig } from "../../config.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as UsageService from "../../usage/UsageService.ts";
@@ -62,7 +62,7 @@ export class AvalonCacheDaily extends Context.Service<
   {
     readonly day: (
       input: AvalonCacheDailyInput & { readonly orgId: AvalonOrgId },
-    ) => Effect.Effect<AvalonCacheDailyResult, SqlError>;
+    ) => Effect.Effect<AvalonCacheDailyResult, SqlError.SqlError>;
   }
 >()("t3/avalon/host/cacheDaily/AvalonCacheDaily") {}
 

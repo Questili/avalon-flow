@@ -1,20 +1,19 @@
+import type { AvalonAgentId, AvalonWidget } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_HOST_TROUBLE_CARD,
   AVALON_TROUBLE_ACTION_LABELS,
   AvalonHostTroubleCard,
-  formatAvalonWhen,
   avalonBytesText,
   avalonTroubleClosedLine,
   avalonTroubleWords,
-  type AvalonAgentId,
   type AvalonHostBackUpResult,
   type AvalonHostFreeSpaceResult,
   type AvalonHostRetryResult,
   type AvalonHostStatus,
   type AvalonTroubleAction,
   type AvalonTroubleCause,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

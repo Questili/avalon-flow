@@ -5,15 +5,17 @@ import {
   avalonHelpContact,
   avalonHelpDetails,
 } from "@t3tools/client-runtime/avalon/avalonHelp";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import Constants from "expo-constants";
-import * as Clipboard from "expo-clipboard";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform } from "react-native";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -50,7 +52,7 @@ export function AvalonGetHelp(props: {
   const page = contact?.url ?? null;
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const copy = () =>
-    void Clipboard.setStringAsync(
+    void tryCopyTextWithHaptic(
       avalonHelpDetails({
         surface: Platform.OS === "ios" ? "iOS" : "Android",
         appVersion: Constants.expoConfig?.version ?? "",
@@ -59,10 +61,8 @@ export function AvalonGetHelp(props: {
         access,
         status: AsyncResult.isSuccess(statusRead) ? statusRead.value : null,
       }),
-    ).then(
-      () => setCopied("copied"),
-      () => setCopied("failed"),
-    );
+      { target: "help-details" },
+    ).then((ok) => setCopied(ok ? "copied" : "failed"));
   return (
     <SettingsSection
       title={m(AVALON_HELP_COPY.title)}

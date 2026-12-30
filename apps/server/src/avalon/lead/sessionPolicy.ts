@@ -1,5 +1,5 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { ThreadId } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type { AvalonServer } from "../AvalonServer.ts";

@@ -11,11 +11,12 @@ import {
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonSynced } from "@t3tools/client-runtime/avalon/avalonStreams";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useNavigate } from "@tanstack/react-router";
-import { Option } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { BellIcon, CalendarClockIcon, FolderIcon, type LucideIcon, PlusIcon } from "lucide-react";
 

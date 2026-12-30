@@ -1,5 +1,6 @@
 import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
-import type { AvalonMessageRef, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { M } from "gt-react-native";
 
 const AVALON_HIDDEN_REF_TITLE = "a private document";

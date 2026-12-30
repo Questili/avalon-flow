@@ -1,23 +1,25 @@
+import { decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
   AvalonChatError,
   AvalonChoiceCardState,
-  decodeAvalonAskBlocks,
   AVALON_CHOICE_CARD_ACTION,
   AVALON_CHOICE_DISMISS_ACTION,
   type AvalonWidget,
   type AvalonWidgetId,
   AVALON_MESSAGE_BODY_MAX_LENGTH,
-  AVALON_TASKS_KEY_LABEL_MAX_LENGTH,
   type AvalonAttachment,
   type AvalonChatId,
   type AvalonMessage,
   AvalonMessageId,
   type AvalonPersonId,
-  type AvalonTasksKeyReach,
   type AvalonChatSummary,
   type AvalonChatHistoryResult,
   avalonIsPeopleChat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_TASKS_KEY_LABEL_MAX_LENGTH,
+  type AvalonTasksKeyReach,
+} from "@t3tools/contracts/avalonTasksKey";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

@@ -1,9 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE,
-  ProviderDriverKind,
-  ProviderSessionId,
-} from "@t3tools/contracts";
+import { ProviderSessionId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import { knownProviderFailureMessage, makeProviderFailure } from "./failure.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";

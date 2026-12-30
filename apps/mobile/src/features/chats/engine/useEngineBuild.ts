@@ -2,16 +2,17 @@ import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAcc
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { avalonPicked, avalonPickRead } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
-import type { AvalonEngineDraftStudio } from "@t3tools/contracts";
+import type { AvalonEngineDraftStudio } from "@t3tools/contracts/avalonEngineBuild";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import type { EngineChoices } from "./EngineFormFields";
 import type { EngineSend } from "./useEngineActs";
 import { useAtomValue } from "@effect/atom-react";
 import { makeAvalonEngineBuildHooks } from "@t3tools/client-runtime/avalon/engine/buildClient";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import { makeAvalonSpaceAskHooks } from "@t3tools/client-runtime/avalon/react/avalonSpaceAskHooks";
-import type { AvalonLeadsListResult } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { avalonHaptics } from "../avalonHaptics";

@@ -1,4 +1,4 @@
-import type { AvalonChatId, AvalonMemberId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonChatId, AvalonMemberId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 
 /** Forward at most one `typing: true` event per person per chat in this window. */
 export const TYPING_PERSON_INTERVAL_MS = 3_000;

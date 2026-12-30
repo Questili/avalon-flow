@@ -1,8 +1,9 @@
-import { AvalonAppRequirement, AvalonChatError } from "@t3tools/contracts";
+import { AvalonAppRequirement } from "@t3tools/contracts/avalonApp";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonAppGate } from "./avalonAppGate.ts";

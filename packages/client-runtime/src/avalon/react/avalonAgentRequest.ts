@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonAgentId, AvalonChatId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonChatId } from "@t3tools/contracts/avalonChat";
 import { useRef, useState } from "react";
 
 import { environmentSessionGenerationAtom } from "../../state/runtime.ts";

@@ -6,14 +6,14 @@ import type {
   AvalonAttachment,
   AvalonChatId,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
 
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
@@ -57,7 +57,7 @@ type Turn = {
 type Condition = (
   turn: Turn,
   args: unknown,
-) => Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
+) => Effect.Effect<boolean, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
  * What a tool may do once its turn has read outside text (a connection's result, or an event an
@@ -1875,7 +1875,7 @@ export const webAddressForFetch = Effect.fn("AvalonOutsideContent.webAddressForF
     /** Leaves out what the turn read or was shown: no person chose a link outside text holds. */
     readonly seen?: false;
   },
-): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<WebAddressDecision, SqlError.SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
   const seenPage = (scope: Pick<Turn, "orgId" | "wakeupId">, page: string) =>
     options?.seen === false ? undefined : seenPageOf(scope, page);

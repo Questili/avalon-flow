@@ -1,9 +1,9 @@
+import { canonicalTimeZone } from "@t3tools/contracts/avalonTime";
 import {
-  canonicalTimeZone,
   AvalonTrigger,
   AvalonTriggerFired,
   AvalonTriggerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

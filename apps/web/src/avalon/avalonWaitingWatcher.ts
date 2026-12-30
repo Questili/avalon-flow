@@ -1,6 +1,7 @@
 import { createAvalonWaitingWatcher } from "@t3tools/client-runtime/avalon/avalonWaitingWatcher";
-import { EnvironmentId, AvalonChatId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "../state/presentation";

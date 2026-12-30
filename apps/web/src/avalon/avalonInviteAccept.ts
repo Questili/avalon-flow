@@ -1,4 +1,4 @@
-import { AVALON_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
+import { AVALON_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts/avalonPeople";
 
 /**
  * What the host said about a join link. `unreachable` makes no claim about the link: a proxy can

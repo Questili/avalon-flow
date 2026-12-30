@@ -3,8 +3,8 @@ import {
   type AvalonOrgId,
   type AvalonSendAnswer,
   AvalonWidgetId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AvalonFiles } from "../files/AvalonFiles.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

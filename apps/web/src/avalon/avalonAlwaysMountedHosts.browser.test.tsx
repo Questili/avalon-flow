@@ -1,4 +1,5 @@
-import type { DesktopAppActivationRequest, DesktopSnapShotEvent } from "@t3tools/contracts";
+import type { DesktopAppActivationRequest } from "@t3tools/contracts/desktopAppActivation";
+import type { DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -129,6 +130,8 @@ describe("hosts every route keeps, on a company route", () => {
       ...desktopBridge().bridge,
       onQuitShortcut: () => () => undefined,
       onMenuAction: () => () => undefined,
+      onTrackpadScrollBegin: () => () => undefined,
+      onTrackpadScrollEnd: () => () => undefined,
       onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => {
         receive = listener;
         return () => {

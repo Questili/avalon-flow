@@ -1,4 +1,7 @@
-import type { AvalonEngineTransferColumn, AvalonEngineTransferField } from "@t3tools/contracts";
+import type {
+  AvalonEngineTransferColumn,
+  AvalonEngineTransferField,
+} from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 
 import { nameFinder, type Named } from "./matching.ts";

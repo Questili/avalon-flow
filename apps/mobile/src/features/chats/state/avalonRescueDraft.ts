@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import {
   clearComposerDraft,
@@ -36,8 +36,8 @@ export interface AvalonRescueDraftOptions {
 }
 
 const copyToDeviceClipboard = async (text: string): Promise<boolean> => {
-  const Clipboard = await import("expo-clipboard");
-  return (await Clipboard.setStringAsync(text)) !== false;
+  const { tryCopyTextWithHaptic } = await import("../../../lib/copyTextWithHaptic");
+  return tryCopyTextWithHaptic(text, { target: "avalon-draft" });
 };
 
 /**

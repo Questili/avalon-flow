@@ -9,12 +9,13 @@ import {
   type AvalonOutsideMediaProblem,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { videoMimeType } from "@t3tools/shared/video";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { use, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
@@ -320,6 +321,7 @@ export function AvalonOutsideMediaView(props: {
   if (kind === "audio")
     return (
       <AvalonOutsideAudio
+        environmentId={environmentId}
         address={props.address}
         label={props.label}
         open={url === null ? null : current}
@@ -355,6 +357,7 @@ export function AvalonOutsideMediaView(props: {
  * the signed address never leaves the app.
  */
 function AvalonOutsideAudio(props: {
+  readonly environmentId: EnvironmentId | null;
   readonly address: string;
   readonly label: string;
   /** The address to play, fresh if the one signed expired; `null` while it is signed. */
@@ -434,6 +437,7 @@ function AvalonOutsideAudio(props: {
                 <AudioFilePreview
                   key={`${attempt}:${playing}`}
                   uri={playing}
+                  environmentId={props.environmentId}
                   onRetry={() => {
                     setAttempt((count) => count + 1);
                     void play();

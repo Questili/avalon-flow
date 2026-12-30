@@ -1,8 +1,8 @@
-import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 
@@ -151,7 +151,7 @@ export interface StoredWebFileFinder {
     },
     host: string,
     match: (text: string, allowBare?: boolean) => string | undefined,
-  ) => Effect.Effect<string | undefined, SqlError>;
+  ) => Effect.Effect<string | undefined, SqlError.SqlError>;
 }
 
 export interface StoredWebMemoryReader {

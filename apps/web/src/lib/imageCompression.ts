@@ -1,10 +1,9 @@
-import { isHeicImageFile } from "@t3tools/shared/attachmentKind";
-export { isHeicImageFile } from "@t3tools/shared/attachmentKind";
 import {
   downscalableImageMimeType,
   fitImageAttachmentSize,
   IMAGE_ATTACHMENT_MAX_EDGE,
 } from "@t3tools/client-runtime/image-attachment-size";
+import { isHeicImage } from "@t3tools/shared/image";
 import { msg } from "gt-react";
 
 import { translatableError } from "@t3tools/client-runtime/errors";
@@ -56,6 +55,10 @@ export type CompressStashImageResult =
 export type CompressImageFileResult =
   | { ok: true; file: File; recompressed: boolean; imageSize?: ImageSize }
   | { ok: false; reason: ImageCompressionFailureReason };
+
+export function isHeicImageFile(file: Pick<File, "name" | "type">): boolean {
+  return isHeicImage({ name: file.name, mimeType: file.type });
+}
 
 interface HeicMetadataBox {
   payloadOffset: number;

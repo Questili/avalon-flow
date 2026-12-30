@@ -1,13 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonEngineActInput,
   type AvalonEngineActResult,
   type AvalonEngineListInput,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

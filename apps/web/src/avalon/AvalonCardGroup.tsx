@@ -12,7 +12,8 @@ import {
   avalonChoiceUndoneLine,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
-import type { EnvironmentId, AvalonPersonId, AvalonWidget } from "@t3tools/contracts";
+import type { AvalonPersonId, AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { memo, useState } from "react";
 

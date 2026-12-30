@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonEvent, AvalonOrgId, MemoryItemHead } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

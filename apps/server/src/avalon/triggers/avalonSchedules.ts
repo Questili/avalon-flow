@@ -1,19 +1,18 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
-  CommandId,
   AvalonAgentId,
   AvalonChatId,
   AvalonChatError,
+  type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonLead,
   type AvalonMemoryItemId,
-  type AvalonOrgId,
   type MemoryItemEvery,
-  ProjectId,
-  ScheduledTaskId,
-  ScheduledTaskUpsertInput,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

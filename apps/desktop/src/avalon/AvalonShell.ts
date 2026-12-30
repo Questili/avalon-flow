@@ -16,7 +16,7 @@ import { msg } from "gt-i18n";
 
 import { avalonJoinReadProblem } from "@t3tools/client-runtime/avalon/avalonJoin";
 import { avalonRecoveryPairPage } from "@t3tools/client-runtime/avalon/avalonRecoveryAddress";
-import { AVALON_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
+import { AVALON_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts/avalonPeople";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";

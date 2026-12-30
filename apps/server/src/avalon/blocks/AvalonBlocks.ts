@@ -2,15 +2,17 @@ import {
   AVALON_BLOCK_DETAIL_CODES,
   AVALON_BLOCK_NOTE_RULES,
   type AvalonBlockDetail,
-  type AvalonChatId,
-  type AvalonAgentId,
   type AvalonBlockRuleId,
-  type AvalonEvent,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  type AvalonRpcs,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonBlocks";
+import type {
+  AvalonChatId,
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import type { AvalonRpcs } from "@t3tools/contracts/avalonRpcs";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

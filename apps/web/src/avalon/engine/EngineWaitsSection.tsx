@@ -13,7 +13,9 @@ import {
   makeAvalonWaitCalls,
   useAvalonWaitSteps,
 } from "@t3tools/client-runtime/avalon/engine/waitSteps";
-import type { AvalonEngineWaitItem, EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";

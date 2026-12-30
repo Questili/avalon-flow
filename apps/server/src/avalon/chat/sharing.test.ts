@@ -1,22 +1,20 @@
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AVALON_REPLY_FAILURE_KIND,
   AvalonAgentId,
   AvalonChatId,
-  AvalonEventId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  AvalonRecordId,
-  type AvalonPushToken,
   AvalonWakeupId,
   AvalonWidgetId,
   type AvalonChatStreamEvent,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import type { AvalonPushToken } from "@t3tools/contracts/avalonPush";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

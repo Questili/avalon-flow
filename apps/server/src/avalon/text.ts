@@ -1,4 +1,4 @@
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+import { graphemeBounds } from "@t3tools/shared/graphemes";
 
 export const cutText = (
   text: string,
@@ -16,8 +16,8 @@ export const cutText = (
   if (text.length <= max) return text;
   // Budgets are still UTF-16 units; only the position of the cut may move back.
   const end = text.slice(0, max - (typeof mark === "string" ? mark.length : 0)).length;
-  const segments = boundary === "grapheme" ? graphemes.segment(text) : undefined;
-  const fit = (at: number) => segments?.containing(at)?.index ?? at;
+  const fit = (at: number) =>
+    boundary === "grapheme" && at < text.length ? graphemeBounds(text, at).start : at;
   let prefix = text.slice(0, fit(end));
   let trimmed = trimEnd ? prefix.trimEnd() : prefix;
   while (trimmed.length < prefix.length) {

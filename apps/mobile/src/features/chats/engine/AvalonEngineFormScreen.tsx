@@ -4,7 +4,7 @@ import { avalonAddUndo, avalonMadeBy } from "@t3tools/client-runtime/avalon/engi
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonPickAdded, type AvalonPickAdd } from "@t3tools/client-runtime/avalon/engine/picks";
 import { useAvalonTaskAccess } from "@t3tools/client-runtime/avalon/engine/taskAccess";
-import type { AvalonEngineDoable, AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineDoable, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import { useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 

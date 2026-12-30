@@ -2,20 +2,15 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   AuthDiagnosticsReadScope,
-  AuthAvalonChatScope,
-  AuthAvalonTasksScope,
   AuthOrchestrationOperateScope,
-  AuthSessionId,
-  CLIENT_GUARDED_RPC_SCOPES,
-  AVALON_RPC_AGGREGATES,
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonRpcs,
-  RpcScopeAuthorization,
-  avalonRpcAccess,
-  WsRpcGroup,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope, AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_RPC_AGGREGATES, AvalonRpcs, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
+import { RpcScopeAuthorization, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -25,7 +20,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcMessage from "effect/rpc/RpcMessage";
+import * as RpcServer from "effect/rpc/RpcServer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";

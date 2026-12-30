@@ -6,12 +6,12 @@ import { assert, it } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEventId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonWidgetId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

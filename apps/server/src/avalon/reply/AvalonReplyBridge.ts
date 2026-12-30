@@ -3,43 +3,46 @@ import { codingAgentSource, outsideStamp, renderSource } from "../lead/OutsideCo
 import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
-  CommandId,
-  AVALON_SECRET_REQUEST_CARD,
-  type AvalonSecretRequestCardState,
   AvalonWidgetId,
   AVALON_REPLY_FAILURE_KIND,
   AvalonAgentMessageBody,
   AvalonChatId,
-  AvalonEventId,
   AvalonChatError,
-  RunId,
-  AvalonEvent,
   avalonIsMorningNote,
-  avalonIsStructured,
-  avalonReplyBubbles,
-  AVALON_FIGURE_SCHEME,
   AvalonMessageId,
-  AVALON_TROUBLE_WHY,
-  MessageId,
-  formatAvalonWhen,
   type AvalonAgentId,
   AvalonAttachment,
   AvalonMessageRelay,
   type AvalonMessage,
-  type AvalonTroubleCause,
   type AvalonOrgId,
   AvalonPersonId,
   type AvalonPresenceState,
   type AvalonWakeupId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_FIGURE_SCHEME } from "@t3tools/contracts/avalonEmbed";
+import { AVALON_TROUBLE_WHY, type AvalonTroubleCause } from "@t3tools/contracts/avalonHostCare";
+import { AvalonEventId, AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { avalonIsStructured, avalonReplyBubbles } from "@t3tools/contracts/avalonPage";
+import {
+  AVALON_SECRET_REQUEST_CARD,
+  type AvalonSecretRequestCardState,
+} from "@t3tools/contracts/avalonSecretRequest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import {
+  CommandId,
+  RunId,
+  MessageId,
   type ProjectId,
   type ThreadId,
   type TurnItemId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
 import { nothingElseToTell } from "../pulse/quietMorning.ts";
@@ -56,7 +59,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import { avalonVisualRepeats } from "@t3tools/shared/avalonVisual";
 import { ownerOf, postCard, updateCard } from "../chat/ownerCards.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -578,7 +581,10 @@ type Wake = {
 
 type WaitForFollowUp = (
   runId: RunId,
-) => Effect.Effect<void, ThreadManagement.ThreadManagementError | OrchestratorV2Error | SqlError>;
+) => Effect.Effect<
+  void,
+  ThreadManagement.ThreadManagementError | OrchestratorV2Error | SqlError.SqlError
+>;
 
 export class AvalonReplyBridge extends Context.Service<
   AvalonReplyBridge,

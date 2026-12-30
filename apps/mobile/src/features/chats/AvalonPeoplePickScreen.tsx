@@ -18,14 +18,15 @@ import { AVALON_TEAM_ADD, AVALON_TEAM_ADD_COPY } from "@t3tools/client-runtime/a
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  EnvironmentId,
   AvalonOrgId,
   type AvalonAgentId,
-  type AvalonLeadsListResult,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

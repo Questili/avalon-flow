@@ -10,15 +10,15 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonMailRuleCardState,
   AvalonMemberId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMailRuleCardState } from "@t3tools/contracts/avalonMailRules";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

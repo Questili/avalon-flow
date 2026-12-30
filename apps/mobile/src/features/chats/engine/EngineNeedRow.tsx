@@ -1,5 +1,5 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import type { AvalonEngineNeed } from "@t3tools/contracts";
+import type { AvalonEngineNeed } from "@t3tools/contracts/avalonEngineTriggers";
 import { useGT, useMessages } from "gt-react-native";
 
 import { ListActionRow } from "../../../components/ui/ListActionRow";

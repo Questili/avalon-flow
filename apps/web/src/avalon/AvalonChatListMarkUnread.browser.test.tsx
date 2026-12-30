@@ -1,6 +1,7 @@
-import { EnvironmentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AvalonChatListRow } from "@t3tools/client-runtime/avalon/avalonChatListRows";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

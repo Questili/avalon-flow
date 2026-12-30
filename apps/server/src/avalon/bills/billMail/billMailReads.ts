@@ -1,14 +1,13 @@
 import { textLocale } from "../../work/companyProfile.ts";
 import { sha256Hex } from "../../shortHash.ts";
 
+import { type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import {
-  formatAvalonWhen,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

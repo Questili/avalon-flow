@@ -1,22 +1,25 @@
 import {
-  AVALON_SCOPE_COMPANY,
   AvalonChatError,
+  type AvalonAgentId,
+  type AvalonChatId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonMemoryItemId,
+  MemoryItemFrontMatter,
+  MemoryItemHead,
+  MemoryTrust,
+} from "@t3tools/contracts/avalonLead";
+import {
   AvalonMemoryRulesChanged,
   type AvalonMemoryRulesPairAgain,
   AvalonMemoryRulesTooLarge,
   type AvalonMemoryRules,
   type AvalonMemorySaveRulesInput,
-  type AvalonAgentId,
-  type AvalonChatId,
-  type AvalonMemoryItemId,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  type AvalonScopeId,
-  type MemoryItemFrontMatter,
-  type MemoryItemHead,
-  type MemoryTrust,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMemory";
+import { AVALON_SCOPE_COMPANY, type AvalonScopeId } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

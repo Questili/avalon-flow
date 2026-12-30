@@ -17,7 +17,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonFileRef } from "@t3tools/contracts/avalonMoney";
 import { ArrowLeftIcon, ChevronRightIcon, EqualIcon, EqualNotIcon, FileIcon } from "lucide-react";
 import { memo, useState } from "react";
 

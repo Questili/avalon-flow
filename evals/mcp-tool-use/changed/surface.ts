@@ -7,8 +7,15 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import * as Contracts from "@t3tools/contracts";
-import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } from "@t3tools/contracts/orchestratorMcp";
+import {
+  PreviewAutomationError,
+  PreviewAutomationUnavailableError,
+} from "@t3tools/contracts/previewAutomation";
+import { PullRequestOperationError } from "@t3tools/contracts/pullRequest";
+import { SECRET_FILE_NOTE, SECRET_REQUEST_UNSAVED_NOTE } from "@t3tools/contracts/secretRequest";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -16,11 +23,15 @@ import * as Schema from "effect/Schema";
 
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
+  OPENED_PULL_REQUEST_NEXT,
   PullRequestsToolkit,
+  UNLINKED_PULL_REQUEST_NEXT,
 } from "../../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { PreviewControlsToolkit } from "../../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { PreviewToolkit } from "../../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { automaticFeedbackNote } from "../../../apps/server/src/feedback/FeedbackReport.ts";
+import { PULL_REQUEST_ENDED_CLOSING } from "../../../apps/server/src/orchestration-v2/pullRequestWatch.ts";
+import { notListedHint } from "../../../apps/server/src/peer/PeerForwarding.ts";
 import { SourceControlRateLimitPausedError } from "../../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { TURN_EVENT_TOOLS } from "../../../apps/server/src/avalon/lead/eventIds.ts";
 import { CAPTION_PROMPT, RESCUE_PROMPT } from "../../../apps/server/src/avalon/reply/classify.ts";
@@ -59,7 +70,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "a8fbbee59b083900";
+export const REVIEWED_RUNNER = "0447f8d199ae89f3";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -98,7 +109,8 @@ const THREAD_LINK_TOOLS = new Set([
   "create_threads",
   "t3_thread_search",
 ]);
-// run.ts adds readOnly to listed/read threads and can refuse sends to a child or a waiting thread.
+// run.ts adds readOnly to listed/read threads and `next` to sends and launches, and can refuse sends to
+// a child or a waiting thread.
 const THREAD_RESPONSE_TOOLS = new Set([
   "t3_thread_read",
   "t3_thread_list",
@@ -106,6 +118,7 @@ const THREAD_RESPONSE_TOOLS = new Set([
   "t3_thread_search",
   "t3_thread_send",
   "t3_thread_send_attachments",
+  "t3_thread_launch",
 ]);
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) => Object.keys(toolkit.tools)),
@@ -147,12 +160,11 @@ const THREAD_RESPONSE_SOURCES = sources([
   "packages/contracts/src/orchestrationV2.ts",
   "packages/contracts/src/orchestratorMcp.ts",
 ]);
-const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE;
-const previewUnavailable = new Contracts.PreviewAutomationUnavailableError({
+const previewUnavailable = new PreviewAutomationUnavailableError({
   capability: "preview",
-  environmentId: Contracts.EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
+  environmentId: EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
 }).message;
-const decodePreviewError = Schema.decodeUnknownOption(Contracts.PreviewAutomationError);
+const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const decodeForgePause = Schema.decodeUnknownOption(SourceControlRateLimitPausedError);
 // run.ts appends the row layout guide to t3_theme_read and refuses a bad t3_theme_set layout.
 const SIDEBAR_ROW_LAYOUT_SOURCE = sources(["packages/shared/src/sidebarRowLayout.ts"]);
@@ -203,7 +215,7 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   if (setup.world?.avalonLead === true) {
     later["contracts/avalonPage.ts"] = BUBBLES_SOURCE;
     later["avalon/reply/turnVoice.ts"] = TURN_VOICE_SOURCE;
-    later.avalonTriggerSendOnly = hashJson(Contracts.DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly);
+    later.avalonTriggerSendOnly = hashJson(DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly);
     if (QUOTED_MESSAGE.test(testCase.prompt)) {
       later.RESCUE_PROMPT = hash(RESCUE_PROMPT);
       later.CAPTION_PROMPT = hash(CAPTION_PROMPT);
@@ -231,16 +243,23 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
         Option.match(decodeForgePause(mock), {
           onNone: () => null,
           onSome: (pause) =>
-            new Contracts.PullRequestOperationError({ operation: "detail", detail: pause.detail })
-              .message,
+            new PullRequestOperationError({ operation: "detail", detail: pause.detail }).message,
         }),
       ),
     );
-  if (tools.has("request_secret")) later.SECRET_REQUEST_UNSAVED_NOTE = hashJson(unsavedSecretNote);
+  if (tools.has("request_secret"))
+    later.SECRET_REQUEST_UNSAVED_NOTE = hashJson([SECRET_REQUEST_UNSAVED_NOTE, SECRET_FILE_NOTE]);
   if (tools.has("delegate_task") || tools.has("task_status"))
     later.ORCHESTRATOR_MCP_RUNNING_TASK_NEXT = hash(ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
   if (setup.role === "delegated-child" && has(PULL_REQUEST_TOOLS))
     later.CHILD_PULL_REQUEST_REPORT_NEXT = hash(CHILD_PULL_REQUEST_REPORT_NEXT);
+  if (tools.has("pull_request_create"))
+    later.OPENED_PULL_REQUEST_NEXT = hash(OPENED_PULL_REQUEST_NEXT);
+  if (tools.has("unlink_pull_request"))
+    later.UNLINKED_PULL_REQUEST_NEXT = hash(UNLINKED_PULL_REQUEST_NEXT);
+  if (tools.has("pull_request_merge"))
+    later.PULL_REQUEST_ENDED_CLOSING = hash(PULL_REQUEST_ENDED_CLOSING);
+  if (tools.has("t3_environment_links")) later.notListedHint = hash(notListedHint("here"));
   if (has(THREAD_LINK_TOOLS)) later.formatThreadLink = THREAD_LINK_SOURCES;
   if (has(THREAD_RESPONSE_TOOLS)) later.threadResponses = THREAD_RESPONSE_SOURCES;
   if (has(PREVIEW_TOOLS)) {
@@ -267,6 +286,8 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   if (setup.world?.devices !== undefined) pinned.push("devices: T3's device service answers");
   if (setup.world?.backgroundTasks !== undefined)
     pinned.push("background tasks: T3's orchestrator answers t3_background_wait");
+  if (setup.world?.pullRequestMachine !== undefined)
+    pinned.push("pull request machine: real commands and T3's patch files answer");
   return { later, pinned };
 };
 
@@ -334,6 +355,7 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
       arm,
       keepUserInstructions: false,
       subagent: role === "delegated-child",
+      outsideClient: role === "outside-client",
       ...seat,
     };
     const built = native.codex

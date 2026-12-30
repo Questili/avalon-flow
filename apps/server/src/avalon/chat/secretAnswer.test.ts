@@ -1,15 +1,13 @@
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  AuthSessionId,
-  AuthStandardClientScopes,
   AVALON_SECRET_REQUEST_CARD,
-  ThreadId,
-  TurnItemId,
-  WS_METHODS,
   type AvalonSecretRequestCardState,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSecretRequest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

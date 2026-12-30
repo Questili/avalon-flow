@@ -1,13 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonWorkerId,
-  type VcsError,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import type { VcsError } from "@t3tools/contracts/vcs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -20,15 +20,15 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/many";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import { useAvalonTaskAccess } from "@t3tools/client-runtime/avalon/engine/taskAccess";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAttachment,
   AvalonEngineCell,
   AvalonEngineColumn,
   AvalonEngineCommand,
   AvalonEngineDoable,
   AvalonEnginePageView,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 

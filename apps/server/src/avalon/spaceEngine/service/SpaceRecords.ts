@@ -3,7 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 
 import { liveScopes } from "../../access/liveScopes.ts";
 import { linksFrom } from "../../access/recordLinks.ts";

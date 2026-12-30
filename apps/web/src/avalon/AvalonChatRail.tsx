@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatRail";
 import type { AvalonChatRow } from "@t3tools/client-runtime/avalon/avalonChatScreen";
 import type { LegendListRef } from "@legendapp/list/react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
 
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -28,6 +29,7 @@ const COLUMN = 896;
  * a narrow pane has no rail rather than one no one can reach.
  */
 export function useAvalonChatRail(
+  environmentId: EnvironmentId,
   rows: ReadonlyArray<AvalonChatRow>,
   listRef: RefObject<LegendListRef | null>,
   /** Lets go of the chat's end, so its pin to the newest message doesn't pull the jump back. */
@@ -129,11 +131,13 @@ export function useAvalonChatRail(
             minimap.current = handle;
             if (handle) onScroll();
           }}
+          environmentId={environmentId}
           scrollNode={scrollNode}
           items={items}
           hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(gutter)}
           hitStrip={resolveTimelineMinimapHitStrip(gutter)}
           stripMap={strips}
+          onMarksRegroup={onScroll}
           onSelect={(item) => {
             onNavigate();
             void listRef.current?.scrollToIndex({

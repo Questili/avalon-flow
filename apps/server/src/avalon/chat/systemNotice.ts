@@ -2,12 +2,12 @@ import {
   AVALON_REPLY_FAILURE_KIND,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonEventId,
   AvalonMessageId,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEventId } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";

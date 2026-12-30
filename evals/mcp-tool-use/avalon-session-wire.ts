@@ -1,11 +1,17 @@
-import { ProviderInstanceId, type ServerSettings } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { compileClaudeModelSelection } from "../../apps/server/src/claudeModelOptions.ts";
-import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
+import { delegatedCompletionText } from "../../apps/server/src/orchestration-v2/NotificationMailbox.ts";
+import {
+  openQuestionsText,
+  remoteQuestionNotice,
+} from "../../apps/server/src/peer/remoteQuestion.ts";
 import { CLAUDE_PROVIDER } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import {
@@ -396,10 +402,29 @@ export const prepareEvalCase = Effect.fn("evaluateMcpToolUse.prepareCase")(funct
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const question = testCase.setup.remoteQuestion;
+  const leftOpen =
+    question === undefined
+      ? ""
+      : openQuestionsText([
+          {
+            id: question.taskId,
+            status: "completed",
+            remoteChild: question,
+            openQuestionRequestIds: [question.requestId],
+          },
+        ]);
+  const withLeftOpen = (call: Call): Call =>
+    question?.taskEnded === "result" &&
+    Predicate.isObject(call.result) &&
+    "taskId" in call.result &&
+    call.result.taskId === question.taskId
+      ? { ...call, result: { ...call.result, next: leftOpen.trimEnd() } }
+      : call;
   const loadCalls = (calls: ReadonlyArray<Call> = []) =>
     Effect.forEach(calls, (call) =>
       call.resultFile === undefined
-        ? Effect.succeed(call)
+        ? Effect.succeed(withLeftOpen(call))
         : fs
             .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))
             .pipe(Effect.map((result) => ({ ...call, result }))),
@@ -412,18 +437,19 @@ export const prepareEvalCase = Effect.fn("evaluateMcpToolUse.prepareCase")(funct
     setup.priorTurns = yield* Effect.forEach(setup.priorTurns ?? [], loadTurn);
   else
     setup.carry = { ...setup.carry, earlier: yield* Effect.forEach(setup.carry.earlier, loadTurn) };
-  const question = setup.remoteQuestion;
   return {
     ...testCase,
     prompt:
-      question === undefined
+      question === undefined || question.taskEnded === "result"
         ? testCase.prompt
-        : remoteQuestionNotice(
-            question.taskId,
-            question.environmentId,
-            question.threadId,
-            question.requestId,
-          ),
+        : question.taskEnded === "message"
+          ? leftOpen + delegatedCompletionText([question.taskId])
+          : remoteQuestionNotice(
+              question.taskId,
+              question.environmentId,
+              question.threadId,
+              question.requestId,
+            ),
     expect: expectationsForLayout(testCase, arm),
     setup,
   };

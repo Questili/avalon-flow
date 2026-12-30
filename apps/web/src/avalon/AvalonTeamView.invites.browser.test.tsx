@@ -1,4 +1,5 @@
-import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
@@ -34,7 +35,7 @@ vi.mock("./useAvalonHost", () => ({
 }));
 vi.mock("./avalonPictures", async () => {
   const { AsyncResult: R } = await import("effect/reactivity");
-  const { AvalonPersonId } = await import("@t3tools/contracts");
+  const { AvalonPersonId } = await import("@t3tools/contracts/avalonChat");
   const profile = (personId: string, displayName: string, open: number) => ({
     personId: AvalonPersonId.make(personId),
     displayName,
@@ -85,7 +86,7 @@ vi.mock("./AvalonReach", () => ({ AvalonPersonReach: () => null, AvalonReachList
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand:
       (command: { readonly label: string }) =>
@@ -104,7 +105,7 @@ vi.mock("../state/use-atom-command", async () => {
 vi.mock("./avalonClient", async () => {
   const { Atom, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const answer = (read: unknown) => {
     const value = read as { readonly _tag?: string } | null;
     if (value === null || value._tag === "loading") return R.initial(true);

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_READY_MADE_COPY as COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
-import type { AvalonEngineStarter } from "@t3tools/contracts";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useState } from "react";

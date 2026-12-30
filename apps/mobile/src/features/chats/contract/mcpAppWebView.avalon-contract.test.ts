@@ -1,14 +1,12 @@
 import { makeMcpAppHost, McpAppHostRefusal } from "@t3tools/client-runtime/mcp-apps";
 import * as Predicate from "effect/Predicate";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   McpAppCallToolInput,
   McpAppReadResourceInput,
   McpAppToolInfoInput,
   McpAppUpdateModelContextInput,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/mcpApps";
 import { MCP_APP_DOCUMENT_MESSAGE, type McpAppReference } from "@t3tools/shared/mcpApp";
 import * as Schema from "effect/Schema";
 import type { ComponentProps } from "react";

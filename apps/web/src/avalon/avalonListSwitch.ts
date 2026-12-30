@@ -8,14 +8,15 @@ import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places"
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
-  type EnvironmentId,
   type KeybindingCommand,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { resolveShortcutCommand } from "../keybindings";
@@ -35,6 +36,7 @@ import {
 } from "./useAvalonHost";
 import { avalonCodingLanding } from "./avalonRootLanding";
 import { startAvalonAppSettings } from "./avalonAppSettings";
+import { AVALON_OPEN_DIALOG } from "./avalonFocus";
 import { startAvalonBackToChat } from "./avalonLeftChat";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
@@ -206,7 +208,7 @@ function stepAvalonChat(step: 1 | -1) {
  * the form's own discard prompt.
  */
 const avalonPageCovered = (router: AnyRouter) =>
-  document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
+  document.querySelector(AVALON_OPEN_DIALOG) !== null ||
   new URLSearchParams(router.state.location.searchStr).has("settings");
 
 /** Avalon's shortcuts, and the coding ones turned to Avalon's own use; all pass the key on while no host runs Avalon. */

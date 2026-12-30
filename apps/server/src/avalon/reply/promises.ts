@@ -1,7 +1,8 @@
-import { AVALON_DOC_CARD, STORED_ID } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
 import { STORED_UPDATE_PREFIX } from "./turnVoice.ts";
-import type { AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

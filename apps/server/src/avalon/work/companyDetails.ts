@@ -1,8 +1,8 @@
-import {
-  AvalonChatError,
-  type AvalonCompanyProfileInput,
-  type AvalonCompanyProfileSetInput,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonCompanyProfileInput,
+  AvalonCompanyProfileSetInput,
+} from "@t3tools/contracts/avalonFinance";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

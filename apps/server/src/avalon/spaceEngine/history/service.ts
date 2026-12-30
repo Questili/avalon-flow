@@ -1,12 +1,12 @@
-import {
-  AvalonChatError,
-  type AvalonEngineHistoryEntry,
-  type AvalonEngineHistoryInput,
-  type AvalonEngineHistoryPage,
-  type AvalonEngineUndoInput,
-  type AvalonEngineUndoOffer,
-  type AvalonEngineUndoResult,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineHistoryEntry,
+  AvalonEngineHistoryInput,
+  AvalonEngineHistoryPage,
+  AvalonEngineUndoInput,
+  AvalonEngineUndoOffer,
+  AvalonEngineUndoResult,
+} from "@t3tools/contracts/avalonEngineHistory";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

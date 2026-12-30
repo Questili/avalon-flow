@@ -93,7 +93,7 @@ vi.mock("./state/avalonClient", () => ({
   },
 }));
 vi.mock("../../state/use-atom-command", async () => {
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const Cause = await import("effect/Cause");
   const { AsyncResult } = await import("effect/reactivity");
   return {

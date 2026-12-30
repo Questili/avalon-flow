@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, AvalonOrgId, AvalonPersonId, AvalonScheduledId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

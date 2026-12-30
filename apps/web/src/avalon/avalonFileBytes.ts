@@ -1,7 +1,9 @@
 import { avalonFilesRefusal } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonFileItem, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonFileDownloadUrl } from "./avalonFileDownload";

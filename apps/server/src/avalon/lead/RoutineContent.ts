@@ -3,11 +3,10 @@ import {
   AvalonPersonId,
   AvalonWidgetId,
   type AvalonAgentId,
-  type MemoryItemHead,
-  ThreadId,
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -16,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -545,7 +544,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AvalonRoutineContentError({
               orgId,
-              cause: isSqlError(cause)
+              cause: SqlError.isSqlError(cause)
                 ? toPersistenceSqlError("AvalonRoutineContent.morningFacts")(cause)
                 : cause,
             }),
@@ -585,7 +584,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AvalonRoutineContentError({
               orgId,
-              cause: isSqlError(cause)
+              cause: SqlError.isSqlError(cause)
                 ? toPersistenceSqlError("AvalonRoutineContent.eveningFacts")(cause)
                 : cause,
             }),

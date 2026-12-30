@@ -6,7 +6,7 @@ import type {
   AvalonSpaceListBlock,
   AvalonSpaceRow,
   avalonSpaceGroups,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 
 import { cn } from "../../lib/utils";
 import { avalonRow } from "../avalonRowMotion";

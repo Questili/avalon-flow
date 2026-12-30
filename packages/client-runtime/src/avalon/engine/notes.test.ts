@@ -1,8 +1,8 @@
-import {
-  AvalonPersonId,
-  type AvalonEngineNoteMention,
-  type AvalonEngineRecordNote,
-} from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineNoteMention,
+  AvalonEngineRecordNote,
+} from "@t3tools/contracts/avalonEngineNotes";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonApplyMention, avalonMentionQuery } from "../avalonGroups.ts";

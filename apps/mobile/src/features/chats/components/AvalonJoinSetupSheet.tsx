@@ -6,13 +6,10 @@ import {
   avalonPersonSeed,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_OWNER_NAME_UNSET,
-  type EnvironmentId,
-  type AvalonOrgId,
-  type AvalonPersonProfile,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_OWNER_NAME_UNSET, type AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";

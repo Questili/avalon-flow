@@ -1,12 +1,12 @@
 import {
   AvalonChatError,
   type AvalonOrgId,
-  AvalonRecordId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import type { CKind } from "../spaceEngine/lang.ts";
 import { isSpaceRecordId, resolveRecordRef, systemWho } from "../spaceEngine/service/chatRefs.ts";
@@ -77,7 +77,7 @@ export const openToAll = Effect.fn("AvalonDocs.openToAll")(function* (
 /** The records of these kinds, in any Space in use, whose title passes `test`. */
 const titled = Effect.fn("AvalonDocs.titled")(function* (
   orgId: AvalonOrgId,
-  test: (title: Fragment) => Fragment,
+  test: (title: Statement.Fragment) => Statement.Fragment,
   picks: (kind: CKind, all: ReadonlyArray<CKind>) => boolean = () => true,
 ) {
   const sql = yield* SqlClient.SqlClient;

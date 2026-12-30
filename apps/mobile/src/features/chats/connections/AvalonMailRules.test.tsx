@@ -1,4 +1,4 @@
-import type { AvalonMailRule } from "@t3tools/contracts";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

@@ -1,5 +1,5 @@
 import { capText } from "../text.ts";
-import type { AvalonMailRuleClass } from "@t3tools/contracts";
+import type { AvalonMailRuleClass } from "@t3tools/contracts/avalonMailRules";
 
 import type { MailArrival, MailAutomation } from "../connections/MailProvider.ts";
 import { automationOf } from "../connections/MailSignals.ts";

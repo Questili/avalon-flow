@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { avalonDockShownBadges } from "./avalonBar";
 
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import { type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import {
   avalonEndedByHost,

@@ -2,7 +2,8 @@ import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInbo
 import { avalonInboxScreenWithOpen } from "@t3tools/client-runtime/avalon/avalonOpenCounts";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
-import type { AvalonOpenRead, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonOpenRead } from "@t3tools/contracts/avalonOpen";
 
 /**
  * Overlaid counts for Home's Bell/Chats badges, Waiting, and Chats from the same open-stream

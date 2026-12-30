@@ -1,9 +1,10 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { McpServer } from "effect/ai";
+import type * as McpServer from "effect/ai/McpServer";
 import type { ExposureProfile } from "./McpToolExposure.ts";
-import type { ServerProvider, ServerSettings } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 
 export type ProvidersOffered = (
   settings: ServerSettings,

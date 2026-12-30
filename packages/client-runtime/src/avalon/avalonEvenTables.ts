@@ -1,4 +1,4 @@
-import { avalonCurrency } from "@t3tools/contracts";
+import { avalonCurrency } from "@t3tools/contracts/avalonCurrency";
 
 import { avalonShutParts } from "./avalonReadDates.ts";
 

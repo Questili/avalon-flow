@@ -1,15 +1,15 @@
 import {
   AvalonChatId,
   AvalonChoiceCardState,
-  AvalonConnectionId,
-  AvalonEvent,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

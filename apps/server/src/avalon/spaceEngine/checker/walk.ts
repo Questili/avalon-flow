@@ -1,6 +1,6 @@
 // walk.ts: what somebody who holds a role would find they can't do in their own job. Nothing here is
 // wrong for certain, so whoever builds the Space reads it and nobody else does.
-import type { AvalonEngineHardLine } from "@t3tools/contracts";
+import type { AvalonEngineHardLine } from "@t3tools/contracts/avalonEngine";
 import * as Equal from "effect/Equal";
 
 import { either, listed, manyOf } from "../build/words.ts";

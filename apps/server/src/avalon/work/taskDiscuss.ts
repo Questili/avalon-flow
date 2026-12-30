@@ -15,9 +15,11 @@ import {
   AvalonMemberId,
   type AvalonOrgId,
   AvalonPersonId,
-  type AvalonWorkDiscussInput,
-  type AvalonWorkDiscussResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonWorkDiscussInput,
+  AvalonWorkDiscussResult,
+} from "@t3tools/contracts/avalonWork";
 import { afterPersonLeft } from "../chat/groupOwner.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";

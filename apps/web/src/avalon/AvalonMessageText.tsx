@@ -12,9 +12,9 @@ import {
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
-  type EnvironmentId,
   type AvalonMessageLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 

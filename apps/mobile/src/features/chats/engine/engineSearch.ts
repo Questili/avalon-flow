@@ -4,7 +4,7 @@ import {
   avalonEngineQuickAddMatches,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonEngineQuickAddResult } from "@t3tools/contracts";
+import type { AvalonEngineQuickAddResult } from "@t3tools/contracts/avalonEngineSearch";
 
 export type QuickAddRead = AtomCommandResult<AvalonEngineQuickAddResult, unknown> | null;
 

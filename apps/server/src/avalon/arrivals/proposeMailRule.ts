@@ -4,14 +4,16 @@ import {
   AvalonChatError,
   AvalonChatId,
   type AvalonOrgId,
+  AvalonPersonId,
+  AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonMailRuleCardState,
   AvalonMailRuleCreateInput,
   AvalonMailRuleMatch,
   AvalonMailRuleOfferedMatch,
-  AvalonPersonId,
-  AvalonWidgetId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

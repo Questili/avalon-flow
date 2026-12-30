@@ -10,15 +10,16 @@ import { makeAvalonFilesClient } from "@t3tools/client-runtime/avalon/avalonFile
 import { makeAvalonFilesHooks } from "@t3tools/client-runtime/avalon/react/avalonFilesHooks";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   AvalonAttachment,
   AvalonChatId,
   AvalonFileId,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { getMessages, useMessages } from "gt-react-native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { nativeViewerErrorMessage, shareLocalAttachment } from "../../../lib/attachmentDownload";

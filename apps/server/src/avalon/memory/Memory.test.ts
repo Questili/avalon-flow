@@ -2,14 +2,10 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  AVALON_SCOPE_COMPANY,
-  AvalonAgentId,
-  AvalonMemoryItemId,
-  AvalonOrgId,
-  type AvalonScopeId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import { AVALON_SCOPE_COMPANY, type AvalonScopeId } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

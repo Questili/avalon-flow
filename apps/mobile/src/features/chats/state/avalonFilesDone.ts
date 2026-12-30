@@ -1,9 +1,10 @@
 import type { AvalonFilesOutcome } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import type { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
 

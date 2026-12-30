@@ -1,4 +1,5 @@
-import { AvalonChatId, AvalonScheduledTaskCard, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";

@@ -1,12 +1,12 @@
 import * as Schema from "effect/Schema";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   AvalonChatError,
-  AvalonPeopleRpcs,
   type AvalonAgentId,
-  type AvalonHandoverChangeInput,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverChangeInput } from "@t3tools/contracts/avalonHandovers";
+import { AvalonPeopleRpcs } from "@t3tools/contracts/avalonPeople";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";

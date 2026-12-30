@@ -1,4 +1,4 @@
-import { AVALON_ENGINE_ICONS, type AvalonEngineIcon } from "@t3tools/contracts";
+import { AVALON_ENGINE_ICONS, type AvalonEngineIcon } from "@t3tools/contracts/avalonEngineIcon";
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

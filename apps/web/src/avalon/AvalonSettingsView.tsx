@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { Navigate, useLocation, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

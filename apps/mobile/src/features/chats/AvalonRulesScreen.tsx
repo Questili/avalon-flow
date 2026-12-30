@@ -25,11 +25,13 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonRules";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, AvalonOrgId, type AvalonMemoryRules } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryRules } from "@t3tools/contracts/avalonMemory";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
-import * as Clipboard from "expo-clipboard";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 
@@ -46,6 +48,7 @@ import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -587,7 +590,7 @@ function AvalonRulesCurrent(props: {
             size="compact"
             label={copied ? AVALON_RULES_COPY.stale.copied : AVALON_RULES_COPY.stale.copy}
             onPress={() =>
-              void Clipboard.setStringAsync(props.changed.text).then(() => setCopied(true))
+              void tryCopyTextWithHaptic(props.changed.text, { target: "rules" }).then(setCopied)
             }
           />
         )}

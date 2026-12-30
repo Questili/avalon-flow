@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- reads the repo's own sources to check the map.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { AvalonRpcs } from "@t3tools/contracts";
+import { AvalonRpcs } from "@t3tools/contracts/avalonRpcs";
 import { parse as parseYaml } from "yaml";
 
 import { SHARED_TOOLS } from "../lead/SharedTools.ts";

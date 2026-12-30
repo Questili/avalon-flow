@@ -13,7 +13,8 @@ import {
   avalonAmountTyped,
   type SpaceOption,
 } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
-import { avalonPlaces, type AvalonEngineFormField } from "@t3tools/contracts";
+import type { AvalonEngineFormField } from "@t3tools/contracts/avalonEngine";
+import { avalonPlaces } from "@t3tools/contracts/avalonPlaces";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useId } from "react";
 

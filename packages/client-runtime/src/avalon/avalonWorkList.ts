@@ -1,5 +1,6 @@
-import { type AvalonPersonId, type AvalonWorkPrincipal } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import {
@@ -12,6 +13,7 @@ import {
   type AvalonWorkAssignee,
 } from "./avalonWork.ts";
 import { avalonNowMs } from "./avalonNow.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 
 export const AVALON_WORK_PAGE = 50;
 
@@ -336,13 +338,13 @@ export function avalonPeoplePicker(input: {
     .map((row) => ({ ...row, line: lineOf(row, null) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const words = input.query.trim();
-  const typed = words
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
+  const typed = avalonSearchText(words).split(" ");
   // As the client and project pickers match: every word typed is somewhere in the name.
   const matching = (rows: ReadonlyArray<AvalonPeoplePickerRow>) =>
-    rows.filter((row) => typed.every((word) => row.name.toLowerCase().includes(word)));
+    rows.filter((row) => {
+      const name = avalonSearchText(row.name);
+      return typed.every((word) => name.includes(word));
+    });
   const shown = {
     suggested: matching(suggested),
     agents: matching(agents),

@@ -1,11 +1,10 @@
-import {
-  ComposerContextId,
-  avalonPageGist,
-  avalonShowsGist,
-  type AvalonChatPreview,
-  type AvalonMessage,
-  type AvalonMessageLink,
-} from "@t3tools/contracts";
+import type {
+  AvalonChatPreview,
+  AvalonMessage,
+  AvalonMessageLink,
+} from "@t3tools/contracts/avalonChat";
+import { avalonPageGist, avalonShowsGist } from "@t3tools/contracts/avalonPage";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import {
   formatComposerContextHref,
   parseComposerContextHref,

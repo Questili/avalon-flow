@@ -38,17 +38,18 @@ import {
   AVALON_FILE_SEND,
   avalonFileSendable,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
-import {
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type AvalonFileId,
-  type AvalonFileItem,
-  type AvalonFilePlanId,
-  type AvalonFileStep,
-  type AvalonFilesWhenWider,
-  type AvalonRecordKey,
-} from "@t3tools/contracts";
+import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonFileItem,
+  AvalonFilePlanId,
+  AvalonFileStep,
+  AvalonFilesWhenWider,
+} from "@t3tools/contracts/avalonFiles";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import {
   ArrowLeftIcon,

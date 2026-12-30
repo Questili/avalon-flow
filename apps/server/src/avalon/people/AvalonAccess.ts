@@ -1,11 +1,10 @@
 import {
   AvalonChatError,
   AvalonPersonAccess,
-  avalonAccessAllows,
-  type AvalonRpcAccess,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonAccessAllows, type AvalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

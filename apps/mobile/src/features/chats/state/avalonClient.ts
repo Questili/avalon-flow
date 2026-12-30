@@ -5,16 +5,14 @@ import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAcc
 import { watchAvalonChatForPush } from "@t3tools/client-runtime/avalon-push";
 import { persistQuery } from "@t3tools/client-runtime/state/query-persistence";
 import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_PUSH_WS_METHODS,
-  AvalonOrgsListResult,
-  type EnvironmentId,
-  type AvalonPushWatchInput,
-} from "@t3tools/contracts";
+import { AvalonOrgsListResult } from "@t3tools/contracts/avalonChat";
+import { AVALON_PUSH_WS_METHODS, type AvalonPushWatchInput } from "@t3tools/contracts/avalonPush";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";

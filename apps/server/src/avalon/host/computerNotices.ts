@@ -1,10 +1,9 @@
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_COMPUTER_NOTICE_PREFIXES,
   type AvalonComputerNotice,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

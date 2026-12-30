@@ -1,5 +1,9 @@
 import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
-import type { AvalonEngineColumn, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
+import type {
+  AvalonEngineColumn,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
 
 export type EngineFilter = NonNullable<AvalonViewQuery["filters"]>[number];
 

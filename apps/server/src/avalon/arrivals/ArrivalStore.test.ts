@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

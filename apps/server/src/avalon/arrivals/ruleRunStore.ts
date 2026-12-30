@@ -1,4 +1,5 @@
-import type { AvalonMailRuleStoredHold, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailRuleStoredHold } from "@t3tools/contracts/avalonMailRules";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

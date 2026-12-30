@@ -7,22 +7,25 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  CommandId,
   AvalonChatId,
-  AvalonConnectionId,
-  ProjectId,
-  ProviderInstanceId,
   AvalonMessageId,
   AvalonPersonId,
-  AvalonScheduledId,
-  AvalonScheduledTaskCard,
-  AvalonTriggerFireId,
-  AvalonTriggerId,
   AvalonWakeupId,
   AvalonWidgetId,
+  AvalonAgentId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import {
+  AvalonScheduledTaskCard,
   type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+  AvalonEventId,
+  AvalonMemoryItemId,
+} from "@t3tools/contracts/avalonLead";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTriggerFireId, AvalonTriggerId } from "@t3tools/contracts/avalonTriggers";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -72,7 +75,6 @@ import * as HostCare from "../host/AvalonHostCare.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerConfig from "../../config.ts";
-import { AvalonAgentId, AvalonEventId, AvalonMemoryItemId } from "@t3tools/contracts";
 
 const decodeCard = Schema.decodeUnknownSync(AvalonScheduledTaskCard);
 const task: MemoryItemHead = item("sch-prs", {

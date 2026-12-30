@@ -1,11 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  AvalonChatError,
-  type AvalonHandoverThing,
-  type AvalonOrgId,
-  calendarTimeMillis,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { calendarTimeMillis } from "@t3tools/contracts/avalonMoney";
 import { type PersonIdentity, AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { holds } from "../people/handoverRows.ts";
 import { TapHandover } from "./tapHandover.ts";

@@ -11,10 +11,12 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonPinnableChat } from "@t3tools/client-runtime/avalon/avalonPins";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import type { EnvironmentId, AvalonChatId, AvalonFileItem, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { use, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

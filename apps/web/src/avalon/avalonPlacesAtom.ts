@@ -1,12 +1,9 @@
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonViewerOwnerLevel } from "@t3tools/client-runtime/avalon/avalonJoin";
-import {
-  avalonOwnerLevel,
-  sessionIsChatOnly,
-  type EnvironmentId,
-  type SessionGrantInput,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { sessionIsChatOnly, type SessionGrantInput } from "@t3tools/contracts/auth";
+import { avalonOwnerLevel } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isHostedStaticApp } from "../hostedPairing";

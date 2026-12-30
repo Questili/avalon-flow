@@ -1,4 +1,4 @@
-import type { AvalonShell } from "@t3tools/contracts";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonSectionNamed, avalonSectionOn } from "./avalonShell.ts";

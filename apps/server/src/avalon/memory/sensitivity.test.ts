@@ -3,14 +3,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonPersonId,
-  MemoryItemHead,
-  type MemoryItemKind,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { MemoryItemHead, type MemoryItemKind } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -9,11 +9,8 @@ import type {
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonDetailsCopy } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import {
-  avalonChartProblem,
-  type AvalonEngineBlockView,
-  type AvalonEngineCell,
-} from "@t3tools/contracts";
+import { avalonChartProblem } from "@t3tools/contracts/avalonChart";
+import type { AvalonEngineBlockView, AvalonEngineCell } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";

@@ -7,11 +7,11 @@ import type { AvalonPinZones } from "@t3tools/client-runtime/avalon/avalonPins";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AvalonOrgId,
-  type EnvironmentId,
   type AvalonChatId,
   type AvalonChatTaskRef,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";

@@ -1,10 +1,6 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import {
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonTriggerFired,
-  type AvalonTriggerFireId,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonTriggerFired, type AvalonTriggerFireId } from "@t3tools/contracts/avalonTriggers";
 import { AvalonWhyCode } from "../agentReasons/schema.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";

@@ -1,4 +1,4 @@
-import type { AvalonEngineListBlock, AvalonEnginePageView } from "@t3tools/contracts";
+import type { AvalonEngineListBlock, AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
 import type { ReactNode } from "react";
 
 import type { AvalonWorkTarget } from "../state/useAvalonWork";

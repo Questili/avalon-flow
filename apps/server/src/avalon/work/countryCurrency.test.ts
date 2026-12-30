@@ -1,4 +1,5 @@
-import { isAvalonCurrency, AvalonCountryCode } from "@t3tools/contracts";
+import { isAvalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import { AvalonCountryCode } from "@t3tools/contracts/avalonFinance";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

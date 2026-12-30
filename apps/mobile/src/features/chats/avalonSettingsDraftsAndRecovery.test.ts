@@ -9,7 +9,8 @@ import {
   avalonWorkdaysInput,
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import { rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonCompanyProfile, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,4 +1,4 @@
-import type { AvalonChatOpensIn } from "@t3tools/contracts";
+import type { AvalonChatOpensIn } from "@t3tools/contracts/avalonPeople";
 import { msg } from "gt-react";
 
 // A leaf module: Settings search reads it, and the chat's own hooks must not be pulled in with it.

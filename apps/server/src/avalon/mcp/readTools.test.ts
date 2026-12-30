@@ -1,17 +1,13 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonPersonId,
-  AvalonWorkerId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { McpSchema, McpServer } from "effect/ai";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

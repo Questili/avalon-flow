@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure calendar helpers for view text, outside an Effect runtime.
-import { avalonWhenParts } from "@t3tools/contracts";
+import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 
 export const AVALON_DAY_MS = 86_400_000;
 

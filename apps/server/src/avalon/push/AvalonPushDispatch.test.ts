@@ -8,11 +8,11 @@ import {
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ThreadId,
   type AvalonMessage,
   type AvalonWidget,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";

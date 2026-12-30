@@ -1,17 +1,18 @@
 import {
   AvalonAgentId,
   AvalonChatError,
-  AvalonEvent,
-  AvalonEventId,
   AvalonOrgId,
   AvalonPersonId,
+  type AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonEventId } from "@t3tools/contracts/avalonLead";
+import {
   AvalonPulseFact,
   type AvalonPulseHandleAction,
   AvalonPulseHandled,
   type AvalonPulseScope,
-  type AvalonWakeupId,
-  type AvalonWorkPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPulse";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

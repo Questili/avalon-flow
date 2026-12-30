@@ -9,7 +9,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import { executedFileSeconds, shardWeights } from "../../../scripts/lib/avalon-shard-timings.ts";
 import { shardedTestFiles } from "../../../scripts/lib/sharded-tests.ts";

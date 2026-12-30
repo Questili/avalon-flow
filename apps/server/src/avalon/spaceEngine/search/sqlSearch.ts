@@ -3,10 +3,10 @@ import type {
   AvalonEngineSearchHit,
   AvalonEngineSearchInput,
   AvalonEngineSearchResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineSearch";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
 import { walk, type C, type Node, type T } from "../lang.ts";
@@ -243,7 +243,7 @@ type Found = { readonly kind: number; readonly rid: number };
 export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
   one: SpaceAsker,
   input: Omit<AvalonEngineSearchInput, "orgId">,
-): Effect.fn.Return<AvalonEngineSearchResult, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<AvalonEngineSearchResult, SqlError.SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
   const query = parseSearchQuery(input.text);
   if (query.raw === "") return { hits: [], more: false };
@@ -412,7 +412,7 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
 export const runSqlResolveKey = Effect.fn("SpaceSearch.runSqlResolveKey")(function* (
   one: SpaceAsker,
   key: string,
-): Effect.fn.Return<AvalonEngineResolvedKey | null, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<AvalonEngineResolvedKey | null, SqlError.SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
   const trimmed = key.trim();
   if (trimmed === "") return null;

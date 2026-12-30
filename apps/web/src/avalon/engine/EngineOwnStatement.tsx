@@ -8,7 +8,7 @@ import {
   useAvalonOwnStatement,
   type AvalonOwnStatement,
 } from "@t3tools/client-runtime/avalon/engine/ownStatement";
-import type { AvalonEngineOwnLine } from "@t3tools/contracts";
+import type { AvalonEngineOwnLine } from "@t3tools/contracts/avalonEngineFeeds";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";

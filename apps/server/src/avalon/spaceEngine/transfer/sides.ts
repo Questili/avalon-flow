@@ -1,4 +1,7 @@
-import type { AvalonEngineTransferColumn, AvalonEngineTransferField } from "@t3tools/contracts";
+import type {
+  AvalonEngineTransferColumn,
+  AvalonEngineTransferField,
+} from "@t3tools/contracts/avalonEngineTransfer";
 
 import { fold } from "../../work/nameMatch.ts";
 import type { C } from "../lang.ts";

@@ -5,20 +5,24 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonScheduledDetail,
+  AvalonScheduledEdit,
+  AvalonScheduledKey,
+  AvalonScheduledList,
+  AvalonScheduledListInput,
+  AvalonScheduledPause,
+  AvalonScheduledRow,
+} from "@t3tools/contracts/avalonScheduled";
+import {
   AvalonTriggerFireId,
   AvalonTriggerFired,
   AvalonTriggerId,
-  type AvalonScheduledDetail,
-  type AvalonScheduledEdit,
-  type AvalonScheduledKey,
-  type AvalonScheduledList,
-  type AvalonScheduledListInput,
-  type AvalonScheduledPause,
-  type AvalonScheduledRow,
   type AvalonTriggerSchedule,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,7 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Scope from "effect/Scope";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { iso } from "../dayText.ts";
@@ -57,7 +61,7 @@ const asChatError = (error: unknown) =>
   isChatError(error)
     ? Effect.fail(error)
     : Effect.logWarning("Avalon Scheduled could not read or change an item.", {
-        cause: isSqlError(error) ? toPersistenceSqlError("AvalonScheduled")(error) : error,
+        cause: SqlError.isSqlError(error) ? toPersistenceSqlError("AvalonScheduled")(error) : error,
       }).pipe(
         Effect.andThen(
           Effect.fail(

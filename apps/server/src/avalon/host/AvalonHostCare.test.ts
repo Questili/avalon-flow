@@ -1,13 +1,10 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AvalonEventId,
-  AvalonWakeupId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

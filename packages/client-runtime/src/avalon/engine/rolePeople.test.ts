@@ -1,4 +1,4 @@
-import type { AvalonEnginePeople, AvalonEngineRole } from "@t3tools/contracts";
+import type { AvalonEnginePeople, AvalonEngineRole } from "@t3tools/contracts/avalonEngine";
 import { expect, it } from "vite-plus/test";
 
 import {

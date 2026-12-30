@@ -1,4 +1,4 @@
-import { AVALON_INVITE_APP_ROUTE } from "@t3tools/contracts";
+import { AVALON_INVITE_APP_ROUTE } from "@t3tools/contracts/avalonPeople";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 

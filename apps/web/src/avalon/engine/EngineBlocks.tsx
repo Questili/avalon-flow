@@ -16,15 +16,14 @@ import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
-import {
-  avalonChartProblem,
-  type AvalonChartSpec,
-  type AvalonEngineBlockView,
-  type AvalonEngineCard,
-  type AvalonEngineDoable,
-  type AvalonEnginePrintOption,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+import { avalonChartProblem, type AvalonChartSpec } from "@t3tools/contracts/avalonChart";
+import type {
+  AvalonEngineBlockView,
+  AvalonEngineCard,
+  AvalonEngineDoable,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 

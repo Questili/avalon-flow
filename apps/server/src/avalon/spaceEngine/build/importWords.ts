@@ -1,9 +1,6 @@
-import {
-  formatAvalonMoney,
-  AVALON_NO_CURRENCY,
-  type AvalonEngineTransferCheck,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { formatAvalonMoney, AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineTransferCheck } from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";

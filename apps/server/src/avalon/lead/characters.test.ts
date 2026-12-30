@@ -3,16 +3,16 @@ import "../chat/AvalonChatService.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  AVALON_CHARACTER_SEATS,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_CHARACTER_SEATS } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -4,7 +4,7 @@ import {
   AvalonPersonId,
   type AvalonChatId,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { avalonMentionsIn, type AvalonMentionName } from "@t3tools/shared/avalonMentions";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

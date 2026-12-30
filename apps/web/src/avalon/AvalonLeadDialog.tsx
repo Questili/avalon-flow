@@ -21,15 +21,13 @@ import {
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import {
-  AuthProvidersManageScope,
-  type ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 

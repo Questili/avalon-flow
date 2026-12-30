@@ -5,7 +5,9 @@
  * checks the chat when they press Send, as it does for a file they picked.
  */
 
-import { avalonNoticesOnlyChat, type AvalonFileItem, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import { avalonNoticesOnlyChat } from "@t3tools/contracts/avalonHostCare";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 

@@ -1,4 +1,5 @@
-import { AVALON_PUSH_WS_METHODS, type AvalonChatId } from "@t3tools/contracts";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { AVALON_PUSH_WS_METHODS } from "@t3tools/contracts/avalonPush";
 import * as Stream from "effect/Stream";
 
 import { subscribe } from "./rpc/client.ts";

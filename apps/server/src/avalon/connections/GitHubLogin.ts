@@ -1,12 +1,11 @@
-import {
-  AvalonChatError,
-  type AvalonGitHubAccount,
-  type AvalonGitHubConnectInput,
-  type AvalonGitHubInput,
-  type AvalonGitHubSignIn,
-  type AvalonGitHubStatus,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonGitHubAccount,
+  AvalonGitHubConnectInput,
+  AvalonGitHubInput,
+  AvalonGitHubSignIn,
+  AvalonGitHubStatus,
+} from "@t3tools/contracts/avalonConnections";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

@@ -1,10 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AVALON_CURRENCY_CODES,
-  AVALON_IMPORT_MAX_FILE_BYTES,
-  AvalonChatError,
-  formatAvalonMoney,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_CURRENCY_CODES, formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { AVALON_IMPORT_MAX_FILE_BYTES } from "@t3tools/contracts/avalonImport";
 import * as Schema from "effect/Schema";
 import { parseAmount } from "../../work/money.ts";
 import { detectDateFormats, parseDateTimeCell, parseMoneyValue, parseYesNoCell } from "./csv.ts";

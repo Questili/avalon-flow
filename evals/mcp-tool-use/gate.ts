@@ -16,6 +16,7 @@ export const RunManifest = Schema.Struct({
   avalonLayout: Schema.optional(Schema.Literals(AVALON_LAYOUTS)),
   avalonPlacement: Schema.optional(Schema.Literals(AVALON_PLACEMENTS)),
   arm: Schema.optional(Schema.Literals(["tools", "raw"])),
+  diffDesign: Schema.optional(Schema.String),
   commit: Schema.String,
   model: Schema.String,
   effort: Schema.String,
@@ -47,6 +48,7 @@ const SHARED = [
   "model",
   "avalonLayout",
   "arm",
+  "diffDesign",
   "effort",
   "harness",
   "shellModel",
@@ -133,9 +135,11 @@ const sharedValue = (key: (typeof SHARED)[number], manifest: RunManifest) =>
     ? (manifest.avalonLayout ?? "legacy")
     : key === "arm"
       ? (manifest.arm ?? "tools")
-      : key === "maxSteps" && manifest.maxSteps === 0
-        ? "no limit"
-        : manifest[key];
+      : key === "diffDesign"
+        ? (manifest.diffDesign ?? "current")
+        : key === "maxSteps" && manifest.maxSteps === 0
+          ? "no limit"
+          : manifest[key];
 
 const placementOf = (manifest: RunManifest) =>
   avalonRunPlacement(

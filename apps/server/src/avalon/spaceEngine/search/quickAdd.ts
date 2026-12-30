@@ -1,12 +1,14 @@
-import {
-  AVALON_NO_CURRENCY,
-  type AvalonEngineDoable,
-  type AvalonEngineFormField,
-  type AvalonEngineQuickAddInput,
-  type AvalonEngineQuickAddOption,
-  type AvalonEngineQuickAddResult,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineDoable,
+  AvalonEngineFormField,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineQuickAddInput,
+  AvalonEngineQuickAddOption,
+  AvalonEngineQuickAddResult,
+} from "@t3tools/contracts/avalonEngineSearch";
 import * as Effect from "effect/Effect";
 
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";

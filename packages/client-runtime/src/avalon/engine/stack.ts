@@ -1,4 +1,4 @@
-import type { AvalonEngineListBlock } from "@t3tools/contracts";
+import type { AvalonEngineListBlock } from "@t3tools/contracts/avalonEngine";
 
 import type {
   AvalonBlockLook,

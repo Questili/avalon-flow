@@ -6,12 +6,12 @@ import {
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
-import {
-  formatAvalonWhen,
-  type AvalonEngineFeed,
-  type AvalonEngineFeedDo,
-  type AvalonEngineFeedItem,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineFeed,
+  AvalonEngineFeedDo,
+  AvalonEngineFeedItem,
+} from "@t3tools/contracts/avalonEngineFeeds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
 import { CircleAlertIcon, EllipsisIcon, MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";

@@ -1,20 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Paths and an offline fetch guard for a scripted ACP agent.
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  AuthSessionId,
   AvalonAskId,
   AvalonChatId,
   AvalonChoiceCardState,
-  AvalonEventId,
-  AvalonMemoryItemId,
   AvalonWidgetId,
   AvalonMemberId,
   AvalonPersonId,
   AvalonWakeupId,
-  type AvalonEvent,
-  avalonRpcAccess,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId, AvalonMemoryItemId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";

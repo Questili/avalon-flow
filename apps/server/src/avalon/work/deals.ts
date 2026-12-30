@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 
 const refused = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 

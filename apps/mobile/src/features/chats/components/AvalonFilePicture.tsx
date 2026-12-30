@@ -1,9 +1,9 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AvalonFileId } from "@t3tools/contracts";
+import { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";

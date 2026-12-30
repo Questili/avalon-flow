@@ -4,7 +4,7 @@ import {
   avalonRecordFileLook,
 } from "@t3tools/client-runtime/avalon/engine/files";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { AvalonFileId } from "@t3tools/contracts";
+import { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import { useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState } from "react";

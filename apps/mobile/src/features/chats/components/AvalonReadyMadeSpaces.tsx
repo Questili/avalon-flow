@@ -8,7 +8,8 @@ import {
   AVALON_READY_MADE_COPY as COPY,
   avalonReadyMade,
 } from "@t3tools/client-runtime/avalon/engine/readyMade";
-import { AuthProvidersManageScope, type AvalonEngineStarter } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT, useMessages } from "gt-react-native";
 import { use, useRef, type ComponentRef } from "react";
 import { Platform, View } from "react-native";

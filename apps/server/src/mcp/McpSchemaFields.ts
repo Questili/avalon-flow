@@ -1,6 +1,6 @@
 import * as Context from "effect/Context";
 import * as Predicate from "effect/Predicate";
-import type { Tool } from "effect/ai";
+import type * as Tool from "effect/ai/Tool";
 
 interface FieldSelection {
   readonly path: ReadonlyArray<string>;

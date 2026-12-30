@@ -1,4 +1,5 @@
-import type { AvalonEngineCard, AvalonEngineIcon } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineIcon } from "@t3tools/contracts/avalonEngineIcon";
 import { msg, type M } from "gt-i18n";
 
 import { formatConjunctionList } from "../../listFormat.ts";

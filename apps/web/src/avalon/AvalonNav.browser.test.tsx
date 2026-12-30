@@ -1,13 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineCard,
-  type AvalonEngineDraftCard,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard, AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

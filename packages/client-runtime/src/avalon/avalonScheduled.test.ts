@@ -4,11 +4,13 @@ import {
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
+import {
   AvalonScheduledId,
-  type AvalonCheckIn,
   type AvalonScheduledDetail,
   type AvalonScheduledRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScheduled";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

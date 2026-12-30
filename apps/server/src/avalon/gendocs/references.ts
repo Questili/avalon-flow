@@ -1,7 +1,7 @@
 import { sha256Hex } from "../shortHash.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- pure, synchronous content hashes (git's blob id among them); Digest would add a service.
 import * as NodeCrypto from "node:crypto";
-import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

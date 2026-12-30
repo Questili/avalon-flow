@@ -2,7 +2,7 @@ import {
   AVALON_ATTACHMENT_TILE_EDGE,
   AVALON_ATTACHMENT_TILE_QUERY,
   type AvalonAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 
 /** The smaller rendition of an already signed host URL. The expanded preview uses the original. */
 export function avalonAttachmentTileUrl(signedUrl: string): string {

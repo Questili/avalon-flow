@@ -1,8 +1,6 @@
-import {
-  AvalonChatError,
-  type AvalonEngineTransferField,
-  type AvalonEngineStatementTable,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineStatementTable } from "@t3tools/contracts/avalonEngineFeeds";
+import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 

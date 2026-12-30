@@ -1,13 +1,12 @@
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
   AvalonMemberId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

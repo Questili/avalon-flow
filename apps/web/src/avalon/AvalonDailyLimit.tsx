@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBudget";
 import { avalonLimitsOn } from "@t3tools/client-runtime/avalon/avalonLimitsOff";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";

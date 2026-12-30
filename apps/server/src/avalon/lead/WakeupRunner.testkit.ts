@@ -1,35 +1,32 @@
 import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import { type AvalonAttachment, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  type ThreadId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
-  ChatAttachment,
-  AvalonAttachment,
   OrchestrationV2DomainEvent,
-  ThreadId,
-} from "@t3tools/contracts";
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ProviderApprovalDecision, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeOS from "node:os";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
-import { EnvironmentId, STORED_ID } from "@t3tools/contracts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import {
-  AvalonAgentId,
-  AvalonEvent,
-  AvalonOrgId,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderDriverKind,
-  ProviderThreadId,
-  type OrchestrationV2ProviderFailure,
-  ProviderTurnId,
-  RuntimeRequestId,
-  TurnItemId,
-  type ProviderApprovalDecision,
-  type RuntimeMode,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

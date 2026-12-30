@@ -1,4 +1,5 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonSearchText } from "@t3tools/client-runtime/avalon/avalonSearchText";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { SpaceOption } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import {
@@ -7,7 +8,7 @@ import {
   type AvalonPickNear,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { AVALON_PICKER_COPY } from "@t3tools/client-runtime/avalon/avalonWorkList";
-import { avalonPlacesLike } from "@t3tools/contracts";
+import { avalonPlacesLike } from "@t3tools/contracts/avalonPlaces";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { use, useState } from "react";
@@ -79,13 +80,13 @@ function DraftRecordPicker(props: RecordPicks & { readonly scope: DraftPickerSco
 export function PeoplePicker(props: Picks & { readonly people: ReadonlyArray<SpaceOption> }) {
   const { people, ...picks } = props;
   const [text, setText] = useState("");
-  const words = text.trim().toLocaleLowerCase();
+  const words = avalonSearchText(text);
   return (
     <Picker
       {...picks}
       text={text}
       setText={setText}
-      options={people.filter((one) => one.name.toLocaleLowerCase().includes(words))}
+      options={people.filter((one) => avalonSearchText(one.name).includes(words))}
       more={false}
       faces
     />

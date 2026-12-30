@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeModule from "node:module";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

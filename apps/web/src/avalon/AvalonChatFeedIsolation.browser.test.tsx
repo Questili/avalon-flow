@@ -3,13 +3,10 @@ import {
   type AvalonChatState,
   type AvalonInboxState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import {
-  EnvironmentId,
-  AvalonChatId,
-  AvalonOrgId,
-  type AvalonChatSummary,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AvalonChatId, AvalonOrgId, type AvalonChatSummary } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

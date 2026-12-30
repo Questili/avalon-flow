@@ -1,4 +1,6 @@
-import { AvalonChatError, type AvalonHostStatusRow, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

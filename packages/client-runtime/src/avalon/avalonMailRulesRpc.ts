@@ -1,10 +1,10 @@
 import type {
-  EnvironmentId,
   AvalonMailRuleRef,
   AvalonMailRulesListInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "./avalonAccess.ts";

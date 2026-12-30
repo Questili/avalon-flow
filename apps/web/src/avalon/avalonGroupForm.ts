@@ -1,5 +1,6 @@
-import type { EnvironmentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 /** The group form that is open: a new group when `chatId` is null, else the one being added to. */
 export interface AvalonGroupFormTarget {

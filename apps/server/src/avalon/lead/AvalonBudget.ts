@@ -2,27 +2,30 @@ import { textLocale } from "../work/companyProfile.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { plural } from "../text.ts";
 import {
-  AvalonBudget as Budget,
-  AvalonBudgetLimits,
   type AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  type AvalonEvent,
   AvalonMessageId,
   type AvalonMessageWhen,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWakeupId,
-  type RunId,
-  type ThreadId,
-  type TurnTokenUsage,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  formatAvalonWhen,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_COMPANY_SETTINGS,
   AVALON_COMPANY_SETTINGS_DEFAULTS,
-  canonicalTimeZone,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCompanySettings";
+import {
+  AvalonBudget as Budget,
+  AvalonBudgetLimits,
+  type AvalonEvent,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { canonicalTimeZone } from "@t3tools/contracts/avalonTime";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProviderTurnTokenUsage } from "@t3tools/contracts/orchestrationV2";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -31,7 +34,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { toPersistenceSqlError, PersistenceSqlError } from "../../persistence/Errors.ts";
@@ -174,7 +177,7 @@ const invalid = new AvalonChatError({
 const isChatError = Schema.is(AvalonChatError);
 const isPersistenceError = Schema.is(PersistenceSqlError);
 const mapError = (cause: unknown): BudgetError =>
-  isSqlError(cause)
+  SqlError.isSqlError(cause)
     ? toPersistenceSqlError("AvalonBudget")(cause)
     : isChatError(cause) || isPersistenceError(cause)
       ? cause

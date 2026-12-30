@@ -1,10 +1,7 @@
 import type { OfficePreviewKind } from "@t3tools/shared/filePreview";
-import {
-  notebookOutputGroups,
-  notebookPlainText,
-  notebookStreamText,
-} from "@t3tools/shared/notebookOutput";
+import { notebookOutputGroups } from "@t3tools/shared/notebookOutput";
 import { RTF_CHARACTERS, RTF_TAB, rtfCodePageDecoder } from "@t3tools/shared/rtf";
+import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 
 import { htmlToText } from "../connections/MailText.ts";
 import { openZip, refuse, ZIP_CAPS } from "./zipParts.ts";
@@ -243,11 +240,11 @@ const notebookText = (bytes: Uint8Array) => {
       return [
         joined(cell.source),
         ...Array.from(notebookOutputGroups(outputs, joined), (group) => {
-          if (group.kind === "stream") return notebookStreamText(group.text);
+          if (group.kind === "stream") return terminalOutputPlainText(group.text);
           const output = record(group.output);
           return output.output_type === "error"
-            ? notebookPlainText(`${joined(output.ename)}: ${joined(output.evalue)}`)
-            : notebookPlainText(joined(record(output.data)["text/plain"]));
+            ? terminalOutputPlainText(`${joined(output.ename)}: ${joined(output.evalue)}`)
+            : terminalOutputPlainText(joined(record(output.data)["text/plain"]));
         }),
       ];
     })

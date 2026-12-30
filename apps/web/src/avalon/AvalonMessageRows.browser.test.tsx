@@ -3,19 +3,18 @@ import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFe
 import { AVALON_CARD_REREAD_COPY } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  avalonCodeSpan,
-  ThreadId,
   type AvalonMessage,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-  STORED_ID,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonChat";
+import { avalonCodeSpan } from "@t3tools/contracts/avalonPage";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -52,7 +51,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
       const refused = state.refusals.shift();
       if (refused === undefined) return AsyncResult.success({});
       const { Cause } = await import("effect");
-      const { AvalonChatError } = await import("@t3tools/contracts");
+      const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
       return AsyncResult.failure(
         Cause.fail(new AvalonChatError({ reason: "widget_changed", message: refused })),
       );
@@ -68,7 +67,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   );
   const cards = new Map<string, Atom.Atom<unknown>>();
   const { Cause } = await import("effect");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const refusedMedia = Atom.make(
     AsyncResult.failure(Cause.fail(new AvalonChatError({ reason: "not_found", message: "gone" }))),
   );

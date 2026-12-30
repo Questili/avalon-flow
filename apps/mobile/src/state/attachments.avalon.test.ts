@@ -1,11 +1,11 @@
 import {
-  AuthAvalonChatScope,
   AuthOrchestrationReadScope,
   AuthStandardClientScopes,
-  EnvironmentId,
   sessionGrantsScope,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { expect, it } from "@effect/vitest";

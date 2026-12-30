@@ -1,5 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
 import { useGT, useLocale, useMessages } from "gt-react";

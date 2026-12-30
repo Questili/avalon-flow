@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonEngineDoable,
   AvalonEngineUnseen,
-  AvalonAttachment,
   AvalonEngineCard,
   AvalonEngineCheckProgress,
   AvalonEngineCommand,
@@ -11,9 +11,10 @@ import type {
   AvalonEnginePageInput,
   AvalonEnginePageView,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 

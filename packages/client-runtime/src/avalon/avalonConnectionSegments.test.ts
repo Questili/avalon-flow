@@ -1,4 +1,4 @@
-import type { AvalonConnectionsView, AvalonMyMailbox } from "@t3tools/contracts";
+import type { AvalonConnectionsView, AvalonMyMailbox } from "@t3tools/contracts/avalonConnections";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

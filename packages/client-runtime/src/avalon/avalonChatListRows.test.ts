@@ -1,4 +1,4 @@
-import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -3,13 +3,12 @@ import { AVALON_AGENT_PAGE } from "@t3tools/client-runtime/avalon/avalonAgentPag
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
-  EnvironmentId,
   AvalonOrgId,
   type AvalonChatId,
   type AvalonChatSummary,
-  type AvalonLeadContact,
-  type AvalonLeadProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadContact, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   avalonAgentArea,
   avalonAgentInHand,
@@ -44,7 +43,7 @@ import {
 import { useAvalonPendingGuard } from "@t3tools/client-runtime/avalon/react/avalonPendingGuard";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";

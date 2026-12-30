@@ -1,13 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CommandId,
-  AvalonOrgId,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, MessageId, ProjectId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

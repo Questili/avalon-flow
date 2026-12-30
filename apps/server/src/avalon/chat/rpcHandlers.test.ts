@@ -9,35 +9,36 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   type AuthEnvironmentScope,
-  AuthAvalonChatScope,
-  AuthSessionId,
   AuthSettingsWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
+  AuthStandardClientScopes,
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import {
   AvalonChatError,
   type AvalonChatsSubscribeInput,
-  avalonAccessAllows,
   avalonInboxGroupFaces,
-  avalonRpcAccess,
   AvalonMemberId,
   AvalonPersonId,
   AvalonTaskCardState,
   AvalonWidgetId,
   AvalonWaitingId,
-  AuthStandardClientScopes,
   AvalonAgentId,
   AvalonWakeupId,
   AvalonChatId,
   AvalonMessageId,
-  AvalonChatAndBudgetRpcs,
   AvalonOrgId,
-  ProviderInstanceId,
-  ThreadId,
-  RpcScopeAuthorization,
-  WsRpcGroup,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  avalonAccessAllows,
+  avalonRpcAccess,
+  AvalonChatAndBudgetRpcs,
+} from "@t3tools/contracts/avalonRpcs";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RpcScopeAuthorization, WsRpcGroup, WS_METHODS } from "@t3tools/contracts/rpc";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

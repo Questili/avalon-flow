@@ -27,6 +27,7 @@ export const layer = Layer.effect(
     };
 
     return DesktopApplicationMenu.DesktopApplicationMenu.of({
+      applySavedLanguage: Effect.void,
       configure: Effect.gen(function* () {
         const template: Electron.MenuItemConstructorOptions[] = [];
         if (environment.platform === "darwin") {

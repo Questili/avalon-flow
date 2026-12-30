@@ -7,11 +7,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AvalonChatId,
-  type AvalonEngineCheckProgress,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCheckProgress } from "@t3tools/contracts/avalonEngine";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -1,9 +1,6 @@
 // easeDraw.ts: a Space's pages as people come to them, new, in use and full, for `ease.ts` to measure.
-import {
-  AVALON_DEFAULT_HOME_CURRENCY,
-  type AvalonEngineListBlock,
-  type AvalonEnginePageView,
-} from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineListBlock, AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 

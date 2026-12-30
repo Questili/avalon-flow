@@ -1,9 +1,10 @@
-import type { EnvironmentId, AvalonChatId } from "@t3tools/contracts";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   AVALON_CLEAR_CHAT_DONE,
   avalonClearChatKept,
 } from "@t3tools/client-runtime/avalon/avalonClearChat";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { toastManager } from "../components/ui/toast";

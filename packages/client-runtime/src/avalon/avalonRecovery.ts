@@ -1,4 +1,7 @@
-import { AVALON_RECOVERY_REDEEM_ROUTE, AvalonRecoveryRedeemResult } from "@t3tools/contracts";
+import {
+  AVALON_RECOVERY_REDEEM_ROUTE,
+  AvalonRecoveryRedeemResult,
+} from "@t3tools/contracts/avalonPeople";
 import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import { AVALON_INVITE_SENT_PATH } from "@t3tools/shared/avalonJoinLink";
 import * as DateTime from "effect/DateTime";

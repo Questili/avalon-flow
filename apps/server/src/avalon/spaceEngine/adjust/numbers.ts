@@ -1,4 +1,4 @@
-import type { AvalonEngineAdjustNumber } from "@t3tools/contracts";
+import type { AvalonEngineAdjustNumber } from "@t3tools/contracts/avalonEngineAdjust";
 
 import { formulaOf, type CKind, type KindDef, type OnlyIf } from "../lang.ts";
 import { labelOf } from "../service/words.ts";

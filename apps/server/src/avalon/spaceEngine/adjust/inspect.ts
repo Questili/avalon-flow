@@ -1,16 +1,16 @@
-import {
-  AVALON_DEFAULT_HOME_CURRENCY,
-  type AvalonEngineAdjustBlock,
-  type AvalonEngineAdjustChoice,
-  type AvalonEngineAdjustField,
-  type AvalonEngineAdjustKind,
-  type AvalonEngineAdjustMove,
-  type AvalonEngineAdjustScreen,
-  type AvalonEngineAdjustStage,
-  type AvalonEngineAdjustView,
-} from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineAdjustBlock,
+  AvalonEngineAdjustChoice,
+  AvalonEngineAdjustField,
+  AvalonEngineAdjustKind,
+  AvalonEngineAdjustMove,
+  AvalonEngineAdjustScreen,
+  AvalonEngineAdjustStage,
+  AvalonEngineAdjustView,
+} from "@t3tools/contracts/avalonEngineAdjust";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { everyName, isListed } from "../asleep.ts";
 import { allReads, cx, empty, isDone, type Rec } from "../engine.ts";
@@ -207,7 +207,7 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
   readonly version: number;
   readonly def: Def;
   readonly draftWaits: boolean;
-}): Effect.fn.Return<AvalonEngineAdjustView, SqlError> {
+}): Effect.fn.Return<AvalonEngineAdjustView, SqlError.SqlError> {
   const { store, orgId, who, company, space, version, def, draftWaits } = deps;
   const pinned = pinnedInCompany(company.c, space);
   const kinds: Array<AvalonEngineAdjustKind> = [];

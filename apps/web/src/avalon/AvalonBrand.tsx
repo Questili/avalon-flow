@@ -22,12 +22,10 @@ import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 
-import {
-  type EnvironmentId,
-  type AvalonAttachment,
-  type AvalonCompanyProfile,
-  regionWords,
-} from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
+import { regionWords } from "@t3tools/contracts/avalonRegion";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { ImageUpIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";

@@ -1,4 +1,5 @@
-import { AvalonAgentId, AvalonChatError, type AvalonLeadProfile } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

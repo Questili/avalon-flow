@@ -1,4 +1,4 @@
-import type { AvalonDesktopNotice } from "@t3tools/contracts";
+import type { AvalonDesktopNotice } from "@t3tools/contracts/avalonPush";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 
 import type { AvalonChatListRow } from "./avalonChatListRows.ts";

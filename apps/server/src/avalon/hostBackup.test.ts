@@ -3,21 +3,25 @@ import { runsLate } from "./lead/cardTapDeliveries.ts";
 import { withWorkLimitsForTest } from "./agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  AVALON_HOST_TROUBLE_CARD,
   AvalonAgentId,
-  AvalonEventId,
-  AvalonHostTroubleCard,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonWakeupId,
+  AvalonWaitingId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_HOST_TROUBLE_CARD,
+  AvalonHostTroubleCard,
+  type AvalonTroubleCause,
+  type AvalonHostStatusRow,
+} from "@t3tools/contracts/avalonHostCare";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
   AvalonTriggerFireId,
   AvalonTriggerFired,
   AvalonTriggerId,
-  AvalonWakeupId,
-  AvalonWaitingId,
-  type AvalonTroubleCause,
-  type AvalonHostStatusRow,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";

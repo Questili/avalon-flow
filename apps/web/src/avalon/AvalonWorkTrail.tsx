@@ -5,7 +5,8 @@ import type {
   AvalonWorkTrail as AvalonWorkTrailView,
   AvalonWorkTrailStep,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatWorkTrail";
-import type { EnvironmentId, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonPresence } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 

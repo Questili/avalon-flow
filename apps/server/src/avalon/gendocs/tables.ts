@@ -1,6 +1,6 @@
 import * as NodeZlib from "node:zlib";
 
-import { formatAvalonMoney } from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
 
 import type { Money, Sheet, Value } from "./recipe.ts";
 

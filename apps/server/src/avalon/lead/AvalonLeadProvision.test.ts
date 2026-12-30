@@ -1,23 +1,19 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AVALON_HOST_TROUBLE_CARD,
   AvalonAgentId,
-  AvalonEventId,
-  AvalonHostTroubleCard,
-  type AvalonAgentPage,
   type AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_HOST_TROUBLE_CARD, AvalonHostTroubleCard } from "@t3tools/contracts/avalonHostCare";
+import { AvalonEventId, type AvalonAgentPage } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerProvider } from "@t3tools/contracts/server";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

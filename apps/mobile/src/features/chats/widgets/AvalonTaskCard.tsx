@@ -1,5 +1,6 @@
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
-import { AVALON_TASK_STEER_MAX, type EnvironmentId, type AvalonWidgetId } from "@t3tools/contracts";
+import { AVALON_TASK_STEER_MAX, type AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { Button } from "../../../components/ui/Button";
 import { appAtomRegistry } from "../../../state/atom-registry";

@@ -1,4 +1,4 @@
-import type { AvalonSpaceField, AvalonSpaceListBlock } from "@t3tools/contracts";
+import type { AvalonSpaceField, AvalonSpaceListBlock } from "@t3tools/contracts/avalonSpace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonSpaceCalendarField } from "./avalonSpaceBlocks.ts";

@@ -1,4 +1,4 @@
-import type { AvalonEngineTransferField } from "@t3tools/contracts";
+import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineTransfer";
 import * as Effect from "effect/Effect";
 
 import { ownerZone } from "../../work/recordRows.ts";

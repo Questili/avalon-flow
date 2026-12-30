@@ -1,5 +1,5 @@
 // What a Space does by itself: when something happens, tell someone, or give an agent an instruction.
-import { AvalonEngineTriggerPeriod } from "@t3tools/contracts";
+import { AvalonEngineTriggerPeriod } from "@t3tools/contracts/avalonEngineTriggers";
 import { alsoIn, grantsIn, type CKind, type Def, type Node } from "./lang.ts";
 import { offeredIn } from "./roles.ts";
 import { near, Problem } from "./parse.ts";

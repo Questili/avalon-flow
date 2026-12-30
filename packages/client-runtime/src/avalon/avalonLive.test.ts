@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
-import { AvalonPersonId } from "@t3tools/contracts";
-import type {
-  AvalonAgentId,
-  AvalonPresence,
-  AvalonWakeupId,
-  AvalonWaitingItem,
-} from "@t3tools/contracts";
+import {
+  AvalonPersonId,
+  type AvalonAgentId,
+  type AvalonPresence,
+  type AvalonWakeupId,
+  type AvalonWaitingItem,
+} from "@t3tools/contracts/avalonChat";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

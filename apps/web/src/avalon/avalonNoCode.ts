@@ -63,6 +63,8 @@ export const AVALON_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
   // Environments
   "load-balancing",
   "pull-request-routing",
+  // Sharing & access: guest links to coding threads
+  "shared-threads",
   // Connections: the browser preview's tunnel, for the Browser page Avalon hides
   "preview-tunnel",
   // Connections: the address outside agents use to reach T3 Code's coding tools

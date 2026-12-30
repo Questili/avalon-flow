@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAvalonHost } from "./useAvalonHost";

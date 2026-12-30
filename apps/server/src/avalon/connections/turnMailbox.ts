@@ -1,9 +1,5 @@
-import {
-  AvalonAgentId,
-  AvalonPersonId,
-  avalonIsOwnerClientService,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { avalonIsOwnerClientService } from "@t3tools/contracts/avalonConnections";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";

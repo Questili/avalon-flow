@@ -1,7 +1,7 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 import { holdsSql } from "../people/handoverRows.ts";
 import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -12,10 +12,10 @@ const key = (itemId: string, kind: "schedule" | "deferral", sourceEvent: string)
 
 export const privateDirectChatSql = (
   sql: SqlClient.SqlClient,
-  org: Fragment,
-  chat: Fragment,
-  person: Fragment,
-  agent: Fragment,
+  org: Statement.Fragment,
+  chat: Statement.Fragment,
+  person: Statement.Fragment,
+  agent: Statement.Fragment,
 ) => sql`EXISTS (SELECT 1 FROM avalon_chats direct
     JOIN avalon_chat_members m ON m.org_id = direct.org_id AND m.chat_id = direct.chat_id
       AND m.principal_kind = 'person' AND m.left_at IS NULL AND m.person_id = ${person}
@@ -68,10 +68,10 @@ export const LOST_SETUP =
 
 const binding = (
   sql: SqlClient.SqlClient,
-  org: Fragment,
-  item: Fragment,
+  org: Statement.Fragment,
+  item: Statement.Fragment,
   kind: "schedule" | "deferral",
-  source: Fragment,
+  source: Statement.Fragment,
 ) => sql`SELECT request_hash FROM avalon_lead_tool_calls WHERE org_id = ${org}
   AND call_key = ${`personal-${kind}:`} || ${item} || ':' || ${source}
   ORDER BY wakeup_id LIMIT 1`;
@@ -92,9 +92,9 @@ export const checkInSource = (orgId: string) => `${STORED_ID.settings}check-ins:
 
 const liveOwnerSetter = (
   sql: SqlClient.SqlClient,
-  org: Fragment,
-  setter: Fragment,
-  source?: Fragment,
+  org: Statement.Fragment,
+  setter: Statement.Fragment,
+  source?: Statement.Fragment,
 ) =>
   sql`EXISTS (SELECT 1 FROM avalon_people p WHERE p.org_id = ${org} AND p.person_id = ${setter}
     AND p.removed_at IS NULL AND ${

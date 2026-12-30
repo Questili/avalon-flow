@@ -12,9 +12,9 @@ import {
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonPersonProfile, AvalonPersonQuietHours } from "@t3tools/contracts";
+import type { AvalonPersonProfile, AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

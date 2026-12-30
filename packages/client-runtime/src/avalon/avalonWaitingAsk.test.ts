@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Days are read on the device clock, so fixtures use local dates.
-import type { AvalonWaitingItem } from "@t3tools/contracts";
+import type { AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonWaitingAskInput, avalonWaitingAskView } from "./avalonWaitingAsk.ts";

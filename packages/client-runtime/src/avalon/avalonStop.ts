@@ -1,4 +1,5 @@
-import type { AvalonLeadProfile, AvalonOrgState, AvalonStillRunning } from "@t3tools/contracts";
+import type { AvalonStillRunning } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile, AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 

@@ -14,6 +14,7 @@ const manipulator = vi.hoisted(() => {
   const manipulate = vi.fn((source: string | { width: number; height: number }) => {
     let size = typeof source === "string" ? state.sourceSize : source;
     const context = {
+      release: vi.fn(),
       resize: vi.fn((next: { width: number; height: number }) => {
         state.resized.push(next);
         size = next;
@@ -127,13 +128,21 @@ vi.mock("expo-file-system", () => ({
   Paths: { document: "file:///documents" },
 }));
 
+vi.mock("expo", () => ({
+  requireNativeModule: () => ({
+    copyContentWithinLimit: async (uri: string, target: string) => {
+      const entry = files.get(uri);
+      if (!entry) throw new Error("missing file");
+      files.set(target, { ...entry });
+      return true;
+    },
+  }),
+}));
+
 vi.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   digestStringAsync: async (_algorithm: string, data: string) => `sha256:${data}`,
-}));
-
-vi.mock("./uuid", () => ({
-  uuidv4: () => "attachment-id",
+  randomUUID: () => "attachment-id",
 }));
 
 describe("native pasted image cleanup", () => {

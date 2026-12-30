@@ -1,4 +1,6 @@
-import { AVALON_MARKDOWN_LINK, formatAvalonWhen, isCalendarDay } from "@t3tools/contracts";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;

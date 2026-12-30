@@ -1,11 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { expectTypeOf } from "vite-plus/test";
-import {
-  AVALON_BLOCK_DETAIL_CODES,
-  AVALON_BLOCK_RULE_IDS,
-  AvalonChatId,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import { AVALON_BLOCK_DETAIL_CODES, AVALON_BLOCK_RULE_IDS } from "@t3tools/contracts/avalonBlocks";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { AVALON_BLOCK_RULES } from "../../../../../packages/client-runtime/src/avalon/avalonBlockRules.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

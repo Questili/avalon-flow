@@ -19,7 +19,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import { expect } from "vite-plus/test";
 import * as Option from "effect/Option";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { comparisonBase } from "./check-changed.ts";
 
 it.each([

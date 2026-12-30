@@ -3,15 +3,17 @@ import { AVALON_BUSY, AVALON_CHECK_CONNECTION } from "./avalonAnswers.ts";
 import {
   AvalonChatError,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonOrgId,
-  type AvalonMemoryListItem,
-  type AvalonMemoryListResult,
-  type AvalonMemoryVisibility,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonMemoryListItem,
+  AvalonMemoryListResult,
+  AvalonMemoryVisibility,
+} from "@t3tools/contracts/avalonMemory";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

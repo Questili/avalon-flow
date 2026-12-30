@@ -1,16 +1,12 @@
-import {
-  type AvalonAgentId,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import * as McpToolPolicy from "../mcp/toolPolicy.ts";
@@ -135,7 +131,7 @@ const personLed = Effect.fnUntraced(function* (threadId: string) {
 
 const findWork = Effect.fnUntraced(function* (
   threadId: ThreadId,
-): Effect.fn.Return<WorkWithTask, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<WorkWithTask, SqlError.SqlError, SqlClient.SqlClient> {
   if (workOfId(threadId) === "dream") return { work: "dream", turn: undefined };
   const sql = yield* SqlClient.SqlClient;
   const own = yield* agentThread(threadId);

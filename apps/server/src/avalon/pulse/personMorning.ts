@@ -1,9 +1,6 @@
-import {
-  avalonWhenParts,
-  type AvalonOrgId,
-  AvalonPersonId as PersonId,
-  type AvalonPulseFact,
-} from "@t3tools/contracts";
+import { type AvalonOrgId, AvalonPersonId as PersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPulseFact } from "@t3tools/contracts/avalonPulse";
+import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

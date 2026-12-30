@@ -8,13 +8,9 @@ import {
   avalonReachShared,
 } from "@t3tools/client-runtime/avalon/avalonReach";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
-import type {
-  EnvironmentId,
-  AvalonLeadProfile,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonReachParty,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 

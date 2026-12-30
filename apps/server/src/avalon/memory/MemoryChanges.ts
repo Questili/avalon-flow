@@ -1,8 +1,13 @@
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
   AvalonChatError,
   AvalonChatId,
   AvalonMessageId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import {
   AvalonMemoryRulesChanged,
   AvalonMemoryRulesPairAgain,
   type AvalonMemoryRulesTooLarge,
@@ -11,7 +16,6 @@ import {
   type AvalonMemorySaveRulesInput,
   type AvalonMemoryForgetInput,
   type AvalonMemoryForgetResult,
-  type AvalonMemoryItemId,
   type AvalonMemoryListInput,
   type AvalonMemoryListItem,
   type AvalonMemoryListResult,
@@ -21,9 +25,7 @@ import {
   type AvalonMemorySetTeamMemoryResult,
   type AvalonMemorySetVisibilityInput,
   type AvalonMemorySetVisibilityResult,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMemory";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

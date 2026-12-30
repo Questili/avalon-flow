@@ -1,4 +1,5 @@
-import { EnvironmentAuthInvalidError, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 

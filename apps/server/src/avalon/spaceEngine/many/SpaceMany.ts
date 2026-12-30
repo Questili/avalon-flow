@@ -1,7 +1,7 @@
+import { AvalonChatError, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import {
-  AVALON_NO_CURRENCY,
   AVALON_ENGINE_MANY_MAX,
-  AvalonChatError,
   type AvalonEngineManyApplied,
   type AvalonEngineManyApplyInput,
   type AvalonEngineManyChange,
@@ -14,9 +14,8 @@ import {
   type AvalonEngineManyPick,
   type AvalonEngineManyUndoInput,
   type AvalonEngineManyUndone,
-  type AvalonEngineViewQueryResult,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineMany";
+import type { AvalonEngineViewQueryResult } from "@t3tools/contracts/avalonEngineViews";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

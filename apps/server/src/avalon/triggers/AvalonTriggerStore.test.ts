@@ -1,13 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the guard reads source files synchronously, outside any Effect.
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonOrgId,
   AvalonTrigger,
   AvalonTriggerFired,
   AvalonTriggerFireId,
   AvalonTriggerId,
   AvalonTriggerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

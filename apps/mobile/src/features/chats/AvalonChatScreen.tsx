@@ -36,14 +36,12 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import {
-  EnvironmentId,
   AvalonChatId,
   type AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
   type AvalonChatMember,
   type AvalonChatRecordRef,
   type AvalonChatTaskRef,
-  type AvalonRecordState,
   type AvalonMessage,
   type AvalonMessageId,
   type AvalonReactionEmoji,
@@ -51,12 +49,15 @@ import {
   type AvalonPresence,
   type AvalonWaitingItem,
   AvalonOrgId,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { AvalonRecordState } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import {
   use,

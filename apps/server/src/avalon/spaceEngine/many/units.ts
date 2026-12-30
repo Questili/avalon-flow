@@ -1,4 +1,7 @@
-import type { AvalonEngineManyChange, AvalonEngineManyStay } from "@t3tools/contracts";
+import type {
+  AvalonEngineManyChange,
+  AvalonEngineManyStay,
+} from "@t3tools/contracts/avalonEngineMany";
 
 import { PLAIN } from "../engine.ts";
 import type { C } from "../lang.ts";

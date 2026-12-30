@@ -3,8 +3,9 @@ import {
   avalonRecordNoteDraftKey,
 } from "@t3tools/client-runtime/avalon/avalonDraft";
 import { startComposerDraftOperation } from "../../../state/composerDraftOperations";
-import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const done: Array<string> = [];
@@ -43,7 +44,7 @@ let tray: Array<ReturnType<typeof note>>;
 let lastResponse: { notification: ReturnType<typeof note> } | null;
 let badge: number;
 let active: EnvironmentId;
-const askHost = vi.fn();
+const askHost = vi.hoisted(() => vi.fn());
 vi.mock("../../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   runAtomCommand: askHost,
@@ -273,7 +274,7 @@ describe("avalonEndSessions", () => {
   });
 
   it("keeps a newer alert replacing the same tag during reconciliation and checks every page", async () => {
-    const { AVALON_PUSH_TOPICS_MAX } = await import("@t3tools/contracts");
+    const { AVALON_PUSH_TOPICS_MAX } = await import("@t3tools/contracts/avalonPush");
     tray = Array.from({ length: AVALON_PUSH_TOPICS_MAX + 1 }, (_, i) =>
       note(`tag-${i}`, { ...chat(a), topic: `q:${i}`, version: 1 }),
     );

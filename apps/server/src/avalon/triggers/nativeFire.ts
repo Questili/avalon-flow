@@ -1,4 +1,4 @@
-import { AvalonTriggerFireId, AvalonTriggerFired } from "@t3tools/contracts";
+import { AvalonTriggerFireId, AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

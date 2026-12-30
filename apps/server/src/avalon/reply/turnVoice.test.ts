@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, AvalonEvent } from "@t3tools/contracts";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { expect } from "vite-plus/test";

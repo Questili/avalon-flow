@@ -2,8 +2,8 @@ import {
   AvalonMessageId,
   type AvalonChatId,
   type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as Repository from "../chat/AvalonChatRepository.ts";
 import { iso } from "../dayText.ts";

@@ -1,5 +1,6 @@
 // answers.ts: who can do something about what waits on them.
-import type { AvalonEngineDoable, AvalonEngineWaitNext } from "@t3tools/contracts";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineWaitNext } from "@t3tools/contracts/avalonEngineWaits";
 
 import type { C, CKind, Wait } from "../lang.ts";
 import { mayPay } from "../service/paying.ts";

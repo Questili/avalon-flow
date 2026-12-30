@@ -5,11 +5,12 @@
  */
 
 import {
-  avalonWhenFormat,
   AVALON_ATTACHMENT_TILE_EDGE,
   AVALON_ATTACHMENT_TILE_QUERY,
+  type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_FILES_ROUTE,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type AvalonFileBy,
   type AvalonFileChange,
   type AvalonFileItem,
@@ -19,13 +20,14 @@ import {
   type AvalonFilesListResult,
   type AvalonFileStep,
   type AvalonFilesWider,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFiles";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure } from "../state/runtime.ts";
 import { avalonFailure } from "./avalonAnswers.ts";

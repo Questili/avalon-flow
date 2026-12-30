@@ -1,15 +1,14 @@
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import {
   AvalonAgentId,
-  AvalonEventId,
   AvalonMessageId,
   type AvalonChatId,
-  type AvalonEvent,
   type AvalonMessage,
   type AvalonOrgId,
   type AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

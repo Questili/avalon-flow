@@ -26,18 +26,18 @@ import {
   type AvalonMemoryRow,
   AVALON_MEMORY_COPY,
 } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type AvalonMemoryItemId,
-  type AvalonMemoryVisibility,
-  type AvalonLeadsListResult,
-  type AvalonMemoryListResult,
-  type AvalonPeopleListResult,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId, AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonMemoryVisibility,
+  AvalonMemoryListResult,
+} from "@t3tools/contracts/avalonMemory";
+import type { AvalonPeopleListResult } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 

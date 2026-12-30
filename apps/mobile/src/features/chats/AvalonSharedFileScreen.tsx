@@ -7,8 +7,9 @@ import {
 import { AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 

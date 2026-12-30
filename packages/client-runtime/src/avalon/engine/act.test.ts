@@ -3,9 +3,9 @@ import type {
   AvalonEngineCommand,
   AvalonEngineDoable,
   AvalonEngineListBlock,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 

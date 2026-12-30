@@ -4,10 +4,10 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  ThreadId,
   type AvalonPersonAccess,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

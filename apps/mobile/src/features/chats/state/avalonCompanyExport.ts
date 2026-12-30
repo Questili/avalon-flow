@@ -1,8 +1,9 @@
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonExportLink } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonExportLink } from "@t3tools/contracts/avalonFinance";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { MessageResolver } from "../../../i18n/messages";
 

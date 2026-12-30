@@ -37,7 +37,7 @@ import {
   useAvalonHome,
 } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonWaitingId } from "@t3tools/contracts";
+import type { AvalonWaitingId } from "@t3tools/contracts/avalonChat";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, EllipsisIcon } from "lucide-react";

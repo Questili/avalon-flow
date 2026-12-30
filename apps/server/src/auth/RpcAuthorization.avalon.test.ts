@@ -1,15 +1,15 @@
 import {
-  AuthAvalonChatScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
-  DEFAULT_SERVER_SETTINGS,
-  ThreadId,
-  WsRpcGroup,
-  type ServerConfig,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { chatOnlyServerConfig, isChatOnly } from "./chatOnlyConfig.ts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

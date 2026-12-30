@@ -1,4 +1,4 @@
-import type { AvalonEnginePageView } from "@t3tools/contracts";
+import type { AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 
 import { roleWord } from "../build/words.ts";

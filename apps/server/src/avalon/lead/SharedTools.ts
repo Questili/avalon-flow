@@ -1,8 +1,9 @@
-import { type AvalonAgentId, type AvalonHandoverThing, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
@@ -42,7 +43,7 @@ type Turn = {
 type Condition = (
   turn: Turn,
   args: unknown,
-) => Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
+) => Effect.Effect<boolean, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
  * What a tool may do in a turn someone besides the owner can read; the gate refuses any tool

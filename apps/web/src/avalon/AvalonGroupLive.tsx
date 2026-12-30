@@ -10,9 +10,10 @@ import {
   avalonTypingView,
   type AvalonSeenByMember,
 } from "@t3tools/client-runtime/avalon/avalonSeenBy";
-import type { EnvironmentId, AvalonChatId } from "@t3tools/contracts";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 

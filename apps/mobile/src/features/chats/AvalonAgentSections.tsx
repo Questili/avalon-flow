@@ -11,15 +11,12 @@ import {
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonCheckInLine } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  AvalonAgentPage,
-  AvalonCheckIn,
-  AvalonLeadProfile,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentPage, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 

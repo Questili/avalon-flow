@@ -1,17 +1,18 @@
+import type { AssetResource } from "@t3tools/contracts/assets";
 import {
-  AuthAvalonChatScope,
-  AvalonAppRpcs,
-  AvalonChatError,
   sessionGrantsScope,
   authScopeRequiredResponse,
   EnvironmentAuthorizationError,
+} from "@t3tools/contracts/auth";
+import {
+  AvalonAppRpcs,
   AVALON_APP_LEVEL_BOUNDS,
   parseAvalonAppLevel,
   parseAvalonSupportContact,
-  type AssetResource,
-  type AvalonOrgsListResult,
-  type ClientSurface,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonApp";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError, type AvalonOrgsListResult } from "@t3tools/contracts/avalonChat";
+import type { ClientSurface } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";

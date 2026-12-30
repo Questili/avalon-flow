@@ -34,18 +34,18 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonCheckInsResult, AvalonBriefsResult } from "@t3tools/contracts/avalonPulse";
 import {
-  EnvironmentId,
-  formatAvalonWhen,
-  AvalonOrgId,
   AvalonScheduledId,
-  type AvalonCheckInsResult,
-  type AvalonBriefsResult,
   type AvalonScheduledDetail,
   type AvalonScheduledRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScheduled";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";

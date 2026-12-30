@@ -1,5 +1,6 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { type AvalonGitHubAgents, type AvalonGitHubInstant, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonGitHubAgents, AvalonGitHubInstant } from "@t3tools/contracts/avalonConnections";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

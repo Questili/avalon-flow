@@ -1,5 +1,5 @@
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import type { AvalonRecordState } from "@t3tools/contracts";
+import type { AvalonRecordState } from "@t3tools/contracts/avalonWork";
 
 import { Button } from "../components/ui/button";
 import { AvalonWorkStateIcon } from "./AvalonWorkStateIcon";

@@ -1,18 +1,16 @@
+import { AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
-  AuthAvalonTasksScope,
-  AuthSessionId,
   AVALON_TASKS_KEY_PATH,
-  AvalonChatError,
-  type AvalonOrgId,
-  AvalonPersonId,
   type AvalonTasksKey,
   type AvalonTasksKeyReach,
   type AvalonTasksKeysIssueInput,
   type AvalonTasksKeysIssueResult,
   type AvalonTasksKeysListInput,
   type AvalonTasksKeysRevokeInput,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonTasksKey";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -1,13 +1,10 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { readContained } from "../containedFile.ts";
 import { capText } from "../text.ts";
-import {
-  AvalonOrgId,
-  AvalonTriggerId,
-  ModelSelection,
-  type AvalonTriggerFireId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonTriggerId, type AvalonTriggerFireId } from "@t3tools/contracts/avalonTriggers";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -22,7 +19,7 @@ import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -188,7 +185,7 @@ const make = Effect.gen(function* () {
       (cause: unknown) =>
         new DreamRunnerError({
           orgId,
-          cause: isSqlError(cause) ? toPersistenceSqlError("DreamRunner")(cause) : cause,
+          cause: SqlError.isSqlError(cause) ? toPersistenceSqlError("DreamRunner")(cause) : cause,
         }),
     );
 

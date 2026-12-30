@@ -1,4 +1,5 @@
-import type { AvalonEngineDraftPulse, AvalonEngineDraftView } from "@t3tools/contracts";
+import type { AvalonEngineDraftView } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineDraftPulse } from "@t3tools/contracts/avalonEngineBuild";
 import { msg, type M } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef } from "react";
 

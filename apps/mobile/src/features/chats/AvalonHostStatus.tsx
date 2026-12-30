@@ -1,4 +1,4 @@
-import type { AvalonComputerNotice } from "@t3tools/contracts";
+import type { AvalonComputerNotice } from "@t3tools/contracts/avalonHostCare";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -23,7 +23,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

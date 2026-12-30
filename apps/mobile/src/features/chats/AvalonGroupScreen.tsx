@@ -5,12 +5,12 @@ import { resetRootStack } from "../../lib/root-stack-reset";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
-  EnvironmentId,
   AVALON_COMPANY_CHAT_TEAM_ID,
   AvalonChatId,
   AvalonOrgId,
   type AvalonChatMembersResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AVALON_CHAT_COPY, avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
   avalonGroupClears,
@@ -31,7 +31,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import {
   AVALON_TASK_DISCUSS_COPY,

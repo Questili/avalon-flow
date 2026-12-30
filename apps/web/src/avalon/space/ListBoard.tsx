@@ -4,7 +4,11 @@ import {
   avalonSpaceBlockTitle,
 } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { groupName } from "@t3tools/client-runtime/avalon/avalonSpaceDisplay";
-import { avalonSpaceCanChoose, avalonSpaceValueKey, type AvalonSpaceRow } from "@t3tools/contracts";
+import {
+  avalonSpaceCanChoose,
+  avalonSpaceValueKey,
+  type AvalonSpaceRow,
+} from "@t3tools/contracts/avalonSpace";
 import { useId, useState } from "react";
 
 import { cn } from "../../lib/utils";

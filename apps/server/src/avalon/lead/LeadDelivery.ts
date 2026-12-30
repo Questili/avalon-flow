@@ -6,19 +6,21 @@ import { NOTHING_TO_REPORT, recordRun } from "../scheduled/runs.ts";
 import {
   type AvalonAgentId,
   AvalonChatId,
-  type AvalonEvent,
-  AvalonEventId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonWakeupId,
+  AvalonWidgetId,
+  type AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_TROUBLE_WHY } from "@t3tools/contracts/avalonHostCare";
+import {
+  type AvalonEvent,
+  AvalonEventId,
   AvalonCardAsker,
   AvalonReminderCard,
   AvalonScheduledTaskCard,
-  AvalonWidgetId,
-  type AvalonWidget,
-  AVALON_TROUBLE_WHY,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -26,7 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { oneLine } from "../text.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -872,7 +874,9 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AvalonLeadDeliveryError({
               orgId,
-              cause: isSqlError(cause) ? toPersistenceSqlError("AvalonLeadDelivery")(cause) : cause,
+              cause: SqlError.isSqlError(cause)
+                ? toPersistenceSqlError("AvalonLeadDelivery")(cause)
+                : cause,
             }),
         ),
       ),
@@ -883,7 +887,9 @@ const make = Effect.gen(function* () {
       (cause: unknown) =>
         new AvalonLeadDeliveryError({
           orgId,
-          cause: isSqlError(cause) ? toPersistenceSqlError("AvalonLeadDelivery")(cause) : cause,
+          cause: SqlError.isSqlError(cause)
+            ? toPersistenceSqlError("AvalonLeadDelivery")(cause)
+            : cause,
         }),
     );
 

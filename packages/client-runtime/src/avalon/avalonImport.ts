@@ -1,4 +1,5 @@
-import { AVALON_IMPORT_MAX_FILE_BYTES, avalonBytesText } from "@t3tools/contracts";
+import { avalonBytesText } from "@t3tools/contracts/avalonHostCare";
+import { AVALON_IMPORT_MAX_FILE_BYTES } from "@t3tools/contracts/avalonImport";
 
 /** Said before the file is sent, in the host's own sentence. */
 export const avalonImportTooBig = (bytes: number) =>

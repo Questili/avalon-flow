@@ -1,5 +1,5 @@
 import type { AvalonOutsideMediaPlace } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createContext } from "react";
 
 /**

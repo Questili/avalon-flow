@@ -1,4 +1,5 @@
-import { AuthAvalonTasksScope, type AuthEnvironmentScope } from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import { AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 

@@ -1,21 +1,20 @@
+import { AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_DEFAULT_DEPTS,
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  AvalonPersonId,
   AvalonScopeId,
   AvalonScopeSummary,
-  type AvalonOrgId,
   avalonDeptScopeId,
   parseAvalonScopeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
 import { DOC_MONEY_KINDS, docInheritedSensitive, docPictureOrigin } from "../docs/docRules.ts";
@@ -86,18 +85,18 @@ export class AvalonScopes extends Context.Service<
     /** Makes sure the company's scopes exist: owners, company, departments, people. */
     readonly ensureOrgScopes: (
       orgId: AvalonOrgId,
-    ) => Effect.Effect<ReadonlyArray<AvalonScopeSummary>, SqlError>;
+    ) => Effect.Effect<ReadonlyArray<AvalonScopeSummary>, SqlError.SqlError>;
     /** Puts each person in the scopes their level, places and projects give them, and no others. */
-    readonly syncMemberships: (orgId: AvalonOrgId) => Effect.Effect<void, SqlError>;
+    readonly syncMemberships: (orgId: AvalonOrgId) => Effect.Effect<void, SqlError.SqlError>;
     /** Names a scope for every chat, entry and file that has none, by today's rules or narrower. */
     readonly backfillEntityScopes: (
       orgId: AvalonOrgId,
-    ) => Effect.Effect<AvalonScopeBackfilled, SqlError>;
+    ) => Effect.Effect<AvalonScopeBackfilled, SqlError.SqlError>;
     /** The scopes this person is in now; none for someone removed or unknown. */
     readonly scopesOfPerson: (
       orgId: AvalonOrgId,
       personId: AvalonPersonId,
-    ) => Effect.Effect<ReadonlySet<AvalonScopeId>, SqlError>;
+    ) => Effect.Effect<ReadonlySet<AvalonScopeId>, SqlError.SqlError>;
     /**
      * What a turn may read: the scopes every one of `people` is in, and in a chat only those
      * everyone who reads that chat is in too. Never wider than any one of them.
@@ -108,7 +107,7 @@ export class AvalonScopes extends Context.Service<
         readonly people: ReadonlyArray<AvalonPersonId>;
         readonly chatScopeId?: AvalonScopeId | undefined;
       },
-    ) => Effect.Effect<ReadonlySet<AvalonScopeId>, SqlError>;
+    ) => Effect.Effect<ReadonlySet<AvalonScopeId>, SqlError.SqlError>;
     /**
      * What a turn that answers in these chats reads by. `scopes`: `effectiveTurnScopes` over every
      * one of them. `readers`: the people below the owner level who read one of those chats by
@@ -126,7 +125,7 @@ export class AvalonScopes extends Context.Service<
         readonly scopes: ReadonlySet<AvalonScopeId>;
         readonly readers: ReadonlyArray<AvalonPersonId>;
       },
-      SqlError
+      SqlError.SqlError
     >;
     /**
      * Names these docs' scopes inside the write that made or changed them: each is in the scope it
@@ -135,9 +134,12 @@ export class AvalonScopes extends Context.Service<
     readonly followDocFacts: (
       orgId: AvalonOrgId,
       recordIds: ReadonlyArray<string>,
-    ) => Effect.Effect<void, SqlError>;
+    ) => Effect.Effect<void, SqlError.SqlError>;
     /** A scope for a record that a folder is made for, holding whoever its Space lets open it. */
-    readonly openWithRecord: (orgId: AvalonOrgId, record: string) => Effect.Effect<void, SqlError>;
+    readonly openWithRecord: (
+      orgId: AvalonOrgId,
+      record: string,
+    ) => Effect.Effect<void, SqlError.SqlError>;
     /**
      * After a Space's records or roles change: who is in the scopes of these records, or of every
      * record that has one, is whoever may open them now.
@@ -145,18 +147,18 @@ export class AvalonScopes extends Context.Service<
     readonly followRecords: (
       orgId: AvalonOrgId,
       records?: ReadonlyArray<string>,
-    ) => Effect.Effect<void, SqlError>;
+    ) => Effect.Effect<void, SqlError.SqlError>;
     /** The scope this chat has by its kind, people and task now (`chatScope`); none if no chat. */
     readonly chatFactScope: (
       orgId: AvalonOrgId,
       chatId: string,
-    ) => Effect.Effect<AvalonScopeId | undefined, SqlError>;
+    ) => Effect.Effect<AvalonScopeId | undefined, SqlError.SqlError>;
     /** `followRecordFacts` for a chat: named when made, and again as its people change. */
     readonly followChatFacts: (
       orgId: AvalonOrgId,
       chatId: string,
       before?: AvalonScopeId,
-    ) => Effect.Effect<void, SqlError>;
+    ) => Effect.Effect<void, SqlError.SqlError>;
   }
 >()("t3/avalon/access/AvalonScopes") {}
 
@@ -327,7 +329,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): AvalonScopes["Service"] =>
       readonly people: ReadonlyArray<AvalonPersonId>;
       readonly chatScopeId?: AvalonScopeId | undefined;
     },
-  ): Effect.fn.Return<ReadonlySet<AvalonScopeId>, SqlError> {
+  ): Effect.fn.Return<ReadonlySet<AvalonScopeId>, SqlError.SqlError> {
     const none = new Set<AvalonScopeId>();
     const audience = new Set<string>(turn.people);
     if (audience.size === 0) return none;

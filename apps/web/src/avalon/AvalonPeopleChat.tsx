@@ -12,9 +12,9 @@ import {
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_TEAM_ADD } from "@t3tools/client-runtime/avalon/avalonTeam";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 

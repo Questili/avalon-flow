@@ -2,16 +2,19 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonEngineTriggerPeriod,
   AvalonOrgId,
   AvalonPersonId,
-  OrchestratorMcpFailure,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEngineTriggerPeriod,
   type AvalonEngineTrigger,
   type AvalonEngineTriggerAction,
   type AvalonEngineTriggerRun,
   type AvalonEngineTriggerWhen,
-} from "@t3tools/contracts";
-import { McpSchema, Tool } from "effect/ai";
+} from "@t3tools/contracts/avalonEngineTriggers";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -10,31 +10,28 @@ import "../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
-  EnvironmentId,
-  decodeAvalonAskBlocks,
   AVALON_CHOICE_CARD_ACTION,
   AVALON_CHOICE_DISMISS_ACTION,
   AvalonChoiceCardState,
   AvalonAgentId,
   AvalonChatId,
   AvalonChatError,
-  AvalonEvent,
-  AvalonEventId,
   AvalonMessageId,
-  AvalonMemoryItemId,
   type AvalonMessage,
   AvalonOrgId,
   AvalonPersonId,
-  type AvalonRefreshTopic,
   type AvalonSendTry,
   type AvalonWidget,
   AvalonWidgetId,
   AvalonWakeupId,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonEventId, AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type { AvalonRefreshTopic } from "@t3tools/contracts/avalonRefresh";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

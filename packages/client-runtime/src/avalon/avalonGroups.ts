@@ -4,14 +4,14 @@ import {
   avalonIsPeopleChat,
   type AvalonAgentId,
   type AvalonChatMembersResult,
-  type AvalonLeadsListResult,
   type AvalonMemberId,
-  type AvalonPeopleListResult,
   type AvalonPerson,
   type AvalonPersonId,
   type AvalonMessage,
   type AvalonPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import type { AvalonPeopleListResult } from "@t3tools/contracts/avalonPeople";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -27,6 +27,7 @@ import { AVALON_WORK_ASSIGN } from "./avalonWork.ts";
 import { AVALON_RETIRED_LABEL } from "./avalonAgentRetire.ts";
 import { avalonAskRefAskedLine, avalonAskRefStatus } from "./avalonAskBlocks.ts";
 import { avalonAgentAvatar, type AvalonAvatarView } from "./avalonScreenState.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
 const NO_AGENTS: ReadonlySet<string> = new Set();
@@ -527,7 +528,7 @@ export function avalonGroupChoices(
     line,
     avatar: avatarOf(principal, name),
     waiting,
-    words: `${name} ${line ?? ""} ${also}`.toLocaleLowerCase(),
+    words: avalonSearchText(`${name} ${line ?? ""} ${also}`),
   });
   return [
     ...agents.map((agent) => {
@@ -563,10 +564,7 @@ export function avalonGroupChoicesFound(
   choices: ReadonlyArray<AvalonGroupChoice>,
   query: string,
 ): ReadonlyArray<AvalonGroupChoice> {
-  const typed = query
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
+  const typed = avalonSearchText(query).split(" ");
   return choices.filter((choice) => typed.every((word) => choice.words.includes(word)));
 }
 

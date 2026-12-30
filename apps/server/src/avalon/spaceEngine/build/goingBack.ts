@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 /** An owner's tap on an earlier version, over the one they saw live. */
 type Tap = {
@@ -22,9 +22,12 @@ type Kept = Pick<Tap, "version" | "over"> & {
  * app itself, so what became of it is kept for whichever owner looks next.
  */
 export interface GoingBacks {
-  readonly began: (tap: Tap) => Effect.Effect<void, SqlError>;
-  readonly ended: (tap: Tap, say: string | undefined) => Effect.Effect<void, SqlError>;
-  readonly last: (orgId: string, space: string) => Effect.Effect<Kept | undefined, SqlError>;
+  readonly began: (tap: Tap) => Effect.Effect<void, SqlError.SqlError>;
+  readonly ended: (tap: Tap, say: string | undefined) => Effect.Effect<void, SqlError.SqlError>;
+  readonly last: (
+    orgId: string,
+    space: string,
+  ) => Effect.Effect<Kept | undefined, SqlError.SqlError>;
   /** Owners' open screens hear it at each start and end, whether or not anything went live. */
   readonly tell: (orgId: string) => Effect.Effect<void>;
   /** The company of each one, as it begins and ends. */

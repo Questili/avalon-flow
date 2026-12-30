@@ -48,16 +48,13 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonRecordKey,
-  AvalonWidgetId,
-  type AvalonDocDetail,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Linking from "expo-linking";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { Fragment, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { File, Paths } from "expo-file-system";

@@ -1,11 +1,11 @@
 import {
-  AVALON_SCOPE_OWNERS,
   AvalonPersonId,
   type AvalonAgentId,
-  type AvalonHandoverThing,
   type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { AVALON_SCOPE_OWNERS } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -8,7 +8,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
-import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
+import { AvalonDocSectionId } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";

@@ -1,4 +1,5 @@
-import { type AvalonOrgId, OrchestrationV2ThreadProjectionJson } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { OrchestrationV2ThreadProjectionJson } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 export const timestamp = "2026-11-07T00:00:00.000Z";

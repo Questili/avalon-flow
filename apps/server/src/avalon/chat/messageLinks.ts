@@ -1,6 +1,5 @@
 import {
   AvalonChatId,
-  EnvironmentId,
   AVALON_MESSAGE_LINKS_CAP,
   type AvalonChatMember,
   type AvalonMessage,
@@ -10,7 +9,8 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonTurnChanges,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type AvalonRefToken, avalonRefsIn, linkableText } from "@t3tools/shared/avalonMentions";
 import {
   hasThreadLinks,

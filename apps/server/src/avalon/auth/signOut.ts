@@ -1,12 +1,11 @@
-import {
-  AuthAccessWriteScope,
-  EnvironmentAuthenticatedPrincipal,
-  type AuthSessionId,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentAuthenticatedPrincipal } from "@t3tools/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpEffect, HttpServerResponse } from "effect/http";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Cookies from "effect/http/Cookies";
 import { isChatOnly } from "../../auth/chatOnlyConfig.ts";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";

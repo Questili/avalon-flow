@@ -8,11 +8,9 @@ import {
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
-  AvalonScheduledTaskCard,
-  AvalonTriggerSchedule,
-  AvalonTriggerSubject,
-  type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonScheduledTaskCard, type MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerSchedule, AvalonTriggerSubject } from "@t3tools/contracts/avalonTriggers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -440,7 +438,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AvalonScheduledTasksError({
               orgId,
-              cause: isSqlError(cause)
+              cause: SqlError.isSqlError(cause)
                 ? toPersistenceSqlError("AvalonScheduledTasks")(cause)
                 : cause,
             }),

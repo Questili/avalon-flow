@@ -1,11 +1,7 @@
 import { makeAvalonBellClient } from "@t3tools/client-runtime/avalon/avalonBellClient";
-import {
-  type EnvironmentId,
-  type AvalonBellTarget,
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonBellTarget } from "@t3tools/contracts/avalonBell";
+import { AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { useNavigate, useRouter } from "@tanstack/react-router";
 
 import { connectionAtomRuntime } from "../connection/runtime";

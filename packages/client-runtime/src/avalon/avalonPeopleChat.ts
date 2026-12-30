@@ -2,13 +2,14 @@ import {
   avalonIsPeopleChat,
   type AvalonAgentId,
   type AvalonChatSummary,
-  type AvalonLeadsListResult,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { msg } from "gt-i18n";
 
 import { AVALON_CHECK_CONNECTION, avalonFailureText } from "./avalonAnswers.ts";
 import { AVALON_PERSON_GONE_LINE, avalonLeadOwnerSeesLine } from "./avalonLeadPresentation.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 
 /**
  * A chat between two people. Anyone starts one with anyone on the team, and starting it again
@@ -51,12 +52,12 @@ export function avalonDefaultPeoplePickerTab(
 export function avalonFilterPeople<
   P extends { readonly displayName: string; readonly handle?: string | null | undefined },
 >(people: ReadonlyArray<P>, query: string): ReadonlyArray<P> {
-  const words = query.trim().toLocaleLowerCase();
+  const words = avalonSearchText(query);
   if (words === "") return people;
   return people.filter(
     (person) =>
-      person.displayName.toLocaleLowerCase().includes(words) ||
-      (person.handle != null && person.handle.toLocaleLowerCase().includes(words)),
+      avalonSearchText(person.displayName).includes(words) ||
+      (person.handle != null && avalonSearchText(person.handle).includes(words)),
   );
 }
 
@@ -65,12 +66,12 @@ export function avalonFilterAgents<A extends Pick<AvalonNewChatAgent, "name" | "
   agents: ReadonlyArray<A>,
   query: string,
 ): ReadonlyArray<A> {
-  const words = query.trim().toLocaleLowerCase();
+  const words = avalonSearchText(query);
   if (words === "") return agents;
   return agents.filter(
     (agent) =>
-      agent.name.toLocaleLowerCase().includes(words) ||
-      (agent.intro !== null && agent.intro.toLocaleLowerCase().includes(words)),
+      avalonSearchText(agent.name).includes(words) ||
+      (agent.intro !== null && avalonSearchText(agent.intro).includes(words)),
   );
 }
 

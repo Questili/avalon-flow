@@ -1,4 +1,4 @@
-import { isCalendarDay } from "@t3tools/contracts";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

@@ -7,9 +7,10 @@ import {
   avalonGitHubSheet,
 } from "@t3tools/client-runtime/avalon/avalonGitHub";
 import { AVALON_GITHUB_VIEW_COPY as VIEW } from "@t3tools/client-runtime/avalon/avalonGitHubView";
-import type { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Linking, View } from "react-native";

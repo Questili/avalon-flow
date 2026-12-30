@@ -1,8 +1,8 @@
-import type { AvalonEngineFile } from "@t3tools/contracts";
+import type { AvalonEngineFile } from "@t3tools/contracts/avalonEngineFiles";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
@@ -14,7 +14,7 @@ const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.St
 
 export type PeopleNames = (
   ids: ReadonlyArray<string>,
-) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+) => Effect.Effect<ReadonlyMap<string, string>, SqlError.SqlError>;
 
 /** Records brought over from before Spaces, and their history, write an agent this way. */
 const plainId = (id: string) => (id.startsWith("agent:") ? id.slice("agent:".length) : id);
@@ -23,7 +23,7 @@ const plainId = (id: string) => (id.startsWith("agent:") ? id.slice("agent:".len
 export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
   org: string,
   ids: ReadonlyArray<string>,
-): Effect.fn.Return<ReadonlyMap<string, string>, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<ReadonlyMap<string, string>, SqlError.SqlError, SqlClient.SqlClient> {
   if (ids.length === 0) return new Map();
   const sql = yield* SqlClient.SqlClient;
   const asked = encodeIds(ids.map(plainId));
@@ -60,16 +60,16 @@ export const titlesOf = Effect.fnUntraced(function* (
     readonly people: PeopleNames;
     readonly files: (
       ids: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyMap<string, AvalonEngineFile>, SqlError>;
+    ) => Effect.Effect<ReadonlyMap<string, AvalonEngineFile>, SqlError.SqlError>;
     /** The records among these the reader may open, holding at least the field asked for. */
     readonly rows: (
       kind: string,
       ids: ReadonlyArray<string>,
       only: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<RawRow>, SqlError>;
+    ) => Effect.Effect<ReadonlyArray<RawRow>, SqlError.SqlError>;
   },
   ids: Iterable<string>,
-): Effect.fn.Return<ReadonlyMap<string, string>, SqlError> {
+): Effect.fn.Return<ReadonlyMap<string, string>, SqlError.SqlError> {
   const { c } = one;
   const found: Array<RawRow> = [];
   const asked = new Set<string>();

@@ -1,10 +1,7 @@
-import type { AvalonBlockRuleId } from "@t3tools/contracts";
-import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
-import { choiceCardState } from "../widgets/choiceCard.ts";
+import type { AvalonBlockRuleId } from "@t3tools/contracts/avalonBlocks";
+import type { AvalonChartUnit } from "@t3tools/contracts/avalonChart";
 import {
   AvalonChatError,
-  formatAvalonMoney,
-  type AvalonChartUnit,
   type AvalonAgentIntent,
   type AvalonAttachment,
   AvalonChatId,
@@ -19,8 +16,11 @@ import {
   AvalonAgentId,
   AvalonOrgId,
   AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
+import { choiceCardState } from "../widgets/choiceCard.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -5,10 +5,11 @@ import {
   AVALON_VISUAL_SEAL as SEAL,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useState } from "react";

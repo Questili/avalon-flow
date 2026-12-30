@@ -1,10 +1,6 @@
-import {
-  AuthSessionId,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonTasksKey,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonTasksKey } from "@t3tools/contracts/avalonTasksKey";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -24,7 +20,9 @@ const host = vi.hoisted(() => ({
 vi.mock("./avalonClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./avalonClient")>();
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
-  const contracts = await import("@t3tools/contracts");
+  const { AVALON_TASKS_KEY_PATH } = await import("@t3tools/contracts/avalonTasksKey");
+  const { AvalonPersonId: PersonId } = await import("@t3tools/contracts/avalonChat");
+  const { AuthSessionId: SessionId } = await import("@t3tools/contracts/baseSchemas");
   const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
   const keys = A.make(R.success({ keys: host.keys })).pipe(A.keepAlive);
   const allowed = A.make(true);
@@ -44,8 +42,8 @@ vi.mock("./avalonClient", async (importOriginal) => {
         }) => {
           host.sent.push(input.reach);
           const key: AvalonTasksKey = {
-            sessionId: contracts.AuthSessionId.make(`key-${host.keys.length + 1}`),
-            personId: contracts.AvalonPersonId.make("meera"),
+            sessionId: SessionId.make(`key-${host.keys.length + 1}`),
+            personId: PersonId.make("meera"),
             label: input.label,
             createdAt: "2026-11-15T09:00:00.000Z",
             expiresAt: "2026-12-15T09:00:00.000Z",
@@ -54,7 +52,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
           };
           host.keys.push(key);
           show();
-          return R.success({ key, secret: "sekret-123", path: contracts.AVALON_TASKS_KEY_PATH });
+          return R.success({ key, secret: "sekret-123", path: AVALON_TASKS_KEY_PATH });
         },
       },
       tasksKeyRevoke: {

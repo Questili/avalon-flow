@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_ATTACHMENTS, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -167,6 +168,26 @@ describe("a file the draft waits to have attached again", () => {
   });
 });
 
+it("keeps an edited copy of a held file, ahead of a file added while it was read", async () => {
+  const draftKey = "edited-copy";
+  setup(draftKey);
+  let add: (files: File[]) => Promise<boolean> = async () => false;
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Composer draftKey={draftKey} attach={(next) => (add = next)} />
+    </AppAtomRegistryProvider>,
+    { router: false }, // the strip renders no links
+  );
+  const text = (name: string, words: string) => new File([words], name, { type: "text/plain" });
+  await add([text("prices.txt", "12")]);
+  await Promise.all([add([text("prices.txt", "15")]), add([text("later.txt", "after")])]);
+
+  const files =
+    useComposerDraftStore.getState().getComposerDraft(avalonAttachmentTarget(draftKey))?.files ??
+    [];
+  expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual(["12", "15", "after"]);
+});
+
 describe("drawing on a picture before it goes", () => {
   it("a draft picture offers Draw, and saving swaps its bytes under the same id", async () => {
     const draftKey = "draw-draft";
@@ -317,6 +338,13 @@ describe("a draft with files, read back after a reload", () => {
   });
 
   type Hook = ReturnType<typeof useAvalonComposerAttachments>;
+  /** Characters the drafts and their pictures take in storage, leaving `except` out. */
+  const draftChars = (except?: string) =>
+    Object.entries(localStorage).reduce(
+      (total, [key, value]) =>
+        key !== except && key.startsWith("t3code:composer-draft") ? total + value.length : total,
+      0,
+    );
   /** The browser's storage, holding at most `room.chars` characters of drafts at a time. */
   const limitDraftStorage = (room: { chars: number }) => {
     const keep = Storage.prototype.setItem;
@@ -325,7 +353,11 @@ describe("a draft with files, read back after a reload", () => {
       key: string,
       value: string,
     ) {
-      if (key === COMPOSER_DRAFT_STORAGE_KEY && value.length > room.chars)
+      if (
+        key.startsWith("t3code:composer-draft") &&
+        value.length > (localStorage.getItem(key)?.length ?? 0) &&
+        draftChars(key) + value.length > room.chars
+      )
         throw new DOMException("full", "QuotaExceededError");
       keep.call(this, key, value);
     });
@@ -501,7 +533,7 @@ describe("a draft with files, read back after a reload", () => {
         useComposerDraftStore.getState().setPrompt(target, "Dock and yard");
         expect(await hook?.add([await picture("dock.png", "#27a")])).toBe(true);
         await vi.waitFor(() => expect(savedDraft(target).photos).toEqual(["dock.png"]));
-        room.chars = (localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY)?.length ?? 0) + headroom;
+        room.chars = draftChars() + headroom;
 
         expect(await hook?.add([await picture("tidewater-yard.png", "noise")])).toBe(true);
         await vi.waitFor(() =>

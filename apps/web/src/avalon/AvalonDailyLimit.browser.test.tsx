@@ -1,4 +1,4 @@
-import type { AvalonBudget, AvalonBudgetLimits } from "@t3tools/contracts";
+import type { AvalonBudget, AvalonBudgetLimits } from "@t3tools/contracts/avalonLead";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -26,7 +26,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const { sync } = await import("effect/Effect");
   const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
-  const { AvalonOrgId } = await import("@t3tools/contracts");
+  const { AvalonOrgId } = await import("@t3tools/contracts/avalonChat");
   const budget = (): AvalonBudget => ({
     orgId: AvalonOrgId.make("org-1"),
     day: "2026-11-20",

@@ -1,4 +1,4 @@
-import { AvalonChatError, type AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { type AvalonWhyEntry } from "./schema.ts";
 import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";

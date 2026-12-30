@@ -10,7 +10,7 @@ import {
   avalonWaitingRowView,
   avalonWaitsForDetail,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import type { AvalonChatSummary } from "@t3tools/contracts";
+import type { AvalonChatSummary } from "@t3tools/contracts/avalonChat";
 import { useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";

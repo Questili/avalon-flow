@@ -2,7 +2,7 @@ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachine
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
-import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
+import { ConnectOnboardingDialogHost } from "../components/cloud/ConnectOnboardingDialogHost";
 import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
 import { DevReplayHost } from "../components/DevReplayHost";
@@ -18,7 +18,7 @@ export function T3CodingHosts(props: { readonly primaryEnvironmentAuthenticated:
     <>
       <ChatGptWelcomeCoordinator />
       <RelayClientInstallDialog />
-      <ConnectOnboardingDialog />
+      <ConnectOnboardingDialogHost />
       <ReopenClosedViewShortcut />
       <WorktreeLayoutApprovalDialogHost />
       <GuestShareDialogHost />

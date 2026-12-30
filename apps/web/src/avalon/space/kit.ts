@@ -5,7 +5,7 @@ import type {
   AvalonSpaceValue,
   AvalonSpaceValues,
   AvalonSpaceView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 import type { useMessages } from "gt-react";
 
 /** What every shape is given: how values read, and how a record opens or changes. */

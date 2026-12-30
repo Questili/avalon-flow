@@ -8,15 +8,11 @@ import {
   avalonRangeText,
   avalonRangeUnread,
 } from "@t3tools/client-runtime/avalon/engine/viewLook";
-import {
-  formatAvalonWhen,
-  AVALON_NO_CURRENCY,
-  avalonCurrency,
-  avalonSpaceDayIn,
-  type AvalonEngineColumn,
-  type AvalonEngineListBlock,
-  type AvalonEngineViewFilter,
-} from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY, avalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineColumn, AvalonEngineListBlock } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineViewFilter } from "@t3tools/contracts/avalonEngineViews";
+import { avalonSpaceDayIn } from "@t3tools/contracts/avalonSpace";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowDownUpIcon, CheckIcon, LayersIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useState } from "react";

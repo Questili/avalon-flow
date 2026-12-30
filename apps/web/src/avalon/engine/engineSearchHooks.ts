@@ -2,8 +2,10 @@ import { makeAvalonEngineSearchClient } from "@t3tools/client-runtime/avalon/eng
 import { makeAvalonEngineSearchHooks } from "@t3tools/client-runtime/avalon/engine/searchHooks";
 import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type { AvalonEngineQuickAddOption, AvalonEngineRow } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineQuickAddOption } from "@t3tools/contracts/avalonEngineSearch";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { avalonProviderFacts } from "@t3tools/contracts";
+import { avalonProviderFacts } from "@t3tools/contracts/avalonProviders";
 import * as Schema from "effect/Schema";
 import { matchMailRule } from "../../apps/server/src/avalon/arrivals/ruleMatch.ts";
 import { MAIL_SEED } from "./scenarios/connectors.ts";

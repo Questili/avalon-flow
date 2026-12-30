@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import { Image } from "react-native";
 import type { LinkPillContent, MarkdownStyle } from "react-native-enriched-markdown";
-import type { ComposerContextRecord } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import type { MessageResolver } from "../i18n/messages";
 import { contextChipAccent, contextChipPresentation } from "../lib/composerChipPresentation";
 import { CONTEXT_CHIP_ICON_SOURCES } from "../lib/contextChipIcons.generated";
@@ -70,7 +70,7 @@ function presentation(
   url: string,
   props: Pick<
     SelectableMarkdownTextProps,
-    "linkCustomization" | "skills" | "models" | "textStyle" | "inlineWebLinks"
+    "linkCustomization" | "skills" | "models" | "textStyle" | "localFileLinks" | "inlineWebLinks"
   >,
 ): MarkdownLinkCustomization | undefined {
   const custom = props.linkCustomization?.(url);
@@ -104,7 +104,7 @@ function presentation(
     };
   }
   const link = resolveMarkdownLinkPresentation(url);
-  if (link.kind === "file")
+  if (link.kind === "file" && props.localFileLinks !== false)
     return {
       label: link.label,
       icon: markdownFileIconSource(link.icon),
@@ -126,7 +126,15 @@ export function useEnrichedLinkVariants(
   props: SelectableMarkdownTextProps,
   fileHrefs: ReadonlySet<string>,
 ) {
-  const { linkCustomization, skills, models, textStyle, fileEmbedLabel, inlineWebLinks } = props;
+  const {
+    linkCustomization,
+    skills,
+    models,
+    textStyle,
+    fileEmbedLabel,
+    localFileLinks = true,
+    inlineWebLinks,
+  } = props;
   const theme = useUniwindTheme();
   const { fontFamilies } = useAppearancePreferences();
   const links = useMemo(() => {
@@ -143,7 +151,14 @@ export function useEnrichedLinkVariants(
               link?.kind === "file" ? link.icon : resolveMarkdownFileIcon(label),
             ),
           }
-        : presentation(url, { linkCustomization, skills, models, textStyle, inlineWebLinks });
+        : presentation(url, {
+            linkCustomization,
+            skills,
+            models,
+            textStyle,
+            localFileLinks,
+            inlineWebLinks,
+          });
       if (value) byUrl.set(url, value);
     }
     return byUrl;
@@ -155,6 +170,7 @@ export function useEnrichedLinkVariants(
     textStyle,
     fileHrefs,
     fileEmbedLabel,
+    localFileLinks,
     inlineWebLinks,
   ]);
   const chipForegrounds = useMemo(

@@ -1,8 +1,9 @@
 import type { AvalonChatState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import type { AvalonSynced } from "@t3tools/client-runtime/avalon/avalonStreams";
-import type { AvalonChatTaskRef } from "@t3tools/contracts";
+import type { AvalonChatTaskRef } from "@t3tools/contracts/avalonChat";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 type ChatResult = AsyncResult.AsyncResult<AvalonSynced<AvalonChatState>, unknown> | null;
 

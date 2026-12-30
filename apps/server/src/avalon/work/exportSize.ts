@@ -1,9 +1,9 @@
 import {
-  AVALON_EXPORT_TOO_LARGE,
   AvalonChatError,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_EXPORT_TOO_LARGE } from "@t3tools/contracts/avalonFinance";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { personReads } from "../chat/sharing.ts";

@@ -1,16 +1,14 @@
+import type { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonConnection } from "@t3tools/contracts/avalonConnections";
 import {
   AvalonMailRuleOfferedClass,
   avalonMailRuleHasFilter,
   avalonMailRuleRetiredOnly,
-  type AvalonAgentId,
-  type AvalonChatId,
-  type AvalonConnection,
   type AvalonMailRule,
   type AvalonMailRuleCreateInput,
   type AvalonMailRuleMatch,
   type AvalonMailRuleUpdateInput,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { AtomCommandResult } from "../state/runtime.ts";

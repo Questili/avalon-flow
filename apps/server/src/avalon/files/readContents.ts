@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import { officePreviewKind, type OfficePreviewKind } from "@t3tools/shared/filePreview";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

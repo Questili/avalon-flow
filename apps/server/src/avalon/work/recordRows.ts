@@ -9,9 +9,12 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonPersonId,
-  AvalonRecordId,
-  AvalonRepeatRule,
   type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonRepeatRule } from "@t3tools/contracts/avalonMoney";
+import { AvalonTrigger } from "@t3tools/contracts/avalonTriggers";
+import {
+  AvalonRecordId,
   type AvalonPartyKind,
   type AvalonRecord,
   type AvalonRecordCategory,
@@ -21,8 +24,7 @@ import {
   type AvalonRecordState,
   type AvalonWorkActor,
   type AvalonWorkPrincipal,
-  AvalonTrigger,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWork";
 import { MINUTE_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { dayIn } from "./money.ts";

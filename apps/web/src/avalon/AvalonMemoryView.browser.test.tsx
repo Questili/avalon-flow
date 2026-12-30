@@ -1,4 +1,5 @@
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
@@ -20,7 +21,7 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("../state/use-atom-command"), async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand: ((command: { readonly label: string }) =>
       async ({ input }: { readonly input: { readonly itemId?: string } }) => {

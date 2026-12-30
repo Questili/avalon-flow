@@ -1,4 +1,5 @@
-import { AVALON_HOST_POLICY, type ManagedPolicyDocument } from "@t3tools/contracts";
+import { AVALON_HOST_POLICY } from "@t3tools/contracts/avalonHost";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import { AvalonEnabled } from "./AvalonEnabled.ts";

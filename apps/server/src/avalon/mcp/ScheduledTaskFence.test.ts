@@ -1,22 +1,25 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   CommandId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
-  type ScheduledTask,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
   ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
+import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
@@ -134,7 +137,11 @@ const scheduledTasks = (tasks: ReadonlyArray<ScheduledTask>, writes: Ref.Ref<Arr
 const toolkits = (tasks: ReadonlyArray<ScheduledTask>, writes: Ref.Ref<Array<string>>) =>
   Layer.mergeAll(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(NodeCrypto.layer),
+    Layer.provide([
+      ServerConfig.layerTest(process.cwd(), { prefix: "mcp-task-fence-" }),
+      SqlitePersistence.layerMemory,
+    ]),
+    Layer.provide([NodeCrypto.layer, NodeServices.layer]),
     Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
     Layer.provide(
       Layer.mock(GitVcsDriver.GitVcsDriver)({

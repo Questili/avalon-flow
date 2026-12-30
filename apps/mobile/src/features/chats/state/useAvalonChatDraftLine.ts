@@ -1,5 +1,5 @@
 import { avalonChatDraftLine } from "@t3tools/client-runtime/avalon/avalonChatListRows";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 
 import { useComposerDraft } from "../../../state/use-composer-drafts";

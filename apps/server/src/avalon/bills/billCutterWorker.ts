@@ -2,10 +2,8 @@ import * as NodeBuffer from "node:buffer";
 import * as NodeModule from "node:module";
 import * as NodeV8 from "node:v8";
 
-import {
-  AVALON_ATTACHMENT_TILE_EDGE,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@t3tools/contracts";
+import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts/avalonChat";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

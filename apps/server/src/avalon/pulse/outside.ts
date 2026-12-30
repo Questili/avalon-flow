@@ -1,14 +1,16 @@
 import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
 import {
-  AvalonEvent,
-  AvalonEventId,
   type AvalonAgentId,
   type AvalonChatId,
   AvalonPersonId,
   type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEvent,
+  AvalonEventId,
   type AvalonPulseOutsideLine,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -1,4 +1,6 @@
-import type { AssetResource, EnvironmentId, AvalonDocFile } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal.types";
 

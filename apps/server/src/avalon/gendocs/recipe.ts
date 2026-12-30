@@ -1,10 +1,8 @@
 import { capText } from "../text.ts";
-import {
-  isCalendarDay,
-  AVALON_DEFAULT_HOME_CURRENCY,
-  AvalonChatError,
-  AvalonSacCode,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import { AvalonSacCode } from "@t3tools/contracts/avalonFinance";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import * as Schema from "effect/Schema";
 import { parseDocument } from "yaml";
 

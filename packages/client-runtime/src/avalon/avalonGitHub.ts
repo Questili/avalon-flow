@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format the App's set-up day for React render.
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  formatAvalonWhen,
   AvalonConnectionKey,
   type AvalonGitHubAgents,
   type AvalonGitHubAppAccount,
@@ -20,10 +20,10 @@ import {
   type AvalonGitHubRepoSetInput,
   type AvalonGitHubStatus,
   type AvalonGitHubWatch,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";

@@ -1,11 +1,11 @@
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_TROUBLE_ACTION_LABELS,
-  AvalonChatError,
   AvalonTroubleCause,
   avalonBytesText,
   avalonTroubleWords,
   type AvalonHostStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

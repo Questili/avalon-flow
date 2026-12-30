@@ -10,7 +10,7 @@ import type {
   AvalonEnginePeople,
   AvalonEngineRole,
   AvalonEngineRoleChange,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

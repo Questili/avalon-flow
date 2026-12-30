@@ -1,6 +1,9 @@
-import type { AvalonEngineAdjustImpact, AvalonEngineAdjustKindPatch } from "@t3tools/contracts";
+import type {
+  AvalonEngineAdjustImpact,
+  AvalonEngineAdjustKindPatch,
+} from "@t3tools/contracts/avalonEngineAdjust";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { problem, type ProblemLine } from "../build/body.ts";
 import type { NeedsLook } from "../build/card.ts";
@@ -132,7 +135,7 @@ const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
   kind: string,
   field: string,
   value: string,
-): Effect.fn.Return<ReadonlyArray<RawRow>, SqlError> {
+): Effect.fn.Return<ReadonlyArray<RawRow>, SqlError.SqlError> {
   const out: Array<RawRow> = [];
   let cursor: string | undefined;
   do {
@@ -156,7 +159,7 @@ const countMatching = Effect.fn("SpaceAdjust.countMatching")(function* (
   kind: string,
   field: string,
   value: string,
-): Effect.fn.Return<number, SqlError> {
+): Effect.fn.Return<number, SqlError.SqlError> {
   const found = yield* store.list(orgId, who, {
     kind,
     filters: [{ name: field, is: [value] }],
@@ -175,7 +178,7 @@ export const movingFor = Effect.fn("SpaceAdjust.movingFor")(function* (deps: {
 }): Effect.fn.Return<
   | { readonly ok: true; readonly moving: Moving; readonly records: number }
   | { readonly ok: false; readonly say: string },
-  SqlError
+  SqlError.SqlError
 > {
   const { store, orgId, who, company, plan } = deps;
   const commands: Array<Moving["commands"][number]> = [];
@@ -286,7 +289,7 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
     /** How many records it moves or changes. */
     readonly records: number;
   },
-  SqlError
+  SqlError.SqlError
 > {
   const { store, orgId, who, company, space, rewrite } = deps;
   const impact: Array<AvalonEngineAdjustImpact> = [];
@@ -424,7 +427,7 @@ export const migrationNeedsLook = Effect.fn("SpaceAdjust.needsLook")(function* (
   readonly who: Who;
   readonly company: Company;
   readonly plan: AdjustPlan;
-}): Effect.fn.Return<ReadonlyArray<NeedsLook>, SqlError> {
+}): Effect.fn.Return<ReadonlyArray<NeedsLook>, SqlError.SqlError> {
   const { store, orgId, who, company, plan } = deps;
   const out: Array<NeedsLook> = [];
   for (const move of plan.stageMoves) {

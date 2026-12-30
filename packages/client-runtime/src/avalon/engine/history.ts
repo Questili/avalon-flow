@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type AvalonEngineHistoryEntry,
-  type AvalonEngineHistoryPage,
-  type AvalonEngineUndoOffer,
-  type AvalonEngineUndoResult,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineHistoryEntry,
+  AvalonEngineHistoryPage,
+  AvalonEngineUndoOffer,
+  AvalonEngineUndoResult,
+} from "@t3tools/contracts/avalonEngineHistory";
 import * as DateTime from "effect/DateTime";
 import type { M } from "gt-i18n";
 import { useEffect, useEffectEvent, useState } from "react";

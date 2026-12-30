@@ -5,11 +5,9 @@ import {
   avalonRangeText,
   avalonRangeUnread,
 } from "@t3tools/client-runtime/avalon/engine/viewLook";
-import {
-  AVALON_NO_CURRENCY,
-  type AvalonEngineColumn,
-  type AvalonEngineSavedView,
-} from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineColumn } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineSavedView } from "@t3tools/contracts/avalonEngineViews";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 

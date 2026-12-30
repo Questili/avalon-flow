@@ -7,25 +7,28 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthAdministrativeClientScopes,
-  AuthAvalonChatScope,
-  AuthSessionId,
-  CommandId,
   EnvironmentAuthorizationError,
-  EnvironmentId,
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import {
   AvalonAgentId,
   AvalonAskId,
   AvalonChatId,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
-  type AvalonDecisionRequest,
-  type AvalonDecisionResponse,
-  type AvalonDecisionVerdict,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDecisionRequest,
+  AvalonDecisionResponse,
+  AvalonDecisionVerdict,
+} from "@t3tools/contracts/avalonDecisionModel";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -42,7 +45,7 @@ import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -114,7 +117,7 @@ type FakeToolSpec = {
   /** The vendor answers that the tool failed, with this as its words. */
   readonly isError?: true;
   /** Runs while the vendor handles the call, before it answers. */
-  readonly during?: () => Effect.Effect<unknown, SqlError>;
+  readonly during?: () => Effect.Effect<unknown, SqlError.SqlError>;
 };
 
 const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeToolSpec>) {
@@ -3747,7 +3750,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     "a co-owner's Confirm runs it; when $name the card says so, nobody gets the answer, and nothing is left to surface once that is undone",
     (lane) =>
       Effect.gen(function* () {
-        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        let during: Effect.Effect<unknown, SqlError.SqlError> = Effect.void;
         const fakeMcp = yield* makeFakeMcp(
           TEAMMATE_TOOLS.map((tool) =>
             tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
@@ -3958,7 +3961,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     "an answer the agent is never told of says so on the card and leaves nothing to tell later",
     () =>
       Effect.gen(function* () {
-        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        let during: Effect.Effect<unknown, SqlError.SqlError> = Effect.void;
         const fakeMcp = yield* makeFakeMcp(
           TEAMMATE_TOOLS.map((tool) =>
             tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
@@ -3996,7 +3999,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     "a co-owner's call that failed with no answer says nothing of one on the card when $name",
     (lane) =>
       Effect.gen(function* () {
-        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        let during: Effect.Effect<unknown, SqlError.SqlError> = Effect.void;
         const fakeMcp = yield* makeFakeMcp(
           TEAMMATE_TOOLS.map((tool) =>
             tool.name === "list_orders"
@@ -4067,7 +4070,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     "a held call's settle cut off $name leaves after the restart no answer and a card that says why",
     ({ stop }) =>
       Effect.gen(function* () {
-        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        let during: Effect.Effect<unknown, SqlError.SqlError> = Effect.void;
         const fakeMcp = yield* makeFakeMcp(
           TEAMMATE_TOOLS.map((tool) =>
             tool.name === "list_orders" ? { ...tool, during: () => during } : tool,

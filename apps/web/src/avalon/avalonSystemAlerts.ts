@@ -3,7 +3,7 @@ import {
   avalonSettledAlertChats,
   type AvalonShownAlert,
 } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
-import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { threadNotificationTag } from "../threadNotifications";
 

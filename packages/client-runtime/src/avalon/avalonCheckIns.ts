@@ -1,10 +1,10 @@
-import {
-  avalonWhenParts,
-  type AvalonBrief,
-  type AvalonBriefSaveInput,
-  type AvalonCheckIn,
-  type AvalonCoveringBrief,
-} from "@t3tools/contracts";
+import type {
+  AvalonBrief,
+  AvalonBriefSaveInput,
+  AvalonCheckIn,
+  AvalonCoveringBrief,
+} from "@t3tools/contracts/avalonPulse";
+import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonNow } from "./avalonNow.ts";

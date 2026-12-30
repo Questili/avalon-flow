@@ -8,25 +8,28 @@ import { assert, describe, it } from "@effect/vitest";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  EnvironmentId,
   AVALON_COMPANY_CHAT_TEAM_ID,
-  AVALON_SIGN_IN_APP_RETURN_URL,
-  AVALON_SIGN_IN_RETURN_BY_SCHEME,
   AvalonAgentId,
   AvalonChatError,
-  AvalonConnectionId,
   AvalonOrgId,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWidgetId,
-  ProviderInstanceId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_SIGN_IN_APP_RETURN_URL,
+  AVALON_SIGN_IN_RETURN_BY_SCHEME,
+  AvalonConnectionId,
   AvalonReadyServiceId,
   type AvalonConnectionSignInReturn,
-  type AvalonRefreshTopic,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+} from "@t3tools/contracts/avalonConnections";
+import type { AvalonRefreshTopic } from "@t3tools/contracts/avalonRefresh";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

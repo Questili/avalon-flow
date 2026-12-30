@@ -6,9 +6,10 @@ import {
   avalonOnboardingDismissKey,
 } from "@t3tools/client-runtime/avalon/avalonOnboarding";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { type EnvironmentId, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

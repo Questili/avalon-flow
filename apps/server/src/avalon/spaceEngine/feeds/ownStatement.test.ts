@@ -3,7 +3,10 @@ import "../../chat/AvalonChatService.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- invented statement files.
 import * as NodeFS from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
-import type { AvalonEngineOwnLine, AvalonEngineOwnLines } from "@t3tools/contracts";
+import type {
+  AvalonEngineOwnLine,
+  AvalonEngineOwnLines,
+} from "@t3tools/contracts/avalonEngineFeeds";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";

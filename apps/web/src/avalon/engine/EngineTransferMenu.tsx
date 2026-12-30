@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { AVALON_COLUMN_COPY } from "@t3tools/client-runtime/avalon/engine/column";
 import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
-import type { AvalonEngineColumn } from "@t3tools/contracts";
+import type { AvalonEngineColumn } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";

@@ -1,4 +1,4 @@
-import { AVALON_NO_CURRENCY, parseAvalonMoney } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY, parseAvalonMoney } from "@t3tools/contracts/avalonCurrency";
 import * as DateTime from "effect/DateTime";
 
 import { DAY_MS } from "../../durations.ts";

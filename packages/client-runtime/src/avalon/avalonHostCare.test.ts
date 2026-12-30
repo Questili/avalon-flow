@@ -1,9 +1,6 @@
-import {
-  AvalonAgentId,
-  AvalonWidgetId,
-  type AvalonHostStatus,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { AvalonHostStatus } from "@t3tools/contracts/avalonHostCare";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

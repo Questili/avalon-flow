@@ -1,5 +1,5 @@
 // reversible.ts: whether a finishing move leaves nothing behind once it is taken back.
-import type { AvalonEngineDoable } from "@t3tools/contracts";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 
 import { cx, empty, run, type Rec } from "../reader.ts";
 import {

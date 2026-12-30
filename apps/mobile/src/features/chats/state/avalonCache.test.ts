@@ -1,5 +1,6 @@
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
-import { EnvironmentId, STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -96,7 +97,7 @@ describe("Avalon cache", () => {
         saveCache: ((...args: Parameters<MobileDatabase["Service"]["saveCache"]>) =>
           Effect.gen(function* () {
             const [, , key, , payload] = args;
-            if (key === "index" && payload.includes('"p2"')) {
+            if (key === "index" && typeof payload === "string" && payload.includes('"p2"')) {
               yield* Deferred.succeed(writingNewIdentity, undefined);
               yield* Deferred.await(releaseWrite);
             }

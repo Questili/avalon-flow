@@ -2,7 +2,7 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_HOME, avalonNewsKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import type { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
-import type { AvalonBellItem } from "@t3tools/contracts";
+import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 

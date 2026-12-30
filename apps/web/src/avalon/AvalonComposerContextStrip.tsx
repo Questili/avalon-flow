@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { AVALON_WAITING_COPY } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonComposerContext } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
-import type { AvalonMessageRef } from "@t3tools/contracts";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
 import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,

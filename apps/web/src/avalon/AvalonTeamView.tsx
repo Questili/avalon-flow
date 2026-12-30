@@ -41,17 +41,20 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import type {
-  EnvironmentId,
   AvalonOrgId,
-  AvalonPeopleSetAccessInput,
   AvalonPersonAccess,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPeopleSetAccessInput,
   AvalonPersonPlaceSwitches,
   AvalonPersonPlaces,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 

@@ -1,4 +1,4 @@
-import type { AvalonCacheDailyResult } from "@t3tools/contracts";
+import type { AvalonCacheDailyResult } from "@t3tools/contracts/avalonHostCare";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-i18n";
 import type { M as MFunctionType } from "gt-i18n";

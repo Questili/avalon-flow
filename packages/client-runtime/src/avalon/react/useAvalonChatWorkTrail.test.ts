@@ -6,7 +6,7 @@ import type {
   AvalonPresence,
   AvalonWakeupId,
   AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonWorkTrail } from "./useAvalonChatWorkTrail.ts";

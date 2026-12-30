@@ -7,16 +7,14 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 import { onTestFinished } from "vite-plus/test";
+import { AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonTasksKey, AvalonTasksKeysIssueInput } from "@t3tools/contracts/avalonTasksKey";
+import { type AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthAvalonTasksScope,
-  type AuthSessionId,
   EnvironmentAuthenticatedAuth,
   EnvironmentHttpApi,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonTasksKey,
-  AvalonTasksKeysIssueInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -25,13 +23,11 @@ import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpPlatform from "effect/http/HttpPlatform";
-import {
-  HttpEffect,
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  type HttpServerResponse,
-} from "effect/http";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";

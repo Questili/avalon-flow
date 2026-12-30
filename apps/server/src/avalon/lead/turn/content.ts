@@ -1,11 +1,11 @@
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import {
   type ChatAttachment,
-  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type ChatImageAttachment,
   isProviderSendTurnSupportedImageMimeType,
-  type AvalonEvent,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts/speech";
 import { hasM4aHeader, makeVoiceDecoder } from "@t3tools/shared/m4a";
 import * as Context from "effect/Context";
 import { isPdf, mimeOf } from "../../files/declaredType.ts";

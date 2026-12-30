@@ -12,12 +12,12 @@ import {
   type AvalonMailRead,
   avalonMailCame,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import type {
-  AvalonEngineCard,
   AvalonEngineFeed,
   AvalonEngineFeedPart,
   AvalonEngineFeedSample,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineFeeds";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState } from "react";

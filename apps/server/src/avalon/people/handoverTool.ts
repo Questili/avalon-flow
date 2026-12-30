@@ -1,14 +1,17 @@
 import {
-  AVALON_HANDOVERS,
-  AVALON_SCOPED_HANDOVERS,
   AvalonChatError,
   AvalonChatId,
-  AvalonHandoverThing,
   AvalonPersonId,
-  OrchestratorMcpFailure,
   type AvalonOrgId,
-} from "@t3tools/contracts";
-import { McpSchema, Tool } from "effect/ai";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_HANDOVERS,
+  AVALON_SCOPED_HANDOVERS,
+  AvalonHandoverThing,
+} from "@t3tools/contracts/avalonHandovers";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

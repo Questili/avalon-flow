@@ -1,12 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  MessageId,
-  NodeId,
-  type OrchestrationV2ConversationMessage,
-  RunId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { MessageId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

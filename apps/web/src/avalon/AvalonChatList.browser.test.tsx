@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonRecordKey,
-  type AvalonChatSummary,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId, type AvalonChatSummary } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AvalonChatListRow } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

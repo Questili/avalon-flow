@@ -1,5 +1,5 @@
 import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
-import type { AvalonEngineDraftRole } from "@t3tools/contracts";
+import type { AvalonEngineDraftRole } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT } from "gt-react";
 import { RotateCcwIcon, ShieldCheckIcon } from "lucide-react";
 

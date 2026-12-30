@@ -1,6 +1,7 @@
 import { avalonReminderCardView } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { avalonDeferralCardView } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
-import type { EnvironmentId, AvalonWidget } from "@t3tools/contracts";
+import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,7 +40,7 @@ vi.mock("../state/avalonClient", () => ({
 vi.mock("../../../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand: () => async () =>
       phone.refusal === null

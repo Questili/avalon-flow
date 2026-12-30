@@ -1,10 +1,6 @@
-import {
-  AvalonAgentId,
-  AvalonLevel,
-  AvalonOrgId,
-  AvalonWakeupId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonLevel } from "@t3tools/contracts/avalonLead";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

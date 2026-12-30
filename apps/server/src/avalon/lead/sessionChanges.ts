@@ -1,5 +1,5 @@
 import { ownerSessionAudience, ownerSessionWake } from "./sessionAudience.ts";
-import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";

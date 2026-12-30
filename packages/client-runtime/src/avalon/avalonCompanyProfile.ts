@@ -1,3 +1,4 @@
+import type { AvalonOrgId, AvalonWidget, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonCompanyBank,
   AvalonCompanyProfileData,
@@ -6,17 +7,14 @@ import {
   AvalonCountryCode,
   type AvalonCompanyProfile,
   type AvalonCompanyProfileSetInput,
-  type AvalonOrgId,
   AvalonSecondTax,
   AvalonTaxNumber,
-  type AvalonWidget,
-  type AvalonWidgetId,
-  regionOf,
-  regionWords,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFinance";
+import { regionOf, regionWords } from "@t3tools/contracts/avalonRegion";
 import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
 import { msg, mSource, type M } from "gt-i18n";
 import { avalonRateDay } from "./avalonCurrency.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -522,14 +520,8 @@ const isCountryCode = (code: string) =>
   !(code >= "QM" && code <= "QZ") &&
   !NON_COUNTRY_CODES.has(code);
 
-const foldCountry = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/[’‘]/g, "'")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+// Letters such as ʼ, ʻ and ー count as accents here, so "Мянма" still finds "Мʼянма".
+const countrySearchText = (text: string) => avalonSearchText(text.replace(/\p{Diacritic}/gu, ""));
 
 interface CountryEntry extends AvalonCountryChoice {
   readonly folded: string;
@@ -584,10 +576,10 @@ const countryEntries = (): ReadonlyArray<CountryEntry> => {
       const name = names.of(code);
       if (name === undefined || name === code) continue;
       const short = shortNames?.of(code);
-      const folded = foldCountry(name);
+      const folded = countrySearchText(name);
       const shortFolded =
-        short !== undefined && short !== code && foldCountry(short) !== folded
-          ? foldCountry(short)
+        short !== undefined && short !== code && countrySearchText(short) !== folded
+          ? countrySearchText(short)
           : null;
       list.push({ code, name, folded, shortFolded });
     }
@@ -606,7 +598,7 @@ export const avalonCountries = (): ReadonlyArray<AvalonCountryChoice> => country
  */
 export function avalonCountryChoices(query: string): ReadonlyArray<AvalonCountryChoice> {
   const entries = countryEntries();
-  const q = foldCountry(query);
+  const q = countrySearchText(query);
   if (q === "") return entries;
   const exact: Array<CountryEntry> = [];
   const prefix: Array<CountryEntry> = [];
@@ -634,7 +626,7 @@ export function avalonCountryChoices(query: string): ReadonlyArray<AvalonCountry
  * accents); null when nothing matches.
  */
 export function avalonCountryCodeOf(text: string): string | null {
-  const q = foldCountry(text);
+  const q = countrySearchText(text);
   if (q === "") return null;
   const entries = countryEntries();
   if (entries.length === 0) {

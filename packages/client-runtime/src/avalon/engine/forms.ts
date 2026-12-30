@@ -1,20 +1,22 @@
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_NO_CURRENCY,
-  isCalendarDay,
   avalonFigure,
   avalonLocalFigure,
   parseAvalonMoney,
-  type AvalonAttachment,
   type AvalonNumberFormat,
-  type AvalonEngineActResult,
-  type AvalonEngineCell,
-  type AvalonEngineColumn,
-  type AvalonEngineCommand,
-  type AvalonEngineDoable,
-  type AvalonEngineFormField,
-  type AvalonEnginePageView,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineActResult,
+  AvalonEngineCell,
+  AvalonEngineColumn,
+  AvalonEngineCommand,
+  AvalonEngineDoable,
+  AvalonEngineFormField,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import { msg, mSource, type M } from "gt-i18n";
 
 import { avalonMoneyDraft } from "../avalonLists.ts";

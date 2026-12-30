@@ -37,12 +37,12 @@ import {
   useAvalonPageTabs,
   type AvalonLanded,
 } from "@t3tools/client-runtime/avalon/engine/tabHooks";
-import {
-  type AvalonEngineCard,
-  type AvalonEngineDoable,
-  type AvalonEnginePageView,
-  type AvalonEnginePrintOption,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineCard,
+  AvalonEngineDoable,
+  AvalonEnginePageView,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,

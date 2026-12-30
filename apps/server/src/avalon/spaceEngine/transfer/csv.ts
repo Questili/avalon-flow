@@ -1,11 +1,6 @@
-import {
-  avalonCurrency,
-  avalonFigure,
-  parseAvalonMoney,
-  type AvalonEngineCell,
-  type AvalonEngineValueType,
-  type AvalonImportDateFormat,
-} from "@t3tools/contracts";
+import { avalonCurrency, avalonFigure, parseAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineCell, AvalonEngineValueType } from "@t3tools/contracts/avalonEngine";
+import type { AvalonImportDateFormat } from "@t3tools/contracts/avalonImport";
 
 import { timeIn } from "../../work/money.ts";
 import { shownNumber } from "../../work/statements/sheetCells.ts";

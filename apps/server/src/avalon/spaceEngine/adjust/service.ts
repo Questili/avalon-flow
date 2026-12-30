@@ -1,13 +1,13 @@
-import {
-  AvalonChatError,
-  type AvalonEngineAdjustApplyResult,
-  type AvalonEngineAdjustPatch,
-  type AvalonEngineAdjustPreview,
-  type AvalonEngineAdjustView,
-  type AvalonEngineDraftView,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineDraftView } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineAdjustApplyResult,
+  AvalonEngineAdjustPatch,
+  AvalonEngineAdjustPreview,
+  AvalonEngineAdjustView,
+} from "@t3tools/contracts/avalonEngineAdjust";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { awakeSources } from "../asleep.ts";
 import { readBody } from "../build/body.ts";
@@ -39,7 +39,7 @@ export type AdjustDeps = {
       readonly adjust?: AdjustPlan;
       readonly typed?: ReadonlyArray<string>;
     },
-  ) => Effect.Effect<DraftState, AvalonChatError | SqlError>;
+  ) => Effect.Effect<DraftState, AvalonChatError | SqlError.SqlError>;
   readonly viewDraft: (state: DraftState) => AvalonEngineDraftView;
 };
 

@@ -1,4 +1,5 @@
-import { type AvalonOrgId, RepoSlug } from "@t3tools/contracts";
+import { RepoSlug } from "@t3tools/contracts/avalonApprovals";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

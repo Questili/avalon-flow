@@ -1,10 +1,9 @@
-import {
-  type AvalonOrgId,
-  type ModelSelection,
-  ProviderInstanceId,
-  type ServerSettingsPatch,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
+import { findProviderModel } from "@t3tools/shared/listedModels";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { tellOwners } from "../bell/bell.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { findProviderModel, hasFinalModelList } from "./leadModels.ts";
+import { hasFinalModelList } from "./leadModels.ts";
 
 /**
  * A model this server's provider refused: hidden in the owner's model list with when and why, so
@@ -75,7 +74,7 @@ const make = Effect.gen(function* () {
       const registry = yield* Effect.serviceOption(ProviderRegistry);
       const providers = Option.isSome(registry) ? yield* registry.value.getProviders : [];
       const provider = providers.find((entry) => entry.instanceId === instanceId);
-      const listed = findProviderModel(provider?.models ?? [], asked);
+      const listed = provider && findProviderModel(provider, asked);
       // A model the owner added by hand stays theirs to remove.
       if (listed?.isCustom === true) return false;
       const model = { slug: listed?.slug ?? asked, name: listed?.name ?? asked };
@@ -134,7 +133,7 @@ const make = Effect.gen(function* () {
               if (provider === undefined || !hasFinalModelList(provider)) return [];
               return listRefusals(preferences).flatMap(({ slug, at }) => {
                 // The refusal keeps the slug that was asked; the list may know it by an alias.
-                const listed = findProviderModel(provider.models, slug);
+                const listed = findProviderModel(provider, slug);
                 return listed === undefined || listed.isCustom === true
                   ? []
                   : [

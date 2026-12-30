@@ -1,11 +1,11 @@
 import {
   AvalonChatError,
   AvalonPersonId,
-  AvalonPersonQuietHours,
   type AvalonAgentId,
   type AvalonChatId,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

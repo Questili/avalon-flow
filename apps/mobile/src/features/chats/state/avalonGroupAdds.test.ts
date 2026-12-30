@@ -1,7 +1,7 @@
 import { avalonGroupChoices } from "@t3tools/client-runtime/avalon/avalonGroups";
-import { AvalonAgentId, AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatError, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

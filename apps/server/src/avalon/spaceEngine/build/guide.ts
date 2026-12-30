@@ -1,4 +1,4 @@
-import { AVALON_ENGINE_ICONS } from "@t3tools/contracts";
+import { AVALON_ENGINE_ICONS } from "@t3tools/contracts/avalonEngineIcon";
 
 /** Read by an agent that has never seen the language. `build.test.ts` compiles and plays the example. */
 export const GUIDE_EXAMPLE = `space: loans

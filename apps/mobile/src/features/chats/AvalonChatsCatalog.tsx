@@ -1,5 +1,4 @@
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMemberId,
@@ -7,13 +6,13 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   AvalonWaitingId,
-  ThreadId,
   type AvalonChatMember,
   type AvalonChatSummary,
-  type AvalonLeadProfile,
   type AvalonWaitingItem,
   type AvalonWaitingReason,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { View } from "react-native";
 

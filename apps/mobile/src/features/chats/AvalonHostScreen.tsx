@@ -11,14 +11,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { avalonHostButtons } from "@t3tools/client-runtime/avalon/avalonHostActions";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type AvalonComputerNotice,
-  type AvalonHostStatusRow,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonComputerNotice, AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

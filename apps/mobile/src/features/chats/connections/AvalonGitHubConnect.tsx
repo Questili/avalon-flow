@@ -28,9 +28,13 @@ import {
   avalonGitHubSteps,
 } from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import { AVALON_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import type { AvalonGitHubAgents, AvalonGitHubStatus, AvalonGitHubWatch } from "@t3tools/contracts";
+import type {
+  AvalonGitHubAgents,
+  AvalonGitHubStatus,
+  AvalonGitHubWatch,
+} from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useRef, useState } from "react";
 import { Linking, type TextInputInstance, View } from "react-native";
 

@@ -11,8 +11,9 @@ import {
   type AvalonAskViewer,
   avalonAskWordsTooLong,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { Fragment, useId } from "react";
 

@@ -1,6 +1,6 @@
 import * as NodeZlib from "node:zlib";
 import { assert, it } from "@effect/vitest";
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

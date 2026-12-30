@@ -12,7 +12,7 @@ import {
   makeAvalonEngineSearchClient,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type { AvalonEngineSearchHit } from "@t3tools/contracts";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

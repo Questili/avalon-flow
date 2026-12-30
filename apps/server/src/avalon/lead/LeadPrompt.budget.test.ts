@@ -1,14 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  AvalonMessageId,
-  type AvalonAuthor,
-  AvalonEvent,
-  AvalonWakeupId,
-} from "@t3tools/contracts";
+import { AvalonMessageId, type AvalonAuthor, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Chat from "../chat/AvalonChatRepository.ts";

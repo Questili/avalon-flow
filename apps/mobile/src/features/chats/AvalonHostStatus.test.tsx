@@ -1,13 +1,8 @@
-import {
-  EnvironmentId,
-  AvalonChatError,
-  AvalonMessageId,
-  AvalonOrgId,
-  type AvalonComputerNotice,
-  type AvalonHostStatusRow,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonMessageId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonComputerNotice, AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";

@@ -1,10 +1,8 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read change lines against a fixed day.
-import {
-  type AvalonAgentChange,
-  AvalonRecordKey,
-  ProviderInstanceId,
-  type ProviderOptionDescriptor,
-} from "@t3tools/contracts";
+import type { AvalonAgentChange } from "@t3tools/contracts/avalonLead";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonLeadProfile, EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, type M } from "gt-i18n";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import { useState } from "react";

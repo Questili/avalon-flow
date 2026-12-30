@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- A message's time, read in a React handler outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts/avalonChat";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { avalonNowMs } from "../avalonNow.ts";

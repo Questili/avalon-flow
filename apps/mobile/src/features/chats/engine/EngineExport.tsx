@@ -8,11 +8,9 @@ import {
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type {
-  EnvironmentId,
-  AvalonEngineCard,
-  AvalonEngineTransferExport,
-} from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineTransferExport } from "@t3tools/contracts/avalonEngineTransfer";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";

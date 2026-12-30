@@ -1,4 +1,5 @@
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { avalonAccessEnded } from "@t3tools/client-runtime/avalon/avalonJoin";
 import { environmentCatalog } from "../connection/catalog";

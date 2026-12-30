@@ -3,12 +3,12 @@ import {
   supportsAvalonApiKey,
   AVALON_PROVIDER_KEY,
   AVALON_PROVIDER_URL,
-  ProviderSetupError,
-  TextGenerationError,
-  type ProviderInstanceId,
-  type ServerProvider,
   validProviderBaseUrl,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type {
   AnyProviderDriver,
   ProviderDriverCreateInput,

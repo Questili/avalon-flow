@@ -1,15 +1,15 @@
 import { assert, it, layer } from "@effect/vitest";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  AvalonPersonId,
-  AvalonRecordId,
   type AvalonScopeId,
   avalonDeptScopeId,
   avalonPrivateScopeId,
   avalonProjectScopeId,
   parseAvalonScopeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

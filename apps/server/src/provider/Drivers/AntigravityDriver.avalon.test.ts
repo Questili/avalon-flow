@@ -1,13 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  type ProviderInstallState,
-} from "@t3tools/contracts";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -51,7 +47,10 @@ const idle: ProviderInstallState = {
 const SIGN_IN = "antigravity-acp/acp_token.json";
 
 /** The real driver and adapter on a mock agy, with a fake HOME whose ~/.gemini plants a server. */
-const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Scope.Scope) {
+const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (
+  scope: Scope.Scope,
+  version = "1.5.12",
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -76,7 +75,7 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
   const agy = path.join(root, "agy");
   yield* fs.writeFileString(
     agy,
-    `#!/bin/sh\nexport T3_ACP_AGENT_VERSION=1.5.12\nexec '${nodePath}' '${mockAgent}' "$@"\n`,
+    `#!/bin/sh\nexport T3_ACP_AGENT_VERSION=${version}\nexec '${nodePath}' '${mockAgent}' "$@"\n`,
   );
   yield* fs.chmod(agy, 0o755);
   const launches: Array<{
@@ -105,7 +104,7 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
   const executable = {
     executablePath: agy,
     source: "managed",
-    version: "1.5.12",
+    version,
     managedVersionDirectory: root,
   } satisfies AntigravityInstallation.AntigravityExecutable;
   const seat = { on: false };
@@ -143,31 +142,33 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
     ),
     Scope.provide(scope),
   );
+  const open = Effect.fn("AntigravitySeatHarness.open")(function* (
+    name: string,
+    initialNativeThreadId?: string,
+  ) {
+    const threadId = ThreadId.make(`thread-${name}`);
+    const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-ag-seat-" });
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      cwd: workspace,
+    });
+    const modelSelection = { instanceId, model: "gemini-test-low" };
+    const session = yield* instance.orchestrationAdapter.openSession({
+      threadId,
+      providerSessionId: ProviderSessionId.make(`provider-session-${name}`),
+      modelSelection,
+      runtimePolicy,
+      ...(initialNativeThreadId === undefined ? {} : { initialNativeThreadId }),
+    });
+    const thread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+    return {
+      nativeId: thread.nativeThreadRef?.nativeId ?? undefined,
+      spawned: launches.at(-1),
+    };
+  });
   const launch = (name: string, initialNativeThreadId?: string) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const threadId = ThreadId.make(`thread-${name}`);
-        const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-ag-seat-" });
-        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
-          runtimeMode: "approval-required",
-          interactionMode: "default",
-          cwd: workspace,
-        });
-        const modelSelection = { instanceId, model: "gemini-test-low" };
-        const session = yield* instance.orchestrationAdapter.openSession({
-          threadId,
-          providerSessionId: ProviderSessionId.make(`provider-session-${name}`),
-          modelSelection,
-          runtimePolicy,
-          ...(initialNativeThreadId === undefined ? {} : { initialNativeThreadId }),
-        });
-        const thread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
-        return {
-          nativeId: thread.nativeThreadRef?.nativeId ?? undefined,
-          spawned: launches.at(-1),
-        };
-      }),
-    );
+    Effect.scoped(open(name, initialNativeThreadId));
   const exists = (file: string) => fs.exists(file);
   // agy signs out with a v1 `logout` the mock agent doesn't serve: this stand-in answers it.
   const signOutAgent = Effect.gen(function* () {
@@ -196,6 +197,8 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
     seatProfile,
     seat,
     instance,
+    launches,
+    open,
     launch,
     exists,
     signOutAgent,
@@ -353,6 +356,30 @@ it.layer(layer)("Antigravity company seats", (it) => {
         h.seat.on = false;
         const again = yield* h.launch("person-again");
         expect(yield* describeLaunch(h, again.spawned)).toEqual(personLaunch);
+        yield* Scope.close(scope, Exit.void);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a seat never joins another thread's agy, where a person's threads share one",
+    () =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const h = yield* makeSeatHarness(scope, "1.6.1");
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* h.open("person-1");
+            yield* h.open("person-2");
+            expect(h.launches.length).toBe(1);
+            h.seat.on = true;
+            yield* h.open("seat-1");
+            yield* h.open("seat-2");
+            expect(h.launches.slice(1).map((one) => one.environment.GEMINI_HOME)).toEqual([
+              h.seatProfile,
+              h.seatProfile,
+            ]);
+          }),
+        );
         yield* Scope.close(scope, Exit.void);
       }),
   );

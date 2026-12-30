@@ -1,5 +1,5 @@
-import type { AvalonEngineRestored } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonEngineRestored } from "@t3tools/contracts/avalonEngine";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
 

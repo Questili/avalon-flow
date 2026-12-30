@@ -1,4 +1,6 @@
-import { AvalonPersonId, type AvalonRecipe, type AvalonRecordChange } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRecipe } from "@t3tools/contracts/avalonDocs";
+import type { AvalonRecordChange } from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonDocPrivacy } from "./avalonDocs.ts";

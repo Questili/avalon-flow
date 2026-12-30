@@ -1,17 +1,16 @@
+import { AvalonMessageId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonDeferralCard,
   type AvalonMemoryItemId,
-  AvalonMessageId,
-  type AvalonOrgId,
-  type AvalonTriggerFired,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import type { AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as Chat from "../../chat/AvalonChatServiceKey.ts";
 import { iso } from "../../dayText.ts";
@@ -47,7 +46,7 @@ export class AvalonDeferralSweep extends Context.Service<
       item: MemoryItemHead,
       dueAt: number,
       clock: TextClock,
-    ) => Effect.Effect<string | null, SqlError>;
+    ) => Effect.Effect<string | null, SqlError.SqlError>;
   }
 >()("t3/avalon/handler/kinds/deferral/AvalonDeferralSweep") {}
 

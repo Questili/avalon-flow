@@ -1,28 +1,29 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  EnvironmentId,
-  AVALON_DOC_CARD,
-  ProviderInstanceId,
   AVALON_CHOICE_CARD_ACTION,
-  AuthStandardClientScopes,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import { AvalonMemoryItemId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  AuthSessionId,
+  EnvironmentId,
   MessageId,
   ProviderTurnId,
   RunId,
   ThreadId,
-  AvalonMemoryItemId,
-  type AvalonEvent,
-  type OrchestrationV2TurnItem,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

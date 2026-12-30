@@ -8,14 +8,12 @@ import {
   type AvalonGuideActionTarget,
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
-import {
-  AuthProvidersManageScope,
-  sessionGrantsScope,
-  type EnvironmentId,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

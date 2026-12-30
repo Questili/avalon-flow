@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonLeadsListResult, AvalonOrgState } from "@t3tools/contracts";
+import type { AvalonLeadsListResult, AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { M } from "gt-i18n";
 import { useState } from "react";
 

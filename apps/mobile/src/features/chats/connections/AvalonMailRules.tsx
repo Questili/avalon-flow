@@ -21,9 +21,10 @@ import {
   avalonMailRuleMailboxName,
   AVALON_MAIL_RULE_LIST as LIST,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
-import type { AvalonMailRule, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { View } from "react-native";
 

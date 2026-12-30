@@ -1,4 +1,4 @@
-import type { AvalonAsksGetRpc, AvalonChatError } from "@t3tools/contracts";
+import type { AvalonAsksGetRpc, AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 
 export type AvalonAsksGetResult = typeof AvalonAsksGetRpc.successSchema.Type;

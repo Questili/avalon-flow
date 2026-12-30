@@ -2,7 +2,7 @@ import type {
   AvalonEngineCommand,
   AvalonEnginePeople,
   AvalonEngineRoleChange,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useRef, useState } from "react";
 

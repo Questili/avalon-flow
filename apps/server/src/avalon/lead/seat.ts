@@ -2,8 +2,8 @@ import {
   type AvalonAgentId,
   AvalonRoleTags,
   type AvalonOrgId,
-  type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

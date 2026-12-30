@@ -1,8 +1,8 @@
-import {
-  type AvalonSpaceField,
-  type AvalonSpaceView,
-  type AvalonSpaceValue,
-} from "@t3tools/contracts";
+import type {
+  AvalonSpaceField,
+  AvalonSpaceView,
+  AvalonSpaceValue,
+} from "@t3tools/contracts/avalonSpace";
 import { AVALON_SPACE_COPY } from "./avalonSpace.ts";
 
 export interface AvalonSpaceDisplay {

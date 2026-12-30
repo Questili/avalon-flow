@@ -1,4 +1,7 @@
-import type { AvalonEngineViewFilter, AvalonEngineViewSort } from "@t3tools/contracts";
+import type {
+  AvalonEngineViewFilter,
+  AvalonEngineViewSort,
+} from "@t3tools/contracts/avalonEngineViews";
 
 import type { CompanyDetails } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";

@@ -3,11 +3,9 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
 import { describe, expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  AVALON_INVITE_ACCEPT_ROUTE,
-  ORCHESTRATION_PROTOCOL_VERSION,
-} from "@t3tools/contracts";
+import { AVALON_INVITE_ACCEPT_ROUTE } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";

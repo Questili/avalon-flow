@@ -1,4 +1,8 @@
-import { formatAvalonWhen, AVALON_TEXT_LOCALE, avalonWhenParts } from "@t3tools/contracts";
+import {
+  formatAvalonWhen,
+  AVALON_TEXT_LOCALE,
+  avalonWhenParts,
+} from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
