@@ -115,15 +115,15 @@ it("keeps new pulse facts out of an unannounced screen answer", () => {
     handled: null,
   };
   const facts = [
-    { ...fact, key: "task_late:ST-1", sense: "task_late", family: "work" },
-    { ...fact, key: "number_off:ST-1", sense: "number_off", family: "goals" },
-    { ...fact, key: "number_stale:ST-1", sense: "number_stale", family: "goals" },
+    { ...fact, key: "task_stuck:ST-1", sense: "task_stuck", family: "work" },
+    { ...fact, key: "mail_gap:ST-1", sense: "mail_gap", family: "system" },
+    { ...fact, key: "bill_mail_skipped:ST-1", sense: "bill_mail_skipped", family: "money" },
     { ...fact, key: "entry_late:ST-1", sense: "entry_late", family: "work" },
     { ...fact, key: "entry_check:ST-1", sense: "entry_check", family: "work" },
   ];
   const later = new Set<string>(AVALON_PULSE_LATER_SENSES);
   const legacyFacts = facts.filter(({ sense }) => !later.has(sense));
   const wire = { asOf, total: legacyFacts.length, facts: legacyFacts };
-  expect(decodePreviousPulse(wire).facts.map(({ sense }) => sense)).toEqual(["task_late"]);
+  expect(decodePreviousPulse(wire).facts.map(({ sense }) => sense)).toEqual(["task_stuck"]);
   expect(decodeCurrentPulse({ asOf, total: facts.length, facts }).facts).toHaveLength(5);
 });

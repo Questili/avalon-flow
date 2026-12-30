@@ -14,7 +14,6 @@ import type {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
-import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -45,7 +44,6 @@ export function AvalonSearchHits(props: {
   readonly scope?: AvalonViewerScope;
   /** Finding nothing says nothing: the list above already answers for the search. */
   readonly quietWhenNone?: boolean;
-  readonly shell?: AvalonShell | null | undefined;
 }) {
   const m = useMessages();
   const { state } = props;
@@ -71,8 +69,8 @@ export function AvalonSearchHits(props: {
     return props.quietWhenNone ? null : (
       <EmptyState variant="plain" {...avalonSearchNothing(state.answered, props.scope)} />
     );
-  const hits = state.hits.map((hit) => avalonSearchHit(hit, props.shell, state.answered));
-  const groups = avalonSearchCategoryGroups(hits, messages, props.shell, m);
+  const hits = state.hits.map((hit) => avalonSearchHit(hit, state.answered));
+  const groups = avalonSearchCategoryGroups(hits, messages, m);
   const activeCategory =
     selectedCategory === "all" || groups.some((group) => group.id === selectedCategory)
       ? selectedCategory

@@ -5,13 +5,11 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
-import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -21,14 +19,13 @@ import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { awayAt, storedWorkHours, workingAt } from "./quietHours.ts";
+import { awayAt, storedQuietHours, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 export { validZone };
 
 /** A message they sent this recently is one a line to them answers, whatever the hour. */
 export const ANSWERS_WITHIN_MS = 10 * MINUTE_MS;
-const decodeJsonQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
 const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(AvalonMessageRelay));
 
 /**
@@ -52,22 +49,14 @@ const personQuietSettings = Effect.fn("AvalonQuiet.config")(function* (
       away_until AS away, away_from AS "awayFrom", EXISTS (SELECT 1 FROM avalon_agents a
         WHERE a.org_id = p.org_id AND a.owner_person_id = p.person_id) AS owner
     FROM avalon_people p WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
-  const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
-    FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`;
   const owner = person?.owner === 1;
   const company = yield* ownerZone(orgId);
   const own = validZone(person?.zone) ?? company;
   const zone = owner ? company : own;
-  // Quiet hours hold only once the person or the company sets them.
-  const quiet = Option.getOrUndefined(
-    Option.orElse(decodeJsonQuiet(person?.quiet ?? undefined), () =>
-      decodeJsonQuiet(settings?.hours),
-    ),
-  );
   return {
     zone,
     own,
-    quiet,
+    quiet: storedQuietHours(person?.quiet),
     workHours: storedWorkHours(person?.workHours ?? null),
     leave: { away: person?.away ?? null, awayFrom: person?.awayFrom ?? null },
   };
@@ -79,10 +68,6 @@ export const reholdAfter = <A, E, R>(
   _personId: AvalonPersonId,
   change: Effect.Effect<A, E, R>,
 ) => change;
-
-/** Quiet hours mute alerts only and no longer hold posts, so company changes need no re-holding. */
-export const reholdEveryoneAfter = <A, E, R>(_orgId: AvalonOrgId, change: Effect.Effect<A, E, R>) =>
-  change;
 
 /** Messages are never withheld for quiet hours; always reports free now. */
 export const personQuiet = Effect.fn("AvalonQuiet.person")(function* (

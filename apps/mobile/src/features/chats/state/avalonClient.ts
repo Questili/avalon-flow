@@ -106,7 +106,6 @@ const avalon = makeAvalonClient(connectionAtomRuntime, appAtomRegistry, {
     yield* withAvalonCache(orgsCache.save(environmentId, AVALON_ORGS_CACHE_KEY, result));
     appAtomRegistry.refresh(avalonCachedOrgsAtom(environmentId));
   }),
-  choicesFollowTasks: true,
 });
 
 export const markAvalonHostKnown = avalon.markAvalonHostKnown;

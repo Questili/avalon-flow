@@ -1,4 +1,4 @@
-import { AvalonWorkHours } from "@t3tools/contracts/avalonPeople";
+import { AvalonPersonQuietHours, AvalonWorkHours } from "@t3tools/contracts/avalonPeople";
 import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -8,8 +8,8 @@ import { DAY_MS } from "../durations.ts";
 export type AvalonQuietHours = { readonly from: string; readonly to: string };
 
 /**
- * No quiet hours: an empty window (equal ends) mutes nothing. Quiet hours hold only once a person
- * or the company sets them; until then this fills a settings field that must carry a window.
+ * No quiet hours: an empty window (equal ends) mutes nothing. It fills the fields that must carry
+ * a window: the company's, which nothing reads, and what older phones are told.
  */
 export const AVALON_NO_QUIET_HOURS: AvalonQuietHours = { from: "00:00", to: "00:00" };
 
@@ -50,6 +50,12 @@ export const storedWorkHours = (json: string | null | undefined) =>
   json == null
     ? undefined
     : Option.getOrUndefined(Option.filter(decodeHours(json), (hours) => !wholeDay(hours)));
+
+const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
+
+/** A person's `quiet_hours_json` as their quiet hours, or undefined when unset or unreadable. */
+export const storedQuietHours = (json: string | null | undefined) =>
+  Option.getOrUndefined(decodeQuiet(json));
 
 const timeOf = (parts: { readonly hour: number; readonly minute: number }) =>
   `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;

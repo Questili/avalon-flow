@@ -53,32 +53,19 @@ function nextRunAt(trigger: AvalonTrigger, now: number) {
   return next === null ? null : DateTime.formatIso(next);
 }
 
-function routineSchedule(
+/** The nightly memory pass follows the company's settings; every other trigger keeps its schedule. */
+function scheduleIn(
   trigger: AvalonTrigger,
   settings: AvalonTriggerSettings,
 ): AvalonTrigger["schedule"] {
-  if (trigger.subject.type !== "routine" || trigger.schedule.type !== "fixed_time")
-    return trigger.schedule;
-  switch (trigger.subject.routine) {
-    case "morning_brief":
-      return { type: "fixed_time", timeOfDay: settings.morningBrief };
-    case "evening_summary":
-      return { type: "fixed_time", timeOfDay: settings.eveningSummary, weekdays: [1, 2, 3, 4, 5] };
-    case "dream":
-      return { type: "fixed_time", timeOfDay: settings.dream };
-    case "dream_full":
-      return {
-        type: "fixed_time",
-        timeOfDay: settings.dream,
-        weekdays: [settings.fullRebuildWeekday],
-      };
-    case "owner_check":
-      return {
-        type: "fixed_time",
-        timeOfDay: settings.ownerCheck,
-        weekdays: [settings.ownerCheckWeekday],
-      };
-  }
+  if (!isNightlyMaintenance(trigger)) return trigger.schedule;
+  return {
+    type: "fixed_time",
+    timeOfDay: settings.dream,
+    ...(trigger.subject.type === "routine" && trigger.subject.routine === "dream_full"
+      ? { weekdays: [settings.fullRebuildWeekday] }
+      : {}),
+  };
 }
 
 // A missed nightly pass is still useful in the morning, before the day's work is underway.
@@ -94,7 +81,7 @@ const decodeSettings = Schema.decodeEffect(AvalonTriggerSettings);
 const isDecodeError = Schema.is(PersistenceDecodeError);
 const isSqlError = Schema.is(PersistenceSqlError);
 
-/** Moves the company's triggers to its settings' zone and times. Only the database is needed. */
+/** Moves the company's triggers to its settings' zone and nightly time. Only the database is needed. */
 export const recompute = Effect.fn("AvalonTriggerScheduler.recomputeFrom")(function* (
   input: AvalonTriggerSettings,
 ) {
@@ -114,7 +101,7 @@ export const recompute = Effect.fn("AvalonTriggerScheduler.recomputeFrom")(funct
           const updated = {
             ...trigger,
             timeZone,
-            schedule: routineSchedule(trigger, settings),
+            schedule: scheduleIn(trigger, settings),
           };
           const next = !updated.enabled
             ? null

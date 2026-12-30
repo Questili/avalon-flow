@@ -74,6 +74,24 @@ export const AVALON_COMPANY = {
   },
 };
 
+/** "Show as text": the company written out in one text, to read or copy. */
+export const AVALON_COMPANY_TEXT = {
+  title: msg("Show as text"),
+  detail: msg("Company details, people and what each can open, in one text you can copy."),
+  careful: msg(
+    "It holds what you may see, which can include tax and bank details. Check who will see it before you paste it. Changing a copy changes nothing here.",
+  ),
+  loading: msg("Loading the text"),
+  loadFailed: msg("Couldn't load the text"),
+  refused: {
+    title: msg("This isn't open to you"),
+    detail: msg("Ask an owner if you need it."),
+  },
+  copy: msg("Copy text"),
+  copied: msg("Copied"),
+  copyFailed: msg("Couldn't copy the text."),
+};
+
 /** Web Settings → Company details, said to whoever runs the company. */
 export const AVALON_COMPANY_SETTINGS = {
   purpose: "Only owners, and teammates they trust with company details, see this.",

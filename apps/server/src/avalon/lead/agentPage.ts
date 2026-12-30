@@ -1,19 +1,15 @@
 import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonAgentPage } from "@t3tools/contracts/avalonLead";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
-import { AvalonTriggerSettings } from "@t3tools/contracts/avalonTriggers";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { connectionAllowsTeammates, liveConnections } from "../connections/ConnectionRows.ts";
-import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import { playbookForSeat } from "../work/playbookSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { type LeadCreator, profileIn, retirable } from "./AvalonLeadProvision.ts";
@@ -31,9 +27,6 @@ import { ownerLevel } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 
 const CHARACTER_ORIGIN = STORED_ID.character;
-const decodeQuiet = Schema.decodeUnknownOption(
-  Schema.fromJsonString(AvalonTriggerSettings.fields.quietHours),
-);
 const count = (value: number | null | undefined) =>
   NonNegativeInt.make(Math.max(0, Math.round(value ?? 0)));
 
@@ -94,10 +87,6 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
     WHERE c.org_id = ${orgId} AND w.agent_id = ${agentId} AND c.day >= ${monthStart}`.pipe(
     Effect.mapError(persistence),
   );
-  const [quiet] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
-    FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`.pipe(
-    Effect.mapError(persistence),
-  );
   const isOwner = by === null || (yield* ownerLevel(orgId, by));
   const viewer = isOwner ? AVALON_OWNER_LEVEL : viewerOfPeople([by]);
   const seesConnections = isOwner || (yield* holds(orgId, by, "connections"));
@@ -128,7 +117,7 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
     ownCharacter,
     teamAgent: team === agentId,
     usedThisMonth: { turns: count(used?.turns), tokens: count(used?.tokens) },
-    quietHours: Option.getOrElse(decodeQuiet(quiet?.hours), () => AVALON_NO_QUIET_HOURS),
+    quietHours: { from: "00:00", to: "00:00" },
     connections: connections.map((row) => ({
       label: row.label,
       account: row.accountLabel,

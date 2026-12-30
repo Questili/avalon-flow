@@ -6,6 +6,7 @@ import { parse as parseYaml } from "yaml";
 
 import { SHARED_TOOLS } from "../lead/SharedTools.ts";
 import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
+import { readOneEnded } from "./oneEnded.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const FEATURE_MAP_PATH = NodePath.join(import.meta.dirname, "feature-map.yaml");
@@ -65,6 +66,8 @@ export interface Inventory {
   /** Every Avalon RPC, and the ones a web, phone or client-runtime source file names. */
   readonly rpcs: ReadonlySet<string>;
   readonly calledRpcs: ReadonlySet<string>;
+  /** What else has one end only (`oneEnded.ts`), by its key in `unlisted`, with the missing end. */
+  readonly oneEnded: ReadonlyMap<string, string>;
 }
 
 const read = (root: string, path: string) => NodeFS.readFileSync(NodePath.join(root, path), "utf8");
@@ -166,6 +169,7 @@ export function readInventory(root = REPO_ROOT): Inventory {
     tools: new Set([...Object.keys(SHARED_TOOLS), ...TASKS_KEY_TOOLS]),
     rpcs,
     calledRpcs: calledRpcsIn(root, rpcs),
+    oneEnded: readOneEnded(root),
   };
 }
 
@@ -238,6 +242,10 @@ export function factsOf(feature: Feature, inventory: Inventory): FeatureFacts {
   return { depth, kinds };
 }
 
+const ONE_ENDED = /^(?:input|setting|signal|stream|event|sense|timer):/;
+const orExcuse = (key: string) =>
+  `; connect it, remove it, or list "${key}" under unlisted in feature-map.yaml with why`;
+
 /** Every way the map and the code disagree, one line each. Empty means the map holds. */
 export function checkFeatureMap(
   map: FeatureMap,
@@ -305,7 +313,10 @@ export function checkFeatureMap(
   const unlisted = map.unlisted ?? {};
   const unlistedOk = (key: string) => key in unlisted;
   for (const key of Object.keys(unlisted))
-    if (
+    if (ONE_ENDED.test(key)) {
+      if (!inventory.oneEnded.has(key))
+        problems.push(`unlisted: "${key}" has both ends now, or is gone; remove it`);
+    } else if (
       !inventory.webRoutes.has(key.replace(/^web:/, "")) &&
       !inventory.webParams.has(key.replace(/^web:\?/, "")) &&
       !inventory.phoneScreens.has(key.replace(/^phone:/, "")) &&
@@ -329,7 +340,11 @@ export function checkFeatureMap(
       problems.push(`agent tool "${tool}" is in no feature`);
   for (const rpc of inventory.rpcs)
     if (!inventory.calledRpcs.has(rpc) && !unlistedOk(`rpc:${rpc}`))
-      problems.push(`RPC "${rpc}" has no client caller; list it under unlisted with why`);
+      problems.push(
+        `request "${rpc}" is served, but no app or client-runtime code calls it${orExcuse(`rpc:${rpc}`)}`,
+      );
+  for (const [key, problem] of inventory.oneEnded)
+    if (!unlistedOk(key)) problems.push(`${problem}${orExcuse(key)}`);
   return problems;
 }
 

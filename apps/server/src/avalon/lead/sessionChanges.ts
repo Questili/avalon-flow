@@ -328,7 +328,7 @@ const docChanges = Effect.fn("AvalonSessionChanges.docs")(function* (input: Inpu
   return withRemainder(lines, rows, "Docs");
 });
 
-/** Notes added to or taken off records and docs. Their words stay where they were written. */
+/** Notes added to or taken off records. Their words stay where they were written. */
 const noteChanges = Effect.fn("AvalonSessionChanges.notes")(function* (input: Input) {
   yield* ensureNotesSchema();
   const sql = yield* SqlClient.SqlClient;
@@ -341,10 +341,6 @@ const noteChanges = Effect.fn("AvalonSessionChanges.notes")(function* (input: In
         n.removed_at, n.removed_by_kind, n.removed_by_id
       FROM avalon_engine_record_notes n JOIN avalon_engine_ids i ON i.org_id = n.org_id AND i.id = n.record_id
       WHERE n.org_id = ${orgId}
-      UNION ALL
-      SELECT d.key, n.author_kind, n.author_id, n.coding_agent_key, n.created_at,
-        n.removed_at, n.removed_by_kind, n.removed_by_id
-      FROM avalon_doc_comments n JOIN avalon_docs d USING (org_id, record_id) WHERE n.org_id = ${orgId}
     ), activity AS (
       SELECT name, created_at AS at, author_kind AS kind, author_id AS id, coding_agent_key,
         'note added' AS activity FROM notes WHERE created_at > ${lower} AND created_at <= ${to.at}

@@ -195,11 +195,8 @@ export const AVALON_FILES = {
   // oxlint-disable-next-line t3code/avalon-failure-words -- translated upload-row retry button label via msg
   retry: msg("Retry"),
   dismiss: msg("Dismiss"),
-  filedUnderEmpty: msg("No files here yet."),
-  filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
   whatWeSellUnwritten: msg("Not written yet"),
-  allInFiles: msg("See all in Files"),
 } as const;
 
 /** A doc in Trash says where it went; `deleted` is who deleted it and when, when known. */

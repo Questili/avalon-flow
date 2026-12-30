@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
 import { avalonAccessAllows, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 
-import { avalonPlaceReach } from "./avalonJoin.ts";
 import {
   avalonDockBack,
   avalonDockSelection,
@@ -11,16 +10,6 @@ import {
   avalonSettingsGroups,
 } from "./avalonNavigation.ts";
 
-const none = { money: false, clients: false, docs: false };
-// The company's sections with these switched off, as `avalon.access.me` sends them.
-const sectionsOff = (...off: ReadonlyArray<string>) => ({
-  rev: 3,
-  sections: ["clients", "deals", "money", "invoices", "files"].map((id) => ({
-    id,
-    on: !off.includes(id),
-  })),
-});
-
 // The seeded roles: the owner and a co-owner run the company; a lead leads a project, a label
 // that opens no place; a member has Clients switched on.
 const ROLES = {
@@ -28,40 +17,13 @@ const ROLES = {
   coOwner: { ownerLevel: true, reaches: null },
   lead: {
     ownerLevel: false,
-    reaches: avalonPlaceReach({ places: none }),
+    reaches: { money: false, clients: false },
   },
   member: {
     ownerLevel: false,
-    reaches: avalonPlaceReach({ places: { ...none, clients: true } }),
+    reaches: { money: false, clients: true },
   },
 } as const;
-
-describe("avalonPlaceReach", () => {
-  const reach = (places: Partial<typeof none>, off: ReadonlyArray<string>) =>
-    avalonPlaceReach({
-      places: { ...none, ...places },
-      ...(off.length === 0 ? {} : { shell: sectionsOff(...off) }),
-    });
-  it.each([
-    ["Zoya, Clients only, all on", { clients: true }, [], { money: false, clients: true }],
-    ["Zoya, Clients off", { clients: true }, ["clients"], { money: false, clients: false }],
-    [
-      "Arjun, Money and Clients, Money off",
-      { money: true, clients: true },
-      ["money"],
-      { money: false, clients: true },
-    ],
-    // Invoices and Deals hold no place of their own; Files can't be off.
-    [
-      "Zoya, Invoices and Deals off",
-      { clients: true },
-      ["invoices", "deals"],
-      { money: false, clients: true },
-    ],
-  ] as const)("%s", (_, places, off, reaches) => {
-    expect(reach(places, off)).toEqual(reaches);
-  });
-});
 
 describe("avalonDockSelection", () => {
   const member = ["chats", "tasks"] as const;

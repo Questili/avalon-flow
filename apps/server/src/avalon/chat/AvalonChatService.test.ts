@@ -82,7 +82,6 @@ import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { pageFor } from "./htmlRefs.ts";
 import { quoting } from "./quoting.ts";
-import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./AvalonVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
@@ -184,7 +183,6 @@ const pendingStatsMeet = Layer.effect(
     };
   }),
 );
-const filesOnLayer = attachmentLayer;
 const racingAttachmentLayer = Layer.provideMerge(
   Service.layer,
   Layer.provideMerge(
@@ -1192,105 +1190,6 @@ describe("AvalonChatService", () => {
       assert.strictEqual(yield* read(memberSession, after), "served");
       assert.strictEqual(yield* read(session, before), "served");
     }).pipe(Effect.provide(attachmentLayer)),
-  );
-
-  it.effect("a mention keeps the file's id alone, and each reader sees the file as they may", () =>
-    Effect.gen(function* () {
-      const { repo, service, identity, person, chat } = yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      const memberId = AvalonPersonId.make("zoya");
-      yield* repo.insertPerson({
-        orgId: person.orgId,
-        personId: memberId,
-        handle: "zoya",
-        displayName: "Zoya",
-        githubLogin: null,
-        createdAt: timestamp,
-      });
-      yield* sql`UPDATE avalon_people SET sees_docs = 1 WHERE person_id = ${memberId}`;
-      const memberSession = {
-        ...session,
-        sessionId: AuthSessionId.make("member-session"),
-        scopes: [AuthAvalonChatScope],
-      };
-      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
-        VALUES (${memberSession.sessionId}, ${person.orgId}, ${memberId}, 0)`;
-      const members = yield* identity.resolve(memberSession);
-      yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
-          disk_name, disk_key, audience, created_at, changed_at, changed_by_kind)
-        VALUES (${person.orgId}, 'F-1', 1, 'folder', NULL, '', '', '', '', 'team', 0, 0, 'system'),
-          (${person.orgId}, 'F-2', 2, 'folder', 'F-1', 'Company', 'company', 'Company', 'company', 'team', 0, 0, 'system'),
-          (${person.orgId}, 'F-3', 3, 'folder', 'F-1', 'Money', 'money', 'Money', 'money', 'owners', 0, 0, 'system'),
-          (${person.orgId}, 'F-4', 4, 'file', 'F-2', 'Brief.md', 'brief.md', 'Brief.md', 'brief.md', NULL, 0, 0, 'system'),
-          (${person.orgId}, 'F-5', 5, 'file', 'F-3', 'Q1 layoffs.md', 'q1 layoffs.md', 'Q1 layoffs.md', 'q1 layoffs.md', NULL, 0, 0, 'system')`;
-      const sent = yield* service.send(person, {
-        chatId: chat.chatId,
-        clientMessageId: "files",
-        body: "",
-        fileRefs: [{ id: "F-4" }, { id: "F-5" }],
-        uploader: TEST_UPLOAD_OWNER,
-      });
-      // Stored as ids only: no name, no place, no bytes.
-      assert.deepStrictEqual(
-        yield* sql`SELECT file_refs_json AS refs FROM avalon_messages WHERE message_id = ${sent.messageId}`,
-        [{ refs: '[{"id":"F-4"},{"id":"F-5"}]' }],
-      );
-      const drawn = (reader: AvalonPersonId) =>
-        withLinks(person.orgId, { _tag: "person", personId: reader }, [sent]).pipe(
-          Effect.map((messages) => messages[0]!.files),
-        );
-      assert.deepStrictEqual(yield* drawn(person.personId), [
-        { _tag: "open", id: "F-4", name: "Brief.md", path: "Company", kind: "file" },
-        { _tag: "open", id: "F-5", name: "Q1 layoffs.md", path: "Money", kind: "file" },
-      ]);
-      assert.deepStrictEqual(yield* drawn(memberId), [
-        { _tag: "open", id: "F-4", name: "Brief.md", path: "Company", kind: "file" },
-        { _tag: "locked", id: "F-5" },
-      ]);
-      // A move shows live in every chip; an agent reads the ids, resolved later with its own reach.
-      yield* sql`UPDATE avalon_files SET parent_id = 'F-3' WHERE file_id = 'F-4'`;
-      assert.deepStrictEqual((yield* drawn(memberId))?.[0], { _tag: "locked", id: "F-4" });
-      const forAgent = yield* withLinks(
-        person.orgId,
-        { _tag: "agent", agentId: AvalonAgentId.make("lead") },
-        [sent],
-      );
-      assert.deepStrictEqual(
-        [forAgent[0]!.fileRefs, forAgent[0]!.files],
-        [[{ id: "F-4" }, { id: "F-5" }], undefined],
-      );
-      // Nobody mentions a file they can't open; it reads the same as one that isn't there.
-      const ownAgent = AvalonAgentId.make("zoya-lead");
-      yield* repo.insertAgent({
-        orgId: person.orgId,
-        agentId: ownAgent,
-        ownerPersonId: memberId,
-        displayName: "Zoya lead",
-        role: "lead",
-        createdAt: timestamp,
-      });
-      const own = yield* service.createDirect(members, { orgId: person.orgId, agentId: ownAgent });
-      for (const id of ["F-5", "F-999"])
-        assert.deepStrictEqual(
-          yield* service
-            .send(members, {
-              chatId: own.chatId,
-              clientMessageId: `mention-${id}`,
-              body: "Look",
-              fileRefs: [{ id }],
-              uploader: TEST_UPLOAD_OWNER,
-            })
-            .pipe(
-              Effect.flip,
-              Effect.map((error) => [
-                error._tag,
-                "reason" in error ? error.reason : undefined,
-                error.message,
-              ]),
-            ),
-          ["AvalonChatError", "not_found", "Avalon Flow couldn't find one of those files."],
-        );
-    }).pipe(Effect.provide(filesOnLayer)),
   );
 
   it.effect("a lead reads another person's direct chat only on a turn that person woke", () =>
@@ -5305,7 +5204,6 @@ describe("human message edit and delete", () => {
             yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
             yield* stop.attach({
               pause: () => Effect.void,
-              resume: () => Effect.void,
               abort: (_orgId, wakeupId) =>
                 Effect.sync(() => {
                   abortedWakeups.push(wakeupId);
@@ -5606,7 +5504,6 @@ describe("human message edit and delete", () => {
           yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
           yield* stop.attach({
             pause: () => Effect.void,
-            resume: () => Effect.void,
             abort: (_orgId, wakeupId) =>
               Effect.sync(() => {
                 abortedWakeups.push(wakeupId);

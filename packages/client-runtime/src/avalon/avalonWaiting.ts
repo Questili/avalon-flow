@@ -583,11 +583,6 @@ export const AVALON_WAITING_COPY = {
   sendNowDetail: "The agent reads it while it works",
   wait: "Send after the reply",
   waitDetail: "Stays on this device until the agent replies",
-  /** Web's Send tooltip while the agent works. */
-  sendTooltip: (modifier: string, shortcut: string | null) =>
-    shortcut === null
-      ? `Click to send now, ${modifier}-click to send after the reply`
-      : `Click to send now, ${modifier}-click or ${shortcut} to send after the reply`,
   choose: "Choose when to send",
   waiting: "Waiting",
   elsewhere: "Waiting in another window",

@@ -75,47 +75,41 @@ describe("avalonProfiles", () => {
       changes: { skills: "Review" },
     });
     // Quiet hours go only from their own form, and only when they change.
-    const company = {
-      companyQuiet: { from: "21:00", to: "08:00" },
-      isOwner: false,
-      companyZone: "UTC",
-    };
-    const own = avalonProfileDraft(profile, company);
-    expect([own.quietFrom, own.quietTo]).toEqual(["21:00", "08:00"]);
-    // Company hours follow the person's clock, except for the owner.
-    expect(avalonQuietSource(profile, company, "en-US")).toBe(
-      "Company default · India Standard Time",
-    );
+    const company = { isOwner: false, companyZone: "UTC" };
     const set = { ...profile, quietHours: { from: "23:00", to: "06:30" } };
+    const own = avalonProfileDraft(set);
+    expect([own.quietFrom, own.quietTo]).toEqual(["23:00", "06:30"]);
+    // They follow the person's clock, except for the owner.
     expect(avalonQuietSource(set, company, "en-US")).toBe("Custom hours · India Standard Time");
-    expect(avalonQuietLine(profile, company, "en-GB")).toBe(
-      "21:00 – 08:00 · Company default · India Standard Time",
-    );
     expect(avalonQuietLine(set, { ...company, isOwner: true }, "en-GB")).toBe(
       "23:00 – 06:30 · Custom hours · UTC",
     );
     expect(
-      avalonQuietSource(profile, company, "en-GB", undefined, {
+      avalonQuietSource(set, company, "en-GB", undefined, {
         ...own,
         quietFrom: "20:00",
         timeZone: "",
       }),
     ).toBe("Custom hours · UTC");
     const mine = { ...company, mine: true };
-    expect(avalonProfileChanges(profile, own, mine)).toEqual({ ok: true, changes: {} });
-    expect(avalonProfileChanges(profile, { ...own, quietTo: "07:00" }, mine)).toEqual({
+    expect(avalonProfileChanges(set, own, mine)).toEqual({ ok: true, changes: {} });
+    expect(avalonProfileChanges(set, { ...own, quietTo: "07:00" }, mine)).toEqual({
       ok: true,
-      changes: { quietHours: { from: "21:00", to: "07:00" } },
+      changes: { quietHours: { from: "23:00", to: "07:00" } },
     });
     expect(
-      avalonProfileChanges(profile, { ...own, quietTo: "07:00" }, { ...company, mine: false }),
+      avalonProfileChanges(set, { ...own, quietTo: "07:00" }, { ...company, mine: false }),
     ).toEqual({ ok: true, changes: {} });
-    expect(avalonProfileChanges(profile, { ...own, quietFrom: "10pm" }, mine).ok).toBe(false);
+    expect(avalonProfileChanges(set, { ...own, quietFrom: "10pm" }, mine).ok).toBe(false);
     // Hours and a zone nobody set stay unset through a save that only moved quiet hours.
     const unset = { ...profile, timeZone: null, workHours: null };
-    const blank = avalonProfileDraft(unset, company);
+    const blank = avalonProfileDraft(unset);
     expect(
-      avalonProfileChanges(unset, { ...blank, quietFrom: "00:00", quietTo: "01:00" }, mine),
+      avalonProfileChanges(
+        unset,
+        { ...blank, quietOn: true, quietFrom: "00:00", quietTo: "01:00" },
+        mine,
+      ),
     ).toEqual({ ok: true, changes: { quietHours: { from: "00:00", to: "01:00" } } });
     expect(avalonProfileChanges(unset, { ...blank, days: [1, 2, 3, 4, 5] }, mine)).toEqual({
       ok: true,
@@ -134,7 +128,7 @@ describe("avalonProfiles", () => {
 
   it("switches quiet hours on with 22:00–07:00, saves equal times when off, and restores times on toggle back", () => {
     const offHolding = { isOwner: false, companyZone: "UTC", mine: true };
-    const offDraft = avalonProfileDraft(profile, offHolding);
+    const offDraft = avalonProfileDraft(profile);
     expect(offDraft.quietOn).toBe(false);
     expect(avalonQuietLine(profile, offHolding)).toBe("Off");
     expect(avalonProfileChanges(profile, offDraft, offHolding)).toEqual({ ok: true, changes: {} });
@@ -147,19 +141,15 @@ describe("avalonProfiles", () => {
       changes: { quietHours: { from: "22:00", to: "07:00" } },
     });
 
-    const company = {
-      companyQuiet: { from: "21:00", to: "08:00" },
-      isOwner: false,
-      companyZone: "UTC",
-      mine: true,
-    };
-    const onDraft = avalonProfileDraft(profile, company);
+    const company = { isOwner: false, companyZone: "UTC", mine: true };
+    const on = { ...profile, quietHours: { from: "21:00", to: "08:00" } };
+    const onDraft = avalonProfileDraft(on);
     expect(onDraft.quietOn).toBe(true);
     const turnedOff = avalonSetQuietOn(onDraft, false);
     expect(turnedOff.quietOn).toBe(false);
     expect(avalonDraftQuietHours(turnedOff)).toEqual({ from: "00:00", to: "00:00" });
-    expect(avalonQuietLine(profile, company, "en-GB", undefined, turnedOff)).toBe("Off");
-    expect(avalonProfileChanges(profile, turnedOff, company)).toEqual({
+    expect(avalonQuietLine(on, company, "en-GB", undefined, turnedOff)).toBe("Off");
+    expect(avalonProfileChanges(on, turnedOff, company)).toEqual({
       ok: true,
       changes: { quietHours: { from: "00:00", to: "00:00" } },
     });
@@ -167,7 +157,7 @@ describe("avalonProfiles", () => {
     const backOn = avalonSetQuietOn(turnedOff, true);
     expect(backOn.quietOn).toBe(true);
     expect([backOn.quietFrom, backOn.quietTo]).toEqual(["21:00", "08:00"]);
-    expect(avalonProfileChanges(profile, backOn, company)).toEqual({ ok: true, changes: {} });
+    expect(avalonProfileChanges(on, backOn, company)).toEqual({ ok: true, changes: {} });
   });
 
   it("offers Message on a teammate's profile, never on your own or on someone removed", () => {

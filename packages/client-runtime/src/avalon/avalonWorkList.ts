@@ -259,13 +259,8 @@ export const AVALON_PEOPLE_PICKER = {
   people: "People",
   everyone: (count: number) => `Everyone else · ${count.toLocaleString()}`,
   hasIt: "Has it",
-  onIt: "On it",
   you: "You",
   onProject: (project: string) => `On ${project}`,
-  /** What an agent given the work does, said once per agent row. */
-  agentStarts: "Starts now and works with your access",
-  /** Under a picker that hands the work over: naming someone in a chat is not this. */
-  mentionNote: "Mentioning someone in a chat doesn't give them the task.",
   someoneElse: "Someone else…",
   nothing: (words: string) => `No one named “${words}”`,
 } as const;
@@ -275,8 +270,7 @@ export type AvalonPeoplePickerRow = AvalonWorkAssignee & { readonly line: string
 
 /**
  * The picker's groups over the people and agents today's menu offers (`choices`): Suggested
- * (who has it now, you, then `suggest` in order), Agents with what each does when given the work,
- * then everyone else A to Z. Typing narrows every group by name; nothing is asked of the host.
+ * (who has it now, you, then `suggest` in order), Agents, then everyone else A to Z. Typing narrows every group by name; nothing is asked of the host.
  */
 export function avalonPeoplePicker(input: {
   readonly choices: {
@@ -286,8 +280,6 @@ export function avalonPeoplePicker(input: {
   readonly me: AvalonPersonId | null;
   /** Others to suggest after the holder and you, with why: a project's people. */
   readonly suggest?: ReadonlyArray<{ readonly who: AvalonWorkPrincipal; readonly line: string }>;
-  /** Under each agent; null where the pick doesn't hand it work (With). */
-  readonly agentLine: string | null;
   /** What `current` reads under the row: "Has it", or "On it" for a project's lead. */
   readonly currentLine?: string;
   readonly query: string;
@@ -304,8 +296,6 @@ export function avalonPeoplePicker(input: {
   }>;
   /** "No one named …" once typing matches nobody. */
   readonly empty: string | null;
-  /** That a mention is not a hand-over, where the pick hands the work over. */
-  readonly note: string | null;
 } {
   const all = [...input.choices.leads, ...input.choices.people];
   const isMe = (row: AvalonWorkAssignee) =>
@@ -332,7 +322,7 @@ export function avalonPeoplePicker(input: {
     rows.filter((row) => !suggested.some((one) => one.key === row.key));
   const agents = rest(input.choices.leads).map((row) => ({
     ...row,
-    line: lineOf(row, input.agentLine),
+    line: lineOf(row, null),
   }));
   const everyone = rest(input.choices.people)
     .map((row) => ({ ...row, line: lineOf(row, null) }))
@@ -364,7 +354,6 @@ export function avalonPeoplePicker(input: {
     everyoneTitle,
     groups,
     empty: words !== "" && groups.length === 0 ? AVALON_PEOPLE_PICKER.nothing(words) : null,
-    note: input.agentLine === null ? null : AVALON_PEOPLE_PICKER.mentionNote,
   };
 }
 

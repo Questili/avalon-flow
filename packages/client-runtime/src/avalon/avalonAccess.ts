@@ -118,7 +118,7 @@ function makeAvalonAccess<R, ER>(
     }),
     staleTimeMs: 30_000,
     // A kind change moves `leads` and `people` for everyone, members included; a country chosen
-    // moves the company's money; a section switched moves `shell`.
+    // moves the company's money.
     refreshTrigger: (target: {
       readonly environmentId: EnvironmentId;
       readonly input: AvalonAccessMeInput;
@@ -128,8 +128,7 @@ function makeAvalonAccess<R, ER>(
         const leads = refreshes("leads")(target);
         const people = refreshes("people")(target);
         const company = refreshes("company")(target);
-        const shell = refreshes("shell")(target);
-        trigger = Atom.make((get) => `${get(leads)}|${get(people)}|${get(company)}|${get(shell)}`);
+        trigger = Atom.make((get) => `${get(leads)}|${get(people)}|${get(company)}`);
         triggers.set(`${target.environmentId}:${target.input.orgId}`, trigger);
       }
       return trigger;

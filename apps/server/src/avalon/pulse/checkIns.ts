@@ -306,10 +306,6 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
     case "remove":
       yield* sql`UPDATE avalon_schedules SET deleted_at = ${now}, updated_at = ${now} WHERE ${where}`;
       break;
-    case "numbers_on":
-    case "numbers_off":
-      // Figures are now chosen by each Space's own brief definition, not a check-in switch.
-      break;
   }
   return yield* read(input.orgId, viewer.personId);
 }, unread);

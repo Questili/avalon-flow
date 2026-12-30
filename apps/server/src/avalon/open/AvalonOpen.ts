@@ -1,7 +1,6 @@
 import type { AvalonOrgId, AvalonPersonId, AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
 import { avalonChatWaiting } from "@t3tools/contracts/avalonHostCare";
 import type { AvalonOpenRead, AvalonOpenRow } from "@t3tools/contracts/avalonOpen";
-import { AVALON_PULSE_URGENT } from "@t3tools/contracts/avalonWire";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -218,7 +217,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
   const ranked: Array<{ readonly rank: number; readonly at: number; readonly row: AvalonOpenRow }> =
     [];
   for (const fact of from.facts) {
-    const urgent = AVALON_PULSE_URGENT.has(fact.sense);
+    const urgent = fact.sense === "task_stuck";
     ranked.push({
       rank: fact.family === "money" ? 2 : urgent ? 0 : 1,
       at: DateTime.toEpochMillis(fact.since),

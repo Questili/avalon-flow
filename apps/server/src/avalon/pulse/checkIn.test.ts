@@ -63,7 +63,7 @@ import { followOwnerZone, onHostClock } from "./checkInSeeds.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { raiseAt } from "../questions/rules.ts";
-import { inHoursAt, nudge } from "./nudge.ts";
+import { inHoursAt, nudge, teamHoursNow } from "./nudge.ts";
 import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import {
   mailLine,
@@ -1068,6 +1068,29 @@ describe("pulse check-ins", () => {
       assert.lengthOf(yield* missedCheckIns(orgId, opens + MINUTE), 1);
       yield* sql`UPDATE avalon_agents SET retired_at = ${stamp} WHERE agent_id = ${chief}`;
       assert.deepEqual(yield* missedCheckIns(orgId, opens + MINUTE), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("someone's own quiet hours hold a missed check-in and tell agents they are off", () =>
+    Effect.gen(function* () {
+      const sql = yield* nextAfternoon;
+      const opens = AvalonSchedules.timeOnDayOf(SLOT, AvalonSchedules.hostTimeZone(), "15:25");
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(DateTime.makeUnsafe(opens + DAY))}`;
+      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mate-phone', ${orgId}, ${mate}, ${stamp})`;
+      yield* sql`UPDATE avalon_people SET work_hours_json = NULL`;
+      const quiet = (hours: string | null) =>
+        sql`UPDATE avalon_people SET quiet_hours_json = ${hours}`;
+      const now = opens + MINUTE;
+      const inside = Effect.map(teamHoursNow(orgId, now), (team) =>
+        team.map((one) => one.insideTheirHoursNow),
+      );
+      yield* quiet(null);
+      assert.lengthOf(yield* missedCheckIns(orgId, now), 1);
+      assert.deepStrictEqual(yield* inside, [true]);
+      yield* quiet('{"from":"00:00","to":"23:59"}');
+      assert.lengthOf(yield* missedCheckIns(orgId, now), 0);
+      assert.deepStrictEqual(yield* inside, [false]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -2462,21 +2485,26 @@ describe("pulse check-ins", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it("a person's own hours decide, in their zone or else the owner's, not the quiet hours", () => {
+  it("a person's own hours decide, in their zone or else the owner's, then their own quiet hours", () => {
     // 22:30 in Kolkata on a Sunday: inside Dev's 10:00–23:59 every day, though past 21:00.
     const late = Date.UTC(2026, 10, 15, 17, 0);
     const dev = {
       timeZone: null,
       workHours: '{"days":[0,1,2,3,4,5,6],"start":"10:00","end":"23:59"}',
+      quietHours: '{"from":"22:00","to":"07:00"}',
     };
     assert.isTrue(inHoursAt(dev, "Asia/Kolkata", late));
-    // Without hours of their own, only quiet hours the company set keep them out.
-    const set = { from: "22:00", to: "07:00" };
-    assert.isFalse(inHoursAt({ timeZone: null, workHours: null }, "Asia/Kolkata", late, set));
-    assert.isTrue(inHoursAt({ timeZone: null, workHours: null }, "Asia/Kolkata", late));
+    // Without work hours their quiet hours keep them out, and with neither nothing does.
+    assert.isFalse(inHoursAt({ ...dev, workHours: null }, "Asia/Kolkata", late));
+    assert.isTrue(inHoursAt({ ...dev, workHours: null }, "Asia/Kolkata", late - 9 * HOUR));
+    const unset = { timeZone: null, workHours: null, quietHours: null };
+    assert.isTrue(inHoursAt(unset, "Asia/Kolkata", late));
+    assert.isTrue(
+      inHoursAt({ ...unset, quietHours: '{"from":"00:00","to":"00:00"}' }, "Asia/Kolkata", late),
+    );
     // A whole-day row stored before it meant "not set" reads as no hours, not as always working.
     const wholeDay = '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}';
-    assert.isFalse(inHoursAt({ timeZone: null, workHours: wholeDay }, "Asia/Kolkata", late, set));
+    assert.isFalse(inHoursAt({ ...dev, workHours: wholeDay }, "Asia/Kolkata", late));
     assert.isFalse(
       inHoursAt({ ...dev, timeZone: "Europe/London" }, "Asia/Kolkata", late - 9 * HOUR),
     );
@@ -2485,6 +2513,7 @@ describe("pulse check-ins", () => {
     const nights = {
       timeZone: "Asia/Kolkata",
       workHours: '{"days":[1,2,3,4,5],"start":"22:00","end":"06:00"}',
+      quietHours: null,
     };
     assert.deepStrictEqual(
       [
@@ -2496,19 +2525,13 @@ describe("pulse check-ins", () => {
       ].map((moment) => inHoursAt(nights, "Europe/London", moment)),
       [true, false, true, true, false],
     );
-    // Invalid person timeZone falls back to the owner's zone across both working-hours and
-    // company quiet-hours branches without crashing or misclassifying night as in-hours.
+    // A person's invalid zone falls back to the owner's, and an invalid one there to UTC.
     assert.isTrue(inHoursAt({ ...dev, timeZone: "Invalid/Zone" }, "Asia/Kolkata", late));
     assert.isFalse(
-      inHoursAt({ timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late, set),
+      inHoursAt({ ...dev, timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late),
     );
     assert.isFalse(
-      inHoursAt(
-        { timeZone: "Invalid/Zone", workHours: null },
-        "Also/Invalid",
-        Date.UTC(2026, 10, 16, 23, 0),
-        set,
-      ),
+      inHoursAt({ ...dev, timeZone: "Invalid/Zone" }, "Also/Invalid", Date.UTC(2026, 10, 16, 9)),
     );
   });
 

@@ -269,6 +269,9 @@ file, also one with a password. Tick what you paid for the company and add it.
 - **May be already there:** a line says so, with what is there and its amount and day, when it could be
   part of a split bill, one with a tip, one posted a week later, or the same in another currency. It is
   never ticked for you.
+- **Two currencies:** a line and a payment in another currency are compared at the European Central
+  Bank's rate for that day, however old, fetched automatically. It only helps tell whether they are the
+  same payment: every amount stays as the bank or the receipt says.
 - **What the AI sees:** the company's AI reads the words in the lines that can name a shop, to say which
   shop each one paid. No number is sent, except a digit or two in a shop's name such as 7-Eleven: no
   amount, day, or phone, card, account or reference number. Email addresses aren't sent either. **People's

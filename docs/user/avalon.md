@@ -135,7 +135,7 @@ arrive without sound during quiet hours). Outside your working hours, and while 
 away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
 and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours,
 under **Settings → Notifications** on both the web and the phone. On the web the switch there takes
-effect at once, and choosing the times changes them. Switch them off anytime, even when your company has its own quiet hours.
+effect at once, and choosing the times changes them. Switch them off anytime.
 
 To take time off, tell an agent in your own chat with it ("I'm off 14 and 15 January") or set the
 first and last day under **Away** on your profile. You can book it ahead: it starts and ends by
@@ -289,7 +289,7 @@ and a way to message it.
 - **Pause** stops an agent taking turns until you **Resume** it; messages, check-ins, scheduled
   runs and card taps wait, and scheduled runs and card taps still happen once you resume.
   **Retire agent** removes it from Chats, and **Restore** brings it back with its history.
-- The page also shows its check-ins and quiet hours, who may message it, what it can reach, its
+- The page also shows its check-ins, who may message it, what it can reach, its
   playbooks in **Files**, and the tasks it has open.
 
 When you create an agent, choose its model and write its character there, or tick **Write one for
@@ -916,6 +916,10 @@ earlier doc versions, and the files and folders you can open. You also get teamm
 roles and access, the chats and attachments you can open, and company memory with the standing
 rules. It also holds schedules and check-ins, agents and their characters, company settings, and
 which services are connected.
+
+`company.json` in the ZIP holds the company's details, its people and what each can open, as one
+text. To read or copy it without a download, use **Settings → Company details → Show as text**; it
+shows only what you may see. Changing a copy changes nothing in Avalon Flow.
 
 It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and the company's
 full bank details stay out, and so do records in archived Spaces, archived chats, other people's

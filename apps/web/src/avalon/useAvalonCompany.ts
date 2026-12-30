@@ -8,6 +8,7 @@ export type { AvalonPreviewFile } from "@t3tools/client-runtime/avalon/react/ava
 export const {
   useAvalonAskAgent,
   useAvalonCompanyProfile,
+  useAvalonCompanyFile,
   useAvalonCompanySave,
   useAvalonBillSenders,
   useAvalonHomeCurrency,

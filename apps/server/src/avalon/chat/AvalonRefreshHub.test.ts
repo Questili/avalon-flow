@@ -51,7 +51,6 @@ const lead = (name: string, domain: string) => ({
   domain,
   charter: "",
   model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
-  workerProjects: [],
 });
 const watch = (orgId: AvalonOrgId) =>
   Effect.gen(function* () {
@@ -128,12 +127,9 @@ describe("AvalonRefreshHub", () => {
           bell: 0,
           leads: 0,
           pulse: 0,
-          workLists: 0,
           stop: 0,
           visualHosts: 0,
           pins: 0,
-          shell: 0,
-          numbers: 0,
           scheduled: 0,
           company: 0,
           boot,
@@ -176,12 +172,9 @@ describe("AvalonRefreshHub", () => {
           bell: 0,
           leads: 1,
           pulse: 0,
-          workLists: 0,
           stop: 0,
           visualHosts: 0,
           pins: 0,
-          shell: 0,
-          numbers: 0,
           scheduled: 0,
           company: 0,
           boot,
@@ -548,7 +541,7 @@ describe("AvalonRefreshHub", () => {
     assert.deepStrictEqual(found, []);
     const routines = NodeFS.readFileSync(NodePath.join(root, "triggers/routines.ts"), "utf8");
     for (const topic of ["pulse", "moneyStatements"])
-      assert.include(routines, `refresh.touch(settings.orgId, "${topic}")`);
+      assert.include(routines, `refresh.touch(orgId, "${topic}")`);
     const briefs = NodeFS.readFileSync(NodePath.join(root, "pulse/checkIns.ts"), "utf8");
     const sets = [
       ...briefs.matchAll(/(?:INSERT INTO|UPDATE|DELETE FROM)\s+avalon_people\b([^`]*)`/g),

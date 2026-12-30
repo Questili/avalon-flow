@@ -270,7 +270,6 @@ it.effect("quiet run cards keep going or let only an asker or owner stop that wa
       const ownerInterrupted = yield* Deferred.make<void>();
       yield* stop.attach({
         pause: () => Effect.void,
-        resume: () => Effect.void,
         interrupt: (orgId, wakeupId, personId) =>
           queue
             .finish({ orgId, wakeupId, status: "interrupted" })
@@ -416,7 +415,6 @@ it.effect(
         const stopped: Array<string> = [];
         yield* stop.attach({
           pause: () => Effect.void,
-          resume: () => Effect.void,
           interrupt: (orgId, wakeupId) =>
             queue
               .finish({ orgId, wakeupId, status: "interrupted" })

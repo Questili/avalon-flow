@@ -21,7 +21,7 @@ type PickerInput = Omit<Parameters<typeof avalonPeoplePicker>[0], "query">;
 
 /**
  * The one picker for a person or an agent, on the phone: search at the top, then Suggested,
- * Agents with what each does when given the work, then everyone else A to Z. Give this to, With,
+ * Agents, then everyone else A to Z. Give this to, With,
  * a project's people and lead, and New task's "Someone else…" all open it.
  */
 export function AvalonPeoplePicker(
@@ -90,11 +90,6 @@ export function AvalonPeoplePicker(
       {view.empty === null ? null : (
         <Text textRole="body" className="px-2 text-foreground-muted">
           {view.empty}
-        </Text>
-      )}
-      {view.note === null ? null : (
-        <Text textRole="footnote" className="px-4 text-foreground-muted">
-          {view.note}
         </Text>
       )}
     </View>

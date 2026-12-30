@@ -4013,7 +4013,7 @@ describe("WakeupRunner", () => {
         const queue = yield* AvalonEventQueue.AvalonEventQueue;
         const threads = yield* ThreadManagement.ThreadManagementService;
         const stop = yield* AvalonStop.AvalonStop;
-        yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+        yield* stop.attach(yield* AvalonStop.makeFanOut());
 
         const first = yield* run();
         const threadId = yield* Queue.take(entered);
@@ -5623,7 +5623,7 @@ describe("WakeupRunner", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const queue = yield* AvalonEventQueue.AvalonEventQueue;
           yield* stop.attach({
-            ...(yield* AvalonStop.makeFanOut(Option.none())),
+            ...(yield* AvalonStop.makeFanOut()),
             abort: runner.abort,
             steerMessageChange: runner.steerMessageChange,
           });
@@ -5771,7 +5771,7 @@ describe("WakeupRunner", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const queue = yield* AvalonEventQueue.AvalonEventQueue;
           yield* stop.attach({
-            ...(yield* AvalonStop.makeFanOut(Option.none())),
+            ...(yield* AvalonStop.makeFanOut()),
             abort: runner.abort,
             steerMessageChange: runner.steerMessageChange,
           });
@@ -5890,7 +5890,7 @@ describe("WakeupRunner", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const queue = yield* AvalonEventQueue.AvalonEventQueue;
           yield* stop.attach({
-            ...(yield* AvalonStop.makeFanOut(Option.none())),
+            ...(yield* AvalonStop.makeFanOut()),
             abort: runner.abort,
             steerMessageChange: runner.steerMessageChange,
           });

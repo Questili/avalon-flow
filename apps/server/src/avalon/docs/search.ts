@@ -63,7 +63,7 @@ const latestBody = (
   WHERE v.org_id = r.org_id AND v.record_id = r.record_id ORDER BY v.version DESC LIMIT 1), '')`;
 
 /** Whether SQLite had FTS5 when K320 ran; without it doc search scans `avalon_docs`. */
-export const docSearchIndexed = Effect.fn("AvalonDocSearch.indexed")(function* () {
+const docSearchIndexed = Effect.fn("AvalonDocSearch.indexed")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows =
     yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'avalon_doc_search'`;

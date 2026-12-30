@@ -15,10 +15,8 @@ import {
   AvalonRecordName,
   AvalonAgentId,
   AvalonAttachment,
-  AvalonChat,
   AvalonChatError,
   AvalonChatId,
-  AvalonChatTaskRef,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
@@ -575,38 +573,6 @@ export const AvalonWorkLookedInput = Schema.Struct({
 });
 export type AvalonWorkLookedInput = typeof AvalonWorkLookedInput.Type;
 
-/** Older clients only understand task groups and the solo picker. */
-export const AvalonWorkDiscussInput = Schema.Struct({
-  /** Non-Work register discussion, distinct from task or invoice routing. */
-  registerId: Schema.optional(AvalonListId),
-  /** Open a separate Finance group, never a task chat or the direct Finance chat. */
-  invoice: Schema.optional(Schema.Literal(true)),
-  orgId: AvalonOrgId,
-  key: AvalonRecordName,
-  /** Opt into direct chats for pairs. A pick is nested so old hosts never treat it as an invite. */
-  direct: Schema.optional(Schema.Struct({ personId: Schema.optional(AvalonPersonId) })),
-  /** Older clients opening a task group with someone already able to see the task. */
-  withPersonId: Schema.optional(AvalonPersonId),
-});
-export type AvalonWorkDiscussInput = typeof AvalonWorkDiscussInput.Type;
-
-export const AvalonWorkDiscussResult = Schema.Union([
-  Schema.TaggedStruct("direct", {
-    chatId: AvalonChatId,
-    task: AvalonChatTaskRef,
-  }),
-  Schema.TaggedStruct("chat", {
-    chat: AvalonChat,
-    created: Schema.Boolean,
-  }),
-  Schema.TaggedStruct("solo", {
-    agentChatId: Schema.NullOr(AvalonChatId),
-    agentId: Schema.NullOr(AvalonAgentId),
-    task: AvalonChatTaskRef,
-  }),
-]);
-export type AvalonWorkDiscussResult = typeof AvalonWorkDiscussResult.Type;
-
 // The light CRM. A client page and a project page each come whole from one call: no joins or
 // arithmetic on the client. Everything is computed on read from entries and their change logs.
 
@@ -664,7 +630,6 @@ export const avalonEmailOk = (email: string) => /^[^\s<>@,;"]+@[^\s<>@,;"]+$/.te
 export const AvalonPartyTag = AvalonTrimmedText.check(Schema.isMaxLength(60));
 const AVALON_WORK_WS_METHODS = {
   looked: "avalon.work.looked",
-  discuss: "avalon.work.discuss",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
@@ -676,14 +641,8 @@ export const AvalonWorkRpcs = [
     success: Schema.Struct({}),
     error,
   }),
-  Rpc.make(AVALON_WORK_WS_METHODS.discuss, {
-    payload: AvalonWorkDiscussInput,
-    success: AvalonWorkDiscussResult,
-    error,
-  }),
 ] as const;
 
 export const AVALON_WORK_RPC_SCOPES = {
   [AVALON_WORK_WS_METHODS.looked]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.discuss]: AuthAvalonChatScope,
 } as const;

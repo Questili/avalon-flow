@@ -39,7 +39,6 @@ export const AVALON_ENGINE_NOTES_COPY = {
   talk: msg("Ask an agent"),
   talkPlaceholder: msg("What do you want to work through?"),
   talkSend: msg("Start chat"),
-  talkNoAgent: msg("No agent is available right now."),
   talkWho: msg("Choose an agent"),
   paused: msg("This Space is paused. You can read comments, but can't add or remove them."),
   offline: msg("Reconnect to post a comment."),

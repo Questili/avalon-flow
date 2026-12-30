@@ -29,7 +29,7 @@ import * as Avalon from "../layer.ts";
 import type { Services } from "../AvalonServer.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import { addTask, worksInTasks, writeAs } from "../spaceEngine/tasks.testkit.ts";
-import { discussSpaceRecord } from "../work/taskDiscuss.ts";
+import { openRecordChat } from "../work/recordChat.testkit.ts";
 import { PRIVATE_UNOPENED, SHARED_ELSEWHERE, TASK_CHAT_OUTSIDER } from "../lead/Audience.ts";
 import { AvalonChatToolkit, handlers } from "./AvalonChatToolkit.ts";
 import * as AvalonMcp from "./layer.ts";
@@ -307,13 +307,12 @@ it.effect(
       const ctx = yield* seed;
       const hidden = yield* ctx.makePrivate(yield* ctx.task("Invented: salary review", arjunId));
       const opened = yield* ctx.work(
-        discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: hidden }),
+        openRecordChat(ctx.rhea, { orgId: ctx.orgId, record: hidden }),
       );
-      if (opened._tag !== "chat") return assert.fail("expected the task's chat");
       yield* ctx.sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-        VALUES ('r2-2-chief', ${ctx.orgId}, ${opened.chat.chatId}, 'agent', ${agentId}, 'member', ${ISO})`;
+        VALUES ('r2-2-chief', ${ctx.orgId}, ${opened.chatId}, 'agent', ${agentId}, 'member', ${ISO})`;
       yield* ctx.chats.send(ctx.rhea, {
-        chatId: opened.chat.chatId,
+        chatId: opened.chatId,
         body: "Invented: the raise is 14%",
         clientMessageId: "r2-2-msg",
       });
@@ -324,7 +323,7 @@ it.effect(
         reason: "not_found",
         message: `No such record: ${hidden}.`,
       });
-      const byChat = yield* call("avalon_chat_read", { chatId: opened.chat.chatId });
+      const byChat = yield* call("avalon_chat_read", { chatId: opened.chatId });
       assert.isTrue(byChat.isError === true);
       assert.notInclude(JSON.stringify(byChat), "14%");
       const posted = answer(
@@ -345,16 +344,15 @@ it.effect(
       const ctx = yield* seed;
       const hidden = yield* ctx.makePrivate(yield* ctx.task("Invented: board pack", arjunId));
       const opened = yield* ctx.work(
-        discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: hidden }),
+        openRecordChat(ctx.rhea, { orgId: ctx.orgId, record: hidden }),
       );
-      if (opened._tag !== "chat") return assert.fail("expected the task's chat");
       yield* ctx.chats.send(ctx.rhea, {
-        chatId: opened.chat.chatId,
+        chatId: opened.chatId,
         body: "Invented: pack goes out Friday",
         clientMessageId: "own-turn-msg",
       });
       yield* ctx.sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-        VALUES ('own-turn-chief', ${ctx.orgId}, ${opened.chat.chatId}, 'agent', ${agentId}, 'member', ${ISO})`;
+        VALUES ('own-turn-chief', ${ctx.orgId}, ${opened.chatId}, 'agent', ${agentId}, 'member', ${ISO})`;
       const [ownerChat] = yield* ctx.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
         FROM avalon_chats WHERE org_id = ${ctx.orgId} AND kind = 'direct' ORDER BY created_at LIMIT 1`;
       const asked = yield* ctx.chats.send(ctx.rhea, {
@@ -432,11 +430,10 @@ it.effect(
 
         // Control: a shared turn running in the task's own chat posts there.
         const opened = yield* ctx.work(
-          discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: owners }),
+          openRecordChat(ctx.rhea, { orgId: ctx.orgId, record: owners }),
         );
-        if (opened._tag !== "chat") return assert.fail("expected the task's chat");
         const asked = yield* ctx.chats.send(ctx.rhea, {
-          chatId: opened.chat.chatId,
+          chatId: opened.chatId,
           body: "Invented: post the note here.",
           clientMessageId: "owners-task-ask",
         });
@@ -444,7 +441,7 @@ it.effect(
         drained = yield* ctx.watch;
         assert.isUndefined(answer(yield* post(owners)));
         assert.deepStrictEqual(yield* ctx.taskChats(owners), [
-          { chatId: opened.chat.chatId, agentIn: 1 },
+          { chatId: opened.chatId, agentIn: 1 },
         ]);
         assert.includeMembers(
           (yield* drained).map((event) => event.type),
@@ -461,9 +458,8 @@ it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, ope
       call("avalon_chat_post", { task: key, body: "Invented: noted.", intent: "evidence" });
     const discussed = yield* ctx.task("Invented: Priya's raise", priyaId);
     const opened = yield* ctx.work(
-      discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: discussed }),
+      openRecordChat(ctx.rhea, { orgId: ctx.orgId, record: discussed }),
     );
-    if (opened._tag !== "chat") return assert.fail("expected the task's chat");
     const undiscussed = yield* ctx.task("Invented: Priya's car", priyaId);
     const hers = yield* ctx.task("Invented: Meera's board pack", meeraId);
     yield* ctx.meeraTurn;
@@ -476,7 +472,7 @@ it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, ope
     assert.deepStrictEqual(answer(yield* post(undiscussed)), refused);
     assert.deepStrictEqual(yield* ctx.taskChats(undiscussed), []);
     const [sent] = yield* ctx.sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_messages
-        WHERE org_id = ${ctx.orgId} AND chat_id = ${opened.chat.chatId} AND author_kind = 'agent'`;
+        WHERE org_id = ${ctx.orgId} AND chat_id = ${opened.chatId} AND author_kind = 'agent'`;
     assert.strictEqual(sent?.n, 0);
     // Task chats stay always shared, so a private DM turn does not open or post into hers either.
     assert.deepStrictEqual(answer(yield* post(hers)), {

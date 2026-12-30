@@ -95,38 +95,11 @@ const seed = Effect.gen(function* () {
     VALUES (${`inbox-${orgId}`}, ${`project-${orgId}`}, 'Inbox', 'codex', 'approval-required', 'plan', ${timestamp}, ${timestamp}, '{}')`;
 });
 
-/** A `github_recheck` request as TRIG-6 leaves it; the sweep only reads and consumes it. */
-const putRecheck = (delivery: string) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const fireId = `gh:${orgId}:recheck:delivery:${delivery}`;
-    yield* sql`INSERT INTO avalon_trigger_inbox (fire_id, org_id, payload_json, received_at)
-      VALUES (${fireId}, ${orgId}, ${JSON.stringify({
-        fireId,
-        orgId,
-        dueAt: iso(NOW),
-        firedAt: iso(NOW),
-        lateByMs: 0,
-        payload: {
-          kind: "github_recheck",
-          repo: null,
-          reason: "delivery_missing",
-          sourceFireId: `gh:${orgId}:delivery:${delivery}`,
-        },
-      })}, ${NOW})`;
-    return fireId;
-  });
-
 /** The owner's watch covers `Owner/Repo`, as the poller would have stored it. */
 const watching = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO avalon_github_watch (org_id, login, started_at, since_at, next_at, repos_json)
     VALUES (${orgId}, 'owner-gh', 0, 0, 0, ${JSON.stringify([{ repo: "Owner/Repo", fork: false }])})`;
-});
-
-const pendingRechecks = Effect.gen(function* () {
-  const inbox = yield* AvalonTriggerInbox.AvalonTriggerInbox;
-  return (yield* inbox.listPending(orgId, 100, undefined, ["github_recheck"])).length;
 });
 
 const watchdogEvents = Effect.gen(function* () {
@@ -284,7 +257,6 @@ describe("github_recheck", () => {
         Effect.gen(function* () {
           yield* watching;
           const service = yield* build;
-          yield* putRecheck("1");
           const reads: Array<string> = [];
           yield* service.run("github_recheck", orgId).pipe(withGithub(fakeGithub(states, reads)));
 
@@ -312,14 +284,11 @@ describe("github_recheck", () => {
               itemIds: ["ship-login"],
             },
           ]);
-          assert.equal(yield* pendingRechecks, 0);
 
           // A later sweep reads again but queues nothing new for the same findings.
-          yield* putRecheck("2");
           yield* service.run("github_recheck", orgId).pipe(withGithub(fakeGithub(states, reads)));
           assert.equal(reads.length, 4);
           assert.equal((yield* watchdogEvents).length, 4);
-          assert.equal(yield* pendingRechecks, 0);
         }),
       ),
   );
@@ -340,27 +309,23 @@ describe("github_recheck", () => {
           VALUES (${orgId}, 'rate-limit', 'undone', ${Date.parse("2026-11-20T00:00:00.000Z")},
             'start', '{}', 0)`;
         const service = yield* build;
-        yield* putRecheck("1");
         yield* service.run("github_recheck", orgId).pipe(withGithub(fakeGithub(states, [])));
         assert.deepEqual(yield* watchdogEvents, []);
       }),
     );
   });
 
-  it.effect("leaves recheck requests pending until a reader reads every repo", () =>
+  it.effect("queues nothing until a reader reads every repo", () =>
     run([closesIssue], () =>
       Effect.gen(function* () {
         const service = yield* build;
-        yield* putRecheck("1");
-        // The default reader is unavailable: nothing is read, queued or consumed.
+        // The default reader is unavailable: nothing is read or queued.
         yield* service.run("github_recheck", orgId);
-        assert.equal(yield* pendingRechecks, 1);
 
         const reads: Array<string> = [];
         yield* service
           .run("github_recheck", orgId)
           .pipe(withGithub(fakeGithub([issue(7, "closed")], reads, true)));
-        assert.equal(yield* pendingRechecks, 1);
         assert.deepEqual(yield* watchdogEvents, []);
 
         // A read that never answers times out instead of holding the tick.
@@ -369,12 +334,10 @@ describe("github_recheck", () => {
           .pipe(withGithub({ readRepo: () => Effect.never }), Effect.forkChild);
         yield* TestClock.adjust("30 seconds");
         yield* Fiber.join(hung);
-        assert.equal(yield* pendingRechecks, 1);
 
         yield* service
           .run("github_recheck", orgId)
           .pipe(withGithub(fakeGithub([issue(7, "closed")], reads)));
-        assert.equal(yield* pendingRechecks, 0);
         assert.equal((yield* watchdogEvents).length, 1);
       }),
     ),

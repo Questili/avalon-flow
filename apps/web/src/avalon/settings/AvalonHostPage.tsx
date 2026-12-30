@@ -141,6 +141,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         {...props}
         notices={status.notices ?? []}
         space={view.space}
+        rates={view.rates}
         offered={offered}
         can={can}
         taps={{

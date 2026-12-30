@@ -50,9 +50,6 @@ export const AVALON_BILL_SENDERS = {
   fewer: "Show fewer",
   description:
     "Addresses whose mailed bills Avalon Flow reads into suggested expenses. Nothing counts in Money until it is kept.",
-  /** Under the heading while Money is off; approving, declining and adding still save. */
-  moneyOff:
-    "Avalon Flow reads no bills from mail while Money is off. You can turn it on in Settings › Sections.",
   loading: "Loading billing senders",
   loadFailed: "Couldn't load billing senders.",
   empty:

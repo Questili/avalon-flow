@@ -118,9 +118,6 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   askForAutomation: msg("Ask your agent to add something, like telling you when a record is late."),
   onlyOwnersSeeSpace: (space: string) => msg`${{ space }}. Only owners see this.`,
   deviceCantManage: msg("This device can't manage Spaces"),
-  everyoneDetail: msg(
-    "Everyone on the team now, and whoever joins later. Agents and guests don't get it.",
-  ),
   archiveDetailAllSpaces: msg(
     "It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   ),

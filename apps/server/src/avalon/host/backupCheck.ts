@@ -17,6 +17,7 @@ import {
   checkLeadNotice,
 } from "../hostBackup.ts";
 import { AvalonHostCare } from "./AvalonHostCare.ts";
+import { checkRates } from "./ratesCheck.ts";
 
 /**
  * Keeps one open notice per company while this host has no recent good backup, posted outside
@@ -50,6 +51,9 @@ export const check = Effect.fn("AvalonHostBackup.check")(function* () {
         Effect.logWarning("Avalon failed-dream notice failed", { orgId, cause }),
       ),
     );
+    yield* checkRates(orgId).pipe(
+      Effect.catch((cause) => Effect.logWarning("Avalon rates notice failed", { orgId, cause })),
+    );
     if (!care.value.host) continue;
     yield* care.value.checkBackup(orgId, problem);
     // Reconcile cards left open by an offline CLI retirement or an interrupted refresh.
@@ -57,7 +61,7 @@ export const check = Effect.fn("AvalonHostBackup.check")(function* () {
   }
 });
 
-/** The lead check runs for every company. Backup checks only run on an Avalon host. */
+/** The lead and rates checks run for every company. Backup checks only run on an Avalon host. */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const care = yield* Effect.serviceOption(AvalonHostCare);

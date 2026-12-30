@@ -37,7 +37,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
@@ -56,7 +55,6 @@ import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import * as Retirement from "./Retirement.ts";
-import * as Routines from "../triggers/routines.ts";
 import { avalonStopRule } from "./groupStop.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonStop from "./AvalonStop.ts";
@@ -143,7 +141,6 @@ const stillRunningOf = (state: AvalonOrgState) => (state.paused ? state.stillRun
 /** A fan-out that stops nothing; what runs is written as invented projection rows. */
 const quietFanOut = (): AvalonStop.AvalonStopFanOut => ({
   pause: () => Effect.void,
-  resume: () => Effect.void,
 });
 const runRow = (
   threadId: string,
@@ -202,25 +199,6 @@ const acceptedStop = (commandId: string) =>
       (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status)
       VALUES (${commandId}, 'thread', 'invented', 'thread.stop', '2026-11-09T00:00:01.000Z', 0, 'accepted')`,
   );
-/** Routines that record each pause and resume; `pauseAll` may be slowed down. */
-const recordingRoutines = (
-  log: Array<string>,
-  beforePause: Effect.Effect<void> = Effect.void,
-  resumeAll: Routines.AvalonRoutines["Service"]["resumeAll"] = () =>
-    Effect.sync(() => void log.push("resume")),
-) =>
-  Effect.asSome(
-    Routines.AvalonRoutines.pipe(
-      Effect.provide(
-        Layer.mock(Routines.AvalonRoutines)({
-          pauseAll: () =>
-            beforePause.pipe(Effect.andThen(Effect.sync(() => void log.push("pause")))),
-          resumeAll,
-        }),
-      ),
-    ),
-  );
-
 describe("AvalonStop", () => {
   it.effect(
     "stops a running wake-up and chat session, holds their events and stays paused when pressed twice",
@@ -237,7 +215,7 @@ describe("AvalonStop", () => {
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const delegated: Array<ThreadId> = [];
           yield* stop.attach(
-            yield* AvalonStop.makeFanOut(Option.none()).pipe(
+            yield* AvalonStop.makeFanOut().pipe(
               Effect.provideService(ThreadManagement.ThreadManagementService, {
                 ...threads,
                 stopDelegatedTasks: (input) =>
@@ -405,7 +383,7 @@ describe("AvalonStop", () => {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threads = yield* ThreadManagement.ThreadManagementService;
         const forceStops: Array<string> = [];
-        const fanOut = yield* AvalonStop.makeFanOut(Option.none()).pipe(
+        const fanOut = yield* AvalonStop.makeFanOut().pipe(
           Effect.provideService(
             ThreadManagement.ThreadManagementService,
             asked
@@ -716,7 +694,7 @@ describe("AvalonStop", () => {
         WHERE org_id = ${orgId} AND wakeup_id = ${input.wakeupId}`;
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           assert.deepStrictEqual(yield* stop.interrupt(owner, input), { interrupted: true });
         }),
       );
@@ -727,8 +705,8 @@ describe("AvalonStop", () => {
         FROM avalon_messages WHERE org_id = ${orgId} ORDER BY seq`;
       assert.deepStrictEqual(yield* notices, []);
       yield* TestClock.adjust("1 minute");
-      yield* Effect.scoped(stop.attach(yield* AvalonStop.makeFanOut(Option.none())));
-      yield* Effect.scoped(stop.attach(yield* AvalonStop.makeFanOut(Option.none())));
+      yield* Effect.scoped(stop.attach(yield* AvalonStop.makeFanOut()));
+      yield* Effect.scoped(stop.attach(yield* AvalonStop.makeFanOut()));
       assert.deepStrictEqual(yield* notices, [
         {
           seq: 1,
@@ -746,7 +724,7 @@ describe("AvalonStop", () => {
       const sql = yield* SqlClient.SqlClient;
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
       const stop = yield* AvalonStop.AvalonStop;
-      yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+      yield* stop.attach(yield* AvalonStop.makeFanOut());
       yield* queue.enqueue(event("held"));
       yield* queue.enqueue(event("other"));
       const wakeupId = AvalonWakeupId.make("wake-held");
@@ -827,7 +805,7 @@ describe("AvalonStop", () => {
           const startedAt = yield* Clock.currentTimeMillis;
           const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
 
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           // Two turns on different threads and direct chats.
           const [first, second] = yield* Effect.forEach(["one", "two"], (key) =>
             Effect.gen(function* () {
@@ -952,7 +930,7 @@ describe("AvalonStop", () => {
         const runner = yield* WakeupRunner.WakeupRunner;
         const stop = yield* AvalonStop.AvalonStop;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+        yield* stop.attach(yield* AvalonStop.makeFanOut());
         yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
           SELECT 'lead-z', org_id, display_name, role, owner_person_id, created_at FROM avalon_agents WHERE agent_id = 'lead'`;
         yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
@@ -1254,37 +1232,6 @@ describe("AvalonStop", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("a thread that cannot be stopped still lets the others and routines pause", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const stop = yield* AvalonStop.AvalonStop;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const log: Array<string> = [];
-      const broken = ThreadId.make("broken-lead-thread");
-      yield* stop.attach(
-        yield* AvalonStop.makeFanOut(yield* recordingRoutines(log)).pipe(
-          Effect.provideService(ThreadManagement.ThreadManagementService, {
-            ...threads,
-            getThreadProjection: (threadId) =>
-              threadId === broken
-                ? Effect.die("unreadable projection")
-                : threads.getThreadProjection(threadId),
-          }),
-        ),
-      );
-      yield* sql`UPDATE avalon_leads SET thread_id = ${broken} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-      const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
-      assert.include(failure, { _tag: "AvalonChatError", reason: "unavailable" });
-      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
-        agents: [agentId],
-        other: false,
-      });
-      assert.deepStrictEqual(log, ["pause"]);
-      assert.isTrue(yield* stop.isPaused(orgId));
-    }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
-  );
-
   it.effect("a pause that leaves work running names exactly the agents still running", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1298,7 +1245,7 @@ describe("AvalonStop", () => {
         "avalon-chat:stuck-but-ended",
       ]);
       yield* stop.attach(
-        yield* AvalonStop.makeFanOut(yield* recordingRoutines([])).pipe(
+        yield* AvalonStop.makeFanOut().pipe(
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             ...threads,
             getThreadProjection: (threadId) =>
@@ -1325,23 +1272,6 @@ describe("AvalonStop", () => {
       });
       assert.isTrue(yield* stop.isPaused(orgId));
     }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
-  );
-
-  it.effect("a pause whose routines alone won't pause names no agent", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const stop = yield* AvalonStop.AvalonStop;
-      yield* stop.attach(
-        yield* AvalonStop.makeFanOut(
-          yield* recordingRoutines([], Effect.die("routines unavailable")),
-        ),
-      );
-      const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
-      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
-        agents: [],
-        other: true,
-      });
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect.each(["a retry stops it", "it ends on its own"] as const)(
@@ -1374,7 +1304,7 @@ describe("AvalonStop", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             yield* stop.attach(
-              yield* AvalonStop.makeFanOut(yield* recordingRoutines([])).pipe(
+              yield* AvalonStop.makeFanOut().pipe(
                 Effect.provideService(ThreadManagement.ThreadManagementService, {
                   ...threads,
                   getThreadProjection: (threadId) =>
@@ -1408,7 +1338,7 @@ describe("AvalonStop", () => {
           Effect.gen(function* () {
             yield* watchPausedRuns(stop);
             if (ending === "a retry stops it") {
-              yield* stop.attach(yield* AvalonStop.makeFanOut(yield* recordingRoutines([])));
+              yield* stop.attach(yield* AvalonStop.makeFanOut());
               const again = yield* stop.pause(owner, { orgId });
               assert.notProperty(again, "stillRunning");
               // The retry moved it; the watch may also have, for the runs it ended.
@@ -1456,7 +1386,7 @@ describe("AvalonStop", () => {
       // The engine refuses the first stop under the fan-out's own command id and records that.
       let refuse = true;
       yield* stop.attach(
-        yield* AvalonStop.makeFanOut(Option.none()).pipe(
+        yield* AvalonStop.makeFanOut().pipe(
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             ...threads,
             interruptThread: (input) => {
@@ -1526,7 +1456,7 @@ describe("AvalonStop", () => {
       // The engine rejects the child's first stop under its real id; a later one it accepts.
       const sent: Array<string> = [];
       yield* stop.attach(
-        yield* AvalonStop.makeFanOut(Option.none()).pipe(
+        yield* AvalonStop.makeFanOut().pipe(
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             ...threads,
             stopDelegatedTasks: (input) => {
@@ -1594,7 +1524,7 @@ describe("AvalonStop", () => {
         yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
         const tasksStopped: Array<string> = [];
         yield* stop.attach(
-          yield* AvalonStop.makeFanOut(Option.none()).pipe(
+          yield* AvalonStop.makeFanOut().pipe(
             Effect.provideService(ThreadManagement.ThreadManagementService, {
               ...threads,
               interruptThread: () => Effect.die("the run refused its stop"),
@@ -1636,7 +1566,7 @@ describe("AvalonStop", () => {
         yield* runRow("native-child", "native-child-run", 0, "running");
         const read: Array<string> = [];
         yield* stop.attach(
-          yield* AvalonStop.makeFanOut(Option.none()).pipe(
+          yield* AvalonStop.makeFanOut().pipe(
             Effect.provideService(ThreadManagement.ThreadManagementService, {
               ...threads,
               getThreadProjection: (threadId) =>
@@ -1683,7 +1613,7 @@ describe("AvalonStop", () => {
       yield* runRow("theirs-child", "theirs-child-run", 0, "running");
       const read: Array<string> = [];
       yield* stop.attach(
-        yield* AvalonStop.makeFanOut(Option.none()).pipe(
+        yield* AvalonStop.makeFanOut().pipe(
           Effect.provideService(ThreadManagement.ThreadManagementService, {
             ...threads,
             getThreadProjection: (threadId) =>
@@ -1726,7 +1656,7 @@ describe("AvalonStop", () => {
         creationSource: "server",
       });
       assert.strictEqual(next.delivery, "queued");
-      yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+      yield* stop.attach(yield* AvalonStop.makeFanOut());
       const paused = yield* stop.pause(owner, { orgId });
       assert.notProperty(paused, "stillRunning");
       yield* worker.drain();
@@ -1737,25 +1667,6 @@ describe("AvalonStop", () => {
         runs.filter((run) => run.status === "queued" || ThreadManagement.isActiveRun(run)),
       );
     }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
-  );
-
-  it.effect("a routine left unpaused is not work still running", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const stop = yield* AvalonStop.AvalonStop;
-      // A host without routines never pauses their switches; nothing runs while the company is paused.
-      yield* stop.attach(quietFanOut());
-      yield* sql`INSERT INTO avalon_routine_preferences (org_id, routine, enabled, paused)
-        VALUES (${orgId}, 'morning_brief', 1, 0)`;
-      const paused = yield* stop.pause(owner, { orgId });
-      assert.notProperty(paused, "stillRunning");
-      assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${orgId} AND body = ${AvalonStop.PAUSED_NOTICE}`,
-        1,
-      );
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect(
@@ -1843,7 +1754,7 @@ describe("AvalonStop", () => {
           const sent: Array<string> = [];
           yield* watchPausedRuns(stop);
           yield* stop.attach(
-            yield* AvalonStop.makeFanOut(Option.none()).pipe(
+            yield* AvalonStop.makeFanOut().pipe(
               Effect.provideService(ThreadManagement.ThreadManagementService, {
                 ...threads,
                 interruptThread: (input) =>
@@ -1937,7 +1848,7 @@ describe("AvalonStop", () => {
             }),
           );
           yield* watchPausedRuns(stop);
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           const taskStops = sql`SELECT 1 FROM orchestration_command_receipts
             WHERE command_id LIKE ${`${STORED_ID.stopTasks}%:stop:${child}`} AND status = 'accepted'`;
           const line = sql`SELECT 1 FROM avalon_messages WHERE org_id = ${orgId} AND body = ${AvalonStop.PAUSED_NOTICE}`;
@@ -1982,7 +1893,7 @@ describe("AvalonStop", () => {
           // Before the restart: paused, the run asked to stop and still going.
           yield* Effect.scoped(
             Effect.gen(function* () {
-              yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+              yield* stop.attach(yield* AvalonStop.makeFanOut());
               yield* stop.pause(owner, { orgId });
             }),
           );
@@ -1998,7 +1909,7 @@ describe("AvalonStop", () => {
               streamDomainEvents: late(threads.streamDomainEvents),
             }),
           );
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
             agents: [agentId],
             other: false,
@@ -2048,7 +1959,7 @@ describe("AvalonStop", () => {
               },
             }),
           );
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           yield* stop.pause(owner, { orgId });
           assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
             agents: [agentId],
@@ -2176,7 +2087,7 @@ describe("AvalonStop", () => {
           yield* watchPausedRuns(stop);
           const read: Array<string> = [];
           yield* stop.attach(
-            yield* AvalonStop.makeFanOut(Option.none()).pipe(
+            yield* AvalonStop.makeFanOut().pipe(
               Effect.provideService(ThreadManagement.ThreadManagementService, {
                 ...threads,
                 getThreadProjection: (threadId) =>
@@ -2292,59 +2203,32 @@ describe("AvalonStop", () => {
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
-  it.effect("a resume during a slow pause fan-out waits for it and leaves routines running", () =>
+  it.effect("a resume during a slow pause fan-out waits for it", () =>
     Effect.gen(function* () {
       yield* seed;
       const stop = yield* AvalonStop.AvalonStop;
       const entered = yield* Deferred.make<void>();
       const gate = yield* Deferred.make<void>();
       const log: Array<string> = [];
-      yield* stop.attach(
-        yield* AvalonStop.makeFanOut(
-          yield* recordingRoutines(
-            log,
-            Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      yield* stop.attach({
+        pause: () =>
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(gate)),
+            Effect.andThen(Effect.sync(() => void log.push("pause"))),
           ),
-        ),
-      );
+      });
       const pausing = yield* stop.pause(owner, { orgId }).pipe(Effect.forkChild);
       yield* Deferred.await(entered);
       const resuming = yield* Effect.sleep("1 second").pipe(
         Effect.andThen(stop.resume(owner, { orgId })),
+        Effect.andThen(Effect.sync(() => void log.push("resume"))),
         Effect.forkChild,
       );
-      // Runs the resume until it finishes or blocks, with routines still pausing.
+      // Runs the resume until it finishes or blocks, with the pause still going.
       yield* TestClock.adjust("1 second");
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(pausing);
       yield* Fiber.join(resuming);
-      assert.deepStrictEqual(log, ["pause", "resume"]);
-      assert.isFalse(yield* stop.isPaused(orgId));
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
-  );
-
-  it.effect("attach resumes routines a resume left paused while detached or failing", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const stop = yield* AvalonStop.AvalonStop;
-      const log: Array<string> = [];
-      const failing = yield* recordingRoutines(log, Effect.void, () =>
-        Effect.fail(new Routines.AvalonRoutinesError({ orgId, cause: "unavailable" })),
-      );
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* stop.attach(yield* AvalonStop.makeFanOut(failing));
-          yield* stop.pause(owner, { orgId });
-          yield* stop.resume(owner, { orgId });
-        }),
-      );
-      // A restart: this pause and resume run before the lead runtime attaches.
-      yield* TestClock.adjust("1 second");
-      yield* stop.pause(owner, { orgId });
-      yield* stop.resume(owner, { orgId });
-      assert.deepStrictEqual(log, ["pause"]);
-
-      yield* stop.attach(yield* AvalonStop.makeFanOut(yield* recordingRoutines(log)));
       assert.deepStrictEqual(log, ["pause", "resume"]);
       assert.isFalse(yield* stop.isPaused(orgId));
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
@@ -2356,25 +2240,23 @@ describe("AvalonStop", () => {
       const stop = yield* AvalonStop.AvalonStop;
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* stop.attach(yield* AvalonStop.makeFanOut(yield* recordingRoutines([])));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           yield* stop.pause(owner, { orgId });
         }),
       );
-      // After a restart, the first catch-up can't reach the routines.
-      const log: Array<string> = [];
+      // After a restart, the first catch-up can't stop the work.
       let tries = 0;
-      const flaky = yield* recordingRoutines(
-        log,
-        Effect.suspend(() =>
-          tries++ === 0
-            ? Effect.die(new Routines.AvalonRoutinesError({ orgId, cause: "unavailable" }))
-            : Effect.void,
-        ),
-      );
-      yield* stop.attach(yield* AvalonStop.makeFanOut(flaky));
-      assert.deepStrictEqual(log, []);
+      yield* stop.attach({
+        pause: () =>
+          Effect.suspend(() =>
+            tries++ === 0
+              ? Effect.fail(new AvalonStop.AvalonStopFanOutError({ orgId, cause: "unavailable" }))
+              : Effect.void,
+          ),
+      });
+      assert.strictEqual(tries, 1);
       yield* TestClock.adjust("1 second");
-      assert.deepStrictEqual(log, ["pause"]);
+      assert.strictEqual(tries, 2);
       assert.isTrue(yield* stop.isPaused(orgId));
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
@@ -2388,7 +2270,7 @@ describe("AvalonStop", () => {
         const stop = yield* AvalonStop.AvalonStop;
         yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* stop.attach(yield* AvalonStop.makeFanOut(yield* recordingRoutines([])));
+            yield* stop.attach(yield* AvalonStop.makeFanOut());
             yield* stop.pause(owner, { orgId });
           }),
         );
@@ -2398,17 +2280,16 @@ describe("AvalonStop", () => {
           }>`SELECT body FROM avalon_messages WHERE org_id = ${orgId} ORDER BY seq`,
           (rows) => rows.map((row) => row.body),
         );
-        // After a restart, the routines can't be reached for the first try and 20 more.
+        // After a restart, the work can't be stopped for the first try and 20 more.
         let tries = 0;
-        const down = yield* recordingRoutines(
-          [],
-          Effect.suspend(() =>
-            ++tries <= 21
-              ? Effect.die(new Routines.AvalonRoutinesError({ orgId, cause: "unavailable" }))
-              : Effect.void,
-          ),
-        );
-        yield* stop.attach(yield* AvalonStop.makeFanOut(down));
+        yield* stop.attach({
+          pause: () =>
+            Effect.suspend(() =>
+              ++tries <= 21
+                ? Effect.fail(new AvalonStop.AvalonStopFanOutError({ orgId, cause: "unavailable" }))
+                : Effect.void,
+            ),
+        });
         yield* TestClock.adjust(999);
         assert.strictEqual(tries, 1);
         yield* TestClock.adjust(1);
@@ -2434,7 +2315,7 @@ describe("AvalonStop", () => {
       const stop = yield* AvalonStop.AvalonStop;
       const threads = yield* ThreadManagement.ThreadManagementService;
       const commandIds: Array<string> = [];
-      const fanOut = AvalonStop.makeFanOut(Option.none()).pipe(
+      const fanOut = AvalonStop.makeFanOut().pipe(
         Effect.provideService(ThreadManagement.ThreadManagementService, {
           ...threads,
           stopDelegatedTasks: (input) =>
@@ -2475,7 +2356,7 @@ describe("AvalonStop", () => {
           const startedAt = yield* Clock.currentTimeMillis;
           const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
 
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
           // Allow concurrent wake-ups across chats (same agent in two chats + two agents in one chat).
 
           const secondAgent = AvalonAgentId.make("lead-two");
@@ -2892,7 +2773,7 @@ describe("AvalonStop", () => {
           const queue = yield* AvalonEventQueue.AvalonEventQueue;
           const runner = yield* WakeupRunner.WakeupRunner;
           const stop = yield* AvalonStop.AvalonStop;
-          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+          yield* stop.attach(yield* AvalonStop.makeFanOut());
 
           yield* queue.enqueue(event("after-resume-work"));
           const wakeup = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);

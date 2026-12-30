@@ -3,7 +3,6 @@
  * really give, and that the prompt's headings and quote labels are ones Avalon's prompt can carry.
  * Checks only, so not part of the grader hash.
  */
-import { AvalonPulseSense } from "@t3tools/contracts/avalonPulse";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -179,17 +178,9 @@ export const avalonCaseText = (testCase: {
       .map((turn) => turn.text ?? ""),
   ].join("\n\n");
 
-/** The facts Avalon still makes besides a Space's waits, whose keys start `space_wait:` (`pulse/senses/system.ts`). */
-const MADE_FACTS: ReadonlySet<string> = new Set([
-  "task_stuck",
-  "work_held",
-  "mail_gap",
-  "mail_sender_checks",
-]);
-const GONE_FACT = new RegExp(
-  `\\b(?:${AvalonPulseSense.literals.filter((sense) => !MADE_FACTS.has(sense)).join("|")}):[\\w-]+`,
-  "g",
-);
+/** Kinds of fact Avalon Flow made before Spaces; a wait's key now starts `space_wait:`. */
+const GONE_FACT =
+  /\b(?:task_late|task_due_soon|task_stalled|waiting_long|theirs_late|to_confirm|invoice_overdue|quote_unanswered|retainer_due|renewal_due|budget_over|budget_near|worker_failed|client_quiet|client_cold|client_waiting_on_us|goal_behind|pr_open_long|pr_failing|pr_review_waiting|pr_ready|milestone_late|milestone_at_risk|project_no_plan|project_quiet|spec_changed|meeting_passed|meeting_soon|holder_removed|statement_missing|bank_alerts_unreadable|bank_sender_waiting|deal_no_next_step|deal_quiet|deal_date_passed|number_off|number_stale|entry_late|entry_check|sense_overflow|notice_due|payment_seen|repaid_seen|bill_due|bill_paid_seen|bill_mail_skipped):[\w-]+/g;
 /** Pulse facts an Avalon case carries that nothing makes any more, so no agent is ever handed them. */
 export const avalonFactProblems = (testCase: Pick<McpToolUseCase, "prompt" | "setup" | "expect">) =>
   [

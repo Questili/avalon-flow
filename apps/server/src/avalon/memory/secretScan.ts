@@ -1,12 +1,7 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Bounded synchronous fingerprint hashing shares the scan loop.
-import * as NodeCrypto from "node:crypto";
-import * as SqlClient from "effect/sql/SqlClient";
-import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 
 export class AvalonSecretScanError extends Schema.TaggedError<AvalonSecretScanError>()(
   "AvalonSecretScanError",
@@ -26,7 +21,6 @@ export class AvalonSecretScan extends Context.Service<
   AvalonSecretScan,
   {
     readonly scan: (input: {
-      orgId: AvalonOrgId;
       files: ReadonlyArray<{ path: string; content: Uint8Array }>;
     }) => Effect.Effect<ReadonlyArray<SecretFinding>, AvalonSecretScanError>;
   }
@@ -158,12 +152,8 @@ const normalize = (text: string) =>
     .normalize("NFKC")
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .replace(/[ѕһοɡаеорсхуіјАВЕКМНОРСТХΑΒΕΙΚΜΝΟΡΤΧ]/g, (c) => lookalikes[c] ?? c);
-const fingerprint = (ruleId: string, value: string) =>
-  NodeCrypto.createHash("sha256").update(ruleId).update("\0").update(value).digest("hex");
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
+const make = () => {
   const scan = Effect.fn("AvalonSecretScan.scan")(function* (input: {
-    orgId: AvalonOrgId;
     files: ReadonlyArray<{ path: string; content: Uint8Array }>;
   }) {
     if (
@@ -173,18 +163,6 @@ const make = Effect.gen(function* () {
         8 * 1024 * 1024
     )
       return yield* new AvalonSecretScanError({ reason: "Scan size limit exceeded" });
-    // No mutation API: the owner-signed action executor owns allowlist insertion.
-    const allowed = yield* sql<{ path: string; rule_id: string; fingerprint: string }>`
-      SELECT path, rule_id, fingerprint FROM avalon_secret_allow WHERE org_id = ${input.orgId} LIMIT 4097
-    `.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonSecretScan.allowlist")),
-      Effect.mapError(
-        (cause) => new AvalonSecretScanError({ reason: "Allowlist unavailable", cause }),
-      ),
-    );
-    if (allowed.length > 4096)
-      return yield* new AvalonSecretScanError({ reason: "Allowlist size limit exceeded" });
-    const allow = new Set(allowed.map((r) => JSON.stringify([r.path, r.rule_id, r.fingerprint])));
     const paths = new Set(input.files.map((file) => file.path));
     const findings: SecretFinding[] = [];
     const seen = new Set<string>();
@@ -228,8 +206,6 @@ const make = Effect.gen(function* () {
                   exception.secret?.some((pattern) => pattern.test(secret)) ||
                   exception.match?.some((pattern) => pattern.test(matched)))
               )
-                continue;
-              if (allow.has(JSON.stringify([file.path, ruleId, fingerprint(ruleId, secret)])))
                 continue;
               const line = baseLine + (value.slice(0, index).match(/\n/g)?.length ?? 0);
               const key = JSON.stringify([file.path, ruleId, line, pathHit]);
@@ -322,5 +298,5 @@ const make = Effect.gen(function* () {
     }));
   });
   return AvalonSecretScan.of({ scan });
-});
-export const layer = Layer.effect(AvalonSecretScan, make);
+};
+export const layer = Layer.sync(AvalonSecretScan, make);

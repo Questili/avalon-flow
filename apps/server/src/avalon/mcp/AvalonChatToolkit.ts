@@ -68,15 +68,8 @@ const {
   attachments: _attachments,
   body: _body,
   refs: _refs,
-  fileRefs: _fileRefs,
   ...agentSendFields
 } = AvalonMessagesSendInput.fields;
-/**
- * A message as an agent's chat tools give it: the released shape, whatever the host's Files
- * switch says. File mentions reach agents later, with their own tools and context budget.
- */
-const AgentMessage = AvalonMessage.mapFields(Struct.omit(["fileRefs", "files"]));
-const forAgent = ({ fileRefs: _refs, files: _files, ...message }: ReadMessage) => message;
 /**
  * The most of one body a page of reads hands an agent, so a page of 100 stays its size; the rest
  * of a longer message is a messageId away.
@@ -91,14 +84,13 @@ const wholeAt = (text: string, at: number) => {
   return at > 0 && at < text.length && unit >= 0xdc00 && unit <= 0xdfff ? at - 1 : at;
 };
 export const clippedForAgent = (message: ReadMessage) => {
-  const shown = forAgent(message);
-  if (shown.body.length <= READ_BODY_CHARS) return shown;
-  const cut = shown.body.slice(0, wholeAt(shown.body, READ_BODY_CHARS));
+  if (message.body.length <= READ_BODY_CHARS) return message;
+  const cut = message.body.slice(0, wholeAt(message.body, READ_BODY_CHARS));
   const space = cut.search(/\s\S*$/);
   const head = space > READ_BODY_CHARS - 200 ? cut.slice(0, space) : cut;
   return {
-    ...shown,
-    body: `${head}\n\n[continues: ${shown.body.length - head.length} more characters; read on: ${readOnLine(shown, head.length)}.]`,
+    ...message,
+    body: `${head}\n\n[continues: ${message.body.length - head.length} more characters; read on: ${readOnLine(message, head.length)}.]`,
   };
 };
 /**
@@ -106,17 +98,16 @@ export const clippedForAgent = (message: ReadMessage) => {
  * indices; never half a character), with how to read the next part when there is one.
  */
 export const pageForAgent = (message: ReadMessage, start: number) => {
-  const shown = forAgent(message);
-  const from = wholeAt(shown.body, Math.min(start, shown.body.length));
-  const to = wholeAt(shown.body, Math.min(from + READ_BODY_CHARS, shown.body.length));
-  const more = shown.body.length - to;
-  if (from === 0 && more === 0) return shown;
+  const from = wholeAt(message.body, Math.min(start, message.body.length));
+  const to = wholeAt(message.body, Math.min(from + READ_BODY_CHARS, message.body.length));
+  const more = message.body.length - to;
+  if (from === 0 && more === 0) return message;
   return {
-    ...shown,
-    body: `${shown.body.slice(from, to)}${
+    ...message,
+    body: `${message.body.slice(from, to)}${
       more === 0
-        ? `\n\n[end of message ${shown.messageId}.]`
-        : `\n\n[${more} more characters; call again: ${readOnLine(shown, to)}.]`
+        ? `\n\n[end of message ${message.messageId}.]`
+        : `\n\n[${more} more characters; call again: ${readOnLine(message, to)}.]`
     }`,
   };
 };
@@ -139,7 +130,7 @@ const post = Tool.make("avalon_chat_post", {
     ),
     intent: AvalonAgentIntent,
   }),
-  success: AgentMessage,
+  success: AvalonMessage,
 }).annotate(McpSchema.EnabledWhen, enabled);
 const read = Tool.make("avalon_chat_read", {
   ...shared,
@@ -174,7 +165,7 @@ const read = Tool.make("avalon_chat_read", {
     ),
   }),
   success: Schema.Array(
-    AgentMessage.mapFields(Struct.assign({ afterReading: Schema.optional(Schema.String) })),
+    AvalonMessage.mapFields(Struct.assign({ afterReading: Schema.optional(Schema.String) })),
   ),
 }).annotate(McpSchema.EnabledWhen, enabled);
 const widget = Tool.make("avalon_widget_upsert", {

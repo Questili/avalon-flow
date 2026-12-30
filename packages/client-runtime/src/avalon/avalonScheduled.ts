@@ -75,7 +75,6 @@ export const AVALON_SCHEDULED = {
   notWhilePaused: msg("Not while paused"),
   done: msg("Done"),
   older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
-  entryLine: msg("Reminders and repeating agent runs"),
   reconnectingTitle: msg("Reconnecting"),
   reconnectingDetail: msg(
     "Scheduled shows again once Avalon Flow answers, so nothing here is out of date.",

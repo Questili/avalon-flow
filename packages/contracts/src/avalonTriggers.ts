@@ -93,7 +93,7 @@ export const AvalonTriggerFired = Schema.Struct({
       scheduledTaskId: ScheduledTaskId,
       deliveryId: ScheduledTaskWebhookDeliveryId,
     }),
-    /** TRIG-6 asks TRIG-10's sweep to re-read GitHub; `repo: null` means every scoped repo. */
+    // Nothing makes this one or `github` now; stored fires of both must still decode.
     Schema.Struct({
       kind: Schema.Literal("github_recheck"),
       repo: Schema.NullOr(GithubRepoSlug),
@@ -123,13 +123,8 @@ export type AvalonGithubEvent = typeof AvalonGithubEvent.Type;
 export const AvalonTriggerSettings = Schema.Struct({
   orgId: AvalonOrgId,
   timeZone: TimeZone,
-  morningBrief: TimeOfDay,
-  eveningSummary: TimeOfDay,
   dream: TimeOfDay,
   fullRebuildWeekday: Weekday,
-  ownerCheckWeekday: Weekday,
-  ownerCheck: TimeOfDay,
-  quietHours: Schema.Struct({ from: TimeOfDay, to: TimeOfDay }),
 });
 export type AvalonTriggerSettings = typeof AvalonTriggerSettings.Type;
 

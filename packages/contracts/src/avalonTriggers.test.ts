@@ -55,13 +55,8 @@ const githubEvent = {
 const settings = {
   orgId: "org-1",
   timeZone: "Asia/Kolkata",
-  morningBrief: "08:30",
-  eveningSummary: "18:30",
   dream: "03:00",
   fullRebuildWeekday: 0,
-  ownerCheckWeekday: 1,
-  ownerCheck: "09:00",
-  quietHours: { from: "21:00", to: "08:00" },
 };
 
 type SchemaName = {
@@ -205,13 +200,13 @@ const rejections = [
     schema: Avalon.AvalonTriggerSubject,
     value: { type: "followup", itemId: "commitment-1", person: " " },
   },
-  ...[-1, 7, 1.5].flatMap((weekday) => [
-    { schema: Avalon.AvalonTriggerSettings, value: { ...settings, fullRebuildWeekday: weekday } },
-    { schema: Avalon.AvalonTriggerSettings, value: { ...settings, ownerCheckWeekday: weekday } },
-  ]),
+  ...[-1, 7, 1.5].map((weekday) => ({
+    schema: Avalon.AvalonTriggerSettings,
+    value: { ...settings, fullRebuildWeekday: weekday },
+  })),
   {
     schema: Avalon.AvalonTriggerSettings,
-    value: { ...settings, quietHours: { from: "21:00", to: "24:00" } },
+    value: { ...settings, dream: "24:00" },
   },
   ...[
     { schema: Avalon.AvalonTrigger, value: trigger },
