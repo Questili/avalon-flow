@@ -42,9 +42,8 @@ it("keeps fractional quantities and refuses broken grouping", () => {
   expect(avalonFieldSent(money, draft.amount, { locale: "de-DE" })).toMatchObject({
     value: { minor: 1234, currency: "KWD" },
   });
-  expect(avalonFieldSent(money, "50 CR")).toMatchObject({
-    ok: false,
-    problem: '"Cr" can mean crore or credit. Write "50 crore" or the full amount.',
+  expect(avalonFieldSent(money, "2 cr")).toMatchObject({
+    value: { minor: 20_000_000_000, currency: "KWD" },
   });
   expect(avalonFieldSent(money, "1,234")).toMatchObject({
     ok: false,
