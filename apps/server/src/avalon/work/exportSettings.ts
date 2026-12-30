@@ -1,6 +1,5 @@
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { AvalonBudgetLimits } from "@t3tools/contracts/avalonLead";
-import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
 import type { AvalonTriggerSchedule } from "@t3tools/contracts/avalonTriggers";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { avalonVisualHost } from "@t3tools/shared/avalonVisual";
@@ -13,7 +12,6 @@ import * as Stream from "effect/Stream";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
 import { mailRuleMatchJson } from "../arrivals/ruleDraft.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { readCompanySettings } from "../companySettings/AvalonCompanySettings.ts";
 import {
   isOwnService,
   liveConnections,
@@ -26,12 +24,10 @@ import { guardRows, knownRepos, watchRow } from "../github/githubWatchStore.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { liveLimits } from "../lead/Reach.ts";
 import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
-import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { iso, readOwnerZone } from "./recordRows.ts";
 
 const PAGE = 200;
-const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
 const decodeLimits = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonBudgetLimits));
 const decodeModel = Schema.decodeUnknownOption(Schema.fromJsonString(ModelSelection));
 const decodeMatch = Schema.decodeUnknownOption(mailRuleMatchJson);
@@ -58,23 +54,9 @@ export const settingsFor = (viewer: PersonIdentity) =>
       const out: Array<{ row: unknown; text: string }> = [];
 
       const { zone, source } = yield* readOwnerZone(orgId);
-      const [trigger] = yield* sql<{ quiet: string }>`SELECT quiet_hours_json AS quiet
-        FROM avalon_trigger_settings WHERE org_id = ${orgId}`;
-      const quietHours = Option.getOrElse(decodeQuiet(trigger?.quiet), () => ({
-        ...AVALON_NO_QUIET_HOURS,
-      }));
       out.push({
-        row: { kind: "clock", timeZone: zone, fromHost: source !== "stored", quietHours },
-        text: `Clock: ${zone}${source === "stored" ? "" : " (host default)"} · Quiet hours: ${quietHours.from}–${quietHours.to}`,
-      });
-
-      const { current } = yield* readCompanySettings(orgId);
-      const companyPairs = Object.entries(current.values)
-        .map(([k, v]) => `${k}=${v}`)
-        .join(", ");
-      out.push({
-        row: { kind: "company", values: current.values },
-        text: `Company settings: ${companyPairs}`,
+        row: { kind: "clock", timeZone: zone, fromHost: source !== "stored" },
+        text: `Clock: ${zone}${source === "stored" ? "" : " (host default)"}`,
       });
 
       const [budget] = yield* sql<{ limits: string }>`SELECT limits_json AS limits
@@ -89,18 +71,16 @@ export const settingsFor = (viewer: PersonIdentity) =>
 
       const [defaults] = yield* sql<{
         model: string;
-        scout: string | null;
-      }>`SELECT models_json AS model, scout_model_json AS scout
+      }>`SELECT models_json AS model
         FROM avalon_agent_defaults WHERE org_id = ${orgId}`;
       const teamAgentId = yield* teamAgent(orgId);
       const { people, agents } = yield* nameMaps(orgId);
       const defaultModel = Option.getOrNull(decodeModel(defaults?.model));
-      const scoutModel = Option.getOrNull(decodeModel(defaults?.scout ?? undefined));
       const teamAgentName = teamAgentId === null ? null : (agents.get(teamAgentId) ?? teamAgentId);
-      if (defaultModel !== null || scoutModel !== null || teamAgentName !== null) {
+      if (defaultModel !== null || teamAgentName !== null) {
         out.push({
-          row: { kind: "agentDefaults", defaultModel, scoutModel, teamAgent: teamAgentName },
-          text: `Agents: default=${defaultModel ? `${defaultModel.instanceId}/${defaultModel.model}` : "none"}, scout=${scoutModel ? `${scoutModel.instanceId}/${scoutModel.model}` : "default"}, teamAgent=${teamAgentName ?? "none"}`,
+          row: { kind: "agentDefaults", defaultModel, teamAgent: teamAgentName },
+          text: `Agents: default=${defaultModel ? `${defaultModel.instanceId}/${defaultModel.model}` : "none"}, teamAgent=${teamAgentName ?? "none"}`,
         });
       }
 

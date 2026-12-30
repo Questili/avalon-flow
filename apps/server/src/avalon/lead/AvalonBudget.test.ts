@@ -605,19 +605,11 @@ describe("AvalonBudget", () => {
       );
     }).pipe(Effect.provide(layer)),
   );
-  it.effect.each([
-    { name: "without a settings row", json: null, warnAt: 80 },
-    { name: "with a lower warning", json: '{"dailyLimitWarnAtPercent":50}', warnAt: 50 },
-    { name: "with the warning off", json: '{"dailyLimitWarnAtPercent":"off"}', warnAt: null },
-    { name: "with an invalid threshold", json: '{"dailyLimitWarnAtPercent":49}', warnAt: 80 },
-    { name: "with malformed JSON", json: "{", warnAt: 80 },
-  ])("keeps daily admission correct $name", ({ json, warnAt }) =>
+  it.effect("warns at 80% of the daily limit and holds other work at the limit", () =>
     Effect.gen(function* () {
       yield* seed;
       const budget = yield* Budget.AvalonBudget;
       const sql = yield* SqlClient.SqlClient;
-      if (json !== null)
-        yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev) VALUES (${orgId}, ${json}, 1)`;
       yield* budget.set(owner, { orgId, limits: { leadUnits: 100, workerUnits: 100 } });
       const notices = sql`SELECT body FROM avalon_messages WHERE message_id LIKE ${`${STORED_ID.budgetWarning}%`}`;
       const charge = (usedTokens: number) =>
@@ -626,21 +618,15 @@ describe("AvalonBudget", () => {
           threadId: ThreadId.make(`dream-${usedTokens}`),
           usage: [{ providerTurnId: `turn-${usedTokens}`, usedTokens }],
         });
-      yield* charge((warnAt ?? 80) - 1);
+      yield* charge(79);
       assert.isEmpty(yield* notices);
       yield* charge(1);
-      assert.deepStrictEqual(
-        yield* notices,
-        warnAt === null
-          ? []
-          : [
-              {
-                body: `Your agents have used ${warnAt}% of today's limit. At the limit only your own messages run until 12:00 am. You can raise or remove the limit in Settings.`,
-              },
-            ],
-      );
-      yield* charge(100 - (warnAt ?? 80));
-      if (warnAt === null) assert.isEmpty(yield* notices);
+      assert.deepStrictEqual(yield* notices, [
+        {
+          body: "Your agents have used 80% of today's limit. At the limit only your own messages run until 12:00 am. You can raise or remove the limit in Settings.",
+        },
+      ]);
+      yield* charge(20);
       const refused = yield* budget.admit(orgId, "P3");
       assert.deepInclude(refused, { allowed: false, atLimit: true, heldBy: "org" });
       assert.isTrue((yield* budget.admit(orgId, "P0")).allowed);
@@ -1034,8 +1020,6 @@ it.effect.each([true, false])("lets turns overlap past the plan warning (limits 
     const { registry, set } = yield* planSetup;
     const sql = yield* SqlClient.SqlClient;
     const budget = yield* Budget.AvalonBudget;
-    yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev)
-      VALUES (${orgId}, '{"planWarnAtPercent":80}', 1)`;
     const allowed = () =>
       budget
         .allowOverlap({
@@ -1066,35 +1050,6 @@ it.effect.each([true, false])("lets turns overlap past the plan warning (limits 
 );
 
 describe("AvalonBudget provider plan notices", () => {
-  it.effect.each([50, "off"] as const)(
-    "uses the plan warning setting %s independently of daily limits",
-    (threshold) =>
-      Effect.gen(function* () {
-        const { charge, registry, set, notices } = yield* planSetup;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev)
-          VALUES (${orgId}, ${JSON.stringify({ planWarnAtPercent: threshold })}, 1)`;
-        for (const usedPercent of threshold === "off" ? [49, 100] : [49, 50]) {
-          yield* set({
-            ...planSnapshot,
-            usageLimits: {
-              ...planReading,
-              windows: [{ ...planReading.windows[0]!, usedPercent }],
-            },
-          });
-          yield* charge(`plan-${usedPercent}`).pipe(Effect.provide(registry));
-          const messages = yield* notices;
-          assert.deepStrictEqual(
-            messages.map(({ body }) => body),
-            usedPercent === 50
-              ? ["Claude has used 50% of this week's plan. It resets Mon, 7 Dec, 9:00 am."]
-              : [],
-          );
-        }
-        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_budget_charges WHERE org_id = ${orgId}`, 2);
-      }).pipe(Effect.provide(layer.pipe(withFixtureClock(planNow)))),
-  );
-
   it.effect(
     "warns at 80% without daily limits and keeps the mark across a restart and chat clear",
     () =>
@@ -1194,34 +1149,6 @@ describe("AvalonBudget provider plan notices", () => {
 });
 
 describe("AvalonBudget provider plan status", () => {
-  it.effect.each([50, "off"] as const)(
-    "records plan status with the warning setting %s",
-    (threshold) =>
-      Effect.gen(function* () {
-        const { charge, registry, set } = yield* planSetup;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO avalon_company_settings (org_id, settings_json, rev)
-          VALUES (${orgId}, ${JSON.stringify({ planWarnAtPercent: threshold })}, 1)`;
-        for (const usedPercent of threshold === "off" ? [49, 100] : [49, 50]) {
-          yield* set({
-            ...planSnapshot,
-            usageLimits: {
-              ...planReading,
-              windows: [{ ...planReading.windows[0]!, usedPercent }],
-            },
-          });
-          yield* charge(`plan-${usedPercent}`).pipe(Effect.provide(registry));
-          const rows = yield* Status.list(orgId, planNow, []);
-          assert.propertyVal(
-            rows.find((row) => row.area === "provider_plan"),
-            "state",
-            usedPercent === 100 ? "failing" : usedPercent === 50 ? "needs_attention" : "ok",
-          );
-        }
-        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_budget_charges WHERE org_id = ${orgId}`, 2);
-      }).pipe(Effect.provide(layer.pipe(withFixtureClock(planNow)))),
-  );
-
   it.effect("records plan pressure and clears it at the plan reset", () =>
     Effect.gen(function* () {
       const { charge, registry, set, notices } = yield* planSetup;
