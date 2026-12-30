@@ -306,7 +306,8 @@ says), and typing "yes" in the chat doesn't count:
   you use goes ahead when its tool is set to **Allowed**);
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
-- changing the company's bank details, tax ids or document footer, since they go on every invoice;
+- changing the company's legal name, country, currency, start of the financial year, bank details, tax
+  ids or document footer, since they go on every invoice;
 - publishing a Space, changing who holds a role in it, pausing or resuming it, archiving it or
   bringing it back (see [Spaces](./avalon-spaces.md)).
 
