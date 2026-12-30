@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { newCompanyProfileJson } from "../work/companyProfile.ts";
@@ -10,6 +11,7 @@ import {
   mondayMorning,
   orgId,
   ownerChat,
+  promise,
   seedCompany,
   seedMeasuredWeek,
 } from "./weekMeasure.testkit.ts";
@@ -62,4 +64,42 @@ it.effect(
       assert.include(text, "2026-12-27 to 2027-01-02");
       assert.include(text, "Asked: 1 turn");
     }).pipe(Effect.provide(measureLayer)),
+);
+
+it.effect("names to owners the promises no reminder will bring up, and only those", () =>
+  Effect.gen(function* () {
+    yield* seedCompany;
+    const sql = yield* SqlClient.SqlClient;
+    const many = Array.from({ length: 8 }, (_, index) => promise(`extra ${index}`, null));
+    const figures = (chatId: typeof ownerChat, promises: ReadonlyArray<MemoryItemHead>) =>
+      weeklyFigures({ orgId, chatId, now: mondayMorning, promises });
+    const promises = [
+      promise("the menu", null),
+      promise("the lease", "2026-10-30"),
+      promise("the chairs", "2026-10-29", "dev"),
+      promise("the photos", "2026-11-20"),
+    ];
+    yield* sql`INSERT INTO avalon_ping_items (org_id, person, item_id, request_json, first_day,
+        first_seq, stopped_at)
+      VALUES (${orgId}, 'dev', 'the chairs', '{}', '2026-10-30', 0, NULL)`;
+    const said = [
+      "Promises nobody is being reminded of:",
+      "- Send the lease (nadia), was due Fri, 30 Oct.",
+      "- Send the menu (nadia), no date.",
+    ].join("\n");
+    assert.include(yield* figures(ownerChat, promises), said);
+    assert.notInclude(yield* figures(ownerChat, promises), "chairs");
+    assert.notInclude(yield* figures(ownerChat, promises), "photos");
+    assert.notInclude(yield* figures(memberChat, promises), "Promises");
+    // A chase that ended with the promise still open no longer brings it up.
+    yield* sql`UPDATE avalon_ping_items SET stopped_at = 1`;
+    assert.include(
+      yield* figures(ownerChat, promises),
+      "- Send the chairs (Dev), was due Thu, 29 Oct.\n- Send the lease",
+    );
+    assert.include(yield* figures(ownerChat, [...promises, ...many]), "- and 3 more");
+    // An agent's own note is never put down to its id.
+    const noted = { ...promise("the van", null, "chief"), trust: "agent" as const };
+    assert.include(yield* figures(ownerChat, [noted]), "- Send the van, no date.");
+  }).pipe(Effect.provide(measureLayer)),
 );

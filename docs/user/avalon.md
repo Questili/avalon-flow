@@ -757,7 +757,9 @@ Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekd
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
 **Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
 whichever of the morning and weekly check-ins comes first carries the week's figures, written by
-Avalon Flow from its records, and the other isn't sent. On the other mornings, the morning check-in
+Avalon Flow from its records, and the other isn't sent. In a chat only owners read, they end with the
+promises nobody is being reminded of: those with no date, and those past their date that no reminder
+covers, such as one made by somebody outside the company. On the other mornings, the morning check-in
 carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
 three of each at most, until it is settled.
 
