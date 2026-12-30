@@ -5633,26 +5633,18 @@ it.effect(
           .revoked,
       );
 
-      // Set and lift a reach limit for teammates (agent + person pair).
+      // Who is kept apart is access: an owner decides, and until then nothing changed.
       const raviEditor = { _tag: "session" as const, session: ravi.session };
-      yield* LeadProvision.reachSet({
-        editor: raviEditor,
-        orgId,
-        a: { kind: "person", personId: meera.personId },
-        b: { kind: "agent", agentId: chief },
-        restricted: true,
-      });
-      assert.strictEqual(
-        (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
-        1,
+      assert.include(
+        yield* LeadProvision.reachSet({
+          editor: raviEditor,
+          orgId,
+          a: { kind: "person", personId: meera.personId },
+          b: { kind: "agent", agentId: chief },
+          restricted: true,
+        }),
+        { waitsForOwner: true },
       );
-      yield* LeadProvision.reachSet({
-        editor: raviEditor,
-        orgId,
-        a: { kind: "person", personId: meera.personId },
-        b: { kind: "agent", agentId: chief },
-        restricted: false,
-      });
       assert.strictEqual(
         (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
         0,

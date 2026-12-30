@@ -58,11 +58,13 @@ import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
 import { cutText } from "../text.ts";
+import { companyChangeShown, runCompanyChange } from "../work/companyChange.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
   type ActionName,
   type BillSenderPlan,
+  type CompanyChangePlan,
   type DuplicateBillPlan,
   type CardDraw,
   CardPlan,
@@ -626,6 +628,35 @@ const spaceOpenEntry = define({
   run: (plan: SpaceOpenPlan, ctx: TapCtx) => runSpaceOpen(ctx.tap, plan),
 });
 
+const companyChangeEntry = define({
+  name: "company.change",
+  kind: "company_change",
+  protected: true,
+  tapper: "company",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: companyChangeShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareCompanyChange")(function* (
+    { plan }: typeof HostPlan.Type,
+    _ctx: HostCtx,
+  ) {
+    if (plan.kind !== "company_change") return yield* notTheKind();
+    return { plan, ...companyChangeShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkCompanyChange")(function* (
+    plan: CompanyChangePlan,
+    ctx: TapCtx,
+  ) {
+    // Saying no changes nothing, so someone who no longer manages the company still can.
+    const { orgId, personId } = ctx.tap;
+    if (plan.apply && !ctx.owner && !(yield* Handovers.holds(orgId, personId, "company")))
+      return yield* notAllowed(
+        "Only owners and teammates who manage company settings can change this.",
+      );
+  }),
+  run: (plan: CompanyChangePlan, ctx: TapCtx) => runCompanyChange(ctx.tap, plan),
+});
+
 const AVALON_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
@@ -636,6 +667,7 @@ const AVALON_CARD_ENTRIES = [
   relayEntry,
   spaceWhichEntry,
   spaceOpenEntry,
+  companyChangeEntry,
 ] as const;
 
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */

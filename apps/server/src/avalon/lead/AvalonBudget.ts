@@ -1,4 +1,5 @@
 import { textLocale } from "../work/companyProfile.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { plural } from "../text.ts";
 import {
@@ -727,7 +728,9 @@ const make = Effect.gen(function* () {
     set: Effect.fn("AvalonBudget.set")(function* (people, input) {
       const limits = yield* decodeLimits(input.limits);
       const { day } = yield* period(input.orgId);
-      return yield* sql.withTransaction(
+      const by = people.find((one) => one.orgId === input.orgId)?.personId ?? null;
+      return yield* changingCompany(
+        { orgId: input.orgId, by },
         Effect.gen(function* () {
           yield* ensure(input.orgId, day);
           const person = people.find((p) => p.orgId === input.orgId);
@@ -753,7 +756,7 @@ const make = Effect.gen(function* () {
           const { teammates: _teammates, ...budget } = yield* snapshot(input.orgId, day, true);
           return budget;
         }),
-      );
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     }, Effect.mapError(mapError)),
     admit: Effect.fn("AvalonBudget.admit")(function* (orgId, priority, asker = "owner") {
       const { day, nextReset } = yield* period(orgId);
