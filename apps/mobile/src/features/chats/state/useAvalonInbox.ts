@@ -1,13 +1,15 @@
 import { avalonReread } from "@t3tools/client-runtime/avalon/react/avalonHookApp";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom, type AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonClient, type AvalonSynced } from "./avalonClient";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonInboxState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonWorkingAgents } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import type { EnvironmentId, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   avalonInboxScreenState,
   type AvalonInboxScreenState,

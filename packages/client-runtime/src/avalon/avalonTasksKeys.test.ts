@@ -1,7 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build times relative to a fixed clock.
 import { describe, expect, it } from "vite-plus/test";
 
-import { AuthSessionId, AvalonPersonId, type AvalonTasksKey } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonTasksKey } from "@t3tools/contracts/avalonTasksKey";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 
 import { formatAvalonTime } from "./avalonScreenState.ts";
 import {

@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 /** A command mock's `run` that answers with an `AsyncResult`, as the Effect a command now returns. */
 export const commandRun =

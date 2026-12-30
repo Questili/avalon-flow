@@ -1,20 +1,22 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous hashing and constant-time invite verification.
 import * as NodeCrypto from "node:crypto";
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAccessWriteScope,
-  AuthAvalonChatScope,
-  AuthStandardClientScopes,
-  AVALON_DEVICE_LINK_TTL_MINUTES,
-  AVALON_INVITE_DEFAULT_TTL_HOURS,
   AvalonChatError,
-  AvalonInviteId,
-  formatAvalonWhen,
   AvalonPerson,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
   type AvalonAgentId,
   type AvalonOrgId,
+  AvalonRoleTags,
+  avalonOwnerLevel,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DEVICE_LINK_TTL_MINUTES,
+  AVALON_INVITE_DEFAULT_TTL_HOURS,
+  AvalonInviteId,
   type AvalonPeopleCreateInviteInput,
   type AvalonPeopleCreateInviteResult,
   AVALON_OWNER_NAME_UNSET,
@@ -45,11 +47,10 @@ import {
   AvalonPersonProfile,
   AvalonPersonQuietHours,
   type AvalonPeopleSetOwnerNameInput,
-  type AuthSessionId,
-  AvalonRoleTags,
-  avalonOwnerLevel,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { avalonShownClientLabel } from "@t3tools/shared/avalonProduct";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

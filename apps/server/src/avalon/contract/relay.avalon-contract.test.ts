@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { signRelayJwt, RELAY_HOOK_DELIVERY_TYP } from "@t3tools/shared/relayJwt";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

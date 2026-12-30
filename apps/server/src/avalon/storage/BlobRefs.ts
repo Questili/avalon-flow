@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

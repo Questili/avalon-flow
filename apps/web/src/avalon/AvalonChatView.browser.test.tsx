@@ -2,7 +2,8 @@ import {
   AVALON_SEND_HOLD_MS,
   AVALON_STOP_PENDING_MAX_MS,
 } from "@t3tools/client-runtime/avalon/avalonLive";
-import { EnvironmentId, AvalonChatId } from "@t3tools/contracts";
+import { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { expectAvalonScreenAccessible } from "./avalonA11y.testkit";
@@ -136,7 +137,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const Exit = await import("effect/Exit");
-  const { AvalonChatError: Refused } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refused } = await import("@t3tools/contracts/avalonChat");
   const { emptyAvalonChat } = await import("@t3tools/client-runtime/avalon/avalonInboxModel");
   const { makeAvalonFixtureMessages } =
     await import("@t3tools/client-runtime/avalon/avalonChatFixtures");

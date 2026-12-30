@@ -8,7 +8,9 @@ import {
   makeAvalonFirstAgentHook,
   type AvalonFirstAgent,
 } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
-import { AuthProvidersManageScope, type AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react";
 import { BotIcon } from "lucide-react";
 

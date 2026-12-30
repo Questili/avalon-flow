@@ -5,7 +5,8 @@ import {
   avalonHelpContact,
   avalonHelpDetails,
 } from "@t3tools/client-runtime/avalon/avalonHelp";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, MailIcon } from "lucide-react";
 import { useState } from "react";

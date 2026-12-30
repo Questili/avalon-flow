@@ -1,4 +1,3 @@
-import { STORED_ID } from "@t3tools/contracts";
 import type {
   AvalonAgentId,
   AvalonPresence,
@@ -12,7 +11,8 @@ import type {
   AvalonReactionEmoji,
   AvalonWaitingItem,
   AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

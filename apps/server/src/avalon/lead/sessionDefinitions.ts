@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { recipeLabelled } from "../gendocs/recipeLabels.ts";

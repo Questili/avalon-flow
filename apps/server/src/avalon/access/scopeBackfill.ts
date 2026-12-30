@@ -1,12 +1,12 @@
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  type AvalonPersonId,
   type AvalonScopeId,
   avalonDeptScopeId,
   avalonPrivateScopeId,
   parseAvalonScopeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
 
 // Which scope an existing chat, entry or file starts in. Today's sight is per person as well as
 // per place (a task's holder, a draft's writer, a chat's members); a scope is one compartment, so

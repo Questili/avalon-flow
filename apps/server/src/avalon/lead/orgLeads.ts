@@ -2,9 +2,9 @@ import {
   AvalonAgentId,
   AvalonChatId,
   AvalonPersonId,
-  type AvalonLeadDomain,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadDomain } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

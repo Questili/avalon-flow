@@ -1,9 +1,8 @@
+import type { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonChatError,
-  AvalonOrgId,
   AvalonQualityDailyInput,
   AvalonQualityDailyResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -11,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { dailyWindow } from "./dailyWindow.ts";
 
@@ -55,7 +54,7 @@ export class AvalonQualityDaily extends Context.Service<
   {
     readonly day: (
       input: AvalonQualityDailyInput & { readonly orgId: AvalonOrgId },
-    ) => Effect.Effect<AvalonQualityDailyResult, SqlError>;
+    ) => Effect.Effect<AvalonQualityDailyResult, SqlError.SqlError>;
   }
 >()("t3/avalon/host/qualityDaily/AvalonQualityDaily") {}
 

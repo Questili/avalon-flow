@@ -5,10 +5,10 @@ import {
   AvalonTaskCardState,
   type AvalonTaskFailure,
   type AvalonWidget,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

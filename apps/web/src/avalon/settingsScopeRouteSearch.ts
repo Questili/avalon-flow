@@ -40,6 +40,7 @@ export const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/labs",
   "/settings/integrations",
   "/settings/storage",
   "/settings/beta",

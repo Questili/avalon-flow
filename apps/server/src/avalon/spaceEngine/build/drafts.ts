@@ -1,12 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- names what a card gives by its content.
 import * as NodeCrypto from "node:crypto";
 
-import type { AvalonEngineCheckReport, AvalonEnginePublishCard } from "@t3tools/contracts";
+import type {
+  AvalonEngineCheckReport,
+  AvalonEnginePublishCard,
+} from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type { AdjustPlan } from "../adjust/migrate.ts";
 import type { GoingBack } from "../types.ts";
@@ -97,8 +100,11 @@ export const checkKeyOf = (stands: string, draft: SpaceDraft, beside: ReadonlyAr
   JSON.stringify([draft.orgId, stands, markOf(draft), ...beside.map(markOf)]);
 
 export interface DraftStore {
-  readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
-  readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
+  readonly get: (
+    orgId: string,
+    space: string,
+  ) => Effect.Effect<SpaceDraft | undefined, SqlError.SqlError>;
+  readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError.SqlError>;
   /**
    * Saves over the draft exactly as it was read, its check and its card too; false when anyone
    * saved anything in between.
@@ -106,9 +112,9 @@ export interface DraftStore {
   readonly save: (
     draft: SpaceDraft,
     was: SpaceDraft | undefined,
-  ) => Effect.Effect<boolean, SqlError>;
+  ) => Effect.Effect<boolean, SqlError.SqlError>;
   /** Deletes the draft exactly as it was read; false when anyone saved anything in between. */
-  readonly drop: (draft: SpaceDraft) => Effect.Effect<boolean, SqlError>;
+  readonly drop: (draft: SpaceDraft) => Effect.Effect<boolean, SqlError.SqlError>;
   /** The company of each draft as it is saved or dropped. */
   readonly moved?: Stream.Stream<string>;
   /** The company of each draft whose text is saved, or that is dropped: not its check or its card. */

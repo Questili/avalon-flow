@@ -1,17 +1,15 @@
 import { AVALON_BUSY } from "./avalonAnswers.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_OWNER_NAME_UNSET,
-  AvalonChatError,
   AvalonInviteId,
-  AvalonOrgId,
-  AvalonPersonId,
   type AvalonPeopleCreateInviteResult,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { inspectAvalonJoinLink, resolveAvalonInviteTarget } from "@t3tools/shared/avalonJoinLink";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { AtomCommandResult } from "../state/runtime.ts";
 
@@ -140,6 +138,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeamSearch(rows, word).map((row) => row.key)).toContain(first.key);
     expect(avalonTeamSearch(rows, `${word} nobody-has-this`)).toEqual([]);
     expect(avalonTeamSearch(rows, "  ")).toBe(rows);
+    expect(avalonTeamSearch([{ ...first, name: "José O’Brien" }], "o'brien jose")).toHaveLength(1);
   });
 
   it("offers the way back that fits where each person stands", () => {

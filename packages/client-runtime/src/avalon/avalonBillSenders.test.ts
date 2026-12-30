@@ -1,8 +1,6 @@
-import {
-  avalonRpcAccess,
-  type AvalonBillSendersResult,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonPermission } from "./avalonAccess.ts";

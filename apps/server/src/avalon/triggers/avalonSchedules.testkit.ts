@@ -1,5 +1,6 @@
 import * as Crypto from "@effect/platform-node/NodeCrypto";
-import { Project, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { Project } from "@t3tools/contracts/project";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

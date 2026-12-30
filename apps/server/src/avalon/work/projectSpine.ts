@@ -1,4 +1,4 @@
-import type { AvalonWorkPrincipal } from "@t3tools/contracts";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import { principal } from "./recordRows.ts";
 
 /** `person:<id>` or `agent:<id>`, as `members` and `attendees` store them. */

@@ -1,6 +1,8 @@
-import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonClient } from "./avalonClient";

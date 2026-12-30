@@ -1,6 +1,6 @@
 import { avalonFormParts, avalonFormStart } from "@t3tools/client-runtime/avalon/engine/forms";
-import type { AvalonEngineQuickAddResult } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonEngineQuickAddResult } from "@t3tools/contracts/avalonEngineSearch";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it } from "vite-plus/test";
 
 import { engineQuickAddRows } from "./engineSearch";

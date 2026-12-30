@@ -3,18 +3,25 @@ import {
   AuthEnvironmentBootstrapTokenType,
   AuthStandardClientScopes,
   AuthTokenExchangeGrantType,
+} from "@t3tools/contracts/auth";
+import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { RpcClient, RpcGroup, RpcSerialization, Rpc } from "effect/rpc";
-import { Socket } from "effect/socket";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Rpc from "effect/rpc/Rpc";
+import * as Socket from "effect/socket/Socket";
 import * as ServerConfig from "../../config.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuthRuntime.ts";
 import { AVALON_HOST_SUBJECT } from "../auth/sessionHooks.ts";

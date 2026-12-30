@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonWithMediumEffort } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonLeadAccounts } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../modelSelection";

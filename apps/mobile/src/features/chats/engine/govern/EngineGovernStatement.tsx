@@ -12,7 +12,7 @@ import {
   avalonCurrenciesFound,
   avalonCurrencyChoices,
 } from "@t3tools/client-runtime/avalon/avalonCurrency";
-import type { AvalonEngineOwnLine } from "@t3tools/contracts";
+import type { AvalonEngineOwnLine } from "@t3tools/contracts/avalonEngineFeeds";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";

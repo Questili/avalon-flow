@@ -6,11 +6,11 @@ import {
   AvalonChartSeries,
   AvalonChartTarget,
   AvalonChartUnit,
-  AvalonChatError,
-  AvalonTrimmedText,
   avalonChartProblem,
   type AvalonChartCardState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChart";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

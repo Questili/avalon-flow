@@ -6,9 +6,9 @@ import {
   AvalonPersonId,
   type AvalonChatMember,
   type AvalonChatSummary,
-  type AvalonFileItem,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

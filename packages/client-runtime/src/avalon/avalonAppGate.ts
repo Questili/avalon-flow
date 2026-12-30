@@ -1,5 +1,5 @@
-import type { AvalonAppRequirement } from "@t3tools/contracts";
-import type { AsyncResult } from "effect/reactivity";
+import type { AvalonAppRequirement } from "@t3tools/contracts/avalonApp";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { avalonHostLacksCall } from "./avalonHost.ts";
 

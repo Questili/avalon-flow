@@ -1,6 +1,10 @@
 import { avalonMadeBy, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
-import type { AvalonEngineDoable, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
+import type {
+  AvalonEngineDoable,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
 
 import type { AvalonEnginePageProps } from "./AvalonEnginePage";
 import { engineDoneHere, engineNoticeSpace } from "./engineDone";

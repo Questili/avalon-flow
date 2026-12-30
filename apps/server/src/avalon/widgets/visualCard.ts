@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import { clampHtmlRenderHeight } from "@t3tools/shared/htmlRender";
 import {
   AVALON_VISUAL_DEFAULT_HEIGHT,

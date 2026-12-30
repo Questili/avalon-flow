@@ -5,11 +5,10 @@ import {
   AvalonWakeupId,
   type AvalonAgentId,
   type AvalonOrgId,
-  type ModelSelection,
-  type RunId,
-  type ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,17 +1,17 @@
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import {
-  formatAvalonMoney,
-  isCalendarDay,
   AVALON_SPACE_COMMANDS,
   AVALON_SPACE_RECORD_SLOTS,
   avalonSpaceIsRecordSlot,
   AVALON_SPACE_NATIVE_SLOTS,
   avalonSpaceIsCommand,
   avalonSpaceIsNativeSlot,
-  formatAvalonWhen,
   avalonSpaceIsBuiltin,
   type AvalonSpaceBlock,
   type AvalonSpaceContainer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { mSource, msg, type M } from "gt-i18n";
 
 export const AVALON_SPACE_COPY = {

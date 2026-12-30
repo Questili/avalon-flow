@@ -7,18 +7,17 @@ import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   AvalonAgentId,
   type AvalonAttachment,
-  AvalonDocCardState,
   AvalonChatError,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonWorkerId,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonDocCardState } from "@t3tools/contracts/avalonDocs";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

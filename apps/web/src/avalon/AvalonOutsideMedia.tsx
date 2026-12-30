@@ -14,7 +14,8 @@ import type { MarkdownImageSource } from "@t3tools/client-runtime/markdown-image
 import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { avalonLookupOutsideMedia, type EnvironmentId } from "@t3tools/contracts";
+import { avalonLookupOutsideMedia } from "@t3tools/contracts/avalonOutsideMedia";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import {
@@ -23,7 +24,8 @@ import {
   avalonUserInfo,
 } from "@t3tools/shared/avalonOutsideAddress";
 import * as Cause from "effect/Cause";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { createContext, use, useState, type ReactNode, type SyntheticEvent } from "react";
 

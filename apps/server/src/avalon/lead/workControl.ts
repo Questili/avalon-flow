@@ -1,9 +1,6 @@
-import {
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  AvalonChatError,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { matchName } from "../work/nameMatch.ts";

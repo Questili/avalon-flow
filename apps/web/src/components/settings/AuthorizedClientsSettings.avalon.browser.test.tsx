@@ -1,21 +1,18 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { avalonTeamAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonDirectoryOrgsAtom } from "@t3tools/client-runtime/avalon/avalonRefresh";
-import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { connectionAtomRuntime } from "../../connection/runtime";
-import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
+import { CreatePairingLink } from "./AuthorizedClientsSettings";
 
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -26,29 +23,13 @@ const environmentId = EnvironmentId.make("local");
 
 const renderHeader = (localOnly: boolean) =>
   render(
-    <AuthorizedClientsHeaderAction
+    <CreatePairingLink
       environmentId={environmentId}
       onPairingLinkCreated={() => {}}
-      clientSessions={null}
-      isRevokingOtherClients={false}
-      onRevokeOtherClients={() => {}}
       delegatableScopes={[...AuthStandardClientScopes]}
       localOnly={localOnly}
     />,
   );
-
-const session = (browser: string | undefined) => ({
-  sessionId: AuthSessionId.make(`session-${browser ?? "none"}`),
-  subject: "browser",
-  scopes: [],
-  method: "browser-session-cookie" as const,
-  client: { deviceType: "desktop" as const, os: "macOS", ...(browser ? { browser } : {}) },
-  issuedAt: "2026-12-01T09:00:00.000Z",
-  expiresAt: "2027-01-01T09:00:00.000Z",
-  lastConnectedAt: null,
-  connected: false,
-  current: false,
-});
 
 describe("Sharing & access says what it offers", () => {
   it("says a new link only works on this machine while only this machine can connect", async () => {
@@ -88,12 +69,9 @@ describe("Sharing & access says what it offers", () => {
           ),
         ]}
       >
-        <AuthorizedClientsHeaderAction
+        <CreatePairingLink
           environmentId={publicEnv}
           onPairingLinkCreated={() => {}}
-          clientSessions={null}
-          isRevokingOtherClients={false}
-          onRevokeOtherClients={() => {}}
           delegatableScopes={[...AuthStandardClientScopes]}
           localOnly
         />
@@ -103,34 +81,5 @@ describe("Sharing & access says what it offers", () => {
 
     await expect.element(page.getByRole("dialog")).toBeVisible();
     expect(page.getByText(/works only in a browser or app on this machine/).query()).toBeNull();
-  });
-
-  it("calls a browser session a browser, and the desktop app the desktop app", async () => {
-    await using _screen = await render(
-      <PairingClientsList
-        servedByEnvironment
-        endpointUrl={null}
-        endpoints={[]}
-        defaultEndpointKey={null}
-        isLoading={false}
-        pairingLinks={[]}
-        createdPairingCredentials={new Map()}
-        sharedPairingLinkId={null}
-        clientSessions={[session("Chrome"), session("Electron")]}
-        revokingPairingLinkId={null}
-        revokingClientSessionId={null}
-        onRevokePairingLink={() => {}}
-        onRevokeClientSession={() => {}}
-        canRevoke
-      />,
-    );
-
-    await expect
-      .element(page.getByText("Browser · macOS · Chrome", { exact: false }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("Desktop app · macOS · Electron", { exact: false }))
-      .toBeVisible();
-    expect(page.getByText(/^Desktop ·/).query()).toBeNull();
   });
 });

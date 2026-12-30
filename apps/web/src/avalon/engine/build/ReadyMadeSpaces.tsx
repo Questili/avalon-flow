@@ -7,7 +7,8 @@ import {
   avalonReadyMade,
 } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import { AuthProvidersManageScope, type AvalonEngineStarter } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useId, type ReactNode } from "react";

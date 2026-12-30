@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { nativeLane, nativeSetupMissing } from "../scheduled/personal.ts";
 
@@ -37,8 +37,11 @@ export const readNativeTask = Effect.fn("AvalonScheduleLive.readNativeTask")(fun
   return task;
 });
 
-const switchOn = (sql: SqlClient.SqlClient, pending: Fragment, native: Fragment) =>
-  sql`COALESCE(${pending}, ${native}) = 1`;
+const switchOn = (
+  sql: SqlClient.SqlClient,
+  pending: Statement.Fragment,
+  native: Statement.Fragment,
+) => sql`COALESCE(${pending}, ${native}) = 1`;
 
 /**
  * Composable relation for bulk and single reads. `configured_on` is the switch retirement and

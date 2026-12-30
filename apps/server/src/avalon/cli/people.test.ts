@@ -1,7 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AvalonChatError, AvalonInviteId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonInviteId } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -10,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as NodeUtil from "node:util";
 import { vi } from "vite-plus/test";
 

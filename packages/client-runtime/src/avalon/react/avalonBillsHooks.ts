@@ -1,14 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
-  EnvironmentId,
   AvalonBillBatchSummary,
   AvalonBillRead,
   AvalonBillRow,
   AvalonBillSha256,
   AvalonBillsListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonBills";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useRef, useState } from "react";
 
 import {

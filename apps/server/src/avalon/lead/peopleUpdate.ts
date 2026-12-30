@@ -1,10 +1,7 @@
-import {
-  AVALON_AGENT_INSTRUCTIONS_MAX,
-  AvalonChatError,
-  AvalonPeopleUpdateProfileInput,
-  AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AVALON_AGENT_INSTRUCTIONS_MAX } from "@t3tools/contracts/avalonLead";
+import { AvalonPeopleUpdateProfileInput } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

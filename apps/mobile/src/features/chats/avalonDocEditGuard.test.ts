@@ -1,16 +1,13 @@
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import {
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
-  type AvalonDocDetail,
-  type AvalonDocEditSectionInput,
-  type AvalonDocVersion,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDocDetail,
+  AvalonDocEditSectionInput,
+  AvalonDocVersion,
+} from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

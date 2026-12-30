@@ -1,4 +1,4 @@
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { type AtomCommand, runAtomCommand } from "../state/runtime.ts";
 

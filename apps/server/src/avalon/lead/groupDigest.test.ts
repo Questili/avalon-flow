@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonChatId, AvalonMemberId, AvalonWidgetId } from "@t3tools/contracts";
+import {
+  AvalonAgentId,
+  AvalonChatId,
+  AvalonMemberId,
+  AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
 import { addTask, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import * as Effect from "effect/Effect";

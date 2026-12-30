@@ -11,8 +11,9 @@ import {
   AVALON_FILES_RECENT_LIMIT,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
-import type { AvalonAccessMeResult } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";

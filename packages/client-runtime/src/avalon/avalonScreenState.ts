@@ -1,23 +1,22 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { avalonNow, avalonNowMs } from "./avalonNow.ts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   avalonIsPeopleChat,
-  avalonIsMarkdownTableRule,
-  avalonPreviewText,
-  type EnvironmentId,
   type AvalonChatId,
   type AvalonAgentId,
   type AvalonChatSummary,
   type AvalonPersonId,
   type AvalonWaitingItem,
   type AvalonWaitingReason,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonIsMarkdownTableRule, avalonPreviewText } from "@t3tools/contracts/avalonPage";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { mSource, msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { SupervisorConnectionState } from "../connection/model.ts";
 import { avalonRetiredAgentIds } from "./avalonAgentRetire.ts";

@@ -1,15 +1,17 @@
 import {
-  AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
   AVALON_COMPANY_CHAT_TEAM_ID,
   avalonIsPeopleChat,
   avalonNoticeWords,
   type AvalonChatId,
   type AvalonChatMembersResult,
-  type AvalonChatsSettleAfterHours,
   type AvalonOrgId,
   type AvalonChatSummary,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
+  type AvalonChatsSettleAfterHours,
   type AvalonPersonProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -34,6 +36,7 @@ import {
   type AvalonChatRowView,
   type AvalonDirectory,
 } from "./avalonScreenState.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 import { avalonNoticesOnlyChat } from "./avalonLeadPresentation.ts";
 import { AVALON_PAUSED_CHAT } from "./avalonPausedChat.ts";
 import type { AvalonPausedAgents } from "./avalonStop.ts";
@@ -324,13 +327,13 @@ export function avalonChatListRowsByRecency(
 
 /** Match conversation names in this company's inbox, including chats behind the Settled fold. */
 export function avalonChatListMatches(fold: AvalonChatListFold, orgId: AvalonOrgId, query: string) {
-  const words = query.trim().toLocaleLowerCase();
+  const words = avalonSearchText(query);
   if (!words) return [];
   return [...fold.up, ...fold.settled].filter(
     ({ chat, view }) =>
       chat.orgId === orgId &&
-      (view.title?.toLocaleLowerCase().includes(words) ||
-        chat.task?.title.toLocaleLowerCase().includes(words)),
+      (avalonSearchText(view.title ?? "").includes(words) ||
+        avalonSearchText(chat.task?.title ?? "").includes(words)),
   );
 }
 

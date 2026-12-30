@@ -1,11 +1,11 @@
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import type {
-  AvalonEngineCard,
   AvalonEnginePrintInput,
   AvalonEnginePrintMailInput,
   AvalonEnginePrintOption,
   AvalonEnginePrintResult,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEnginePrints";
+import type * as Atom from "effect/reactivity/Atom";
 import { msg, mSource } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";

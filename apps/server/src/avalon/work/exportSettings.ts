@@ -1,10 +1,8 @@
-import {
-  AvalonBudgetLimits,
-  AvalonPersonQuietHours,
-  ModelSelection,
-  type AvalonOrgId,
-  type AvalonTriggerSchedule,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonBudgetLimits } from "@t3tools/contracts/avalonLead";
+import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
+import type { AvalonTriggerSchedule } from "@t3tools/contracts/avalonTriggers";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { avalonVisualHost } from "@t3tools/shared/avalonVisual";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

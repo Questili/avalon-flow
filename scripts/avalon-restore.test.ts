@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests the real host backup/restore scripts in bash against a throwaway home.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

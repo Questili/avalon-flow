@@ -1,9 +1,6 @@
 import { msg, type Msg } from "gt-react-native";
-import type {
-  AvalonDeferralCardAction,
-  AvalonPushCategory,
-  AvalonPushChannel,
-} from "@t3tools/contracts";
+import type { AvalonDeferralCardAction } from "@t3tools/contracts/avalonLead";
+import type { AvalonPushCategory, AvalonPushChannel } from "@t3tools/contracts/avalonPush";
 
 export interface AvalonNotificationAction {
   /**

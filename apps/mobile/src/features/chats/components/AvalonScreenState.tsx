@@ -5,7 +5,8 @@ import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed"
 import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Pressable, View } from "react-native";
 
@@ -27,8 +28,7 @@ import {
   type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 
 const noAccessAtom = Atom.make<AvalonPersonAccess | null>(null);
@@ -47,7 +47,7 @@ import {
 import { useAvalonAppShell, useAvalonSignedOut } from "../state/avalonChatOnly";
 import { useAvalonHost, useAvalonHostChooser } from "../state/useAvalonHost";
 import { avalonCachedOrgsAtom } from "../state/avalonClient";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAvalonReconnect } from "../state/useAvalonReconnect";
 import { AvalonSkeletonStatus } from "./AvalonSkeletons";
 import { avalonSignedOutView, type AvalonSignedOutReason } from "./avalonSignedOutState";

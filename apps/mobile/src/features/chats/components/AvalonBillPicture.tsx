@@ -1,6 +1,7 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonBillAsFile, avalonBillIsPdf } from "@t3tools/client-runtime/avalon/avalonBills";
-import type { AvalonFileRef, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonFileRef } from "@t3tools/contracts/avalonMoney";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Image as ExpoImage } from "expo-image";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";

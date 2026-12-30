@@ -1,11 +1,11 @@
-import { STORED_ID } from "@t3tools/contracts";
 import type {
   AvalonAgentId,
   AvalonMessage,
   AvalonMessageId,
   AvalonPresence,
   AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createAvalonLabelHold, avalonWorkingLines } from "./avalonLive.ts";

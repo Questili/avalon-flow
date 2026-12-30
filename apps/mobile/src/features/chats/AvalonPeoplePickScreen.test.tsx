@@ -1,4 +1,4 @@
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

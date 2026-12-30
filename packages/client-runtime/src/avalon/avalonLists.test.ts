@@ -1,4 +1,4 @@
-import { formatAvalonMoney, AVALON_CURRENCY_CODES } from "@t3tools/contracts";
+import { formatAvalonMoney, AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatAvalonChartValue } from "./avalonChart.ts";

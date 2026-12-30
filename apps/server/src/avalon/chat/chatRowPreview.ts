@@ -1,9 +1,5 @@
-import {
-  avalonPageGist,
-  avalonShowsGist,
-  type AvalonChatSummary,
-  type AvalonMessageId,
-} from "@t3tools/contracts";
+import type { AvalonChatSummary, AvalonMessageId } from "@t3tools/contracts/avalonChat";
+import { avalonPageGist, avalonShowsGist } from "@t3tools/contracts/avalonPage";
 
 /** What stays of a structured body in a row sent with its line. */
 const AVALON_ROW_BODY_CHARS = 280;

@@ -8,12 +8,12 @@ import type { AvalonChartView } from "@t3tools/client-runtime/avalon/avalonChart
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
   avalonOwnerLevel,
-  type EnvironmentId,
-  type AvalonSecretRequestCardState,
   type AvalonPersonId,
-  type AvalonDocFile,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import type { AvalonSecretRequestCardState } from "@t3tools/contracts/avalonSecretRequest";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useResolveClassNames } from "uniwind";

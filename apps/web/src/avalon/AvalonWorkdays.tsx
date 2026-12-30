@@ -12,7 +12,7 @@ import {
   AVALON_FORM_MERGED,
   avalonFormTyped,
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";

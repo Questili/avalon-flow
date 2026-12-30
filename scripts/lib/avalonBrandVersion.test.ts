@@ -3,7 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { build } from "esbuild";
 
 import { brandSource, parseBrandRules } from "./avalonBrandEngine.ts";
@@ -65,7 +66,7 @@ describe("Avalon Flow version branding", () => {
           ],
           [
             "apps/web/src/components/settings/AboutVersionTitle.tsx",
-            "APP_DISPLAY_VERSION as APP_VERSION",
+            "const version = APP_DISPLAY_VERSION;",
           ],
           ["apps/web/src/routes/__root.tsx", "APP_DISPLAY_VERSION as APP_VERSION"],
           ["apps/web/src/lib/bootError.ts", `version: "${version}"`],

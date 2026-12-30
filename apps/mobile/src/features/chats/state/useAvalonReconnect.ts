@@ -15,12 +15,13 @@ import {
   type AvalonReconnectStatus,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";

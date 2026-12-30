@@ -9,7 +9,7 @@ import {
   avalonProjectScopeId,
   avalonScopeIdFor,
   parseAvalonScopeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
 import * as Effect from "effect/Effect";
 
 import { scopesLayer, seedCompany, type PersonSeed } from "./AvalonScopes.testkit.ts";

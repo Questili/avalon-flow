@@ -1,4 +1,5 @@
-import { avalonInstantOf, avalonWhenParts, type MemoryItemEvery } from "@t3tools/contracts";
+import type { MemoryItemEvery } from "@t3tools/contracts/avalonLead";
+import { avalonInstantOf, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";

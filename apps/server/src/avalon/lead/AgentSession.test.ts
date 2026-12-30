@@ -2,15 +2,9 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import {
-  CommandId,
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonWakeupId,
-  MessageId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,21 +1,25 @@
 import {
-  AVALON_DOC_CARD,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonDocKind,
   AvalonDocSectionId,
+  AvalonMessageId,
+  AvalonPersonId,
+  AvalonRecordName,
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DOC_CARD,
+  AvalonDocKind,
   type AvalonDocCardDraft,
   type AvalonDocCardState,
   AvalonDraftKind,
-  AvalonMessageId,
-  AvalonPersonId,
+} from "@t3tools/contracts/avalonDocs";
+import {
   AvalonRecordId,
   AvalonRecordKey,
-  AvalonRecordName,
-  AvalonWakeupId,
   type AvalonWorkPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWork";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,11 +1,12 @@
-import { AuthSessionState, STORED_ID } from "@t3tools/contracts";
+import { AuthSessionState } from "@t3tools/contracts/auth";
+import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonHostRestartHandledInput,
   AvalonHostStatus,
   AvalonHostStatusRow,
   AvalonHostRestartHandledResult,
-  AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -94,7 +95,7 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");
   const list = A.make(() => {
     const answer = host.answer;

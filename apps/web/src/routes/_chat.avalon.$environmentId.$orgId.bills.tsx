@@ -1,4 +1,5 @@
-import { AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { AvalonBillsPage } from "../avalon/AvalonBills";

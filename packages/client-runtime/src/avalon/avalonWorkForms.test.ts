@@ -1,12 +1,11 @@
-import {
-  AvalonChatError,
-  type AvalonCompanyProfile,
-  type AvalonCompanyProfileSetInput,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonCompanyProfile,
+  AvalonCompanyProfileSetInput,
+} from "@t3tools/contracts/avalonFinance";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 

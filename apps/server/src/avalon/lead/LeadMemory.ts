@@ -1,26 +1,31 @@
+import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { capText, cutText, quoteLine } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
-import type { AvalonOrgId, AvalonAgentId, MemoryTrust } from "@t3tools/contracts";
+import {
+  type AvalonOrgId,
+  type AvalonAgentId,
+  AvalonChatError,
+  AvalonChatId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  type MemoryTrust,
+  AvalonEvent,
+  AvalonEventId,
+  AvalonMemoryItemId,
+  MemoryItemEvery,
+  MemoryItemFrontMatter,
+  MemoryItemHead,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTimeZone } from "@t3tools/contracts/avalonTriggers";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
-import {
-  AvalonChatError,
-  AvalonChatId,
-  AvalonEvent,
-  AvalonEventId,
-  formatAvalonWhen,
-  AvalonMemoryItemId,
-  AvalonPersonId,
-  AvalonTimeZone,
-  MemoryItemEvery,
-  MemoryItemFrontMatter,
-  MemoryItemHead,
-  TrimmedNonEmptyString,
-  STORED_ID,
-} from "@t3tools/contracts";
 import { textLocale } from "../work/companyProfile.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -33,7 +38,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { tell } from "../bell/bell.ts";
 import { stringify } from "yaml";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -337,10 +342,9 @@ const SearchHit = Schema.Struct({
   afterReading: Schema.optional(Schema.String),
 });
 const SEARCH_WHAT_CHARS = 200;
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const NOTICE_TITLE_GRAPHEMES = 120;
 const clipTitle = (title: string) => {
-  const parts = Array.from(graphemes.segment(title), (part) => part.segment);
+  const parts = Array.from(graphemeSegmenter().segment(title), (part) => part.segment);
   return parts.length <= NOTICE_TITLE_GRAPHEMES
     ? title
     : `${parts.slice(0, NOTICE_TITLE_GRAPHEMES).join("")}…`;
@@ -570,7 +574,7 @@ export const authority = Layer.effect(
           };
         },
         Effect.mapError((error) =>
-          isSqlError(error)
+          SqlError.isSqlError(error)
             ? toPersistenceSqlError("LeadMemory.writerAuthority")(error)
             : new Writer.MemoryWriteRejected({ reason: "Invalid writer authority" }),
         ),

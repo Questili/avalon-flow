@@ -10,7 +10,6 @@ import { subscriptionRetryDelay, type RpcSession } from "../rpc/index.ts";
 import { EnvironmentQueryStore } from "../state/queryPersistence.ts";
 import { queryPersistenceKey } from "../state/runtime.ts";
 import {
-  EnvironmentId,
   AVALON_CHAT_WS_METHODS,
   AvalonChatError,
   AvalonAgentId,
@@ -18,7 +17,6 @@ import {
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ThreadId,
   type AvalonChatHistoryInput,
   AvalonChatId,
   type AvalonChatListEvent,
@@ -28,8 +26,9 @@ import {
   type AvalonChatSummary,
   type AvalonMessage,
   type AvalonWaitingItem,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

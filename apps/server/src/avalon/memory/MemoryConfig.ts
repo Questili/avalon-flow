@@ -1,4 +1,5 @@
-import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

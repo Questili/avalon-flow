@@ -4,10 +4,10 @@ import {
   type AvalonChoiceCardState,
   type AvalonPersonId,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   avalonAskEnded,

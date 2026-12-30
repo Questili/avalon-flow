@@ -15,11 +15,11 @@ import {
   avalonImportBase64,
   avalonImportTooBig,
 } from "@t3tools/client-runtime/avalon/avalonImport";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import {
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
-  type AvalonEngineCard,
   type AvalonEngineTransferSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineTransfer";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";

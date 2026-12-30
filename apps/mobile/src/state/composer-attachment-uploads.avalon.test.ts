@@ -1,11 +1,11 @@
 import {
-  AuthAvalonChatScope,
   AuthStandardClientScopes,
-  EnvironmentId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, describe, vi } from "vite-plus/test";
 
@@ -121,7 +121,7 @@ vi.mock("./server", async () => {
 vi.mock("./session", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Option = await import("effect/Option");
-  const { sessionGrantsScope } = await import("@t3tools/contracts");
+  const { sessionGrantsScope } = await import("@t3tools/contracts/auth");
   const sessionAtom = Atom.make<AsyncResult.AsyncResult<AuthSessionState, unknown>>(
     AsyncResult.initial(),
   ).pipe(Atom.keepAlive);
@@ -167,7 +167,7 @@ vi.mock("./assets", () => ({ assetEnvironment: { createUrl: (input: unknown) => 
 // As the host answers `assets.createUrl`: a chat-only session is never shown a pending upload.
 vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const Effect = await import("effect/Effect");
-  const { AuthAvalonChatScope: chatScope } = await import("@t3tools/contracts");
+  const { AuthAvalonChatScope: chatScope } = await import("@t3tools/contracts/avalonAuth");
   const session = (await import("./session")) as unknown as {
     sessionAtom: Parameters<typeof appAtomRegistry.get>[0];
   };
@@ -203,7 +203,8 @@ vi.mock("./use-thread-outbox", async () => {
   };
 });
 
-import { AsyncResult, type Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import {
   composerAttachmentUploadBlockReason,
   composerAttachmentsStillUploading,

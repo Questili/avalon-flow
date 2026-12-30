@@ -1,5 +1,6 @@
-import { avalonNormalizeOutsideMediaAddress } from "@t3tools/contracts";
+import { avalonNormalizeOutsideMediaAddress } from "@t3tools/contracts/avalonOutsideMedia";
 import { isPublicFaviconHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import { blankMarkdownCode } from "@t3tools/shared/markdownLinks";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 
 export type ExtractedMessageMedia = {
@@ -16,58 +17,6 @@ export type ExtractedMessageMedia = {
 /** Cheap pre-check so plain messages without any URL or media tag skip parsing and DB reads. */
 export const mayContainOutsideMedia = (body: string): boolean =>
   body.includes("://") || body.includes("//") || /<(?:img|video|audio|source|a)\b/i.test(body);
-
-const FENCE_LINE = /^[ \t]*(`{3,}(?![^`]*`)|~{3,})/;
-
-/** Strips fenced code blocks and inline code spans while keeping line structure. */
-const stripCodeFromMarkdown = (body: string): string => {
-  const lines = body.split(/\r?\n/);
-  const kept: Array<string> = [];
-  let fence: { readonly char: string; readonly length: number } | undefined;
-  for (const line of lines) {
-    if (fence !== undefined) {
-      const close = FENCE_LINE.exec(line)?.[1];
-      if (
-        close !== undefined &&
-        close[0] === fence.char &&
-        close.length >= fence.length &&
-        line.trim() === close
-      ) {
-        fence = undefined;
-      }
-      continue;
-    }
-    const open = FENCE_LINE.exec(line)?.[1];
-    if (open !== undefined) {
-      fence = { char: open[0]!, length: open.length };
-      continue;
-    }
-    kept.push(line);
-  }
-  const text = kept.join("\n");
-  // Remove inline code spans (`...`, ``...``, etc.) so code examples aren't treated as live media.
-  let out = "";
-  let i = 0;
-  while (i < text.length) {
-    if (text[i] === "`") {
-      let ticks = 1;
-      while (i + ticks < text.length && text[i + ticks] === "`") ticks += 1;
-      const delim = "`".repeat(ticks);
-      const close = text.indexOf(delim, i + ticks);
-      if (close >= 0) {
-        out += " ";
-        i = close + ticks;
-        continue;
-      }
-      out += delim;
-      i += ticks;
-      continue;
-    }
-    out += text[i]!;
-    i += 1;
-  }
-  return out;
-};
 
 const decodeHtmlEntities = (raw: string): string =>
   raw.includes("&")
@@ -171,7 +120,7 @@ export function extractMessageOutsideMedia(body: string): ExtractedMessageMedia 
   if (!mayContainOutsideMedia(body)) {
     return { mediaAddresses: [], linkHosts: [] };
   }
-  const text = stripCodeFromMarkdown(body);
+  const text = blankMarkdownCode(body);
   const mediaSet = new Set<string>();
   const linkByHost = new Map<string, Set<string>>();
 

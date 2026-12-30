@@ -1,9 +1,9 @@
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type AvalonPeopleListInvitesResult,
-  type AvalonPeopleListResult,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPeopleListInvitesResult,
+  AvalonPeopleListResult,
+} from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createBrowserHistory,
   createRootRoute,
@@ -52,7 +52,7 @@ vi.mock("./useAvalonHost", () => ({
 }));
 vi.mock("./avalonPictures", async () => {
   const { AsyncResult: R } = await import("effect/reactivity");
-  const { AvalonPersonId } = await import("@t3tools/contracts");
+  const { AvalonPersonId } = await import("@t3tools/contracts/avalonChat");
   const profile = (personId: string, displayName: string, open: number) => ({
     personId: AvalonPersonId.make(personId),
     displayName,
@@ -127,7 +127,7 @@ vi.mock("../state/use-atom-command", async () => {
 vi.mock("./avalonClient", async () => {
   const { Atom, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const answer = (read: unknown) => {
     const value = read as { readonly _tag?: string } | null;
     if (value === null || value._tag === "loading") return R.initial(true);

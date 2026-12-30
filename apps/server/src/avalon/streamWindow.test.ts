@@ -1,9 +1,10 @@
-import { AVALON_STREAM_METHODS } from "@t3tools/contracts";
+import { AVALON_STREAM_METHODS } from "@t3tools/contracts/avalonRpcs";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
-import { RpcSerialization, type RpcServer } from "effect/rpc";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import type * as RpcServer from "effect/rpc/RpcServer";
 import { withOutputWindow } from "../terminal/OutputProtocol.ts";
 
 it.effect.each([

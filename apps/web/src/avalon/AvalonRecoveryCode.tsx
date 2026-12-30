@@ -8,10 +8,12 @@ import {
 import { avalonRecoveryPairPage } from "@t3tools/client-runtime/avalon/avalonRecoveryAddress";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonRecoveryCodeMade } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRecoveryCodeMade } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

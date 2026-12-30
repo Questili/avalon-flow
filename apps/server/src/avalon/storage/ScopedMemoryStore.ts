@@ -1,11 +1,12 @@
-import { AvalonChatError, type AvalonOrgId, type AvalonScopeId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonScopeId } from "@t3tools/contracts/avalonScopes";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
@@ -84,7 +85,7 @@ type StoreError =
   | ScopedMarkdownMemory.MarkdownInvalidSlotError
   | ScopedMarkdownMemory.MarkdownSlotCapExceededError
   | BlobStore.BlobStoreError
-  | SqlError;
+  | SqlError.SqlError;
 
 /** Rows `list` returns at most. */
 const MEMORY_LIST_LIMIT = 500;
@@ -187,7 +188,7 @@ export class ScopedMemoryStore extends Context.Service<
     readonly deleteScope: (
       orgId: AvalonOrgId,
       scopeId: AvalonScopeId,
-    ) => Effect.Effect<{ readonly slots: number; readonly versions: number }, SqlError>;
+    ) => Effect.Effect<{ readonly slots: number; readonly versions: number }, SqlError.SqlError>;
     /** Reads every slot in one admitted scope, returning path -> content + metadata. */
     readonly readScope: (
       orgId: AvalonOrgId,
@@ -195,7 +196,7 @@ export class ScopedMemoryStore extends Context.Service<
       admitted: Admitted,
     ) => Effect.Effect<ReadonlyMap<string, MemorySlotContent>, StoreError>;
     /** Whether `orgId` has any memory slot stored yet. */
-    readonly hasAnySlots: (orgId: AvalonOrgId) => Effect.Effect<boolean, SqlError>;
+    readonly hasAnySlots: (orgId: AvalonOrgId) => Effect.Effect<boolean, SqlError.SqlError>;
   }
 >()("t3/avalon/storage/ScopedMemoryStore") {}
 

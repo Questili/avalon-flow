@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAccessAtom, avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonViewerOwnerLevel } from "@t3tools/client-runtime/avalon/avalonJoin";
-import { avalonOwnerLevel, type EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { avalonOwnerLevel } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

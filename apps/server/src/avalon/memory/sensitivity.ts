@@ -1,14 +1,13 @@
 import { sha256Hex } from "../shortHash.ts";
 
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_MONEY_MARK, AVALON_MONEY_WORD } from "@t3tools/contracts/avalonCurrency";
 import {
-  AVALON_MONEY_MARK,
-  AVALON_MONEY_WORD,
   AvalonMemoryItemId,
   MemoryItemKind,
-  type AvalonOrgId,
   type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

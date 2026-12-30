@@ -1,13 +1,7 @@
 import { expect, layer as withLayer } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AvalonAccessMeResult,
-  AVALON_REFRESH_TOPICS,
   AvalonAgentId,
-  AvalonDocsRpcs,
-  AvalonDesktopNotice,
-  AvalonWorkLookedInput,
   AvalonChatPinsResult,
   AvalonChatHistoryResult,
   AvalonChatId,
@@ -15,10 +9,15 @@ import {
   AvalonChatListEvent,
   AvalonChatSummary,
   AvalonChatStreamEvent,
-  type AvalonMyMailbox,
   AvalonPersonId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonMyMailbox } from "@t3tools/contracts/avalonConnections";
+import { AvalonDocsRpcs } from "@t3tools/contracts/avalonDocs";
+import { AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
+import { AvalonDesktopNotice } from "@t3tools/contracts/avalonPush";
+import { AVALON_REFRESH_TOPICS } from "@t3tools/contracts/avalonRefresh";
+import { AvalonWorkLookedInput } from "@t3tools/contracts/avalonWork";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

@@ -1,4 +1,5 @@
-import { AvalonChatError, type AvalonEngineFile, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineFile } from "@t3tools/contracts/avalonEngineFiles";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

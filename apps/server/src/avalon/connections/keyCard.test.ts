@@ -1,16 +1,12 @@
 import { assert, it } from "@effect/vitest";
+import { type AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_SECRET_REQUEST_CARD,
-  type AvalonPersonId,
-  AvalonWakeupId,
-  ProjectId,
   type AvalonSecretRequestCardState,
-  SecretRef,
-  SecretRequestError,
-  type ThreadId,
-  TurnItemId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSecretRequest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ProjectId, SecretRef, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { SecretRequestError } from "@t3tools/contracts/secretRequest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";

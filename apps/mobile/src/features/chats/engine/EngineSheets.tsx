@@ -5,7 +5,7 @@ import type {
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonRowBeside } from "@t3tools/client-runtime/avalon/engine/picks";
-import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";

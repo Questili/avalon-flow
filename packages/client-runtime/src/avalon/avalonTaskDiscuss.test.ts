@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read times against a fixed clock.
 import { describe, expect, it } from "@effect/vitest";
-import { type AvalonChatTaskRef } from "@t3tools/contracts";
+import type { AvalonChatTaskRef } from "@t3tools/contracts/avalonChat";
 
 import {
   avalonTaskChatsMatching,

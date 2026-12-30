@@ -2,13 +2,13 @@ import { expect, it } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
   AvalonMemberId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

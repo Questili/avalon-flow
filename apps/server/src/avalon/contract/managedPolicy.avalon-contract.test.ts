@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ManagedPolicyDocument } from "@t3tools/contracts";
+import { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";

@@ -1,5 +1,4 @@
 import {
-  EnvironmentId,
   AvalonChatId,
   AvalonChatPinId,
   AvalonMemberId,
@@ -8,7 +7,8 @@ import {
   type AvalonChatMember,
   type AvalonChatPin,
   type AvalonChatSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -48,7 +48,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError: Refused } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refused } = await import("@t3tools/contracts/avalonChat");
   const zone = Atom.make(AsyncResult.success({ timeZone: "Asia/Kolkata" }));
   const profiles = Atom.make(AsyncResult.success({ profiles: [] }));
   return {

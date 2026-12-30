@@ -6,7 +6,7 @@ import {
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILES, avalonFilesUploadRefused } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { AVALON_ENGINE_UPLOADS_MAX } from "@t3tools/contracts";
+import { AVALON_ENGINE_UPLOADS_MAX } from "@t3tools/contracts/avalonEngineFiles";
 import { useMessages } from "gt-react";
 import { PaperclipIcon, UploadIcon } from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";

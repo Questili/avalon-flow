@@ -1,10 +1,10 @@
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ClientServerSettingsPatch,
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
   ServerSettingsPatch,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { expect, it, describe } from "vite-plus/test";
 import { applyServerSettingsPatch } from "./serverSettings.ts";

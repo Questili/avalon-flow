@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
 import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
 import { avalonWorkPrincipalKey } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AvalonPersonId } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";

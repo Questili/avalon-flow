@@ -1,4 +1,9 @@
-import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId, AvalonMessage } from "@t3tools/contracts";
+import type {
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonWakeupId,
+  AvalonMessage,
+} from "@t3tools/contracts/avalonChat";
 import type { AvalonWhyCode } from "./schema.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

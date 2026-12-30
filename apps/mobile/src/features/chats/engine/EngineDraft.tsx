@@ -7,12 +7,12 @@ import {
   avalonDraftFixAsk,
   avalonDraftIsWrong,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
-import {
-  formatAvalonWhen,
-  type AvalonEngineDraftStudio,
-  type AvalonEngineDraftView,
-  type AvalonEnginePublishCard,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineDraftView,
+  AvalonEnginePublishCard,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineDraftStudio } from "@t3tools/contracts/avalonEngineBuild";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

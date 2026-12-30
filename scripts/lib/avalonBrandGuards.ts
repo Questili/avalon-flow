@@ -101,8 +101,21 @@ export const GUARDS: ReadonlyArray<Guard> = [
     file: "apps/web/src/components/settings/MultipleAccountsNote.tsx",
     reason:
       "Its More info opens T3 Code's FAQ on T3's GitHub; Avalon Flow has no page of its own yet.",
-    pattern: "<a href={MULTIPLE_ACCOUNTS_FAQ_URL} $$$PROPS>$$$CHILDREN</a>",
+    pattern:
+      '<InlineButton render={<a href={MULTIPLE_ACCOUNTS_FAQ_URL} target="_blank" rel="noreferrer" />}>$$$CHILDREN</InlineButton>',
     replace: "",
+  },
+  {
+    file: "apps/mobile/src/features/settings/AddProviderSheet.tsx",
+    reason: "The phone's row for the same T3 Code FAQ, which only opens that page.",
+    pattern: "hasSignedInAccount(view.picked, draft.driver) ? $ROW : null",
+    replace: "null",
+  },
+  {
+    file: "apps/server/src/cloud/servicePreflight.ts",
+    reason: "Its More info opens T3 Code's own updating guide, whose commands install T3 Code.",
+    pattern: "const moreInfo = $VALUE;",
+    replace: 'const moreInfo = "";',
   },
   {
     file: "apps/web/src/components/HostedEmptyState.tsx",
@@ -347,12 +360,6 @@ export const GUARDS: ReadonlyArray<Guard> = [
       "Effect.as(Option.getOrUndefined(flags.baseDir)));",
   },
   {
-    file: "apps/server/src/cli/triage.ts",
-    reason: "The `t3 triage` guard above fails with the CLI's own user error.",
-    pattern: 'import { Command, Flag } from "effect/cli";',
-    replace: 'import { CliError, Command, Flag } from "effect/cli";',
-  },
-  {
     file: "apps/server/src/environment/ServerEnvironment.ts",
     reason:
       "Every Report issue entry point (the web and mobile command palettes) shows only for a " +
@@ -518,9 +525,9 @@ export const GUARDS: ReadonlyArray<Guard> = [
     reason:
       "Avalon packages Windows on Windows, so the payload carries the server compile cache (one " +
       "file per server module, about 115 in December 2026), which T3's Linux cross-build skips. The " +
-      "branded app itself is 69 files, under upstream's cap of 80; the cap still catches a " +
+      "branded app itself is 69 files, under upstream's cap of 90; the cap still catches a " +
       "payload that balloons.",
-    pattern: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;",
+    pattern: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 90;",
     replace: "export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 256;",
   },
 ];

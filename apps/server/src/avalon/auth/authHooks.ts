@@ -1,9 +1,10 @@
-import type { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type { HttpServerRequest } from "effect/http";
+import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import {

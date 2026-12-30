@@ -1,4 +1,4 @@
-import type { AvalonEnginePublishCard } from "@t3tools/contracts";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 
 import type { Automation } from "../automations.ts";
 import { OWNERS, type C, type CKind, type Def } from "../lang.ts";

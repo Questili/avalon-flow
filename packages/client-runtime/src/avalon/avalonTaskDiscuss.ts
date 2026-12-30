@@ -1,7 +1,8 @@
-import type { AvalonChatTaskRef, AvalonChatTaskState } from "@t3tools/contracts";
+import type { AvalonChatTaskRef, AvalonChatTaskState } from "@t3tools/contracts/avalonChat";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonRecordStep } from "./avalonPins.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 import { avalonWorkDueDays, avalonWorkDueText, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonTaskChatContext = { readonly key: string; readonly title: string };
@@ -52,11 +53,11 @@ export const avalonTaskChatReadOnly = (task: AvalonChatTaskRef | undefined) =>
 export function avalonTaskChatsMatching<
   C extends { readonly task?: AvalonChatTaskRef | undefined },
 >(chats: ReadonlyArray<C>, text: string): ReadonlyArray<C & { readonly task: AvalonChatTaskRef }> {
-  const words = text.trim().toLocaleLowerCase();
+  const words = avalonSearchText(text);
   if (words === "") return [];
   return chats.filter(
     (chat): chat is C & { readonly task: AvalonChatTaskRef } =>
-      chat.task !== undefined && chat.task.title.toLocaleLowerCase().includes(words),
+      chat.task !== undefined && avalonSearchText(chat.task.title).includes(words),
   );
 }
 

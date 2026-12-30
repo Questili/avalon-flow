@@ -3,7 +3,7 @@
 
 import { SaxesParser } from "saxes";
 
-import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 
 import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";

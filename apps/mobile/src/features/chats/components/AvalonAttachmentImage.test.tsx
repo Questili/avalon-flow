@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ComponentProps, ReactNode } from "react";
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";

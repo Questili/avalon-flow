@@ -30,18 +30,29 @@ import {
   worsenedDimensions,
   type WorsenedDimension,
 } from "./marking.ts";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- random ids for rows and secret names.
 import * as NodeCrypto from "node:crypto";
 import {
-  AVALON_NO_ADDRESS_REFUSAL,
-  IsoDateTime,
   AvalonAgentId,
   type AvalonAskId,
   AvalonChatError,
   AvalonChatId,
+  type AvalonOrgId,
+  type AvalonSendCard,
+  AvalonSendAnswer,
+  type AvalonSendTry,
+  type AvalonWidget,
+  type AvalonWidgetsActInput,
+  AVALON_CHOICE_CARD_ACTION,
+  AvalonChoiceCardState,
+  AvalonPersonId,
+  AvalonWakeupId,
+  AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonConnectionId,
   type AvalonConnectionAcceptInput,
   type AvalonConnectionAddInput,
@@ -77,22 +88,11 @@ import {
   type AvalonMyMailboxRemoveInput,
   type AvalonMyMailboxSignInStartInput,
   type AvalonMailboxMoveInput,
-  type AvalonOrgId,
-  type AvalonSendCard,
-  AvalonSendAnswer,
-  type AvalonSendTry,
-  type AvalonWidget,
-  type AvalonWidgetsActInput,
-  formatAvalonWhen,
-  AVALON_CHOICE_CARD_ACTION,
-  AvalonChoiceCardState,
-  AvalonPersonId,
-  AvalonWorkerId,
-  AvalonWakeupId,
-  AvalonWidgetId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import { AVALON_NO_ADDRESS_REFUSAL, AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

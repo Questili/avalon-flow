@@ -21,20 +21,14 @@ import { AvalonServer, type Services as AvalonServices } from "../AvalonServer.t
 import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import { environment } from "./TaskCard.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import { CommandId, STORED_ID } from "@t3tools/contracts";
-import { startWakeupRun, authorityLayer, startAgentWakeup } from "./WakeupAuthority.testkit.ts";
-import { assert, describe, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthSessionId,
-  AuthAvalonChatScope,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMemberId,
   type AvalonChatListEvent,
   type AvalonChatStreamEvent,
-  AvalonEventId,
   AvalonMessageId,
   AvalonMessagesSendInput,
   AvalonOrgId,
@@ -45,10 +39,14 @@ import {
   type AvalonWaitingItem,
   AvalonWakeupId,
   AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
-  DEFAULT_SERVER_SETTINGS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { startWakeupRun, authorityLayer, startAgentWakeup } from "./WakeupAuthority.testkit.ts";
+import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustView,
-  AvalonOrgId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEngineAdjust";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";

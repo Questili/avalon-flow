@@ -1,5 +1,10 @@
-import { EnvironmentId, AvalonLeadProfile, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
-import type { AvalonReachListResult, AvalonReachSetInput } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import {
+  AvalonLeadProfile,
+  type AvalonReachListResult,
+  type AvalonReachSetInput,
+} from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

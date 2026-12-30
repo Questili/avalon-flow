@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonDocDetail,
   AvalonDocVersion,
-  AvalonFilePlanId,
-  AvalonFilesListResult,
-  AvalonRecordKey,
   AvalonSearchKind,
-  AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocs";
+import type { AvalonFilePlanId, AvalonFilesListResult } from "@t3tools/contracts/avalonFiles";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { msg, type M } from "gt-i18n";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef, useState } from "react";
 
 import { runAvalonCommand } from "../avalonRunCommand.ts";

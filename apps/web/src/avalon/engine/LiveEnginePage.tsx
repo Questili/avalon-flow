@@ -12,7 +12,7 @@ import {
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import type { AvalonChatOpensIn } from "@t3tools/contracts";
+import type { AvalonChatOpensIn } from "@t3tools/contracts/avalonPeople";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 

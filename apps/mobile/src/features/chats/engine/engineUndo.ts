@@ -14,7 +14,7 @@ import type {
   AvalonEnginePageView,
   AvalonEngineRow,
   AvalonEngineValueType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import type { useMessages } from "gt-react-native";
 
 /** What a record was before a change, so the change can be taken back. */

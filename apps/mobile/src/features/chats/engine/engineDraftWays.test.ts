@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 

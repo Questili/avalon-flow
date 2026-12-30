@@ -1,22 +1,23 @@
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_DEFAULT_HOME_CURRENCY,
   AVALON_NO_CURRENCY,
-  AvalonChatError,
-  type AvalonEngineActResult,
-  type AvalonEngineDraftPulse,
-  type AvalonEngineDraftRole,
-  type AvalonEngineDraftStudio,
-  type AvalonEngineListInput,
-  type AvalonEngineStarter,
-  regionOf,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineActResult, AvalonEngineListInput } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineDraftPulse,
+  AvalonEngineDraftRole,
+  AvalonEngineDraftStudio,
+  AvalonEngineStarter,
+} from "@t3tools/contracts/avalonEngineBuild";
+import { regionOf } from "@t3tools/contracts/avalonRegion";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { awakeSources, awakeWith, asMet } from "../asleep.ts";
@@ -170,7 +171,9 @@ export type BuildStudioDeps = {
   readonly build: SpaceBuild;
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
-  readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
+  readonly people: (
+    orgId: string,
+  ) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError.SqlError>;
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
 

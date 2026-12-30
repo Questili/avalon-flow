@@ -1,10 +1,7 @@
-import {
-  EnvironmentId,
-  AvalonChatError,
-  AvalonCompanyProfile,
-  AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

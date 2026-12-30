@@ -1,20 +1,21 @@
 import * as Schema from "effect/Schema";
 
 import {
-  AvalonTrimmedText,
-  NonNegativeInt,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  AvalonTroubleCause,
-  CanonicalUtcTimestamp,
-  AvalonEventId,
-  AvalonPushPlatform,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonTroubleCause } from "@t3tools/contracts/avalonHostCare";
+import { CanonicalUtcTimestamp, AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { AvalonPushPlatform } from "@t3tools/contracts/avalonPush";
+import {
+  AvalonTrimmedText,
+  NonNegativeInt,
   TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
 
 export const AVALON_WHY_PAGE_SIZE = 50;
 export const AvalonWhyId = TrimmedNonEmptyString.pipe(Schema.brand("AvalonWhyId"));

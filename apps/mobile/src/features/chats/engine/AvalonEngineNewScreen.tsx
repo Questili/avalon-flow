@@ -1,7 +1,7 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_READY_MADE_COPY as COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { AvalonEngineStarter } from "@t3tools/contracts";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -554,7 +554,7 @@ Upstream files touched, one line each:
 
 - No hook of its own: the lead tools join the `/avalon/mcp` endpoint.
 - `apps/server/src/server.ts`: add `AvalonLead.layer` to `layerMakeRoutes` (or to the shared `apps/server/src/avalon/layer.ts` if the chat spec created it, which then needs no extra upstream line).
-- `packages/contracts/src/index.ts`: `export * from "./avalonLead.ts";`.
+- `packages/contracts/package.json`: the `"./avalon*"` export, so `@t3tools/contracts/avalonLead` resolves.
 
 ## Interfaces to other specs
 

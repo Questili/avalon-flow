@@ -1,12 +1,15 @@
-import { AVALON_DEFAULT_HOME_CURRENCY, AvalonOrgId, localeOf } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import { localeOf } from "@t3tools/contracts/avalonRegion";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { identity } from "effect/Function";
+import * as Function from "effect/Function";
+import type * as SqlError from "effect/sql/SqlError";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+
 import * as Stream from "effect/Stream";
 
 import { sha256Hex } from "../../shortHash.ts";
@@ -217,17 +220,20 @@ export type StoreOptions = {
     org: string,
     who: Who,
     ids: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlySet<string>, SqlError>;
+  ) => Effect.Effect<ReadonlySet<string>, SqlError.SqlError>;
   /** Which of these are people or agents in the company now. Without it, any id may be named. */
   readonly peopleHere?: (
     org: string,
     ids: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlySet<string>, SqlError>;
+  ) => Effect.Effect<ReadonlySet<string>, SqlError.SqlError>;
   /** Whether this person is in the company now, and an owner. Undefined for the app itself. */
   readonly personNow?: (
     org: string,
     id: string,
-  ) => Effect.Effect<{ readonly here: boolean; readonly owner: boolean } | undefined, SqlError>;
+  ) => Effect.Effect<
+    { readonly here: boolean; readonly owner: boolean } | undefined,
+    SqlError.SqlError
+  >;
 };
 
 export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
@@ -239,12 +245,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const run = (statement: Statement) =>
     withinLimit(sql, sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>));
   /** A short look every page starts with, which never waits behind its company's long reads. */
-  const glancing = <A>(effect: Effect.Effect<A, SqlError>) =>
+  const glancing = <A>(effect: Effect.Effect<A, SqlError.SqlError>) =>
     Effect.flatMap(CurrentReadSession, (session) =>
       session !== undefined ? effect : NodeSqliteClient.readOnly(sql.withTransaction(effect)),
     );
   /** One unmoving picture of the database for everything a read asks. */
-  const reading = <A>(org: string, effect: Effect.Effect<A, SqlError>) =>
+  const reading = <A>(org: string, effect: Effect.Effect<A, SqlError.SqlError>) =>
     Effect.flatMap(CurrentReadSession, (session) =>
       session !== undefined ? effect : readInTurn(sql, org, effect),
     );
@@ -909,7 +915,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
   const act: SpaceStore["act"] = (org, asker, ask) =>
     // A try saves nothing, so it keeps nobody else from writing.
-    (ask.dry ? NodeSqliteClient.readOnly : identity)(
+    (ask.dry ? NodeSqliteClient.readOnly : Function.identity)(
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* liveOf(org);

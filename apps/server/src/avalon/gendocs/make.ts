@@ -5,16 +5,16 @@ import {
   AvalonChatError,
   type AvalonOrgId,
   type AvalonPersonId,
-  AvalonWorkerId,
-  type AvalonWorkPrincipal,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../docs/writer.ts";
@@ -70,7 +70,11 @@ export type MakeRequest = {
   readonly jobKey: string;
   /** Checked again in the transaction that files the result: still allowed to make it. */
   readonly admit: Effect.Effect<void, AvalonChatError, SqlClient.SqlClient>;
-  readonly viewer: Effect.Effect<AvalonViewer, AvalonChatError | SqlError, SqlClient.SqlClient>;
+  readonly viewer: Effect.Effect<
+    AvalonViewer,
+    AvalonChatError | SqlError.SqlError,
+    SqlClient.SqlClient
+  >;
   /** Render without filing: the owner's preview. */
   readonly preview?: boolean;
 };

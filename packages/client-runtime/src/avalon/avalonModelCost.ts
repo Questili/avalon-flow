@@ -1,4 +1,5 @@
-import { avalonHeavyModel, avalonLaneTier, type AvalonWorkLane } from "@t3tools/contracts";
+import { avalonLaneTier, type AvalonWorkLane } from "@t3tools/contracts/avalonModelRouting";
+import { avalonHeavyModel } from "@t3tools/contracts/avalonProviders";
 import { mSource, msg, type M } from "gt-i18n";
 
 /** What a model costs to run, in the owner's words: where it's chosen, and where plans are paid. */

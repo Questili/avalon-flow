@@ -1,4 +1,4 @@
-import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

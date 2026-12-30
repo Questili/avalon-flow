@@ -1,14 +1,13 @@
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { AvalonAttachment, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_LOGO_MAX_BYTES,
   AVALON_RECIPE_FONTS,
-  type AvalonAttachment,
-  type AssetResource,
   type AvalonCompanyBrand,
   type AvalonCompanyLogo,
   type AvalonCompanyProfile,
   type AvalonCompanyProfileSetInput,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFinance";
 import { mSource, msg, type M } from "gt-i18n";
 
 export const AVALON_BRAND = {

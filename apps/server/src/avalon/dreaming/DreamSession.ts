@@ -1,13 +1,8 @@
-import {
-  CommandId,
-  AvalonOrgId,
-  MessageId,
-  ModelSelection,
-  type OrchestrationV2RuntimeRequestJson,
-  ProjectId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2RuntimeRequestJson } from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -212,7 +207,8 @@ export const layer = Layer.effect(
         const status = result.run?.status === "completed" ? "completed" : "failed";
         if (status === "completed")
           yield* threads
-            .settleThread({
+            .closeThread({
+              action: "settle",
               threadId,
               commandId: CommandId.make(`${STORED_ID.dreamSettle}${key}`),
               byOwnAgent: true,

@@ -1,11 +1,8 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  AVALON_DOC_KINDS,
-  AvalonFieldValue,
-  type AvalonRecordState,
-  type AvalonWorkListName,
-} from "@t3tools/contracts";
+import { AVALON_DOC_KINDS } from "@t3tools/contracts/avalonDocs";
+import { AvalonFieldValue } from "@t3tools/contracts/avalonMoney";
+import type { AvalonRecordState, AvalonWorkListName } from "@t3tools/contracts/avalonWork";
 
 /**
  * The built-in lists and what each allows. Code depends on each, so they are fixed here; the

@@ -12,22 +12,19 @@ import * as NodeUtil from "node:util";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMemberId,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  ProviderInstanceId,
-  ThreadId,
-  type AvalonGithubTrigger,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId, type AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AVALON_VISUAL_OUTER_DOCUMENT,
   avalonVisualContentSecurityPolicy,
@@ -43,7 +40,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerSecretStore from "../../apps/server/src/auth/ServerSecretStore.ts";
 import { ServerConfig } from "../../apps/server/src/config.ts";

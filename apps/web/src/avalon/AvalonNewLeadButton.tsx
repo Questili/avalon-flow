@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { AVALON_TEAM_ADD } from "@t3tools/client-runtime/avalon/avalonTeam";

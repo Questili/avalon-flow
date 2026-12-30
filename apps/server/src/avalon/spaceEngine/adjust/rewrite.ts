@@ -2,7 +2,7 @@ import type {
   AvalonEngineAdjustChoiceMove,
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustStageMove,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineAdjust";
 import { isMap, isSeq, Pair, parseDocument } from "yaml";
 
 import { isTree, problem, readBody, treeOf, type ProblemLine } from "../build/body.ts";

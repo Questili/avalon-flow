@@ -4,11 +4,13 @@ import {
   AvalonChatError,
   AvalonPersonId,
   type AvalonOrgId,
-  type AvalonPulseAside,
-  type AvalonPulseFact,
-  type AvalonPulseHandled,
-  type AvalonWorkPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPulseAside,
+  AvalonPulseFact,
+  AvalonPulseHandled,
+} from "@t3tools/contracts/avalonPulse";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

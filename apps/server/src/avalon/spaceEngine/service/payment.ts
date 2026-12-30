@@ -1,4 +1,4 @@
-import { AVALON_NO_CURRENCY } from "@t3tools/contracts";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Effect from "effect/Effect";
 
 import { companyDetailValue, type CompanyDetailName } from "../companyDetails.ts";

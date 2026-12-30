@@ -1,6 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a rate's day for React render, outside an Effect runtime.
-import { AVALON_CURRENCY_CODES, avalonWhenFormat } from "@t3tools/contracts";
-import type { AvalonCurrencyRate } from "@t3tools/contracts";
+import { AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonCurrencyRate } from "@t3tools/contracts/avalonFinance";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+
+import { avalonSearchText } from "./avalonSearchText.ts";
 
 /** The rates the owner set and the currency estimates are in. Absent until the profile loads. */
 export interface AvalonRates {
@@ -47,6 +50,6 @@ export const avalonCurrenciesFound = (
   choices: ReadonlyArray<AvalonCurrencyChoice>,
   typed: string,
 ) => {
-  const words = typed.trim().toLocaleLowerCase();
-  return choices.filter((one) => `${one.code} ${one.name}`.toLocaleLowerCase().includes(words));
+  const words = avalonSearchText(typed);
+  return choices.filter((one) => avalonSearchText(`${one.code} ${one.name}`).includes(words));
 };

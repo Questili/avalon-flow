@@ -1,17 +1,19 @@
 import {
-  AVALON_DEFERRAL_CARD_ACTIONS,
   AvalonChatError,
+  type AvalonMemberId,
+  type AvalonPersonId,
+  type AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DEFERRAL_CARD_ACTIONS,
   AvalonDeferralCard,
   type AvalonDeferralCardAction,
   AvalonMemoryItemId,
-  type AvalonMemberId,
-  AvalonTriggerSchedule,
   type MemoryItemHead,
   avalonAgentPausedRefusal,
-  type AvalonPersonId,
-  type AvalonWidget,
   avalonDeferralWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerSchedule } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

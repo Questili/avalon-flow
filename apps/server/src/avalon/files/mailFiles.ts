@@ -1,4 +1,4 @@
-import { AvalonChatError, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";

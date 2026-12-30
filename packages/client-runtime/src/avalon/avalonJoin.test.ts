@@ -1,4 +1,7 @@
-import { EnvironmentAuthInvalidError, STORED_ID } from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import {
   credentialMissingError,
   environmentMismatchError,
@@ -7,7 +10,6 @@ import {
 } from "../connection/errors.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-i18n";
-import { AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
 
 import { AVALON_JOIN_LINK_SPENT } from "./avalonInviteOnboarding.ts";
 import { ConnectionBlockedError, ConnectionTransientError } from "../connection/model.ts";

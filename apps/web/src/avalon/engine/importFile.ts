@@ -9,8 +9,10 @@ import {
   avalonImportTooBig,
 } from "@t3tools/client-runtime/avalon/avalonImport";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import { AvalonOrgId, type EnvironmentId, type AvalonFileItem } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { getMessages } from "gt-react";
 
 import { resolveAssetUrl } from "../../assets/assetUrls";

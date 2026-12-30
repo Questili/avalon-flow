@@ -1,12 +1,12 @@
 import {
-  AVALON_HOST_TROUBLE_CARD,
   AVALON_REPLY_FAILURE_PREFIX,
-  AvalonEventId,
   AvalonMessageId,
   AvalonWakeupId,
   type AvalonPersonId,
   type AvalonMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_HOST_TROUBLE_CARD } from "@t3tools/contracts/avalonHostCare";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

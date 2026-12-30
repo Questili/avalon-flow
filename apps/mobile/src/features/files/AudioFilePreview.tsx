@@ -1,11 +1,13 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Button } from "../../components/ui/Button";
 import { useAudioPlayerStatus } from "expo-audio";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AppState, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
 import { createAudioPlaybackSession } from "../../lib/audioSession";
+import { useNewSession } from "../../state/assets";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
 
 function timestamp(seconds: number) {
@@ -15,7 +17,10 @@ function timestamp(seconds: number) {
 
 export function AudioFilePreview(props: {
   uri: string;
+  environmentId: EnvironmentId | null;
   onRetry: () => void;
+  /** Follows whether the file can play, as it can also fail later. */
+  onLoaded?: (isLoaded: boolean) => void;
   /** The line shown when it can't play, for a place with no way to save it. */
   failedText?: string;
 }) {
@@ -25,6 +30,13 @@ export function AudioFilePreview(props: {
   const [playbackRequested, setPlaybackRequested] = useState(false);
   const playback = createAudioPlaybackSession(player, false, setPlaybackRequested);
   const [seekError, setSeekError] = useState(false);
+  const isLoaded = status.isLoaded && !status.error;
+  useNewSession(props.environmentId, () => {
+    if (!isLoaded) props.onRetry();
+  });
+  const handleLoaded = useEffectEvent((loaded: boolean) => props.onLoaded?.(loaded));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the native player's status, which has no event for it
+  useEffect(() => handleLoaded(isLoaded), [isLoaded]);
   // Video teardown deactivates the shared iOS session, which would stop this player.
   useMediaAudioSessionHold(status.playing);
   const fullscreenVideoOpen = useFullscreenVideoOpen();

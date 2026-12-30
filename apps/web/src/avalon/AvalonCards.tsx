@@ -124,18 +124,18 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_TASK_STEER_MAX,
-  type EnvironmentId,
   type AvalonWidgetId,
   type AvalonChatId,
   type AvalonChatMembersResult,
   type AvalonOrgId,
   type AvalonPersonId,
-  AvalonRecordKey,
   type AvalonSendTry,
-  type AvalonDocFile,
   type AvalonWidget,
-  formatAvalonWhen,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { AvalonFoldText } from "./AvalonFold";
@@ -144,7 +144,9 @@ import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
 import { AVALON_BILLS_PATH } from "./avalonPlaceSearch";
 import { useAvalonRecordLink } from "./engine/avalonEngineHooks";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";

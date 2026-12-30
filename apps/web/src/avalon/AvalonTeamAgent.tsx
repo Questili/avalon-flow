@@ -6,9 +6,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonTeamAgentDetail } from "@t3tools/client-runtime/avalon/avalonReach";
 import { AVALON_TEAM_PAGE } from "@t3tools/client-runtime/avalon/avalonTeam";
-import { AvalonAgentId, type EnvironmentId, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonAgentId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

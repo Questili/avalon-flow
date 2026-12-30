@@ -34,16 +34,16 @@ import {
   avalonDraftClash,
   rebaseAvalonDraft,
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPeopleUpdateProfileInput,
-  type AvalonPersonProfile,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPeopleUpdateProfileInput,
+  AvalonPersonProfile,
+} from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View } from "react-native";
 

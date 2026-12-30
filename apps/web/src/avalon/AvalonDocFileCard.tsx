@@ -1,5 +1,6 @@
 import { avalonDocFileLine } from "@t3tools/client-runtime/avalon/avalonInvoices";
-import type { EnvironmentId, AvalonDocFile } from "@t3tools/contracts";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { DownloadIcon, FileTextIcon } from "lucide-react";
 

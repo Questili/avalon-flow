@@ -3,13 +3,15 @@ import {
   AvalonChatError,
   AvalonChatId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonScheduledId,
   type AvalonScheduledDetail,
   type AvalonScheduledList,
   type AvalonScheduledRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScheduled";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

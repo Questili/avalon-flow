@@ -1,6 +1,6 @@
 import { AVALON_DOCS, type AvalonDocState } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonDocDetail, AvalonDocDiff } from "@t3tools/contracts";
+import type { AvalonDocDetail, AvalonDocDiff } from "@t3tools/contracts/avalonDocs";
 
 export type AvalonDocBeforeNotice =
   | { readonly kind: "beforeFailed" }

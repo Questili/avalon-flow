@@ -1,13 +1,12 @@
 import { AVALON_DOCS, type AvalonDocState } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import {
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
-  type AvalonDocDetail,
-  type AvalonDocDiff,
-  type AvalonDocVersion,
-} from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDocDetail,
+  AvalonDocDiff,
+  AvalonDocVersion,
+} from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveAvalonDocChangesView } from "./avalonDocChangesState";

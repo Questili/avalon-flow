@@ -4,7 +4,7 @@ import {
   avalonNeedSays,
   type AvalonNeedPicks,
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
-import type { AvalonEngineRoleNeed } from "@t3tools/contracts";
+import type { AvalonEngineRoleNeed } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 

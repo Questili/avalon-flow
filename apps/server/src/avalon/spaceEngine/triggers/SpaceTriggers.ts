@@ -1,16 +1,14 @@
-import {
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineTrigger,
-  type AvalonEngineTriggerAction,
-  type AvalonEngineTriggerPauseInput,
-  type AvalonEngineTriggerRemoveInput,
-  type AvalonEngineTriggerRun,
-  type AvalonEngineTriggerRunsInput,
-  type AvalonEngineTriggersListInput,
-  type AvalonEngineTriggerWhen,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineTrigger,
+  AvalonEngineTriggerAction,
+  AvalonEngineTriggerPauseInput,
+  AvalonEngineTriggerRemoveInput,
+  AvalonEngineTriggerRun,
+  AvalonEngineTriggerRunsInput,
+  AvalonEngineTriggersListInput,
+  AvalonEngineTriggerWhen,
+} from "@t3tools/contracts/avalonEngineTriggers";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

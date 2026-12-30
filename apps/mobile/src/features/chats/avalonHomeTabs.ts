@@ -1,6 +1,6 @@
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { avalonHostSignedOut, type AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import { type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { avalonPhoneSpaceId } from "./avalonPhoneDock";
 import type { AvalonBarAction } from "./components/AvalonAppBar";

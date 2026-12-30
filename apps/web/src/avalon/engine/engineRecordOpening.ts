@@ -3,7 +3,7 @@ import type {
   AvalonEngineListBlock,
   AvalonEnginePageView,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { createContext, useContext, useEffect, useRef } from "react";
 

@@ -3,14 +3,14 @@
  * sends. The host decides who may do what (`can`); this only words what it answered.
  */
 
-import {
-  formatAvalonWhen,
-  type AvalonCheckIn,
-  type AvalonScheduledDetail,
-  type AvalonScheduledEdit,
-  type AvalonScheduledId,
-  type AvalonScheduledRow,
-} from "@t3tools/contracts";
+import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
+import type {
+  AvalonScheduledDetail,
+  AvalonScheduledEdit,
+  AvalonScheduledId,
+  AvalonScheduledRow,
+} from "@t3tools/contracts/avalonScheduled";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

@@ -1,4 +1,5 @@
-import type { EnvironmentId, AvalonWidget } from "@t3tools/contracts";
+import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +12,7 @@ const phone = vi.hoisted(() => ({
   managesProviders: true,
   navigate: vi.fn(),
   copied: [] as Array<string>,
+  copySucceeds: true,
 }));
 
 vi.mock("react-native", () => ({
@@ -20,9 +22,10 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.canAct }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: phone.navigate }),
 }));
-vi.mock("expo-clipboard", () => ({
-  setStringAsync: async (text: string) => {
+vi.mock("../../../lib/copyTextWithHaptic", () => ({
+  tryCopyTextWithHaptic: async (text: string) => {
     phone.copied.push(text);
+    return phone.copySucceeds;
   },
 }));
 vi.mock("../state/avalonClient", () => ({
@@ -96,6 +99,18 @@ it("shows the plain line, never the provider's text, which only Copy details car
     expect(phone.copied, cause).toEqual([RAW]);
     expect(screen.container.textContent, cause).toContain("Copied");
   }
+});
+
+it("says a blocked copy failed, never that it was copied", async () => {
+  phone.copySucceeds = false;
+  using screen = card({ cause: "unreachable", detail: RAW });
+  const copy = [...screen.container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Copy details",
+  );
+  await act(async () => copy!.click());
+  phone.copySucceeds = true;
+  expect(screen.container.textContent).toContain("Couldn't copy the details.");
+  expect(screen.container.textContent).not.toContain("Copied");
 });
 
 it("offers Copy details to a reader who can't act on the host, and none without a detail", () => {

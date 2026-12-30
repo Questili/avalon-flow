@@ -1,4 +1,4 @@
-import { AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
+import { AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts/avalonPeople";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

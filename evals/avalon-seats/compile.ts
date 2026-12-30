@@ -2,7 +2,7 @@
  * Turns the scenarios that have a `live` part into the cases `evals/mcp-tool-use` runs. Words the
  * agent reads come from Avalon Flow's own code, by import or by the runner's placeholders.
  */
-import type { AvalonGithubTrigger } from "@t3tools/contracts";
+import type { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 
 import {
   ASKED,

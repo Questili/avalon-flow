@@ -1,4 +1,4 @@
-import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
 
 /** The last index in sorted `values` whose value passes `before`, or -1. */
 const lastWhere = (values: ReadonlyArray<number>, before: (value: number) => boolean) => {

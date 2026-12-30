@@ -10,7 +10,7 @@ import {
   avalonManagePeople,
   avalonManageVersion,
 } from "@t3tools/client-runtime/avalon/engine/manageCounts";
-import { type AvalonEngineCard } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";

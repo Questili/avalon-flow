@@ -2,30 +2,31 @@ import { recentComputerNotices } from "./computerNotices.ts";
 import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
 import {
-  formatAvalonWhen,
+  AvalonChatError,
+  AvalonChatId,
+  AvalonMessageId,
+  AvalonWidgetId,
+  type AvalonAgentId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_HOST_USAGE_PARTS,
   avalonBytesText,
   AVALON_HOST_TROUBLE_CARD,
-  AvalonChatError,
-  AvalonChatId,
-  AvalonEventId,
   AvalonHostTroubleCard,
-  AvalonMessageId,
-  AvalonScheduledTaskCard,
   AVALON_TROUBLE_WHY,
-  AvalonWidgetId,
   avalonTroubleWords,
-  type AvalonAgentId,
   type AvalonHostBackUpResult,
   type AvalonHostFreeSpaceResult,
   type AvalonHostStatus,
   type AvalonHostStatusRow,
   type AvalonHostUsage,
-  type AvalonOrgId,
-  type AvalonPersonId,
   type AvalonTroubleCause,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHostCare";
+import { AvalonEventId, AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

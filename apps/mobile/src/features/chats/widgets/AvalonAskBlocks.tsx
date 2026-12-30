@@ -10,9 +10,10 @@ import {
   type AvalonAskShowView,
   avalonAskWordsTooLong,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react-native";
 import { use, useRef, type ComponentRef } from "react";
 import { Platform, TextInput, View } from "react-native";

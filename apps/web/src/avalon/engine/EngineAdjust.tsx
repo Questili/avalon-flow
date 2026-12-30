@@ -33,7 +33,7 @@ import type {
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustPreview,
   AvalonEngineAdjustView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineAdjust";
 import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,

@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonGroups";
 import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, type useGT, type useMessages } from "gt-react-native";
 
 interface AvalonGroupAdds {

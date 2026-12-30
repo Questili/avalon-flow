@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonFileItem,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

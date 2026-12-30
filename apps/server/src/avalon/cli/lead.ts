@@ -1,13 +1,8 @@
 import { peopleCommand } from "./people.ts";
-import {
-  AuthSessionId,
-  AvalonAgentId,
-  AvalonLeadCharter,
-  AvalonLeadDomain,
-  AvalonPersonId,
-  ModelSelection,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonLeadCharter, AvalonLeadDomain } from "@t3tools/contracts/avalonLead";
+import { AuthSessionId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,7 +10,10 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import {
   authLocationFlags,

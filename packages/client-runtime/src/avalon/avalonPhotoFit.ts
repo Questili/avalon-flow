@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
 
 /**
  * A photo sent in an Avalon chat keeps its pixels up to this long edge, so a receipt that is a third

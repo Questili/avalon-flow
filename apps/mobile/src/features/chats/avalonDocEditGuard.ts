@@ -8,8 +8,9 @@ import {
   type AvalonDocEditOutcome,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonDocDetail, AvalonDocEditSectionInput, AvalonOrgId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail, AvalonDocEditSectionInput } from "@t3tools/contracts/avalonDocs";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 export interface AvalonDocRouteIdentity {
   readonly environmentId: string;

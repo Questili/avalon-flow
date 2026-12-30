@@ -2,15 +2,17 @@ import { assert, describe, expect, it, vi } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
-  RunId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEvent,
+  AvalonMemoryItemId,
   type AvalonPulseOutsideLine,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";

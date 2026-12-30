@@ -15,25 +15,29 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
-import {
-  AuthAvalonChatScope,
-  AvalonOrgId,
-  EnvironmentId,
-  type AuthSessionState,
-  type AvalonEngineCommand,
-  type AvalonEngineListBlock,
-  type AvalonEnginePageView,
-  type AvalonEngineSavedView,
-  type AvalonEngineViewQueryResult,
-} from "@t3tools/contracts";
+import type { AuthSessionState } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineCommand,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+} from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineSavedView,
+  AvalonEngineViewQueryResult,
+} from "@t3tools/contracts/avalonEngineViews";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";

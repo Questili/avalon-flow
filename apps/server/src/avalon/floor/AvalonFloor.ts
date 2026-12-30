@@ -9,14 +9,14 @@ import {
   type AvalonMessage,
   type AvalonOrgId,
   type AvalonChatId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
@@ -414,7 +414,7 @@ const make = Effect.gen(function* () {
         readonly answers?: boolean;
         readonly owed?: boolean;
       },
-    ): Effect.fn.Return<void, SqlError | AvalonChatError> {
+    ): Effect.fn.Return<void, SqlError.SqlError | AvalonChatError> {
       if (
         !(
           noticeIntentAllowed(input.intent) ||
@@ -447,7 +447,7 @@ const make = Effect.gen(function* () {
       continuation = false,
     ): Effect.fn.Return<
       Authorization,
-      SqlError | PersistenceSqlError | AvalonChatError | Schema.SchemaError
+      SqlError.SqlError | PersistenceSqlError | AvalonChatError | Schema.SchemaError
     > {
       const notice = yield* noticeOnly(identity);
       if (notice !== false) {

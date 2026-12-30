@@ -8,16 +8,14 @@ import {
   avalonViewerOwnerLevel,
   type AvalonAppShell,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
-import {
-  EnvironmentId,
-  avalonOwnerLevel,
-  type AvalonPersonAccess,
-  type SessionGrantInput,
-} from "@t3tools/contracts";
+import type { SessionGrantInput } from "@t3tools/contracts/auth";
+import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { environmentCatalog } from "../../../connection/catalog";

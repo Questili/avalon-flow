@@ -1,11 +1,10 @@
 import {
   AVALON_PROVIDER_KEY,
   AVALON_PROVIDER_URL,
-  ServerSettingsError,
-  type ServerSettings,
-  type ProviderInstanceId,
   validProviderBaseUrl,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerSettingsError, type ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { agentFenceSwitchedOn } from "./fence/switch.ts";
 import * as Effect from "effect/Effect";

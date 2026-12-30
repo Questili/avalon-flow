@@ -1,28 +1,30 @@
 import {
-  isOrchestrationV2WorkActive,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
-  AvalonOrgState,
-  ThreadId,
   type AvalonMessage,
   type AvalonStillRunning,
   type AvalonOrgId,
-  type AvalonOrgPauseInput,
-  type AvalonOrgResumeInput,
   type AvalonChatStopAllInput,
   type AvalonChatStopAllResult,
   type AvalonLeadInterruptInput,
   type AvalonLeadInterruptResult,
   type AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonOrgState,
+  type AvalonOrgPauseInput,
+  type AvalonOrgResumeInput,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId, CommandId, RunId } from "@t3tools/contracts/baseSchemas";
+import {
+  isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-  CommandId,
-  RunId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -37,7 +39,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -143,7 +145,7 @@ const unavailable = new AvalonChatError({
 const isChatError = Schema.is(AvalonChatError);
 const isPersistenceError = Schema.is(PersistenceSqlError);
 const mapError = (cause: unknown): StopError =>
-  isSqlError(cause)
+  SqlError.isSqlError(cause)
     ? toPersistenceSqlError("AvalonStop")(cause)
     : isChatError(cause) || isPersistenceError(cause)
       ? cause

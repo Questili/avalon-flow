@@ -3,16 +3,16 @@ import { recordAudience, turnAudience } from "../lead/Audience.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import {
   AvalonAgentId,
-  AvalonEventId,
   AvalonWakeupId,
   AvalonChatId,
   AvalonMemberId,
   AvalonOrgId,
   AvalonPersonId,
-  ThreadId,
   type AvalonAttachment,
   type AvalonPersonAccess,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

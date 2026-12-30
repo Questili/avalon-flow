@@ -1,16 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous hashing and random bytes, as invites.
 import * as NodeCrypto from "node:crypto";
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonChatError, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AuthAccessWriteScope,
-  AuthStandardClientScopes,
-  AvalonChatError,
   AvalonInviteId,
-  AvalonPersonId,
-  type AvalonOrgId,
   type AvalonRecoveryCodeMade,
   type AvalonRecoveryCodeState,
   type AvalonRecoveryRedeemResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

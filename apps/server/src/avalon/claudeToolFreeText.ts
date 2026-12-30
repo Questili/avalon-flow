@@ -1,5 +1,5 @@
 import { capText } from "./text.ts";
-import { TextGenerationError } from "@t3tools/contracts";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import { decodeJsonReply } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";

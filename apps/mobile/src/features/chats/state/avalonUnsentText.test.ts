@@ -1,4 +1,4 @@
-import type { AvalonMessageId, AvalonMessageRef } from "@t3tools/contracts";
+import type { AvalonMessageId, AvalonMessageRef } from "@t3tools/contracts/avalonChat";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { avalonResolveUploadedAttachments } from "./avalonAttachmentFailure";

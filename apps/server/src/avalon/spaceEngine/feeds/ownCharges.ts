@@ -1,8 +1,8 @@
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonEngineFeedPlan,
   AvalonEngineFeedProblem,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineFeeds";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

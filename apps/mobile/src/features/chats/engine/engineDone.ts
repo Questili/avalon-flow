@@ -1,7 +1,7 @@
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import { avalonSchedule } from "@t3tools/client-runtime/avalon/react/avalonPeopleHooks";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry as registry } from "../../../state/atom-registry";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";

@@ -1,4 +1,6 @@
-import { EnvironmentId, type AvalonGitHubAgents, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonGitHubAgents } from "@t3tools/contracts/avalonConnections";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Redacted from "effect/Redacted";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -28,7 +30,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError: Refused } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refused } = await import("@t3tools/contracts/avalonChat");
   const allowed = Atom.make(true);
   const refused = Atom.make(false);
   const status = () => ({

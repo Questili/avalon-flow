@@ -33,10 +33,11 @@ import { avalonAdapters } from "../lead/turn/providers/infrastructure.ts";
 import { AvalonSessionContext } from "../lead/turn/sessionContext.ts";
 import { EnvironmentThemeService } from "../../environmentTheme.ts";
 import { IssueService } from "../../issue/IssueService.ts";
+import { LaunchNotices } from "../../mcp/LaunchNotices.ts";
 import { ThreadIssueService } from "../../orchestration-v2/ThreadIssueService.ts";
 import { AvalonGitHubLogin } from "../connections/GitHubLogin.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { ProcessRunner } from "../../processRunner.ts";
 import { ProviderInstanceRegistry } from "../../provider/ProviderInstanceRegistry.ts";
 import {
@@ -50,26 +51,42 @@ import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSe
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
-  EventId,
-  AVALON_HOST_POLICY,
   AvalonAgentId,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
-  AVALON_CHARACTER_SEATS,
   AvalonWakeupId,
   AvalonWidgetId,
-  DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_HOST_POLICY } from "@t3tools/contracts/avalonHost";
+import { AvalonMemoryItemId, AVALON_CHARACTER_SEATS } from "@t3tools/contracts/avalonLead";
+import {
+  AVALON_SECRET_REQUEST_CARD,
+  type AvalonSecretRequestCardState,
+} from "@t3tools/contracts/avalonSecretRequest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  EventId,
   ProviderSessionId,
   ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+  NodeId,
+  ProjectId,
+  RunId,
+  TurnItemId,
+  ScheduledTaskId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import { AvalonAgentSessions } from "./AvalonAgentSessions.ts";
 import * as AvalonIssuedTokens from "./AvalonIssuedTokens.ts";
 import {
@@ -137,7 +154,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import { MinimumLogLevel } from "effect/References";
+import * as References from "effect/References";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Clock from "effect/Clock";
@@ -146,29 +163,15 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  HttpEffect,
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as NetAddress from "effect/net/NetAddress";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import {
-  AVALON_SECRET_REQUEST_CARD,
-  NodeId,
-  ProjectId,
-  RunId,
-  TurnItemId,
-  type AvalonSecretRequestCardState,
-  type OrchestrationV2TurnItem,
-  OrchestratorMcpFailure,
-  ScheduledTaskError,
-  ScheduledTaskId,
-} from "@t3tools/contracts";
 import * as Path from "effect/Path";
 import * as DevClock from "../DevClock.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
@@ -414,7 +417,8 @@ const toolHandlerServices = Layer.mergeAll(
     toolResultEpoch: () => Effect.succeed(0),
     recordToolResult: () => Effect.void,
   }),
-  Layer.mock(OrchestrationEventStore)({}),
+  Layer.mock(OrchestrationEventStore)({ eventLogId: "test", holdsCursor: () => false }),
+  Layer.succeed(LaunchNotices, { watch: () => Effect.void }),
   Layer.mock(PeerForwarding)({ call: () => forwardedTo("call") }),
   Layer.mock(EnvironmentThemeService)({}),
   Layer.mock(IssueService)({}),
@@ -1997,7 +2001,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             start,
             full: avalonCore.length,
             namedMax: leadToolNames.length,
-          }).pipe(Effect.provideService(MinimumLogLevel, "Info"));
+          }).pipe(Effect.provideService(References.MinimumLogLevel, "Info"));
         }
 
         // A thread no lead's tree holds gets T3's endpoint exactly, with what T3 adds later: the

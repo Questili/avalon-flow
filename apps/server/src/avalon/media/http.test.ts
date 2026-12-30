@@ -1,10 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  AuthStandardClientScopes,
-  AVALON_OUTSIDE_MEDIA_ROUTE,
   AvalonAgentId,
   AvalonChatId,
   AvalonMemberId,
@@ -12,11 +11,13 @@ import {
   AvalonWidgetId,
   AvalonPersonId,
   AvalonWakeupId,
-  ThreadId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_OUTSIDE_MEDIA_ROUTE,
   avalonLookupOutsideFavicon,
   avalonLookupOutsideMedia,
-  type IsoDateTime,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOutsideMedia";
+import { ThreadId, type IsoDateTime } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

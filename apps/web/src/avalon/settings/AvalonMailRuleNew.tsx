@@ -10,7 +10,9 @@ import {
   avalonMailRuleListsAfterTurnOn,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { makeAvalonMailRulesHooks } from "@t3tools/client-runtime/avalon/react/avalonMailRulesHooks";
-import type { EnvironmentId, AvalonMailRule, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react";
 import { BotIcon, ChevronRightIcon, ListChecksIcon, MailIcon, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

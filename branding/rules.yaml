@@ -552,6 +552,7 @@ text:
       - scripts/dev-runner.ts
       - apps/server/scripts/migrate-dev-db.ts
       - apps/server/scripts/t3-sqlite-state.ts
+      - packages/shared/src/managedPolicyFile.ts
     fullBrandOnly: true
     from: .t3
     to: .kin
@@ -1114,9 +1115,6 @@ text:
   - files: [apps/web/src/components/workflows/WorkflowsPage.tsx]
     from: a T3 Code
     to: an Avalon Flow
-  - files: [apps/web/src/components/settings/LabsSettingsPanel.tsx]
-    from: T3 Code never installs Simlock.
-    to: Avalon Flow never installs Simlock.
   - files:
       - apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
       - apps/web/src/components/chat/TimelineAssistantRows.tsx
@@ -1258,6 +1256,12 @@ text:
     from: that T3 Code should leave out of the project
     to: that Avalon Flow should leave out of the project
   - files: [packages/provider-cursor/src/server/adapter.ts]
+    from: "https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-grok.md"
+    to: "https://github.com/Questili/avalon-flow/blob/main/docs/user/providers-grok.md"
+  - files: [packages/provider-cursor/src/server/adapter.ts]
+    from: then restart T3 Code
+    to: then restart Avalon Flow
+  - files: [packages/provider-cursor/src/server/adapter.ts]
     from: without T3 Code tools
     to: without Avalon Flow tools
   - files:
@@ -1393,6 +1397,23 @@ text:
       - packages/client-runtime/src/**
     from: T3 Code
     to: Avalon Flow
+  # Messages people see that arrived with T3 Code a027cf45cd2.
+  - files:
+      - apps/desktop/src/app/DesktopWaylandOutputWorker.ts
+      - apps/desktop/src/electron/ElectronClipboard.ts
+      - apps/server/src/cli/connectRequest.ts
+      - apps/server/src/cloud/ConnectReachability.ts
+      - apps/server/src/preview/passkeys.raw.js
+      - apps/server/src/provider/CodexSound.ts
+      - apps/server/src/usage/UsageService.ts
+      - apps/server/src/usage/cliproxyApi.ts
+      - packages/provider-acp-registry/src/server/AcpRegistrySupport.ts
+      - packages/provider-copilot/src/server/sdk.ts
+      - packages/provider-copilot/src/server/status.ts
+      - packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterApi.ts
+      - packages/source-control-bitbucket-data-center/src/server/BitbucketDataCenterPullRequestProvider.ts
+    from: "T3 Code"
+    to: "Avalon Flow"
 
 ignore:
   - reason: >-
@@ -1596,7 +1617,7 @@ sourceAssets:
   apps/web/public/.well-known/apple-app-site-association.json: 13aa375093c768ea5710facdebf41aefb2a91ab894e8a39f0cbbf61c4d8cfd68
   apps/web/public/.well-known/assetlinks.json: 6e9cac436230a0838d18e3847e6d70fe4908b3a9c4ab7daa992b206f27706eb0
   apps/web/src/components/InstallT3Commands.tsx: 84d997be58e720d2fae2051f33f9c05e3d8b3c5387414d2b9bd3b3674cbfd33c
-  apps/web/src/components/T3Wordmark.tsx: ba20ddca13c7436ca7ad1f25fbc1acc67b95b9242573fd6e70611f389deabf4d
+  apps/web/src/components/T3Wordmark.tsx: 69b815d6214a208e50e9ad4ea6aadaa4a762e13def996f35dadbb7e54a611fac
   apps/mobile/src/components/T3Wordmark.tsx: 5e0de210d6645f158ff338c0137153d6ee2bec130a42810d0f5d628ee82a6592
   apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml: d9c73f2b6a0732f55413a9800c6c4cbdfc56441d8604c26acafe96485cf059df
 
@@ -1621,6 +1642,7 @@ leaks:
         - scripts/setup-worktree.ts
         - scripts/profile-startup.mjs
         - vite.config.ts
+        - vite.package.config.ts
         - .gitignore
     - reason: >-
         Avalon's dev and release tooling keeps its state in that same `<worktree>/.t3`, and names the
@@ -1729,6 +1751,7 @@ leaks:
         - packages/source-control-github/src/server/GitHubRequestPolicy.ts
         - packages/source-control-gitcafe/src/server/GitCafeApi.ts
         - packages/source-control-github/src/server/gitHubPullRequestEvents.ts
+        - packages/source-control-github/src/server/gitHubMediaFetch.ts
     - reason: A placeholder DISPLAY value for SSH askpass, not an identity.
       leak: scheme-name
       text: "^t3code$"
@@ -1757,6 +1780,24 @@ leaks:
       text: "play\\.google\\.com/store/apps/details\\?id=com\\.t3tools\\.t3code$"
       files: [apps/web/src/components/settings/MobileAppSettingsRow.tsx]
     - reason: >-
+        The same store page for the phone's update and rating rows, which the Avalon-only phone
+        neither checks for nor shows (AVALON_ONLY in App.tsx and SettingsAboutRouteScreen.tsx).
+      leak: bundle-id
+      text: "play\\.google\\.com/store/apps/details\\?id=com\\.t3tools\\.t3code$"
+      files: [packages/client-runtime/src/appStore.ts]
+    - reason: Recognizes a docs link at the end of a server error so it shows as a link; opens nothing itself.
+      leak: expo-owner
+      text: "^/pingdotgg/t3code/blob/main/docs/$"
+      files: [packages/client-runtime/src/state/server.ts]
+    - reason: >-
+        Names private to the Linux app: the symlink in its own data folder that its link handler
+        runs, and the $0 of the shell that restarts it on X11.
+      leak: scheme-name
+      text: "^t3code$"
+      files:
+        - apps/desktop/src/app/DesktopLinuxUrlHandler.ts
+        - apps/desktop/src/app/DesktopWaylandOutputWorker.ts
+    - reason: >-
         The store redirect for T3 Code's mobile app, read only by the Welcome page's Phone
         section, which a guard makes render nothing (scripts/lib/avalonBrandGuards.ts). Avalon's builds
         go to TestFlight (see the eas.json rule) and have no public listing to link instead.
@@ -1780,7 +1821,8 @@ leaks:
       leak: expo-owner
       text: "^https://github\\.com/pingdotgg/t3code/blob/main/docs/user/"
       files:
-        - apps/web/src/components/settings/MultipleAccountsNote.tsx
+        - packages/client-runtime/src/newProvider.ts
+        - packages/contracts/src/server.ts
         - apps/web/src/components/workflows/WorkflowInbox.tsx
         - packages/contracts/src/environmentHttp.ts
     - reason: >-

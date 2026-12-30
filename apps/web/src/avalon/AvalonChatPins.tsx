@@ -8,14 +8,14 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonPins";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   AvalonChatId,
   AvalonChatMember,
   AvalonChatPinId,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { EllipsisIcon, PinIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";

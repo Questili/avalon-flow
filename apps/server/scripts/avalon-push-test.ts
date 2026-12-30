@@ -4,15 +4,14 @@
 // node scripts/avalon-push-test.ts <device token hex> <host environment id> [development|production]
 // The mobile spec's "Test push" step has the full runbook.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  EnvironmentId,
   AvalonApsEnvironment,
-  AvalonChatId,
-  AvalonOrgId,
   AvalonPushData,
   AvalonPushToken,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

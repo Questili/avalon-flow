@@ -1,4 +1,4 @@
-import { avalonComputerNoticeId, avalonNoticesOnlyChat } from "@t3tools/contracts";
+import { avalonComputerNoticeId, avalonNoticesOnlyChat } from "@t3tools/contracts/avalonHostCare";
 import { AVALON_MY_MAILBOX_COPY } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_RULES_COPY } from "@t3tools/client-runtime/avalon/avalonRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";

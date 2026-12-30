@@ -1,5 +1,5 @@
 import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import type { AvalonAttachment } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 
 import type { PrepareTurnAttachmentsResult } from "../../../lib/attachmentUpload";
 import type { DraftComposerAttachment } from "../../../lib/composerImages";

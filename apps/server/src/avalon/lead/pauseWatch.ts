@@ -1,4 +1,7 @@
-import { isOrchestrationV2WorkActive, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";

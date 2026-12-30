@@ -1,7 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- one guard reads Avalon source on disk.
 import * as NodeFS from "node:fs";
 import { assert, it } from "@effect/vitest";
-import { AvalonChatId, AvalonWakeupId, ThreadId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";

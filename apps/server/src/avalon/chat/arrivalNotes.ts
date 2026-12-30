@@ -1,4 +1,5 @@
-import { AvalonMessageId, type AvalonMessage, STORED_ID } from "@t3tools/contracts";
+import { AvalonMessageId, type AvalonMessage } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 const PREFIX = STORED_ID.arrives;

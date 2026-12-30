@@ -1,17 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type AvalonChatId,
-  AvalonChoiceCardState,
-  AvalonDocCardState,
-  AvalonEngineActInput,
-  type AvalonEngineCommand,
-  formatAvalonMoney,
-  localeOf,
-  numberLocaleOf,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { type AvalonChatId, AvalonChoiceCardState } from "@t3tools/contracts/avalonChat";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { AvalonDocCardState } from "@t3tools/contracts/avalonDocs";
+import { AvalonEngineActInput, type AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import { localeOf, numberLocaleOf } from "@t3tools/contracts/avalonRegion";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

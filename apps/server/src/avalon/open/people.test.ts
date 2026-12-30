@@ -3,17 +3,19 @@ import "../chat/AvalonChatService.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
-  AVALON_PULSE_LATER_SENSES,
   AvalonChatError,
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWaitingId,
   AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
   type AvalonOpenEvent,
   type AvalonOpenRead,
   avalonOpenApply,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOpen";
+import { AVALON_PULSE_LATER_SENSES } from "@t3tools/contracts/avalonPulse";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,9 +1,9 @@
+import { AVALON_SECRET_REQUEST_CARD } from "@t3tools/contracts/avalonSecretRequest";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
-  AVALON_SECRET_REQUEST_CARD,
   SecretRequestError,
   type SecretRequestAnswerInput,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/secretRequest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

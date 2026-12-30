@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { environment } from "./TaskCard.testkit.ts";
 import { SecretRequests } from "../../secrets/SecretRequests.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
 import * as McpService from "../../mcp/OrchestratorMcpService.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
@@ -16,35 +17,37 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
 import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
+import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import {
+  type AvalonTaskCardState,
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
 import {
   CommandId,
-  type AvalonTaskCardState,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
+  AuthSessionId,
+  EventId,
+  ThreadId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EventId,
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  ThreadId,
-  RuntimeRequestId,
-  TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -604,6 +607,9 @@ it.effect.each(["cancel", "steer"] as const)(
                 Layer.mock(GitVcsDriver)({}),
                 NodeCrypto.layer,
                 ServerSettings.layerTest(),
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-task-card-test-" }).pipe(
+                  Layer.provide(NodeServices.layer),
+                ),
                 ProviderAdapterRegistry.layerSingle(
                   Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
                 ),

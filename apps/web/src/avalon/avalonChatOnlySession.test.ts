@@ -1,12 +1,12 @@
 import {
   AuthStandardClientScopes,
-  EnvironmentId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { installEnvironmentHttpTest } from "../../test/environmentHttpTest";

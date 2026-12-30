@@ -1,11 +1,11 @@
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonEngineListInput,
-  AvalonEngineQuickAddInput,
   AvalonEngineUnseenInput,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineQuickAddInput } from "@t3tools/contracts/avalonEngineSearch";
 import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";

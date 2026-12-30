@@ -4,7 +4,7 @@ import {
   AvalonOrgId,
   avalonPeopleChatTeamId,
   AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -124,6 +124,7 @@ describe("avalonPeopleChat", () => {
         "PATEL",
       ).map((p) => p.displayName),
     ).toEqual(["Arjun Patel"]);
+    expect(avalonFilterPeople([{ displayName: "José" }], "Jose")).toHaveLength(1);
     expect(
       avalonFilterAgents(
         [

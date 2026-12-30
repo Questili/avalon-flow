@@ -1,17 +1,10 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AvalonAgentId,
-  AvalonLevelRpcs,
-  AvalonOrgId,
-  AvalonPersonId,
-  RpcScopeAuthorization,
-  WsRpcGroup,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonLevelRpcs } from "@t3tools/contracts/avalonLevels";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { RpcScopeAuthorization, WsRpcGroup, WS_METHODS } from "@t3tools/contracts/rpc";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

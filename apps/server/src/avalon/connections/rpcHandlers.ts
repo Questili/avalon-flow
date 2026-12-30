@@ -1,17 +1,14 @@
+import { EnvironmentAuthorizationError, authScopeRequiredResponse } from "@t3tools/contracts/auth";
+import { AvalonAsksDismissAllRpc } from "@t3tools/contracts/avalonAsk";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError, type AvalonOrgId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import {
-  AuthAvalonChatScope,
-  EnvironmentAuthorizationError,
-  AvalonChatError,
-  AvalonAsksDismissAllRpc,
   AvalonConnectionRpcs,
   type AvalonGitHubStatus,
-  type AvalonOrgId,
-  AvalonWidgetId,
-  authScopeRequiredResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 import * as Clock from "effect/Clock";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -106,7 +103,7 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
   /** What Avalon watches on GitHub: after the owner check `status` makes, read from Avalon's own rows. */
   const watching = Effect.fn("AvalonGitHubWatch.rpc")(function* <A>(
     orgId: AvalonOrgId,
-    run: Effect.Effect<A, SqlError | AvalonChatError, SqlClient.SqlClient>,
+    run: Effect.Effect<A, SqlError.SqlError | AvalonChatError, SqlClient.SqlClient>,
   ) {
     yield* github((g, people) => g.status(people, { orgId }));
     if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;

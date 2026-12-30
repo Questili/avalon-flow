@@ -14,13 +14,6 @@ import {
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
   AvalonChatError,
-  type EnvironmentId,
-  type AvalonConnectionSaveEdited,
-  type AvalonConnectionSaveEditedInput,
-  type AvalonConnectionSendEdited,
-  type AvalonConnectionSendEditedInput,
-  type AvalonConnectionSetSendFrom,
-  type AvalonConnectionSetSendFromInput,
   AVALON_CHOICE_CARD_TTL_MS,
   AvalonChoiceCardState,
   type AvalonPersonId,
@@ -29,13 +22,22 @@ import {
   type AvalonSendTry,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-  formatAvalonWhen,
   avalonApproveOpeningNote,
   avalonChoiceActionNote,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonConnectionSaveEdited,
+  AvalonConnectionSaveEditedInput,
+  AvalonConnectionSendEdited,
+  AvalonConnectionSendEditedInput,
+  AvalonConnectionSetSendFrom,
+  AvalonConnectionSetSendFromInput,
+} from "@t3tools/contracts/avalonConnections";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { avalonPersonWords } from "./avalonAnswers.ts";

@@ -1,4 +1,4 @@
-import type { AvalonMessage } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonIntroVisible, avalonStartDraft } from "./avalonIntro.ts";

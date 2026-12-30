@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { PlusIcon } from "lucide-react";
 
 import {

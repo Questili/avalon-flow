@@ -1,11 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AvalonEngineBuildRpcs,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineCheckReport,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCheckReport } from "@t3tools/contracts/avalonEngine";
+import { AvalonEngineBuildRpcs } from "@t3tools/contracts/avalonEngineBuild";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";

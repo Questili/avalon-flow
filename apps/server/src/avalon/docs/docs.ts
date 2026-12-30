@@ -1,29 +1,30 @@
 import { isKeyRequest } from "../chat/keySent.ts";
 import {
-  AVALON_DOC_KINDS,
   AvalonChatError,
   AvalonChatId,
+  AvalonMessageId,
+  type AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DOC_KINDS,
   type AvalonDocKind,
   type AvalonDocLatestSlim,
-  AvalonMessageId,
   AvalonDocFile,
   type AvalonDocOperation,
   type AvalonDocRow,
   type AvalonDocVersion,
   type AvalonDocVersionKind,
-  type AvalonOrgId,
-  AvalonPersonId,
-  type AvalonRecordRelation,
-  type AvalonWorkPrincipal,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { AvalonRecordRelation, AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
@@ -171,7 +172,7 @@ const failed = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect
         ? Effect.void
         : Effect.logWarning("Avalon Docs failed", {
             errorTag: error._tag,
-            ...(isSqlError(error) ? { message: error.message } : {}),
+            ...(SqlError.isSqlError(error) ? { message: error.message } : {}),
           }),
     ),
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),

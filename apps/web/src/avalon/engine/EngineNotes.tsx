@@ -12,12 +12,11 @@ import {
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
 import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import {
   AVALON_ENGINE_NOTE_BODY_MAX,
-  type AvalonEngineCard,
   type AvalonEngineRecordNote,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineNotes";
 import { useGT, useMessages } from "gt-react";
 import { MessageSquareIcon, SendHorizontalIcon, Trash2Icon } from "lucide-react";
 import {

@@ -9,8 +9,8 @@ import type {
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 /** Dev-only chat id that renders the fixture feed instead of a stream (`avalon/dev/dev/chats/dev-fixture`). */
 export const AVALON_FIXTURE_CHAT_ID = "dev-fixture" as AvalonChatId;

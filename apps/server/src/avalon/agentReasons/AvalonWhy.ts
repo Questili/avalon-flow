@@ -1,4 +1,4 @@
-import { AvalonChatId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_WHY_PAGE_SIZE,
   AvalonWhyCode,
@@ -17,7 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
@@ -48,24 +48,24 @@ const knownCode = Schema.is(AvalonWhyCode);
 const knownSubject = Schema.is(AvalonWhySubject);
 
 interface Columns {
-  readonly id: Fragment;
-  readonly at: Fragment;
-  readonly code: Fragment;
-  readonly subject?: Fragment;
-  readonly platform?: Fragment;
-  readonly pushOutcome?: Fragment;
-  readonly httpStatus?: Fragment;
-  readonly until?: Fragment;
-  readonly chatId?: Fragment;
-  readonly messageId?: Fragment;
-  readonly eventId?: Fragment;
-  readonly wakeupId?: Fragment;
-  readonly agentId?: Fragment;
-  readonly targetAgentId?: Fragment;
-  readonly personId?: Fragment;
-  readonly attempts?: Fragment;
-  readonly startedAt?: Fragment;
-  readonly endedAt?: Fragment;
+  readonly id: Statement.Fragment;
+  readonly at: Statement.Fragment;
+  readonly code: Statement.Fragment;
+  readonly subject?: Statement.Fragment;
+  readonly platform?: Statement.Fragment;
+  readonly pushOutcome?: Statement.Fragment;
+  readonly httpStatus?: Statement.Fragment;
+  readonly until?: Statement.Fragment;
+  readonly chatId?: Statement.Fragment;
+  readonly messageId?: Statement.Fragment;
+  readonly eventId?: Statement.Fragment;
+  readonly wakeupId?: Statement.Fragment;
+  readonly agentId?: Statement.Fragment;
+  readonly targetAgentId?: Statement.Fragment;
+  readonly personId?: Statement.Fragment;
+  readonly attempts?: Statement.Fragment;
+  readonly startedAt?: Statement.Fragment;
+  readonly endedAt?: Statement.Fragment;
 }
 
 interface Row {
@@ -95,15 +95,15 @@ interface Row {
 
 function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
   const { orgId, chatId } = input;
-  const match = (column: Fragment, value: string | undefined) =>
+  const match = (column: Statement.Fragment, value: string | undefined) =>
     value === undefined ? sql`` : sql`AND ${column} = ${value}`;
   const since = Math.max(0, now - WEEK_MS);
   const source = (
     kind: Kind,
     c: Columns,
-    from: Fragment,
-    where: Fragment,
-    dateRange?: Fragment,
+    from: Statement.Fragment,
+    where: Statement.Fragment,
+    dateRange?: Statement.Fragment,
   ) => {
     const absent = sql`NULL`;
     return sql`SELECT * FROM (

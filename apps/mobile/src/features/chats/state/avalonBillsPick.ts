@@ -1,5 +1,5 @@
 import type { AvalonBillFixDraft } from "@t3tools/client-runtime/avalon/avalonBills";
-import type { AvalonFileRef } from "@t3tools/contracts";
+import type { AvalonFileRef } from "@t3tools/contracts/avalonMoney";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CODE = /^[A-Z]{3}$/;

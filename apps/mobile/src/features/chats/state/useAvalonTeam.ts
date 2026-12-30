@@ -15,14 +15,15 @@ import {
   runAtomCommand,
   type AtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
-  AvalonOrgId,
   AvalonPeopleListInvitesResult,
   AvalonPeopleListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";

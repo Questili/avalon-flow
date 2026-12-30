@@ -1,4 +1,4 @@
-import type { AvalonEngineProblemLine } from "@t3tools/contracts";
+import type { AvalonEngineProblemLine } from "@t3tools/contracts/avalonEngine";
 import {
   Document,
   isMap,

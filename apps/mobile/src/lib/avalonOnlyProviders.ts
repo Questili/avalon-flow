@@ -1,4 +1,4 @@
-import { avalonAgentDriverAllowed } from "@t3tools/contracts";
+import { avalonAgentDriverAllowed } from "@t3tools/contracts/avalonProviders";
 
 import { AVALON_ONLY } from "./avalonOnly";
 

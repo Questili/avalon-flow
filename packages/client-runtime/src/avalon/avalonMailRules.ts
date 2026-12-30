@@ -1,16 +1,18 @@
 import {
-  formatAvalonWhen,
+  avalonOwnerLevel,
+  type AvalonPersonId,
+  type AvalonWidget,
+  type AvalonWidgetsActInput,
+} from "@t3tools/contracts/avalonChat";
+import { avalonHandoverHeld } from "@t3tools/contracts/avalonHandovers";
+import { avalonMailGapText } from "@t3tools/contracts/avalonMailGap";
+import {
   AVALON_MAIL_RULE_CARD_ACTIONS,
   AvalonMailRuleCardState,
-  avalonHandoverHeld,
-  avalonMailGapText,
   AVALON_MAIL_RULE_CLASS_NAMES,
   avalonMailRuleHasRetiredClass,
   avalonMailRuleMatchLine,
   avalonMailRuleSenderWords,
-  avalonOwnerLevel,
-  avalonWhenParts,
-  type AvalonAccessMeResult,
   type AvalonMailRule,
   type AvalonMailRuleHistory,
   type AvalonMailRuleHoldReason,
@@ -19,13 +21,13 @@ import {
   type AvalonMailRuleSetLimitInput,
   type AvalonMailRulesList,
   type AvalonMailRulesListInput,
-  type AvalonPersonId,
-  type AvalonWidget,
-  type AvalonWidgetsActInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
+import type { AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
+import { formatAvalonWhen, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { AvalonPermission } from "./avalonAccess.ts";

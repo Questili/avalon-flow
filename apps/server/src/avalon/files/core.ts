@@ -3,11 +3,14 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
 import {
-  AVALON_CODING_AGENT_UNNAMED,
-  AVALON_FILES_ROUTE,
   AvalonChatError,
   type AvalonAttachment,
   type AvalonChatId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_FILES_ROUTE,
   type AvalonFileAudience,
   type AvalonFileBy,
   type AvalonFileChange,
@@ -18,11 +21,10 @@ import {
   type AvalonFilesChangeResult,
   type AvalonFilesListResult,
   type AvalonFilesWhenWider,
-  type AvalonOrgId,
-  type AvalonPersonId,
   type AvalonFilesAgain,
   type AvalonFilesUploadInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFiles";
+import { AVALON_CODING_AGENT_UNNAMED } from "@t3tools/contracts/avalonWork";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
@@ -31,7 +33,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
@@ -269,7 +271,7 @@ export type RefileChild = (
   key: string,
   from: string,
   to: string,
-) => Effect.Effect<void, AvalonChatError | SqlError>;
+) => Effect.Effect<void, AvalonChatError | SqlError.SqlError>;
 
 /** The service as `AvalonFiles` holds it, before the upkeep adds Avalon's own filing on top. */
 export type FilesCore = ReturnType<typeof build>;
@@ -828,7 +830,7 @@ export function build(
   };
   const newBatch = () => `fb-${NodeCrypto.randomUUID()}`;
   /** One step of a change: the index rows it writes, inside the change's one transaction. */
-  type Step = Effect.Effect<void, AvalonChatError | SqlError>;
+  type Step = Effect.Effect<void, AvalonChatError | SqlError.SqlError>;
   /**
    * A change as it is planned, before anything moves: every row as the steps so far leave it,
    * the unique names they take, and the steps. Each step is checked against this, so a change of
@@ -1081,7 +1083,7 @@ export function build(
         readonly _tag: "go";
         readonly narrow: ReadonlySet<number>;
         /** A planned widening's check, run again inside the committing transaction. */
-        readonly recheck?: Effect.Effect<void, AvalonChatError | SqlError>;
+        readonly recheck?: Effect.Effect<void, AvalonChatError | SqlError.SqlError>;
       }
     | {
         readonly _tag: "wider";
@@ -1701,7 +1703,7 @@ export function build(
   >(
     orgId: AvalonOrgId,
     viewer: Viewer,
-    page: (offset: number) => Effect.Effect<ReadonlyArray<A>, SqlError>,
+    page: (offset: number) => Effect.Effect<ReadonlyArray<A>, SqlError.SqlError>,
     want: number,
     keep: (chain: ReadonlyArray<Row>, row: A) => boolean,
     skip = 0,

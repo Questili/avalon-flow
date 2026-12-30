@@ -1,6 +1,9 @@
-import type { AvalonCompanyProfile, AvalonCompanyProfileSetInput } from "@t3tools/contracts";
+import type {
+  AvalonCompanyProfile,
+  AvalonCompanyProfileSetInput,
+} from "@t3tools/contracts/avalonFinance";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, type M } from "gt-i18n";
 
 import { AVALON_WEEKDAYS } from "./avalonCheckIns.ts";

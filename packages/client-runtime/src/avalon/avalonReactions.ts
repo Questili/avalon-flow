@@ -4,7 +4,7 @@ import {
   type AvalonMessage,
   type AvalonReaction,
   type AvalonReactionEmoji,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 
 /** A reaction chip's spoken action, after its label. */
 export const AVALON_REACTION_COPY = { remove: "Remove your reaction", add: "Add yours" } as const;

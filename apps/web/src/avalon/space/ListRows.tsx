@@ -1,5 +1,5 @@
 import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
-import type { AvalonSpaceRow } from "@t3tools/contracts";
+import type { AvalonSpaceRow } from "@t3tools/contracts/avalonSpace";
 import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";

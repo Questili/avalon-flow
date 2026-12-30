@@ -1,22 +1,23 @@
 import {
   AVALON_CHOICE_CARD_TTL_MS,
+  AvalonChatError,
+  type AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_DEFAULT_HOME_CURRENCY,
   AVALON_NO_CURRENCY,
-  AVALON_TEXT_LOCALE,
-  AvalonChatError,
+} from "@t3tools/contracts/avalonCurrency";
+import {
   AvalonCompanyLogo,
   type AvalonCompanyProfile,
   AvalonCompanyProfileData,
   AvalonCompanyProfileSetInput,
   type AvalonCompanyTax,
-  type AvalonOrgId,
-  AvalonOwnerTimeZone,
-  AvalonPersonId,
-  localeOf,
-  regionOf,
-  unregisteredTax,
-  usualDaysOff,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFinance";
+import { localeOf, regionOf, unregisteredTax, usualDaysOff } from "@t3tools/contracts/avalonRegion";
+import { AvalonOwnerTimeZone } from "@t3tools/contracts/avalonTriggers";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonEngineCommand,
   AvalonEngineDoable,
+  AvalonEnginePageInput,
+} from "@t3tools/contracts/avalonEngine";
+import type {
   AvalonEngineManyApplied,
   AvalonEngineManyApplyInput,
   AvalonEngineManyChange,
@@ -15,9 +18,8 @@ import type {
   AvalonEngineManyPick,
   AvalonEngineManyUndoInput,
   AvalonEngineManyUndone,
-  AvalonEnginePageInput,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineMany";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, mSource, part, plural, type M } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 

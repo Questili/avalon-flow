@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
-import { AvalonMessageId } from "@t3tools/contracts";
+import { AvalonMessageId } from "@t3tools/contracts/avalonChat";
 import * as Schema from "effect/Schema";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   AVALON_WAITING_EMPTY,

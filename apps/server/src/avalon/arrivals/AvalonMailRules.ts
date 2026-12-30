@@ -1,9 +1,12 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
-  AVALON_MAIL_RULE_CARD_TYPE,
   AvalonChatError,
-  AvalonMailRuleCardState,
   type AvalonWidgetId,
+  type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_MAIL_RULE_CARD_TYPE,
+  AvalonMailRuleCardState,
   AvalonMailRuleCreateInput,
   avalonMailRuleHasFilter,
   avalonMailRuleHasRetiredClass,
@@ -21,8 +24,7 @@ import {
   AvalonMailRuleUpdateInput,
   type AvalonMailRulesListInput,
   type AvalonMailRulesList,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

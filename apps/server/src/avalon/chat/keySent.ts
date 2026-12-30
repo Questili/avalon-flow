@@ -1,6 +1,6 @@
-import type { AvalonMessageId } from "@t3tools/contracts";
+import type { AvalonMessageId } from "@t3tools/contracts/avalonChat";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 /**
  * Words a person's coding agent sent through its key (`tasksKey/chat.ts`). The send's client id
@@ -54,8 +54,8 @@ export const takenPrivateSql = (m: string) =>
 export const typedBy = (
   sql: SqlClient.SqlClient,
   m: string,
-  person: Fragment | string,
-  chat: Fragment | string,
+  person: Statement.Fragment | string,
+  chat: Statement.Fragment | string,
 ) =>
   sql`(${sql.literal(typedSql(m))}
     AND ${sql.literal(`${m}.author_person_id`)} = ${person} AND ${sql.literal(`${m}.chat_id`)} = ${chat})`;

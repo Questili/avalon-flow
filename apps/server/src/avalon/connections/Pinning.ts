@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-import type { AvalonConnectionToolDefinition } from "@t3tools/contracts";
+import type { AvalonConnectionToolDefinition } from "@t3tools/contracts/avalonConnections";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Predicate from "effect/Predicate";
 

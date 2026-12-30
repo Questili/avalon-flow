@@ -2,8 +2,8 @@ import {
   scanAvalonDocFences,
   scanAvalonMessageFences,
   type AvalonMessageBlock,
-  type AvalonMessageEmbed,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocFences";
+import type { AvalonMessageEmbed } from "@t3tools/contracts/avalonUiBlock";
 
 export interface AvalonDocBlock {
   readonly kind: "chart" | "visual";

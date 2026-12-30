@@ -1,16 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read a thread date against a fixed now.
 import { avalonQuestionBar } from "./avalonCardBar.ts";
-import {
-  formatAvalonWhen,
-  AvalonChatError,
-  AvalonPersonId,
-  type EnvironmentId,
-  type AvalonWidget,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId, type AvalonWidget } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { mSource, type M, type Msg } from "gt-i18n";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

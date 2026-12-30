@@ -1,9 +1,9 @@
 import {
   AvalonTaskCardState,
-  type AvalonDocFile,
   type AvalonMessage,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
 import * as Schema from "effect/Schema";
 
 import { deferredFooter, type AvalonFeedRow } from "./avalonChatFeed.ts";

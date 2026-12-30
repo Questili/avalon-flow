@@ -8,8 +8,8 @@ import {
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
-  type AvalonWorkPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import { AvalonToolText } from "./leadSchemas.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import {

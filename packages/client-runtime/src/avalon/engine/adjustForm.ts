@@ -1,9 +1,9 @@
+import type { AvalonEngineDraftView } from "@t3tools/contracts/avalonEngine";
 import type {
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustPreview,
   AvalonEngineAdjustView,
-  AvalonEngineDraftView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineAdjust";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 

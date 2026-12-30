@@ -8,7 +8,7 @@ import {
   type AvalonAdjustForm,
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import type { AvalonEngineAdjustView } from "@t3tools/contracts";
+import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Keyboard } from "react-native";

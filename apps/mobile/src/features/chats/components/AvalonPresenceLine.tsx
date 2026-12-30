@@ -25,7 +25,8 @@ import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenSt
 import { formatWorkingTimer } from "@t3tools/client-runtime/avalon/avalonWorkingTimer";
 import { useMessages } from "gt-react-native";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
-import type { EnvironmentId, AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import {
   AVALON_PRESENCE_TICK_MS,

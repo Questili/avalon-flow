@@ -1,8 +1,10 @@
-import { AvalonEventId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import { AcceptedUnadvertisedArguments } from "../../mcp/advertisedJsonSchema.ts";
 import { shortHash } from "../shortHash.ts";

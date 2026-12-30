@@ -14,9 +14,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION, type ModelSelection } from "@t3tools/contracts";
+import { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "@t3tools/contracts/avalonSessionSettings";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";

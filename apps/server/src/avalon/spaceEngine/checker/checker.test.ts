@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the hurried Spaces are files beside this one.
 import * as NodeFS from "node:fs";
 
-import type { AvalonEngineCheckProgress } from "@t3tools/contracts";
+import type { AvalonEngineCheckProgress } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "@effect/vitest";

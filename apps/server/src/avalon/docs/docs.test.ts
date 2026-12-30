@@ -5,24 +5,21 @@ import { CodingAgentCall } from "../work/keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import { demoteBeforeSave } from "../work/ownerWork.testkit.ts";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonDocsRpcs,
-  AvalonDocDetail,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
   AvalonWidgetId,
-  AvalonWorkerId,
-  ProviderInstanceId,
-  ThreadId,
-  avalonRpcAccess,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonDocsRpcs, AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import { AvalonMemoryItemId, AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

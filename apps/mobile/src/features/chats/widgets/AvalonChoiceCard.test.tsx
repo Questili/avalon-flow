@@ -1,10 +1,10 @@
 import type {
-  EnvironmentId,
   AvalonPersonId,
   AvalonWidget,
   AvalonWidgetsActInput,
-} from "@t3tools/contracts";
-import { STORED_ID } from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode, Ref } from "react";
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -204,15 +204,18 @@ vi.mock("../state/avalonClient", () => {
   };
 });
 vi.mock("../../../state/use-atom-command", async () => {
-  const { AsyncResult } = await import("effect/reactivity");
+  // Loaded before any answer, so a refusal comes back in the same act as its release.
+  const [AsyncResult, Cause, { AvalonChatError }] = await Promise.all([
+    import("effect/reactivity/AsyncResult"),
+    import("effect/Cause"),
+    import("@t3tools/contracts/avalonChat"),
+  ]);
   return {
     useAtomCommand: () => async (args: { readonly input: AvalonWidgetsActInput }) => {
       harness.posted.push(args.input);
       if (harness.hold !== null) await harness.hold;
       const refused = harness.refusals.shift();
       if (refused === undefined) return AsyncResult.success({});
-      const { Cause } = await import("effect");
-      const { AvalonChatError } = await import("@t3tools/contracts");
       return AsyncResult.failure(
         Cause.fail(new AvalonChatError({ reason: "widget_changed", message: refused })),
       );

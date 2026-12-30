@@ -2,7 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { AvalonPulseHandleAction, MemoryItemFrontMatter } from "@t3tools/contracts";
+import { MemoryItemFrontMatter } from "@t3tools/contracts/avalonLead";
+import { AvalonPulseHandleAction } from "@t3tools/contracts/avalonPulse";
 import { expect, it } from "@effect/vitest";
 import { parseSync, type ESTree } from "vite-plus";
 

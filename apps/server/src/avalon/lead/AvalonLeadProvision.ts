@@ -2,6 +2,11 @@ import { capText } from "../text.ts";
 import {
   AvalonAgentId,
   AvalonChatId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonRoleTags,
+} from "@t3tools/contracts/avalonChat";
+import {
   AvalonLead,
   AvalonLeadCharter,
   AvalonLeadDomain,
@@ -13,14 +18,11 @@ import {
   type AvalonReachParty,
   AVALON_LEAD_TRACKING_CAP,
   AvalonLeadTracking,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonRoleTags,
-  type ModelSelection,
-  type ProjectId,
-  type ServerSettings,
-  type TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import type { ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import { findProviderModel } from "@t3tools/shared/listedModels";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -71,7 +73,6 @@ import {
   encodeLeadModel,
   isDevServer,
   driverOf,
-  findProviderModel,
   leadProviderProblem,
   modelLabel,
 } from "./leadModels.ts";
@@ -457,7 +458,7 @@ const checkModel = Effect.fn("AvalonLeadProvision.checkModel")(function* (model:
     provider.availability !== "unavailable" &&
     provider.models.length > 0 &&
     !shouldRetainMissingProviderModels(provider) &&
-    findProviderModel(provider.models, model.model) === undefined
+    findProviderModel(provider, model.model) === undefined
   )
     return yield* refuse(
       "unsupported_model",

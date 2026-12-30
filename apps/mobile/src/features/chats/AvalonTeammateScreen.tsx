@@ -26,17 +26,20 @@ import {
   AVALON_TEAM_TITLE,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
 import {
-  EnvironmentId,
   AvalonOrgId,
   avalonOwnerLevel,
   type AvalonPersonAccess,
   type AvalonPersonId,
-  type AvalonPersonPlaceSwitches,
-  type AvalonPersonPlaces,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonPersonPlaceSwitches,
+  AvalonPersonPlaces,
+} from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { AVALON_PROFILE_COPY } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";

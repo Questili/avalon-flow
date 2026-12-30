@@ -63,6 +63,7 @@ it("at phone width, a failed connection's details break only between words and k
               hostLabel={HOST}
               diagnosis={diagnosis}
               onRetry={() => {}}
+              reloadsToRetry={false}
               onAddRoute={null}
             />
           }

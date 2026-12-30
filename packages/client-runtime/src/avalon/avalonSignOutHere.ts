@@ -1,5 +1,5 @@
-import type { HttpClient } from "effect/http";
-import type { Atom } from "effect/reactivity";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { executeConnectedEnvironmentHttpRequest } from "../state/environmentHttpAuth.ts";

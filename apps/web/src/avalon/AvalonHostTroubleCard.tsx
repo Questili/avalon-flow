@@ -11,14 +11,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type AvalonOrgId,
-  type AvalonTroubleAction,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { AvalonTroubleAction } from "@t3tools/contracts/avalonHostCare";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { memo, useState } from "react";
 

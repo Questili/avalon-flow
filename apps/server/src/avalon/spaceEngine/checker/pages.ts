@@ -1,6 +1,7 @@
 // pages.ts: draws the pages a Space's own examples lead to, as each role would see them. A page the
 // app can't send to a screen shows nobody anything, so it is found here and not after publishing.
-import { AVALON_DEFAULT_HOME_CURRENCY, AvalonEnginePageView } from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import { AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

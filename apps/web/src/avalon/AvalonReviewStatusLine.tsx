@@ -5,7 +5,7 @@ import {
   type AvalonChoiceCardView,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { avalonReviewReceiptTone } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
-import type { AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 

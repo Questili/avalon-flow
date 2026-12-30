@@ -1,10 +1,6 @@
-import {
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  STORED_ID,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

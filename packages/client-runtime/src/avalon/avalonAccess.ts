@@ -1,19 +1,22 @@
 import {
   AvalonChatError,
-  avalonAccessAllows,
   avalonOwnerLevel,
-  avalonRpcAccess,
-  type EnvironmentId,
-  type AvalonAccessMeInput,
-  type AvalonAccessMeResult,
-  type AvalonHandover,
   type AvalonPersonAccess,
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonHandover } from "@t3tools/contracts/avalonHandovers";
+import type { AvalonAccessMeInput, AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
+import {
+  avalonAccessAllows,
+  avalonRpcAccess,
   type AvalonRpcAccess,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonRpcs";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";

@@ -7,7 +7,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 

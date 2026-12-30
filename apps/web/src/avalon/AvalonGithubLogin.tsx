@@ -6,8 +6,10 @@ import {
   avalonGithubLoginInput,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 

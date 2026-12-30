@@ -1,15 +1,15 @@
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonGitHubAppReposResult,
   AvalonGitHubAppReposSetInput,
   AvalonGitHubRepo,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { AvalonChatError } from "@t3tools/contracts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { type ApiAnswer, AvalonGitHubApi } from "./GitHubWatch.ts";

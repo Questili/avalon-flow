@@ -1,7 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format days and times for React render, outside an Effect runtime.
 import { avalonNow } from "./avalonNow.ts";
-import { avalonWhenFormat, formatAvalonWhen, avalonWhenParts, STORED_ID } from "@t3tools/contracts";
-import type { AvalonMessage, AvalonMessageWhen, AvalonPersonProfile } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonMessageWhen } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { avalonWhenFormat, formatAvalonWhen, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 
 import { avalonSameTimeZone, avalonZoneLabel } from "./avalonTimeZone.ts";
 

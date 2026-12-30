@@ -3,10 +3,10 @@ import {
   AvalonChatId,
   AvalonMemberId,
   AvalonPersonId,
-  ThreadId,
   type AvalonMessage,
   type AvalonMessageLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonReplyButtons } from "./avalonReplyButtons.ts";

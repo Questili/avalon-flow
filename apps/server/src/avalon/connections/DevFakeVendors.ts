@@ -1,6 +1,6 @@
 import * as NodeDns from "node:dns";
 
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

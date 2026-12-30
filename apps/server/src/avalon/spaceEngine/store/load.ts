@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import {
   alikeText,
@@ -855,7 +855,7 @@ export class Loader {
   }
 }
 type Reads<A> = Generator<
-  Effect.Effect<ReadonlyArray<Record<string, unknown>> | void, SqlError>,
+  Effect.Effect<ReadonlyArray<Record<string, unknown>> | void, SqlError.SqlError>,
   A,
   never
 >;

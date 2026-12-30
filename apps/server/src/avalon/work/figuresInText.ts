@@ -1,4 +1,4 @@
-import { AVALON_MONEY_MARK, AVALON_MONEY_WORD } from "@t3tools/contracts";
+import { AVALON_MONEY_MARK, AVALON_MONEY_WORD } from "@t3tools/contracts/avalonCurrency";
 
 const CURRENCY_WORD = `(?<![\\p{L}\\p{N}_])${AVALON_MONEY_WORD}(?![\\p{L}_])`;
 const SIZE_WORD = "(?:lakhs?|lacs?|crores?|cr)";

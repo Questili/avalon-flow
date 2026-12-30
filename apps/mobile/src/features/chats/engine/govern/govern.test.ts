@@ -7,7 +7,7 @@ import type {
   AvalonEngineCard,
   AvalonEngineDraftView,
   AvalonEnginePeople,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

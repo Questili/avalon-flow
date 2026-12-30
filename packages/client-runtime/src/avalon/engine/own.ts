@@ -1,6 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Read by React handlers and a stream's fold, outside an Effect runtime.
-import type { AvalonEngineCommand, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 
 /** How long the host may take to tell of a change made here before it is anyone's again. */

@@ -1,14 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type { AvalonAgentId, AvalonAttachment, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAgentId,
-  AvalonAttachment,
   AvalonEngineNoteMention,
   AvalonEngineNotesListResult,
   AvalonEngineNoteTalkResult,
   AvalonEngineRecordNote,
-  AvalonOrgId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEngineNotes";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 

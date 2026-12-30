@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { assert, describe, it } from "@effect/vitest";
 
 import { isStrayAvalonTask } from "./taskIds.ts";

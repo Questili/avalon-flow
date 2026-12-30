@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import type { MemoryItemKind } from "@t3tools/contracts";
+import type { MemoryItemKind } from "@t3tools/contracts/avalonLead";
 
 import { defaultReviewBy } from "./freshness.ts";
 

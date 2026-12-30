@@ -1,9 +1,9 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import {
-  formatAvalonWhen,
-  type AvalonEngineTrigger,
-  type AvalonEngineTriggerRun,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineTrigger,
+  AvalonEngineTriggerRun,
+} from "@t3tools/contracts/avalonEngineTriggers";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { EllipsisIcon } from "lucide-react";

@@ -1,4 +1,5 @@
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 /**
  * Retains the last settled non-null shell across transient loading states so

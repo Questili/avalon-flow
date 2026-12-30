@@ -1,10 +1,7 @@
-import {
-  isAvalonLeadProjectId,
-  type OrchestrationV2AppThreadLineage,
-  type ProjectId,
-  type ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { isAvalonLeadProjectId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import { AvalonEnabled } from "./AvalonEnabled.ts";
 

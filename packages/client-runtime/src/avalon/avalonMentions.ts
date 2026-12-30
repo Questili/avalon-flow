@@ -1,4 +1,4 @@
-import type { AvalonChatMembersResult } from "@t3tools/contracts";
+import type { AvalonChatMembersResult } from "@t3tools/contracts/avalonChat";
 import { avalonMentionsIn, type AvalonMentionName } from "@t3tools/shared/avalonMentions";
 import { mSource, msg, type M } from "gt-i18n";
 

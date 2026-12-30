@@ -1,10 +1,9 @@
-import {
-  type AvalonAskBlock,
-  type AvalonAskBlocks,
-  type AvalonMessageLinkTarget,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonAskBlock, AvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
+import type {
+  AvalonMessageLinkTarget,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
 import {
   AVALON_LABEL_MAX,
   type AvalonRefToken,

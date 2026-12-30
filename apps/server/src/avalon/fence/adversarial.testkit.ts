@@ -3,27 +3,21 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
+import { AvalonAgentId, AvalonPersonId, type AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { AVALON_SCOPE_COMPANY, type AvalonScopeId } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
-  AVALON_SCOPE_COMPANY,
-  AvalonAgentId,
-  AvalonPersonId,
-  NodeId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type AvalonChatId,
-  type AvalonScopeId,
-  type OrchestrationProjectShell,
   OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  type OrchestratorMcpDelegateTaskResult,
-  type PullRequestRef,
-  type SourceControlCloneRepositoryInput,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { type Tool, Toolkit } from "effect/ai";
+} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpDelegateTaskResult } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
+import type { SourceControlCloneRepositoryInput } from "@t3tools/contracts/sourceControl";
+import type * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -34,8 +28,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Scope from "effect/Scope";
-import { unixPathAddress } from "effect/net/NetAddress";
-import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as AcpSchema from "effect-acp/compat";
 
 import { createScriptAgent } from "../../../../../scripts/avalon-verify/script-agent.ts";
@@ -601,7 +598,9 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
 
   const registry = yield* Layer.build(
     AvalonMcp.registry(McpSessions.layer).pipe(
-      Layer.provide(Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") })),
+      Layer.provide(
+        Layer.mock(HttpServer.HttpServer)({ address: NetAddress.unixPathAddress("in-process") }),
+      ),
     ),
   );
   const mcp = Context.get(registry, McpSessions.McpSessionRegistry);

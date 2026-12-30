@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 
 /** Built-in lists and the money templates; `files/agentSave.test.ts` checks it against both. */
 const BUILT_IN_LISTS: ReadonlySet<string> = new Set([

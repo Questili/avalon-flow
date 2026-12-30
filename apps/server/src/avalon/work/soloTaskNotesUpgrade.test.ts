@@ -4,10 +4,10 @@ import {
   AvalonAgentId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonChatId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";

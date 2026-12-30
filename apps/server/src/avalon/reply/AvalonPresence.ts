@@ -3,7 +3,7 @@ import {
   type AvalonAgentId,
   type AvalonOrgId,
   type AvalonPresence as Presence,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as DateTime from "effect/DateTime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

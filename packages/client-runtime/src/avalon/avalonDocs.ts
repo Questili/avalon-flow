@@ -4,16 +4,23 @@ import { AVALON_SCOPE_ALL, type AvalonViewerScope } from "./avalonViewerScope.ts
 import { AVALON_CHECK_CONNECTION, avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import { avalonIsDealKey } from "./avalonDeals.ts";
 import { avalonFileSize } from "./avalonFiles.ts";
+import type {
+  AvalonChatId,
+  AvalonChatSummary,
+  AvalonMessageRef,
+  AvalonMessageRefInput,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonMessageLinkTarget,
+  AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
 import {
   AvalonDocCardState,
   type AvalonDocCardDraft,
-  type AvalonChatId,
-  type AvalonChatSummary,
   type AvalonDocDetail,
   type AvalonDocDiff,
   type AvalonDocEditSectionInput,
   type AvalonDocEmbed,
-  type AvalonUiRef,
   type AvalonDocRenderInput,
   type AvalonDocFile,
   type AvalonDocKind,
@@ -21,23 +28,18 @@ import {
   type AvalonDocListRow,
   type AvalonDocSection,
   type AvalonDocVersion,
-  type AvalonMessageRef,
-  type AvalonMessageRefInput,
-  type AvalonOrgId,
-  type AvalonPersonId,
   type AvalonSearchHit,
-  type AvalonMessageLinkTarget,
   type AvalonSearchKind,
   type AvalonSearchMessageHit,
   type AvalonSearchResult,
-  type AvalonWidget,
-  type AvalonWorkActor,
-  type AvalonWorkPrincipal,
-  AVALON_MARKDOWN_LINK,
   avalonDraftOpeningOf,
-  avalonSalesLead,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonDocs";
+import { avalonSalesLead } from "@t3tools/contracts/avalonLead";
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts/avalonPage";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
+import type { AvalonUiRef } from "@t3tools/contracts/avalonUiBlock";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { AvalonWorkActor, AvalonWorkPrincipal } from "@t3tools/contracts/avalonWork";
 import {
   avalonDocBlockIndex,
   avalonDocBlocks,
@@ -48,7 +50,7 @@ import {
 import { avalonDocCopyText } from "@t3tools/shared/avalonDocCopyText";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import {
@@ -65,7 +67,6 @@ import { avalonCount } from "./avalonCount.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
 import { formatAvalonTime } from "./avalonScreenState.ts";
 import { avalonSectionNamed } from "./avalonShell.ts";
-import type { AvalonShell } from "@t3tools/contracts";
 
 export const AVALON_DOCS = {
   earlierVersions: "Show earlier versions",

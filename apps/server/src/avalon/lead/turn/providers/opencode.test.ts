@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import type { ToolPart } from "@opencode-ai/sdk/v2";
-import { ThreadId, STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { PAGE_NOT_GIVEN } from "../../../sales/text.ts";

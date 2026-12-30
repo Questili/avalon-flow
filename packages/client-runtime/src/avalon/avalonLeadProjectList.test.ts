@@ -1,5 +1,7 @@
-import { EnvironmentId, ProjectId, STORED_ID } from "@t3tools/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

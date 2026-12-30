@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO dates from a fixed day.
-import type { AvalonChartSpec } from "@t3tools/contracts";
+import type { AvalonChartSpec } from "@t3tools/contracts/avalonChart";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonChartView } from "./avalonChart.ts";

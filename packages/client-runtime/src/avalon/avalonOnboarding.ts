@@ -1,6 +1,6 @@
 /** A teammate's first step: say something to the Chief of staff. Shared by web and phone. */
 
-import type { AvalonAgentId, AvalonChatSummary, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonChatSummary, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { msg } from "gt-i18n";
 
 import { avalonIsDirectChatWith } from "./avalonPeopleChat.ts";

@@ -4,14 +4,16 @@ import { avalonChoiceActInput } from "@t3tools/client-runtime/avalon/avalonChoic
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  EnvironmentId,
+} from "@t3tools/contracts/auth";
+import {
   AVALON_CHOICE_CARD_ACTION,
   AvalonChatError,
   AvalonOrgId,
   AvalonWidgetId,
-  type AvalonPushTopic,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonPushTopic } from "@t3tools/contracts/avalonPush";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { AVALON_NOTIFICATION_CATEGORIES } from "./avalonCategories";
 import {

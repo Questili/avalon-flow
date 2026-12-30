@@ -1,13 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonWaitingId,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -15,7 +15,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";

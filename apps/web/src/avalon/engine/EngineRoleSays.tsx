@@ -1,5 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import type { AvalonEngineRole, AvalonEngineRoleLine } from "@t3tools/contracts";
+import type { AvalonEngineRole, AvalonEngineRoleLine } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

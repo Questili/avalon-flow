@@ -1,5 +1,5 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 
 import { avalonFailedTurnNotice } from "./avalonChatFeed.ts";
 import type { AvalonAvatarView } from "./avalonScreenState.ts";

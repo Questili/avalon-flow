@@ -39,15 +39,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  formatAvalonWhen,
-  type AvalonScheduledDetail,
-  type AvalonScheduledId,
-  type AvalonScheduledList,
-  type AvalonScheduledRow,
-} from "@t3tools/contracts";
+import type {
+  AvalonScheduledDetail,
+  AvalonScheduledId,
+  AvalonScheduledList,
+  AvalonScheduledRow,
+} from "@t3tools/contracts/avalonScheduled";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, CalendarClockIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

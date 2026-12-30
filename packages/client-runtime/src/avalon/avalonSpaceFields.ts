@@ -1,13 +1,15 @@
 import {
-  isCalendarDay,
   avalonLocalFigure,
-  avalonSpaceValueKey,
   formatAvalonMoney,
   parseAvalonMoney,
+} from "@t3tools/contracts/avalonCurrency";
+import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
+import {
+  avalonSpaceValueKey,
   type AvalonSpaceField,
   type AvalonSpaceList,
   type AvalonSpaceValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 import * as DateTime from "effect/DateTime";
 import { avalonLocalDay } from "./avalonWorkClients.ts";
 import { avalonReadNumber } from "./engine/forms.ts";

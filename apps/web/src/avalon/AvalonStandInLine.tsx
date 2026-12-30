@@ -2,7 +2,7 @@ import { useMessages } from "gt-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_USE_THIS_HOST, avalonStandInLine } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { WifiOffIcon } from "lucide-react";
 
 import { Button } from "../components/ui/button";

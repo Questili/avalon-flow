@@ -1,4 +1,6 @@
-import { AvalonChatError, AvalonRecordKey, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

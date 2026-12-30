@@ -7,7 +7,7 @@ import type {
   AvalonWakeupId,
   AvalonWidget,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";

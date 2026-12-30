@@ -1,12 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view tests construct fixed Date instants outside an Effect runtime.
-import {
-  AvalonAgentId,
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
-  type AvalonDocDetail,
-  type AvalonDocLatestSlim,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail, AvalonDocLatestSlim } from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

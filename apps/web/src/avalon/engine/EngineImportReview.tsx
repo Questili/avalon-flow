@@ -9,14 +9,14 @@ import {
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
-import {
-  AVALON_CURRENCY_CODES,
-  type AvalonEngineTransferCheck,
-  type AvalonEngineTransferLinkAsk,
-  type AvalonEngineTransferLookAlike,
-  type AvalonEngineTransferPreviewRow,
-  type AvalonEngineTransferRowProblem,
-} from "@t3tools/contracts";
+import { AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineTransferCheck,
+  AvalonEngineTransferLinkAsk,
+  AvalonEngineTransferLookAlike,
+  AvalonEngineTransferPreviewRow,
+  AvalonEngineTransferRowProblem,
+} from "@t3tools/contracts/avalonEngineTransfer";
 import { useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";

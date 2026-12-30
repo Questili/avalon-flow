@@ -1,4 +1,7 @@
-import type { AvalonOwnKeyConnection, AvalonPersonKeyConnection } from "@t3tools/contracts";
+import type {
+  AvalonOwnKeyConnection,
+  AvalonPersonKeyConnection,
+} from "@t3tools/contracts/avalonConnections";
 import { msg, type M } from "gt-i18n";
 
 /**

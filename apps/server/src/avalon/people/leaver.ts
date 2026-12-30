@@ -1,18 +1,16 @@
 import { cutText, plural } from "../text.ts";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import {
-  AvalonCardAsker,
   AvalonChatError,
   AvalonChatId,
   type AvalonChoiceOutcome,
-  AvalonEventId,
   type AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
-  AVALON_SCOPE_COMPANY,
-  avalonPrivateScopeId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonCardAsker, AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { AVALON_SCOPE_COMPANY, avalonPrivateScopeId } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

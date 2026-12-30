@@ -6,9 +6,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonRecoveryCodeMade } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRecoveryCodeMade } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Share, View } from "react-native";

@@ -1,5 +1,5 @@
-import type { AvalonChatId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import * as Atom from "effect/reactivity/Atom";
 
 /** Set by "Add teammate" outside the Team page, which opens the form when it shows. */
 export const avalonTeamAddRequestAtom = Atom.make(false).pipe(

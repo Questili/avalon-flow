@@ -1,4 +1,9 @@
-import { regionOf, regionWords, unregisteredTax, type AvalonRegionWords } from "@t3tools/contracts";
+import {
+  regionOf,
+  regionWords,
+  unregisteredTax,
+  type AvalonRegionWords,
+} from "@t3tools/contracts/avalonRegion";
 import * as DateTime from "effect/DateTime";
 
 import type { T } from "./lang.ts";

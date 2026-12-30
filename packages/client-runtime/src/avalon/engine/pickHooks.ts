@@ -1,4 +1,4 @@
-import type { AvalonEngineListBlock } from "@t3tools/contracts";
+import type { AvalonEngineListBlock } from "@t3tools/contracts/avalonEngine";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";

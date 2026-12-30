@@ -1,5 +1,5 @@
 import { avalonWorkAvatar } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AvalonPersonId } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";
 

@@ -9,7 +9,7 @@ import {
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";

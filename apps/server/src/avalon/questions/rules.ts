@@ -1,9 +1,9 @@
+import { isAvalonCurrency } from "@t3tools/contracts/avalonCurrency";
 import {
   formatAvalonWhen,
-  isAvalonCurrency,
   AVALON_TEXT_LOCALE,
   avalonWhenParts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 import { DAY_MS, HOUR_MS } from "../durations.ts";
 import { isSpaceRecordId } from "../spaceEngine/service/chatRefs.ts";

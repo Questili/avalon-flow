@@ -3,7 +3,7 @@ import {
   AVALON_DAILY_LIMIT_STEPS,
   type AvalonBudget,
   type AvalonBudgetLimits,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import { avalonCount } from "./avalonCount.ts";
 import { avalonLimitsOn } from "./avalonLimitsOff.ts";
 

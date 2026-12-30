@@ -1,5 +1,6 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { ChatAttachment, OrchestrationV2Command } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 
 import { normalizeAttachmentRelativePath } from "../../attachmentPaths.ts";

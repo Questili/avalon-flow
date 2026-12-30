@@ -1,16 +1,18 @@
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
-  AvalonEventId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonWatchdog,
-  formatAvalonWhen,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEvent,
+  AvalonEventId,
   type AvalonLeadDomain,
   type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonWatchdog } from "@t3tools/contracts/avalonTriggers";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -21,7 +23,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { tellOwners } from "../bell/bell.ts";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
@@ -597,7 +599,9 @@ const make = Effect.gen(function* () {
     (effect, watchdog, orgId) =>
       effect.pipe(
         Effect.mapError((cause) =>
-          isSqlError(cause) ? toPersistenceSqlError(`AvalonWatchdogs.${watchdog}`)(cause) : cause,
+          SqlError.isSqlError(cause)
+            ? toPersistenceSqlError(`AvalonWatchdogs.${watchdog}`)(cause)
+            : cause,
         ),
         Effect.mapError((cause) => new AvalonWatchdogsError({ orgId, watchdog, cause })),
       ),

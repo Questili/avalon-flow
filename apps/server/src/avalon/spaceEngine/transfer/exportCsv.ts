@@ -1,15 +1,14 @@
-import {
-  AVALON_NO_CURRENCY,
-  AvalonChatError,
-  type AvalonEngineColumn,
-  type AvalonEngineListBlock,
-  type AvalonEngineTransferExportFile,
-  type AvalonEngineTransferExportInput,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineColumn, AvalonEngineListBlock } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineTransferExportFile,
+  AvalonEngineTransferExportInput,
+} from "@t3tools/contracts/avalonEngineTransfer";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { zipStream } from "../../work/zipStream.ts";
@@ -114,7 +113,10 @@ export const kindCsv = (
   rights: Rights,
   kindName: string,
   ids = false,
-): Stream.Stream<{ readonly csv: string; readonly rows: number }, SqlError | AvalonChatError> => {
+): Stream.Stream<
+  { readonly csv: string; readonly rows: number },
+  SqlError.SqlError | AvalonChatError
+> => {
   const { c } = company;
   const kind = c.kinds[kindName]!;
   const columns = readableColumns(c, rights, kindName);

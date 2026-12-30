@@ -1,19 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- hashing a doc's text for its row.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  type AvalonChatError,
-  AvalonDocFile,
-  type AvalonOrgId,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
@@ -82,7 +78,7 @@ export const withUpkeep = (core: FilesCore) => {
   const folderFor = Effect.fn("AvalonFiles.folderFor")(function* (
     orgId: AvalonOrgId,
     role: string,
-  ): Effect.fn.Return<string, AvalonChatError | SqlError> {
+  ): Effect.fn.Return<string, AvalonChatError | SqlError.SqlError> {
     const root = yield* rootOf(orgId);
     const made = starting.find((folder) => folder.role === role);
     if (made !== undefined) {

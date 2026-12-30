@@ -1,4 +1,4 @@
-import { avalonIsLocalOnlyHost } from "@t3tools/contracts";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
 
 import {
   doubleQuotedShellSubstitutions,

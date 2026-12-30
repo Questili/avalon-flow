@@ -1,4 +1,4 @@
-import { AVALON_CHOICE_DISMISS_ACTION } from "@t3tools/contracts";
+import { AVALON_CHOICE_DISMISS_ACTION } from "@t3tools/contracts/avalonChat";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

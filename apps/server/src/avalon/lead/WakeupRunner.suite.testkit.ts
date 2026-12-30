@@ -3,24 +3,25 @@ import * as ServerConfig from "../../config.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import { assert } from "@effect/vitest";
 import {
-  CommandId,
-  EventId,
-  MessageId,
   AvalonWakeupId,
-  AvalonEvent,
   AvalonChatId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  MemoryItemHead,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  CommandId,
+  EventId,
+  MessageId,
   NodeId,
   ThreadId,
   ProviderSessionId,
-  ProviderInstanceId,
-  type OrchestrationV2Run,
-  type ServerProvider,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
 import * as Presence from "../reply/AvalonPresence.ts";
@@ -67,7 +68,6 @@ import {
   event,
   selection,
 } from "./WakeupRunner.testkit.ts";
-import { ProviderDriverKind } from "@t3tools/contracts";
 
 export const provideDeterministicTestRuntime: typeof provideRuntime = (effect, options) =>
   provideRuntime(effect.pipe(withWorkLimitsForTest(true)), options);

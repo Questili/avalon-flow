@@ -5,14 +5,13 @@ import {
   avalonChatsSettleAfterHours,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonChatsSettleAfterHours,
-  AvalonOrgId,
   AvalonPeopleProfilesResult,
-  AvalonPersonId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

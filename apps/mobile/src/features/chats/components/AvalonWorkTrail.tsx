@@ -6,7 +6,8 @@ import type {
   AvalonWorkTrail as AvalonWorkTrailView,
   AvalonWorkTrailStep,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatWorkTrail";
-import type { EnvironmentId, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonPresence } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

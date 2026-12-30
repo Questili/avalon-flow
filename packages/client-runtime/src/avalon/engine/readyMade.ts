@@ -1,4 +1,5 @@
-import type { AvalonEngineDraftCard, AvalonEngineStarter } from "@t3tools/contracts";
+import type { AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineStarter } from "@t3tools/contracts/avalonEngineBuild";
 import { msg } from "gt-i18n";
 
 import { AVALON_NOT_LIVE_YET } from "./drafts.ts";

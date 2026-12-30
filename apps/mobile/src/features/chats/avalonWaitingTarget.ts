@@ -4,7 +4,8 @@ import {
   type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { AvalonOrgId, EnvironmentId, type AvalonPersonId } from "@t3tools/contracts";
+import { AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

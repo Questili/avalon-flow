@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import MoneyLedger from "./migrations/K295_MoneyLedger.ts";
@@ -49,7 +49,7 @@ it.effect("K295 makes the ledger tables, and running it again keeps what they ho
     }>`SELECT scope_id AS scope FROM avalon_money_entries`;
     assert.strictEqual(scope?.scope, "owners");
 
-    const refused = (statement: Effect.Effect<unknown, SqlError>) =>
+    const refused = (statement: Effect.Effect<unknown, SqlError.SqlError>) =>
       Effect.exit(statement).pipe(Effect.map((exit) => exit._tag === "Failure"));
     // A total that isn't subtotal plus tax, and a currency that isn't a code, are refused.
     assert.isTrue(yield* refused(entry("E-2", { total: 1000 })));

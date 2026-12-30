@@ -1,4 +1,4 @@
-import { isProviderSendTurnSupportedImageMimeType } from "@t3tools/contracts";
+import { isProviderSendTurnSupportedImageMimeType } from "@t3tools/contracts/chatAttachment";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

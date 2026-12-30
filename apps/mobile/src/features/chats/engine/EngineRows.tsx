@@ -5,7 +5,7 @@ import type {
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts";
+import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

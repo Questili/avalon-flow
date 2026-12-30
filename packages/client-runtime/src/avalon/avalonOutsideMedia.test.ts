@@ -1,9 +1,5 @@
-import {
-  AvalonChatId,
-  AvalonMessageId,
-  AvalonOrgId,
-  type AvalonOutsideMediaItem,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonMessageId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonOutsideMediaItem } from "@t3tools/contracts/avalonOutsideMedia";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

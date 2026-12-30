@@ -1,13 +1,13 @@
 import { capText } from "../text.ts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
   formatAvalonMoney,
   isAvalonCurrency,
-  AvalonChatError,
   avalonCurrency,
-  type AvalonMoney,
   type AvalonMoneyOptions,
   parseAvalonMoney,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
+import type { AvalonMoney } from "@t3tools/contracts/avalonMoney";
 import * as DateTime from "effect/DateTime";
 
 /**

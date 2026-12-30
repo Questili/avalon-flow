@@ -2,10 +2,10 @@ import {
   type AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
-  TrimmedNonEmptyString,
   type AvalonMessage,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

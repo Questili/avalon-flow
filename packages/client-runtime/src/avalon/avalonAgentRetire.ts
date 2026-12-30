@@ -1,11 +1,10 @@
-import { avalonWhenFormat } from "@t3tools/contracts";
 import type {
   AvalonChatSummary,
-  AvalonLeadProfile,
-  AvalonLeadsListResult,
   AvalonMessage,
   AvalonOrgsListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile, AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
 export const AVALON_RETIRE_ACTION = "Retire agent";
@@ -64,6 +63,7 @@ export function avalonRetireCopy(name: string): {
   };
 }
 
+export const AVALON_RETIRE_NEXT_CHOOSE = "Choose an agent";
 export const AVALON_RETIRE_NEXT_TEAM_AGENT = "Who should the team talk to instead?";
 
 /**

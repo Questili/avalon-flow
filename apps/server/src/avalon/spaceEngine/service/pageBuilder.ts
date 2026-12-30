@@ -7,7 +7,7 @@ import {
   type AvalonEngineFormField,
   type AvalonEngineListInput,
   type AvalonEnginePageView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import { topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";

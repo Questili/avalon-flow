@@ -1,14 +1,14 @@
-import {
-  avalonEndsWithDay,
-  type AvalonEngineBlockView,
-  type AvalonEngineColumn,
-  type AvalonEngineDoable,
-  type AvalonEngineFacts,
-  type AvalonEngineFigure,
-  type AvalonEngineListBlock,
-  type AvalonEnginePageView,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+import type {
+  AvalonEngineBlockView,
+  AvalonEngineColumn,
+  AvalonEngineDoable,
+  AvalonEngineFacts,
+  AvalonEngineFigure,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import { avalonEndsWithDay } from "@t3tools/contracts/avalonWhen";
 import { mSource } from "gt-i18n";
 
 import { avalonMonthLabel } from "../avalonDays.ts";

@@ -1,5 +1,7 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { AvalonMemoryItemId, AvalonTriggerFired, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

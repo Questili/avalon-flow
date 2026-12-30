@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { useAvalonImportFit } from "@t3tools/client-runtime/avalon/engine/importing";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { AvalonEngineCard } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";

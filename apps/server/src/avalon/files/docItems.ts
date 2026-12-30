@@ -1,12 +1,14 @@
 import {
-  AVALON_DOC_CARD,
   AvalonChatError,
-  type AvalonFileAudience,
-  type AvalonFilesChangeResult,
-  type AvalonFilesWhenWider,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import type {
+  AvalonFileAudience,
+  AvalonFilesChangeResult,
+  AvalonFilesWhenWider,
+} from "@t3tools/contracts/avalonFiles";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

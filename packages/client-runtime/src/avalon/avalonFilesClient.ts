@@ -1,14 +1,15 @@
 import type {
-  EnvironmentId,
   AvalonFilesActivityInput,
   AvalonFilesEvent,
   AvalonFilesGetInput,
   AvalonFilesListInput,
   AvalonFilesSubscribeInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFiles";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";

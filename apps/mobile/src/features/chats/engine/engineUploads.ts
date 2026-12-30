@@ -1,4 +1,4 @@
-import type { AvalonAttachment } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 
 /**
  * Tracks form-owned file uploads so removed, replaced, unclaimed, and post-unmount late uploads

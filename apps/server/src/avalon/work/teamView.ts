@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { figuresIn, sumIn, withoutOwnFigures } from "./figuresInText.ts";
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { spacedName } from "./nameMatch.ts";
 import { hiddenInText } from "../spaceEngine/service/chatRefs.ts";
 import { docSensitiveNow as avalonDocSensitiveNow } from "../docs/docRules.ts";

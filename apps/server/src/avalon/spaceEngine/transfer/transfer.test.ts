@@ -1,12 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
 import {
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineCommand,
   type AvalonEngineTransferCheckInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineTransfer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

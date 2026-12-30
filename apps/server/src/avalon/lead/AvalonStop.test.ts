@@ -1,26 +1,29 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  CommandId,
-  EventId,
   AvalonAgentId,
   AvalonAskId,
   AvalonChatId,
-  AvalonEventId,
   AvalonMemberId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonEventId,
+  AvalonMemoryItemId,
   type AvalonOrgState,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  CommandId,
+  EventId,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import {
   addClients,
@@ -2112,8 +2115,7 @@ describe("AvalonStop", () => {
           },
         ],
       });
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.adjust("1 second");
+      yield* Effect.repeat(TestClock.adjust("1 second"), { times: 4 });
       assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
       assert.lengthOf(yield* line, 1);
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),

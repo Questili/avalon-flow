@@ -26,17 +26,13 @@ import { avalonFailure, avalonFailureText } from "@t3tools/client-runtime/avalon
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonShareLink } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  AuthStandardClientScopes,
-  type EnvironmentId,
-  type AvalonOrgId,
-  type AvalonPersonDevice,
-  type AvalonPersonId,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonDevice } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";

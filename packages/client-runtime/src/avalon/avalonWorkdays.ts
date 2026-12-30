@@ -1,12 +1,12 @@
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  formatAvalonWhen,
   AVALON_MOST_HOLIDAYS,
   type AvalonCompanyProfile,
   type AvalonCompanyProfileSetInput,
   type AvalonHoliday,
   type AvalonOpenHours,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonFinance";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { msg, type M } from "gt-i18n";
 
 import { avalonBillSenderToday } from "./avalonBillSenders.ts";

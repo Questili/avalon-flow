@@ -1,8 +1,6 @@
-import {
-  AVALON_SCOPE_COMPANY,
-  type AvalonOrgId,
-  type MemoryItemFrontMatter,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { MemoryItemFrontMatter } from "@t3tools/contracts/avalonLead";
+import { AVALON_SCOPE_COMPANY } from "@t3tools/contracts/avalonScopes";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

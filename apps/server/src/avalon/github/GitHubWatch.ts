@@ -1,17 +1,19 @@
 import {
-  githubWakeHasShell,
   AvalonAgentId,
   AvalonChatError,
   type AvalonChatId,
-  AvalonEvent,
-  AvalonEventId,
   AvalonMessageId,
   AvalonOrgId,
-  type AvalonGithubTrigger,
   type AvalonPersonId,
   type AvalonWakeupId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  githubWakeHasShell,
+  AvalonEvent,
+  AvalonEventId,
+  type AvalonGithubTrigger,
+} from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   rateLimitTag,
   retryAtFrom,
@@ -602,7 +604,7 @@ interface Thread {
   activeAt?: number;
 }
 
-export const isGitHubRateLimited = (
+const gitHubRateLimit = (
   { status, headers, text }: ApiAnswer,
   errors?: Parameters<typeof rateLimitTag>[0]["graphqlErrors"],
 ) =>
@@ -611,10 +613,15 @@ export const isGitHubRateLimited = (
     headers,
     body: text,
     ...(errors?.length ? { graphqlErrors: errors } : {}),
-  }) !== undefined;
+  });
 
-export const refusedFor = (answer: ApiAnswer, now: number) =>
-  isGitHubRateLimited(answer) ? { until: retryAtFrom(answer.headers, now) } : undefined;
+export const isGitHubRateLimited = (...asked: Parameters<typeof gitHubRateLimit>) =>
+  gitHubRateLimit(...asked) !== undefined;
+
+export const refusedFor = (answer: ApiAnswer, now: number) => {
+  const limit = gitHubRateLimit(answer);
+  return limit && { until: retryAtFrom({ _tag: limit, headers: answer.headers }, now) };
+};
 
 const retryFailedRead = Effect.fn("AvalonGitHubWatch.retryFailedRead")(function* (
   answer: ApiAnswer,

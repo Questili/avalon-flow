@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- content-addressed storage needs O_NOFOLLOW, O_EXCL, lstat, and fsync, which Effect's FileSystem lacks.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

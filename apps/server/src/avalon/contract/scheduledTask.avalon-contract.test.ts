@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ScheduledTaskUpsertSchedule, STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ScheduledTaskUpsertSchedule } from "@t3tools/contracts/scheduledTask";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

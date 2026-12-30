@@ -1,12 +1,14 @@
 import {
   AvalonChatError,
-  AvalonMailRuleMatch,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonMailRuleCreateInput,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonMailRuleMatch,
+  type AvalonMailRuleCreateInput,
+} from "@t3tools/contracts/avalonMailRules";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

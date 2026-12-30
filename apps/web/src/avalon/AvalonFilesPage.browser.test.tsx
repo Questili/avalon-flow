@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  AvalonChatError,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonFileItem,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -23,7 +19,7 @@ vi.mock(import("./useAvalonFiles"), async () => {
   const Effect = await import("effect/Effect");
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Schema = await import("effect/Schema");
-  const { AvalonChatError: Refusal } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refusal } = await import("@t3tools/contracts/avalonChat");
   const isRefusal = Schema.is(Refusal);
   const command = (name: string) => ({
     label: name,

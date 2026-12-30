@@ -1,4 +1,5 @@
-import { formatAvalonMoney, type AvalonEngineTriggerPeriod } from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineTriggerPeriod } from "@t3tools/contracts/avalonEngineTriggers";
 
 import { cutLine, oneLine } from "../../text.ts";
 import type { C } from "../lang.ts";

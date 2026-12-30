@@ -1,13 +1,15 @@
 import type {
-  AuthSessionId,
   AvalonChatId,
-  AvalonDesktopNotice,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDesktopNotice,
   AvalonPushLanding,
   AvalonPushSubject,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 
 import { sha256Hex } from "../shortHash.ts";

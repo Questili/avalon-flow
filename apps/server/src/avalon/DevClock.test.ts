@@ -1,13 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CommandId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonTrigger,
-  RunId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTrigger } from "@t3tools/contracts/avalonTriggers";
+import { CommandId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";

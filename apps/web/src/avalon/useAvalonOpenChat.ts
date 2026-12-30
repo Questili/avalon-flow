@@ -12,12 +12,12 @@ import {
 import { avalonAgentChatProblem } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageRef,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

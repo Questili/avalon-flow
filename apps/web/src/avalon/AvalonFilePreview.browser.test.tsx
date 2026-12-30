@@ -1,4 +1,5 @@
-import { EnvironmentId, AvalonRecordKey } from "@t3tools/contracts";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -11,7 +12,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom } = await import("effect/reactivity");
   const Effect = await import("effect/Effect");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const busy = () => new AvalonChatError({ reason: "unavailable", message: "" });
   const atoms = new Map<string, unknown>();
   return {

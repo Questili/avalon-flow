@@ -1,22 +1,16 @@
 import { avalonNow } from "./avalonNow.ts";
 import { msg } from "gt-i18n";
-import type {
-  SessionGrantInput,
-  AvalonAgentId,
-  AvalonChatSummary,
-  AvalonLeadProfile,
-  AvalonLeadTracking,
-  ModelSelection,
-  ServerProvider,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import { type SessionGrantInput, sessionIsChatOnly } from "@t3tools/contracts/auth";
+import type { AvalonAgentId, AvalonChatSummary } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile, AvalonLeadTracking } from "@t3tools/contracts/avalonLead";
 import {
-  DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION,
   avalonAgentDriverAllowed,
   avalonCantDo,
   avalonProviderFacts,
-  sessionIsChatOnly,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonProviders";
+import { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "@t3tools/contracts/avalonSessionSettings";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { formatModelSlugName } from "@t3tools/shared/model";
 
 import { formatAvalonDeferralTime } from "./avalonDeferralPresentation.ts";
@@ -377,7 +371,7 @@ export function avalonChatReadOnly(
 }
 
 /** The chat the host opens for its own notices when the owner has no agent to post them in. */
-export { avalonNoticesOnlyChat } from "@t3tools/contracts";
+export { avalonNoticesOnlyChat } from "@t3tools/contracts/avalonHostCare";
 
 /** Where the composer was in Avalon's notices chat: nobody there reads a reply. */
 export const AVALON_NOTICES_ONLY_LINE =

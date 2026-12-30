@@ -1,24 +1,22 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
-  formatAvalonWhen,
   AVALON_CHOICE_CARD_TTL_MS,
-  AVALON_DOC_CARD,
-  AVALON_TEXT_LOCALE,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
   type AvalonChoiceOutcome,
-  AvalonEvent,
-  AvalonEventId,
   AvalonMessageId,
   type AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordId,
   type AvalonWidget,
   AvalonWidgetId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
+import { AvalonEvent, AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

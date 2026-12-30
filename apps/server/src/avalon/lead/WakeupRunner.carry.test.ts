@@ -6,9 +6,9 @@ import {
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
-  ThreadId,
-  type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts/orchestrationV2";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import * as Floor from "../floor/AvalonFloor.ts";

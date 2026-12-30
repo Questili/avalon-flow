@@ -1,8 +1,5 @@
-import {
-  AVALON_REFRESH_TOPICS,
-  type AvalonOrgId,
-  type AvalonRefreshTopic,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_REFRESH_TOPICS, type AvalonRefreshTopic } from "@t3tools/contracts/avalonRefresh";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

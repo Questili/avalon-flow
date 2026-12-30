@@ -1,18 +1,16 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope, AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthSessionId,
-  AuthAvalonChatScope,
-  AuthAvalonTasksScope,
   AvalonOrgId,
-  AuthStandardClientScopes,
   AvalonAgentId,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonPersonId,
-  MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId, MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,5 @@
-import { AvalonChatError, AvalonMailRuleRpcs } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonMailRuleRpcs } from "@t3tools/contracts/avalonMailRules";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

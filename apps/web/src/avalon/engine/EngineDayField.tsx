@@ -1,7 +1,7 @@
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import { avalonWorkDayOf } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonDayChoices } from "@t3tools/client-runtime/avalon/engine/cells";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";

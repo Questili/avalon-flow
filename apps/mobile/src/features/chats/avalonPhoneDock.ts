@@ -4,7 +4,8 @@ import {
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import type { AvalonEngineCard, AvalonEngineIcon } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineIcon } from "@t3tools/contracts/avalonEngineIcon";
 import * as Schema from "effect/Schema";
 
 import { isEngineIcon } from "./engine/engineIcon";

@@ -1,16 +1,17 @@
 import { AVALON_COMPOSER_COPY, AVALON_MESSAGE_MAX_LENGTH } from "./avalonOutbox.ts";
 import {
   decodeAvalonAskBlocks,
-  formatAvalonWhen,
   AVALON_ASK_BLOCKS_VERSION,
-  AVALON_CHOICE_DISMISS_ACTION,
   AVALON_ASK_SUBMIT_ACTION,
-  avalonIsPeopleChat,
-  avalonOwnerLevel,
   type AvalonAskBlock,
   type AvalonAskButton,
-  type AvalonAskRefAsked,
   type AvalonAskSubmit,
+} from "@t3tools/contracts/avalonAsk";
+import {
+  AVALON_CHOICE_DISMISS_ACTION,
+  avalonIsPeopleChat,
+  avalonOwnerLevel,
+  type AvalonAskRefAsked,
   type AvalonChoiceCardState,
   type AvalonChoiceOption,
   type AvalonMessage,
@@ -18,7 +19,8 @@ import {
   type AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetsActInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { type AvalonCardBar, avalonQuestionBar } from "./avalonCardBar.ts";

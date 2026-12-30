@@ -1,11 +1,12 @@
-import { AvalonDocFile, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { type ContainedHandle, openContainedFile } from "../containedFile.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
@@ -31,7 +32,7 @@ export const docStored = Effect.fn("AvalonFiles.docStored")(function* (
   orgId: AvalonOrgId,
   recordId: string,
   version: number,
-  recover?: (file: AvalonDocFile) => Effect.Effect<Stored | undefined, SqlError>,
+  recover?: (file: AvalonDocFile) => Effect.Effect<Stored | undefined, SqlError.SqlError>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ bodyKind: string; body: string; fileJson: string | null }>`SELECT

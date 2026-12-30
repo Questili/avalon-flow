@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexRpc from "effect-codex-app-server/rpc";
 import * as CodexErrors from "effect-codex-app-server/errors";

@@ -1,8 +1,12 @@
-import { avalonIsLocalOnlyHost } from "@t3tools/contracts";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Cookies, Headers, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Cookies from "effect/http/Cookies";
+import * as Headers from "effect/http/Headers";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { requestUrl } from "../../requestUrl.ts";
 
 const firstHeaderValue = (value: string | undefined): string | undefined => {

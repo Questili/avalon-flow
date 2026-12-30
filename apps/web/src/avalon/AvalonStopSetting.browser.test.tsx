@@ -1,4 +1,4 @@
-import type { AvalonOrgState } from "@t3tools/contracts";
+import type { AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -37,7 +37,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
   const { AvalonAgentId, AvalonChatError, AvalonOrgId, AvalonPersonId } =
-    await import("@t3tools/contracts");
+    await import("@t3tools/contracts/avalonChat");
   const Cause = await import("effect/Cause");
   const DateTime = await import("effect/DateTime");
   const orgId = AvalonOrgId.make("org-1");

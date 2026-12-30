@@ -1,14 +1,10 @@
-import {
-  AvalonAgentId,
-  AvalonChatError,
-  AvalonLeadCreateInput,
-  type AvalonWidgetId,
-  type ModelSelection,
-  type ServerProvider,
-  TrimmedNonEmptyString,
-  AVALON_PROVIDER_FACTS,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatError, type AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import { AvalonLeadCreateInput } from "@t3tools/contracts/avalonLead";
+import { AVALON_PROVIDER_FACTS } from "@t3tools/contracts/avalonProviders";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

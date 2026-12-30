@@ -3,34 +3,37 @@ import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
   AVALON_COMPANY_CHAT_TEAM_ID,
-  AVALON_OWNER_NAME_UNSET,
   AvalonOrgId,
   type AvalonAttachment,
-  type AvalonMemoryItemId,
   type AvalonAgentId,
   AvalonChatId,
   type AvalonChatMember,
-  type AvalonEvent,
-  type AvalonEventId,
-  type AvalonGitHubNotifyMode,
-  type AvalonGithubTrigger,
-  githubWakeHasShell,
   type AvalonMessage,
   type AvalonMessageRef,
   AvalonMessageId,
   type AvalonWakeupId,
   AvalonRoleTags,
-  formatAvalonWhen,
-  AVALON_CODE_SPAN,
-  AVALON_TEXT_LOCALE,
-  avalonCodeSpan,
   avalonOwnerLevel,
-  avalonWhenFormat,
-  canonicalTimeZone,
-  type MemoryItemEvery,
   type AvalonPersonId,
   type AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonGitHubNotifyMode } from "@t3tools/contracts/avalonConnections";
+import {
+  type AvalonMemoryItemId,
+  type AvalonEvent,
+  type AvalonEventId,
+  type AvalonGithubTrigger,
+  githubWakeHasShell,
+  type MemoryItemEvery,
+} from "@t3tools/contracts/avalonLead";
+import { AVALON_CODE_SPAN, avalonCodeSpan } from "@t3tools/contracts/avalonPage";
+import { AVALON_OWNER_NAME_UNSET } from "@t3tools/contracts/avalonPeople";
+import { canonicalTimeZone } from "@t3tools/contracts/avalonTime";
+import {
+  formatAvalonWhen,
+  AVALON_TEXT_LOCALE,
+  avalonWhenFormat,
+} from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

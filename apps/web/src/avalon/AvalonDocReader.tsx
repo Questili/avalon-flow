@@ -1,4 +1,6 @@
-import { STORED_ID } from "@t3tools/contracts";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail, AvalonDocSection } from "@t3tools/contracts/avalonDocs";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   AVALON_DOCS,
   avalonDocChangeItem,
@@ -13,7 +15,6 @@ import {
   avalonDocSections,
   type AvalonDocAsk,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
-import type { AvalonDocDetail, AvalonDocSection, AvalonMessageRef } from "@t3tools/contracts";
 import {
   EllipsisIcon,
   LinkIcon,

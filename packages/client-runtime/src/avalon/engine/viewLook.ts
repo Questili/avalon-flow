@@ -2,11 +2,10 @@ import {
   avalonLocalFigure,
   formatAvalonMoney,
   parseAvalonMoney,
-  type AvalonEngineListBlock,
-  type AvalonEngineRow,
-  type AvalonEngineViewMode,
-  avalonSpaceDayIn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineListBlock, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineViewMode } from "@t3tools/contracts/avalonEngineViews";
+import { avalonSpaceDayIn } from "@t3tools/contracts/avalonSpace";
 import * as DateTime from "effect/DateTime";
 
 import { avalonWorkDueLabel } from "../avalonWork.ts";

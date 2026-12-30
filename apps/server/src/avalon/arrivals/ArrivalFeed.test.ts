@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";

@@ -1,5 +1,6 @@
 import type { AvalonWaitCalls } from "@t3tools/client-runtime/avalon/engine/waitSteps";
-import type { AvalonEngineQuickAddOption, AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineQuickAddOption } from "@t3tools/contracts/avalonEngineSearch";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 

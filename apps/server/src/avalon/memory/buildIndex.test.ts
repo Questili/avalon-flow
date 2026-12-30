@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { AvalonMemoryItemId, AvalonOrgId, MemoryItemHead } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId, MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 

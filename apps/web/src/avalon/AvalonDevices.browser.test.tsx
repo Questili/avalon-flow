@@ -1,12 +1,9 @@
 import "~/index.css";
 
-import {
-  AuthStandardClientScopes,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPersonDevice,
-} from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonDevice } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -53,7 +50,7 @@ vi.mock("../state/session", async (importOriginal) => {
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand:
       (command: { readonly label: string }) =>
@@ -112,7 +109,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./avalonClient")>();
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const devices = Atom.make(() =>
     host.devices === null
       ? AsyncResult.initial(true)

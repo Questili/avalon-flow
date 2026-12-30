@@ -1,6 +1,6 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { AvalonMessage } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;

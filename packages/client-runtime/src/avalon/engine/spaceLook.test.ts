@@ -2,7 +2,7 @@ import type {
   AvalonEngineFigure,
   AvalonEngineListBlock,
   AvalonEnginePageView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonCalmTotals, avalonShortList, avalonStack } from "./stack.ts";

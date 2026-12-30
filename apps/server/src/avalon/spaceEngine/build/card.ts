@@ -1,4 +1,4 @@
-import type { AvalonEngineChangeSays } from "@t3tools/contracts";
+import type { AvalonEngineChangeSays } from "@t3tools/contracts/avalonEngine";
 
 import { canLeaveAllOut, testsIn, type C, type Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";

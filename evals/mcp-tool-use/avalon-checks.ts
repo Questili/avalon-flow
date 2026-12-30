@@ -3,7 +3,7 @@
  * really give, and that the prompt's headings and quote labels are ones Avalon's prompt can carry.
  * Checks only, so not part of the grader hash.
  */
-import { AvalonPulseSense } from "@t3tools/contracts";
+import { AvalonPulseSense } from "@t3tools/contracts/avalonPulse";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";

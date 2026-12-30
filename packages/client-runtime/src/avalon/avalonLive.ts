@@ -7,7 +7,7 @@ import {
   type AvalonPresence,
   type AvalonMessage,
   type AvalonPresenceState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 
 import { avalonGerund } from "./avalonGerund.ts";
 

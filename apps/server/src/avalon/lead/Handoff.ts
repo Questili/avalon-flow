@@ -3,21 +3,19 @@ import {
   AvalonChatError,
   AvalonChatId,
   AVALON_MESSAGE_BODY_MAX_LENGTH,
-  AvalonEvent,
-  AvalonEventId,
   AvalonFileId,
   AVALON_MESSAGE_FILE_REFS_CAP,
   AvalonMemberId,
-  AvalonMemoryItemId,
   type AvalonMessage,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
-  TrimmedNonEmptyString,
   AvalonAttachment,
   type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonEventId, AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { typedName } from "../work/nameMatch.ts";
 import { Memory } from "../memory/Memory.ts";
@@ -29,7 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import { textLocale } from "../work/companyProfile.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine } from "../text.ts";
@@ -254,7 +252,7 @@ const guarded =
         (error) =>
           Effect.logError(
             "Avalon hand-off failed",
-            isSqlError(error) ? toPersistenceSqlError(label)(error) : error,
+            SqlError.isSqlError(error) ? toPersistenceSqlError(label)(error) : error,
           ).pipe(Effect.andThen(Effect.fail(unavailable()))),
       ),
     );

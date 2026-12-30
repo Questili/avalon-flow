@@ -737,7 +737,7 @@ export class Company {
     return isNum(it) ? it.lin : null;
   }
   /** Some record it may add up, linked as it has to be. */
-  private one(n: Agg, o: string): string {
+  one(n: Agg, o: string): string {
     const q = this.record(n.kind);
     if (n.link) {
       const to = this.read(q, n.link, 0);

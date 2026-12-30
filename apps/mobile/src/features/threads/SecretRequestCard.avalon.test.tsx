@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -69,7 +69,8 @@ function draw(item: object) {
     ),
   );
   return {
-    text: () => host.textContent ?? "",
+    /** What is read, without the marks that keep a label's direction to itself. */
+    text: () => (host.textContent ?? "").replace(/[\u2066-\u2069]/g, ""),
     /** What tapping the card's short privacy line says. */
     note: () => {
       alerts.length = 0;

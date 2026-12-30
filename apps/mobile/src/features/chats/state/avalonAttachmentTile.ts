@@ -1,9 +1,7 @@
 import { avalonAttachmentDisplayUrl } from "@t3tools/client-runtime/avalon/avalonAttachments";
-import {
-  AVALON_ATTACHMENT_TILE_EDGE,
-  type AssetResource,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 
 import { assetImageSource } from "../../../lib/assetImageSource";

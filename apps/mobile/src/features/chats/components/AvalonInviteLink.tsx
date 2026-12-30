@@ -16,7 +16,9 @@ import {
   type AvalonTeamList,
   AVALON_TEAM_ADD_COPY,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import type { AvalonInviteId, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonInviteId } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";

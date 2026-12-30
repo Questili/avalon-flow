@@ -1,8 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { AvalonBellClient } from "@t3tools/client-runtime/avalon/avalonBellClient";
 import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
-import type { AvalonBellItem, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

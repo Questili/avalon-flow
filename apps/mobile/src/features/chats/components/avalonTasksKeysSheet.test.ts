@@ -1,4 +1,6 @@
-import { AuthSessionId, AvalonPersonId, type AvalonTasksKeysIssueResult } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonTasksKeysIssueResult } from "@t3tools/contracts/avalonTasksKey";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";

@@ -14,7 +14,10 @@ import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engin
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type { AvalonEnginePrintOption, AvalonEnginePrintResult } from "@t3tools/contracts";
+import type {
+  AvalonEnginePrintOption,
+  AvalonEnginePrintResult,
+} from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useMessages } from "gt-react";
 import { DownloadIcon, MailIcon, PrinterIcon, Share2Icon } from "lucide-react";
 import { useEffect, useState } from "react";

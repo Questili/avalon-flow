@@ -1,4 +1,4 @@
-import type { AvalonMessageLink } from "@t3tools/contracts";
+import type { AvalonMessageLink } from "@t3tools/contracts/avalonChat";
 
 import { avalonNoteParts } from "./avalonChatFeed.ts";
 import { placeLinks } from "./avalonMessageText.ts";

@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { kindOfId, PLAIN } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
@@ -41,7 +41,7 @@ export const whyNot = Effect.fn("SpaceHistory.whyNot")(function* (
   viewer: Pick<Viewer, "c" | "titles">,
   about: RawRow,
   outcome: Exclude<Outcome, { readonly ok: true }>,
-): Effect.fn.Return<string, SqlError> {
+): Effect.fn.Return<string, SqlError.SqlError> {
   const { c } = viewer;
   if ("ask" in outcome) return "A similar record already exists.";
   const fix = (outcome.fix ?? []).filter((id) => id !== about.id);

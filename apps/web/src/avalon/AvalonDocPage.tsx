@@ -50,13 +50,10 @@ import {
   avalonDocSinceLooked,
 } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type {
-  AvalonDocDetail,
-  AvalonFileId,
-  AvalonRecordKey,
-  AvalonWidgetId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonFileId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";

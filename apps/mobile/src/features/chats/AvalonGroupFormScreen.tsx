@@ -15,14 +15,15 @@ import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleC
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  EnvironmentId,
   AvalonChatId,
   AvalonOrgId,
   type AvalonChatMembersResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import {

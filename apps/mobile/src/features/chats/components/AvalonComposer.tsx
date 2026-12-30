@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type AvalonAttachment,
-  type AvalonChatId,
-  type AvalonPresence,
-} from "@t3tools/contracts";
+import type { AvalonAttachment, AvalonChatId, AvalonPresence } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { avalonHaptics } from "../avalonHaptics";
 import {
   avalonRestoredDraft,

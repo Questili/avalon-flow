@@ -2,7 +2,7 @@ import {
   AVALON_TASKS_KEY_REACH_LABELS,
   avalonTasksKeyMade,
 } from "@t3tools/client-runtime/avalon/avalonTasksKeys";
-import type { AvalonTasksKeysIssueResult } from "@t3tools/contracts";
+import type { AvalonTasksKeysIssueResult } from "@t3tools/contracts/avalonTasksKey";
 
 /**
  * Pure presentation and dismissal state for the coding-agent key creation sheet.

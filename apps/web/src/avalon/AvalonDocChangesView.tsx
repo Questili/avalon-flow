@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonRecordKey } from "@t3tools/contracts";
+import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 

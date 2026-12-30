@@ -1,37 +1,35 @@
 import * as NodeOS from "node:os";
 import { expect, it } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
   AvalonAgentId,
-  AvalonBriefKind,
   AvalonChatId,
-  AvalonCoveringBrief,
-  AvalonEvent,
-  AvalonLeadRoutine,
   AvalonMemberId,
-  AVALON_CODE_SPAN,
   AvalonMessageId,
-  avalonCodeSpan,
   AvalonOrgId,
   AvalonPersonId,
-  ProviderInstanceId,
   AvalonWakeupId,
-  AvalonRoutine,
-  AvalonTriggerSchedule,
-  AvalonTriggerSubject,
-  AvalonWatchdog,
   AvalonWidgetId,
-  MemoryItemHead,
-  ScheduledTaskSchedule,
   AVALON_COMPANY_CHAT_TEAM_ID,
-  AVALON_SET_UP_MESSAGE_PREFIX,
-  ThreadId,
   type AvalonAttachment,
   type AvalonMessageRefInput,
   type AvalonAuthor,
   type AvalonRole,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent, AvalonLeadRoutine, MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { AVALON_CODE_SPAN, avalonCodeSpan } from "@t3tools/contracts/avalonPage";
+import { AvalonBriefKind, AvalonCoveringBrief } from "@t3tools/contracts/avalonPulse";
+import { AVALON_SET_UP_MESSAGE_PREFIX } from "@t3tools/contracts/avalonShell";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  AvalonRoutine,
+  AvalonTriggerSchedule,
+  AvalonTriggerSubject,
+  AvalonWatchdog,
+} from "@t3tools/contracts/avalonTriggers";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";

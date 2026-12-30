@@ -1,13 +1,12 @@
+import { AvalonChatError, type AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
-  type AvalonWaitingItem,
   type AvalonOpenRead,
   type AvalonOpenReadInput,
   type AvalonOpenSubscribeInput,
-  type AvalonRefreshes,
   avalonOpenApply,
   avalonOpenDiff,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOpen";
+import type { AvalonRefreshes } from "@t3tools/contracts/avalonRefresh";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

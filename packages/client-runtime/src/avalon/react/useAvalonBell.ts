@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { avalonAskedNews, type AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";

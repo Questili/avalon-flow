@@ -1,5 +1,5 @@
 /** Every lead's own project id starts so (`leadProjectId`); its wake-ups run on that project's threads. */
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 export const AVALON_LEAD_PROJECT_PREFIX = STORED_ID.prefix;
 
 /**

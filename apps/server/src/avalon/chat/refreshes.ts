@@ -1,12 +1,11 @@
+import { AvalonChatError, type AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_STREAMS,
-  AvalonChatError,
-  avalonAccessAllows,
-  type AvalonPersonAccess,
   type AvalonRefreshes,
   type AvalonRefreshesAnnounceInput,
   type AvalonRefreshesSubscribeInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonRefresh";
+import { avalonAccessAllows } from "@t3tools/contracts/avalonRpcs";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

@@ -37,14 +37,14 @@ import {
 import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type {
-  EnvironmentId,
   AvalonConnectionCallsInput,
   AvalonConnectionId,
-  AvalonConnectionToolAudience,
   AvalonConnectionToolMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { AvalonConnectionToolAudience } from "@t3tools/contracts/avalonDecisionModel";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

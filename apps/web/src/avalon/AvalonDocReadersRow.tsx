@@ -5,7 +5,7 @@ import {
   type AvalonDocReaders,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
-import type { AvalonDocDetail } from "@t3tools/contracts";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import { ChevronDownIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 

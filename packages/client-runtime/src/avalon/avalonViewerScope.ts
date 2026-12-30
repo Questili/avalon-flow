@@ -1,4 +1,5 @@
-import { avalonOwnerLevel, type AvalonAccessMeResult } from "@t3tools/contracts";
+import { avalonOwnerLevel } from "@t3tools/contracts/avalonChat";
+import type { AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
 
 /**
  * What part of the company a viewer is looking at. The owner and co-owners see everything, so an

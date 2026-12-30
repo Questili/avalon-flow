@@ -3,13 +3,9 @@ import {
   type AvalonPhoneLeaver,
 } from "@t3tools/client-runtime/avalon/avalonDevice";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
-import {
-  AvalonPushError,
-  type EnvironmentId,
-  type AvalonOrgId,
-  type AvalonOrgsListResult,
-  type AvalonPushRegisterDeviceInput,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonOrgsListResult } from "@t3tools/contracts/avalonChat";
+import { AvalonPushError, type AvalonPushRegisterDeviceInput } from "@t3tools/contracts/avalonPush";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import type { M } from "gt-react-native";
 

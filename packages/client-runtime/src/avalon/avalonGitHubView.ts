@@ -1,4 +1,4 @@
-import type { AvalonGitHubRepo, AvalonGitHubStatus } from "@t3tools/contracts";
+import type { AvalonGitHubRepo, AvalonGitHubStatus } from "@t3tools/contracts/avalonConnections";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 

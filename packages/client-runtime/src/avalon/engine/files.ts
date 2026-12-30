@@ -1,4 +1,5 @@
-import type { AvalonAttachment, AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { AVALON_FILES, avalonFileLook, type AvalonFileIcon } from "../avalonFiles.ts";

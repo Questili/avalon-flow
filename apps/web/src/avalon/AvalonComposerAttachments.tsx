@@ -1,12 +1,14 @@
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   isProviderSendTurnSupportedImageMimeType,
-  type EnvironmentId,
-  type AvalonAttachment,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import { useAtomValue } from "@effect/atom-react";
-import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
+import {
+  type AttachmentAddition,
+  clampFileAttachmentUploadBytes,
+} from "@t3tools/client-runtime/state/attachments";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -210,8 +212,11 @@ export function useAvalonComposerAttachments(input: {
     return fitted._tag === "fits" ? fitted.items : null;
   };
 
-  const storeImages = (images: ReadonlyArray<ComposerImageAttachment>): string[] => {
-    const stored = store().addImages(target, [...images]);
+  const storeImages = (
+    images: ReadonlyArray<ComposerImageAttachment>,
+    addition?: AttachmentAddition,
+  ): string[] => {
+    const stored = store().addImages(target, [...images], addition && { addition });
     startUploads(images.filter((image) => stored.includes(image.id)));
     return stored;
   };
@@ -220,9 +225,13 @@ export function useAvalonComposerAttachments(input: {
    * Photos that together pass the message's image cap keep their places as new tiles while
    * `fitPhotos` shrinks them; the shared intake lets go of its own tiles when this returns.
    */
-  const addImages = (images: ReadonlyArray<ComposerImageAttachment>): string[] => {
+  const addImages = (
+    images: ReadonlyArray<ComposerImageAttachment>,
+    addition?: AttachmentAddition,
+  ): string[] => {
     const bytes = images.reduce((sum, image) => sum + image.sizeBytes, 0);
-    if (bytes <= AVALON_PHOTO_FIT.cap - heldImageBytes(new Set())) return storeImages(images);
+    if (bytes <= AVALON_PHOTO_FIT.cap - heldImageBytes(new Set()))
+      return storeImages(images, addition);
     const waiting = images.map((image) => ({
       ...image,
       id: randomUUID(),
@@ -239,7 +248,12 @@ export function useAvalonComposerAttachments(input: {
         // A tile removed meanwhile stays removed.
         const kept = removePreparingComposerImages(target, new Set(waiting.map(({ id }) => id)));
         if (fitted === null) setError(AVALON_PHOTO_FIT.tooLarge);
-        const stored = new Set(storeImages((fitted ?? []).filter(({ id }) => kept.has(id))));
+        const stored = new Set(
+          storeImages(
+            (fitted ?? []).filter(({ id }) => kept.has(id)),
+            addition,
+          ),
+        );
         const shown = new Set(
           (fitted ?? []).flatMap((image) => (stored.has(image.id) ? [image.previewUrl] : [])),
         );
@@ -256,6 +270,7 @@ export function useAvalonComposerAttachments(input: {
   };
 
   const intake = useComposerAttachmentIntake({
+    isPasteAsTextShortcutTaken: () => false,
     // An Avalon chat has no thread; this id only routes the intake's refusals to `setThreadError`.
     activeThreadId: ThreadId.make(target),
     activePendingProgress: null,
@@ -281,10 +296,10 @@ export function useAvalonComposerAttachments(input: {
       (draftNow()?.images.length ?? 0) +
       (draftNow()?.files.length ?? 0) +
       countPreparingComposerImages(target),
-    addComposerImage: (image) => addImages([image]),
+    addComposerImage: (image, addition) => addImages([image], addition),
     addComposerImagesToDraft: addImages,
-    addComposerFilesToDraft: (files) => {
-      const result = store().addFiles(target, files, { appendReference: false });
+    addComposerFilesToDraft: (files, options) => {
+      const result = store().addFiles(target, files, { ...options, appendReference: false });
       startUploads(files.filter((file) => result.committedIds.includes(file.id)));
       return result;
     },

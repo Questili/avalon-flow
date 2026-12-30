@@ -13,8 +13,9 @@ import {
 import { avalonCountryReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonAnswerCountryCardInput } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonAnswerCountryCardInput } from "@t3tools/contracts/avalonFinance";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { memo, useState } from "react";
 import { ScrollView, View } from "react-native";
 

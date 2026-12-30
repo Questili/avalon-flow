@@ -1,12 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import {
-  AuthAvalonChatScope,
-  AuthSessionId,
   AuthStandardClientScopes,
-  type AvalonChatError,
   type EnvironmentAuthorizationError,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

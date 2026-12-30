@@ -1,7 +1,8 @@
 import { avalonDocCardView } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_FACE_NOTICE_MS } from "@t3tools/client-runtime/avalon/avalonFaces";
 import type { AvalonChatState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import { AVALON_DOC_CARD, type AvalonWidget, type AvalonWidgetId } from "@t3tools/contracts";
+import type { AvalonWidget, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD } from "@t3tools/contracts/avalonDocs";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import {

@@ -1,12 +1,9 @@
 import { sha256Hex } from "../shortHash.ts";
-import {
-  AvalonLead,
-  AvalonWakeupId,
-  ThreadId,
-  type ServerSettings,
-  type ServerSettingsError,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonLead } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

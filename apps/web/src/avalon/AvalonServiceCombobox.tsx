@@ -3,7 +3,7 @@ import {
   avalonServiceLine,
   avalonServicesFound,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
-import type { AvalonConnectionService } from "@t3tools/contracts";
+import type { AvalonConnectionService } from "@t3tools/contracts/avalonConnections";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 

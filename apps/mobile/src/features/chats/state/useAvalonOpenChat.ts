@@ -4,12 +4,12 @@ import {
   avalonAskRecordRef,
 } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import type {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageRef,
   AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { getMessages } from "gt-react-native";
 

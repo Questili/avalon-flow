@@ -1,11 +1,8 @@
-import {
-  AssetAttachmentNotFoundError,
-  AuthAvalonChatScope,
-  type AssetResource,
-  type AuthSessionId,
-  STORED_ID,
-} from "@t3tools/contracts";
-import type { AvalonOrgId } from "@t3tools/contracts";
+import { AssetAttachmentNotFoundError, type AssetResource } from "@t3tools/contracts/assets";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import type { AvalonVisualBrand, AvalonVisualOutside } from "@t3tools/shared/avalonVisual";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

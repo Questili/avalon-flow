@@ -9,37 +9,28 @@ import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as TaskCard from "../widgets/taskCard.ts";
 import {
   type AvalonAskBlocks,
-  CommandId,
-  MessageId,
+  AVALON_ASK_SUBMIT_ACTION,
+  AvalonAskSubmit,
+} from "@t3tools/contracts/avalonAsk";
+import {
   avalonTaskCardActive,
   type AvalonTaskCardCancelInput,
   type AvalonTaskCardSteerInput,
-  AVALON_ASK_SUBMIT_ACTION,
   AVALON_CHOICE_CARD_ACTION,
   AVALON_MESSAGE_BODY_MAX_LENGTH,
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
-  AVALON_FIGURE_SCHEME,
   AVALON_PEOPLE_CHAT_TEAM_PREFIX,
   AVALON_REPLY_FAILURE_PREFIX,
   avalonIsPeopleChat,
-  AvalonAskSubmit,
   type AvalonAskId,
   AvalonChatError,
-  AvalonEmbed,
   AvalonChatId,
-  type AvalonEventId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonWaitingId,
   type AvalonWakeupId,
   AvalonWidgetId,
-  AvalonDeferralCard,
-  AVALON_MEMORY_CHANGES_CARD,
-  AVALON_DOC_CARD,
-  AVALON_MAIL_RULE_CARD_TYPE,
-  AVALON_MAIL_RULE_CARD_ACTIONS,
-  AvalonMailRuleCardState,
   type AvalonMessageFileRef,
   type AvalonMessageRefInput,
   AvalonMessagesReactInput,
@@ -49,8 +40,6 @@ import {
   type AvalonMessagesRetryInput,
   AvalonWidgetsActInput,
   AvalonChoiceCardState,
-  type AvalonDocCardDraft,
-  AvalonDocCardState,
   type AvalonChoiceOutcome,
   type AvalonSendCard,
   type AvalonSendTry,
@@ -58,8 +47,6 @@ import {
   AvalonAgentMessageBody,
   type AvalonAuthor,
   AvalonAgentId,
-  type ThreadId,
-  type NodeId,
   type AvalonChat,
   type AvalonChatListEvent,
   type AvalonChatStreamEvent,
@@ -70,7 +57,6 @@ import {
   avalonHasActiveWakeup,
   type AvalonPresence as AvalonPresenceLine,
   type AvalonPresenceState,
-  type IsoDateTime,
   type AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
   type AvalonChatReadMark,
@@ -90,18 +76,41 @@ import {
   type AvalonChatsClearResult,
   type AvalonPersonId,
   type AvalonOrgId,
-  AvalonMemoryItemId,
-  avalonDeferralItemIdFromWidgetId,
   type AvalonReaction,
   type AvalonReactionEmoji,
   type AvalonWaitingItem,
   type AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_DOC_CARD,
+  type AvalonDocCardDraft,
+  AvalonDocCardState,
+} from "@t3tools/contracts/avalonDocs";
+import { AVALON_FIGURE_SCHEME, AvalonEmbed } from "@t3tools/contracts/avalonEmbed";
+import {
+  type AvalonEventId,
+  AvalonDeferralCard,
+  AvalonMemoryItemId,
+  avalonDeferralItemIdFromWidgetId,
   AvalonCardAsker,
   AVALON_ASKER_ONLY_REFUSAL,
-  AVALON_MONEY_IN_CHECK_CARD,
-  AVALON_TEXT_LOCALE,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import {
+  AVALON_MAIL_RULE_CARD_TYPE,
+  AVALON_MAIL_RULE_CARD_ACTIONS,
+  AvalonMailRuleCardState,
+} from "@t3tools/contracts/avalonMailRules";
+import { AVALON_MEMORY_CHANGES_CARD } from "@t3tools/contracts/avalonMemory";
+import { AVALON_MONEY_IN_CHECK_CARD } from "@t3tools/contracts/avalonStatements";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import {
+  CommandId,
+  MessageId,
+  type ThreadId,
+  type NodeId,
+  type IsoDateTime,
+} from "@t3tools/contracts/baseSchemas";
 import {
   AVALON_VISUAL_CARD_TYPE,
   AVALON_VISUAL_FILE_SCHEME,

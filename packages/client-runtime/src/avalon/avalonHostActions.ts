@@ -1,4 +1,4 @@
-import type { AvalonHostStatusRow, AvalonTroubleAction } from "@t3tools/contracts";
+import type { AvalonHostStatusRow, AvalonTroubleAction } from "@t3tools/contracts/avalonHostCare";
 
 import {
   avalonHostTroubleCardView,

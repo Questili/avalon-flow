@@ -1,4 +1,4 @@
-import type { AvalonLeadMessageable } from "@t3tools/contracts";
+import type { AvalonLeadMessageable } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

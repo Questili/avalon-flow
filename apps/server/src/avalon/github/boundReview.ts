@@ -1,4 +1,5 @@
-import { githubWakeHasShell, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { githubWakeHasShell } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

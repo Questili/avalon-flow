@@ -11,8 +11,9 @@ import {
   avalonDockBack,
   avalonDockSelection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { AsyncResult, Atom } from "effect/reactivity";
-import type { EnvironmentId } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";

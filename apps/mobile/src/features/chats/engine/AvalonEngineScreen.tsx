@@ -8,7 +8,8 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
-import type { AvalonEnginePrintOption, AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useRef, useState } from "react";
 

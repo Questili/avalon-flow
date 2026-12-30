@@ -1,11 +1,9 @@
-import {
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type AvalonBlockDetail,
-  avalonIsLocalOnlyHost,
-  type AvalonOrgId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type { AvalonBlockDetail } from "@t3tools/contracts/avalonBlocks";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

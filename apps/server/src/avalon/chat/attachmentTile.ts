@@ -1,4 +1,4 @@
-import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts";
+import { AVALON_ATTACHMENT_TILE_EDGE } from "@t3tools/contracts/avalonChat";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

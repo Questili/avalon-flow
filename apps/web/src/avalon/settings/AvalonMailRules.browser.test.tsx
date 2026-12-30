@@ -1,4 +1,6 @@
-import type { EnvironmentId, AvalonMailRule, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";

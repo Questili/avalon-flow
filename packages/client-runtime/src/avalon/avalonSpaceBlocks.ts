@@ -4,9 +4,9 @@ import {
   type AvalonSpaceListBlock,
   type AvalonSpaceRow,
   type AvalonSpaceValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 
-export { avalonSpaceRowColumns } from "@t3tools/contracts";
+export { avalonSpaceRowColumns } from "@t3tools/contracts/avalonSpace";
 
 export function avalonSpaceCell(
   name: string,

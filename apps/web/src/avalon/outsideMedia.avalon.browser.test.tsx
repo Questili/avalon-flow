@@ -1,16 +1,15 @@
 import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  ThreadId,
   type AvalonMessage,
-  type AvalonOutsideMediaItem,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonOutsideMediaItem } from "@t3tools/contracts/avalonOutsideMedia";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -39,7 +38,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom: Atoms, AsyncResult } = await import("effect/reactivity");
   const { Cause } = await import("effect");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const atoms = new Map<string, Atom.Atom<unknown>>();
   return {
     ...actual,

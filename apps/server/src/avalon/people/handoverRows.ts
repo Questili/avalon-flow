@@ -1,11 +1,10 @@
+import { AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_HANDOVERS,
   AvalonHandoverThing,
-  AvalonPersonId,
   type AvalonHandover,
-  type AvalonOrgId,
   type AvalonPersonHandover,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonHandovers";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -1,12 +1,12 @@
 import {
   AvalonChatError,
-  type AvalonFilesChangeResult,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonFilesChangeResult } from "@t3tools/contracts/avalonFiles";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type { FilesActor } from "./visibility.ts";
 
@@ -40,7 +40,7 @@ export class AvalonDocFiling extends Context.Reference<{
     change: (personId: AvalonPersonId) => Effect.Effect<unknown, E, R>,
     plan: string | undefined,
     how: { readonly by: "files" | "doc"; readonly ask: "open" | "team" | "label" },
-  ) => Effect.Effect<AvalonFilesChangeResult, E | AvalonChatError | SqlError, R>;
+  ) => Effect.Effect<AvalonFilesChangeResult, E | AvalonChatError | SqlError.SqlError, R>;
 }>("t3/avalon/files/AvalonDocFiling", { defaultValue: () => unfiled }) {}
 
 /** A doc change whose file the caller files itself, as its person's change in their batch. */

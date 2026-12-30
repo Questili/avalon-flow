@@ -1,4 +1,5 @@
-import { type AvalonOpenRead, type AvalonOrgId, type AvalonWaitingItem } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
+import type { AvalonOpenRead } from "@t3tools/contracts/avalonOpen";
 
 import type { AvalonInboxState } from "./avalonInboxModel.ts";
 import type { AvalonInboxScreenState } from "./avalonScreenState.ts";

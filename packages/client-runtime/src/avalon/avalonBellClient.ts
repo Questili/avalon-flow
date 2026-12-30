@@ -1,12 +1,13 @@
 import type {
-  EnvironmentId,
   AvalonBellItem,
   AvalonBellListInput,
   AvalonBellPage,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonBell";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "./avalonAccess.ts";

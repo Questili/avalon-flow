@@ -18,8 +18,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonRules";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonMemoryRules } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonMemoryRules } from "@t3tools/contracts/avalonMemory";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 

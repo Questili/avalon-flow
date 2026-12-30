@@ -1,4 +1,4 @@
-import type { AvalonChatSummary, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonChatSummary, AvalonPresence } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonPausedLineAgent, avalonPresenceWhilePaused } from "./avalonPausedPresence";

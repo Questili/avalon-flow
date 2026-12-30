@@ -13,7 +13,8 @@ import {
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import { avalonAmountTyped } from "@t3tools/client-runtime/avalon/avalonSpaceFields";
 import { avalonWorkDayOf, avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AVALON_NO_CURRENCY, AvalonBillSha256 } from "@t3tools/contracts";
+import { AvalonBillSha256 } from "@t3tools/contracts/avalonBills";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT, useLocale } from "gt-react-native";

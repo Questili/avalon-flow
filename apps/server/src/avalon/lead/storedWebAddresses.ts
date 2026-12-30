@@ -1,9 +1,9 @@
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { keyRequestSql, typedSql } from "../chat/keySent.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
@@ -114,7 +114,7 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
     turn: Turn,
     matcher: StoredAddressMatcher,
     wakingMessageIds: ReadonlySet<string>,
-  ): Effect.fn.Return<string | undefined, SqlError, SqlClient.SqlClient> {
+  ): Effect.fn.Return<string | undefined, SqlError.SqlError, SqlClient.SqlClient> {
     const sql = yield* SqlClient.SqlClient;
     const { host, matchText, splitMessage } = matcher;
     const audience = yield* effectiveAudience(turn);

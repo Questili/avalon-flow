@@ -1,4 +1,5 @@
-import type { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { avalonTrayBadgeVersion } from "./avalonPushPayload";

@@ -4,16 +4,16 @@ import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/av
 import { AvalonFoldText } from "./AvalonFold";
 import {
   AVALON_REACTION_EMOJI,
-  type EnvironmentId,
   type AvalonAttachment,
   type AvalonMessage,
   type AvalonPersonId,
   type AvalonReactionEmoji,
-  type AvalonDocFile,
   type AvalonWidget,
-  avalonWhenFormat,
   type AvalonMessageLinkTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import {

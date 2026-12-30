@@ -16,16 +16,15 @@ import {
 import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import {
   AVALON_ENGINE_NOTE_BODY_MAX,
-  type EnvironmentId,
-  type AvalonAttachment,
-  type AvalonEngineCard,
   type AvalonEngineRecordNote,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineNotes";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

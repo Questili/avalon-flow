@@ -1,11 +1,11 @@
-import {
-  AVALON_TASK_STATE_WORDS,
-  type AvalonChatId,
-  type AvalonChatMember,
-  type AvalonChatPin,
-  type AvalonChatTaskRef,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type {
+  AvalonChatId,
+  AvalonChatMember,
+  AvalonChatPin,
+  AvalonChatTaskRef,
+  AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_TASK_STATE_WORDS } from "@t3tools/contracts/avalonWork";
 import { msg } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

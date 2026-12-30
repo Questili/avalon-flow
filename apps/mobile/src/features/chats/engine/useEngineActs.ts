@@ -5,12 +5,12 @@ import {
   avalonSameChoices,
   type AvalonEditConflictBaseline,
 } from "@t3tools/client-runtime/avalon/engine/forms";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAttachment,
   AvalonEngineActResult,
   AvalonEngineCommand,
   AvalonEngineDoable,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useRef, useState } from "react";
 
 import { avalonHaptics } from "../avalonHaptics";

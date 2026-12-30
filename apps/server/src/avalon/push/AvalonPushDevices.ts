@@ -1,14 +1,13 @@
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonPushError,
-  type AuthSessionId,
   type AvalonApsEnvironment,
-  type AvalonOrgId,
-  type AvalonPersonId,
   type AvalonPushPlatform,
   type AvalonPushRegisterDeviceInput,
   type AvalonPushToken,
   type AvalonPushUnregisterDeviceInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

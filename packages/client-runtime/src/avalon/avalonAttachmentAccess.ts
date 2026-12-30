@@ -1,9 +1,9 @@
 import {
-  AuthAvalonChatScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 
 /**
  * Whether a session may upload attachments: one that operates threads, or an Avalon teammate's

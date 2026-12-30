@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/changeCounts";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import type { AvalonEnginePublishCard } from "@t3tools/contracts";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";

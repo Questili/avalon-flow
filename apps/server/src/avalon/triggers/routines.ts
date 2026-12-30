@@ -1,11 +1,13 @@
-import { AvalonLeadRoutine, AvalonOrgId, AvalonTriggerSettings } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonLeadRoutine } from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerSettings } from "@t3tools/contracts/avalonTriggers";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as AvalonTriggerScheduler from "./AvalonTriggerScheduler.ts";
 import * as AvalonTriggerStore from "./AvalonTriggerStore.ts";
@@ -137,7 +139,9 @@ const clockWriter = (
         )
         .pipe(
           Effect.mapError((cause) =>
-            isSqlError(cause) ? toPersistenceSqlError("AvalonRoutines.configure")(cause) : cause,
+            SqlError.isSqlError(cause)
+              ? toPersistenceSqlError("AvalonRoutines.configure")(cause)
+              : cause,
           ),
         ),
     ),
@@ -196,7 +200,9 @@ const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.mapError((cause) =>
-            isSqlError(cause) ? toPersistenceSqlError("AvalonRoutines.pause")(cause) : cause,
+            SqlError.isSqlError(cause)
+              ? toPersistenceSqlError("AvalonRoutines.pause")(cause)
+              : cause,
           ),
         ),
     ),

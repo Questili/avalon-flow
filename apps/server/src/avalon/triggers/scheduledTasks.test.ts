@@ -7,22 +7,25 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  CommandId,
   AvalonChatId,
-  AvalonConnectionId,
-  ProjectId,
-  ProviderInstanceId,
   AvalonMessageId,
   AvalonPersonId,
-  AvalonScheduledId,
-  AvalonScheduledTaskCard,
-  AvalonTriggerFireId,
-  AvalonTriggerId,
   AvalonWakeupId,
   AvalonWidgetId,
+  AvalonAgentId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import {
+  AvalonScheduledTaskCard,
   type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+  AvalonEventId,
+  AvalonMemoryItemId,
+} from "@t3tools/contracts/avalonLead";
+import { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTriggerFireId, AvalonTriggerId } from "@t3tools/contracts/avalonTriggers";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -72,7 +75,6 @@ import * as HostCare from "../host/AvalonHostCare.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerConfig from "../../config.ts";
-import { AvalonAgentId, AvalonEventId, AvalonMemoryItemId } from "@t3tools/contracts";
 
 const decodeCard = Schema.decodeUnknownSync(AvalonScheduledTaskCard);
 const task: MemoryItemHead = item("sch-prs", {
@@ -2980,7 +2982,13 @@ it.effect(
             days: [0, 1, 2, 3, 4, 5, 6],
           });
           const checkInId = saved.checkIns[0]!.scheduleId;
-          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-11-07T13:00:00.000Z'
+          // As saved before the clocks changed: kept, scheduled and next due at 13:00Z.
+          const savedAt = hostTime("2027-11-07T13:00:00Z");
+          yield* sql`UPDATE avalon_schedules
+            SET owner_time_json = json_set(owner_time_json, '$.host.at', ${savedAt})
+            WHERE org_id = ${orgId} AND schedule_id = ${checkInId}`;
+          yield* sql`UPDATE scheduled_tasks SET next_run_at = '2027-11-07T13:00:00.000Z',
+            schedule_json = json_set(schedule_json, '$.timeOfDay', ${savedAt})
             WHERE task_id = (SELECT task_id FROM avalon_schedules WHERE org_id = ${orgId} AND schedule_id = ${checkInId})`;
           const pulses = () =>
             sql`SELECT event_id FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'

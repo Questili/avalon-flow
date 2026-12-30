@@ -4,8 +4,8 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWidgetId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

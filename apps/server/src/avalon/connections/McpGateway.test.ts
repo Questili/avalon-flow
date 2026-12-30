@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

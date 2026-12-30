@@ -1,4 +1,4 @@
-import type { AvalonBlockRuleId } from "@t3tools/contracts";
+import type { AvalonBlockRuleId } from "@t3tools/contracts/avalonBlocks";
 
 export interface AvalonBlockRule {
   /** A few words for the rule. */

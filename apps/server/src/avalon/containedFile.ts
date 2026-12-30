@@ -6,8 +6,8 @@ import {
   type AssetResource,
   AssetProjectFaviconNotFoundError,
   AssetWorkspaceAssetNotFoundError,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,
@@ -18,7 +18,8 @@ import { isNetworkPath } from "@t3tools/shared/path";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpPlatform, HttpServerResponse } from "effect/http";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -915,7 +916,7 @@ type BoundAssetFileInput = {
   readonly file?: OpenMediaFile;
   readonly renderIntent?: "mcp-app" | "file-preview";
   readonly mcpAppDocumentProof?: string;
-  readonly forwardHtmlEscape?: boolean;
+  readonly htmlRenderScript?: string;
   readonly noStore?: boolean;
 };
 

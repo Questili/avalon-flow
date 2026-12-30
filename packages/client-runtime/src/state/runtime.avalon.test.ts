@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import * as Deferred from "effect/Deferred";
 
@@ -14,7 +14,9 @@ import * as Stream from "effect/Stream";
 
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   AVAILABLE_CONNECTION_STATE,

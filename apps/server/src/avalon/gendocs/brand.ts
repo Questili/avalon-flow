@@ -3,13 +3,9 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a pure, synchronous content hash; Digest would add a service to every caller.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
-import {
-  AVALON_LOGO_MAX_BYTES,
-  AvalonChatError,
-  type AvalonCompanyLogo,
-  type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_LOGO_MAX_BYTES, type AvalonCompanyLogo } from "@t3tools/contracts/avalonFinance";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";

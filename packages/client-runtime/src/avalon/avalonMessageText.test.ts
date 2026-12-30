@@ -1,9 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  type AvalonChartCardState,
-  type AvalonMessage,
-  type AvalonMessageLink,
-} from "@t3tools/contracts";
+import type { AvalonChartCardState } from "@t3tools/contracts/avalonChart";
+import type { AvalonMessage, AvalonMessageLink } from "@t3tools/contracts/avalonChat";
 
 import {
   avalonLinkedMarkdown,

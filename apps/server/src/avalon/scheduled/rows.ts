@@ -1,12 +1,9 @@
 import { nativeSetupMissing, reminderSetupMissing, teammateScheduleSql } from "./personal.ts";
-import {
-  type AvalonScheduledId,
-  AvalonTriggerSchedule,
-  type AvalonOrgId,
-  type AvalonPersonAccess,
-  type MemoryItemHead,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import type { AvalonScheduledId } from "@t3tools/contracts/avalonScheduled";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTriggerSchedule } from "@t3tools/contracts/avalonTriggers";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

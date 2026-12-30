@@ -1,10 +1,7 @@
-import type {
-  EnvironmentId,
-  AvalonEngineNote,
-  AvalonEngineVersion,
-  AvalonOrgId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineNote, AvalonEngineVersion } from "@t3tools/contracts/avalonEngine";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";

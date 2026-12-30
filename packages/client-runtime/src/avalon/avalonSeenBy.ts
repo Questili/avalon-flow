@@ -1,4 +1,4 @@
-import type { AvalonChatMembersResult, AvalonMessage } from "@t3tools/contracts";
+import type { AvalonChatMembersResult, AvalonMessage } from "@t3tools/contracts/avalonChat";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 /** Typing indicators expire on the client 6 seconds after the last event. */

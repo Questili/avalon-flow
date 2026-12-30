@@ -9,8 +9,12 @@ import { instructionPlacement } from "../../apps/server/src/avalon/lead/turn/pro
 import type { AvalonPlacement } from "./avalon-session-wire.ts";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { calendarTimeMillis, isCalendarDay, STORED_ID } from "@t3tools/contracts";
-import type * as Contracts from "@t3tools/contracts";
+import { AvalonDocCardDraft } from "@t3tools/contracts/avalonDocs";
+import type { AvalonEvent, AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
+import { calendarTimeMillis, isCalendarDay } from "@t3tools/contracts/avalonMoney";
+import { avalonReplyBubbles, avalonIsStructured } from "@t3tools/contracts/avalonPage";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
@@ -34,7 +38,7 @@ import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch
 import { REVIEW_REFUSAL } from "../../apps/server/src/avalon/lead/outsideReview.ts";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
-import { Base64 } from "effect/encoding";
+import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -119,12 +123,6 @@ import {
   countryFirstMessage,
   notRegisteredFact,
 } from "../../apps/server/src/avalon/work/companyProfile.ts";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  avalonReplyBubbles,
-  AvalonDocCardDraft,
-  avalonIsStructured,
-} from "@t3tools/contracts";
 import { AvalonLeadToolkit } from "../../apps/server/src/avalon/lead/mcp/tools.ts";
 import { OWNER_SEAT_NATIVE_TOOLS } from "../../apps/server/src/avalon/lead/turn/providers/claude.ts";
 import {
@@ -190,7 +188,7 @@ import {
   TasksKeyToolkit,
 } from "../../apps/server/src/avalon/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import { WORK_RULE } from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
   githubTriggerEvent,
@@ -465,9 +463,10 @@ export const resolveProxyCall = Effect.fn("avalonEval.resolveProxyCall")(functio
     );
     const query = typeof input.args.query === "string" ? input.args.query : "";
     return {
-      reply: input.reply(input.call.id, {
-        tools: yield* search.search("eval", query, { mode: "deferred-proxy" }),
-      }),
+      reply: input.reply(
+        input.call.id,
+        yield* search.search("eval", query, { mode: "deferred-proxy" }),
+      ),
     } as const;
   }
   if (input.name === TOOL_CALL) {
@@ -843,7 +842,7 @@ const REACTION_LINE = /^Owner (?:reacted|changed their reaction) .+\(a reaction,
 const quoteLabels = (prompt: string) =>
   [...prompt.matchAll(/^>?[ \t]*BEGIN QUOTE: (.+)$/gm)].map((match) => match[1]!);
 
-const eventTag = (value: string): value is Contracts.AvalonEvent["_tag"] =>
+const eventTag = (value: string): value is AvalonEvent["_tag"] =>
   isPersonTag(value) || Object.hasOwn(TRIGGER_TAGS, value);
 
 const eventDataTags = (prompt: string) =>
@@ -854,7 +853,7 @@ const eventDataTags = (prompt: string) =>
 const promptTags = (
   prompt: string,
   world?: McpToolUseCase["setup"]["world"],
-): ReadonlyArray<Contracts.AvalonEvent["_tag"]> => {
+): ReadonlyArray<AvalonEvent["_tag"]> => {
   const labels = quoteLabels(prompt);
   const tags = new Set(eventDataTags(prompt));
   if (labels.some((label) => PERSON_MESSAGE.test(label))) tags.add("chat.message");
@@ -987,7 +986,7 @@ const fillGitHubTrigger = (prompt: string, world: McpToolUseCase["setup"]["world
     | {
         readonly event: string;
         readonly repo: string;
-        readonly trigger: Contracts.AvalonGithubTrigger;
+        readonly trigger: AvalonGithubTrigger;
         /** A review someone asked for in Avalon: their name, as `LeadPrompt` passes it. */
         readonly askedBy?: string;
       }
@@ -1034,7 +1033,7 @@ const startedEvents = (prompt: string, world?: McpToolUseCase["setup"]["world"])
     const subject = isRecord(value.subject) && typeof value.subject.type === "string";
     const title = typeof value.checkIn === "string" ? value.checkIn : undefined;
     return {
-      _tag: value.type as Contracts.AvalonEvent["_tag"],
+      _tag: value.type as AvalonEvent["_tag"],
       ...(subject ? { subject: { type: (value.subject as { type: string }).type } } : {}),
       ...(title === undefined
         ? {}

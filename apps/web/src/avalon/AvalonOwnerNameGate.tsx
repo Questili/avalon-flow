@@ -3,7 +3,7 @@ import { avalonOwnerToName } from "@t3tools/client-runtime/avalon/avalonProfiles
 import { avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";

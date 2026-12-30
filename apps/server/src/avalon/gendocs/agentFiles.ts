@@ -1,7 +1,9 @@
 import * as NodeOS from "node:os";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 import { capText } from "../text.ts";
-import { AvalonChatError, AvalonWorkerId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonWorkerId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

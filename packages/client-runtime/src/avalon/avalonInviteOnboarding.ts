@@ -1,13 +1,16 @@
 import {
-  type EnvironmentId,
   AVALON_INVITE_ACCEPT_ROUTE,
   AvalonInviteAcceptResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveAvalonInviteTarget } from "@t3tools/shared/avalonJoinLink";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { BearerConnectionCredential, BearerConnectionRegistration } from "../connection/catalog.ts";
 import { mapRemoteEnvironmentError } from "../connection/errors.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "../connection/model.ts";

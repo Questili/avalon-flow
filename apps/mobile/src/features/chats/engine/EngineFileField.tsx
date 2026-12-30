@@ -6,7 +6,7 @@ import {
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import type { AvalonEngineFormField } from "@t3tools/contracts";
+import type { AvalonEngineFormField } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";

@@ -1,4 +1,5 @@
-import { formatAvalonMoney, avalonCharacterSeat, avalonCurrency } from "@t3tools/contracts";
+import { formatAvalonMoney, avalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import { avalonCharacterSeat } from "@t3tools/contracts/avalonLead";
 
 /**
  * Avalon's part of the five standard agents' characters, by domain: never stored per company, so a

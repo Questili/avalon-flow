@@ -1,8 +1,8 @@
-import {
-  AvalonChatError,
-  type AvalonEngineManyChange,
-  type AvalonEngineManyUndone,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineManyChange,
+  AvalonEngineManyUndone,
+} from "@t3tools/contracts/avalonEngineMany";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

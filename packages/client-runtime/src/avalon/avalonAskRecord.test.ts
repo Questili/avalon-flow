@@ -1,4 +1,4 @@
-import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 

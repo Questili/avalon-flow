@@ -1,16 +1,18 @@
 import { layerAvalonAuthTest, pairSession } from "./auth/ProofKeySessions.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
-  AuthAvalonChatScope,
-  AuthSessionId,
   AuthStandardClientScopes,
   type EnvironmentAuthorizationError,
+} from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import {
   type AvalonChatError,
   AvalonAgentId,
   type AvalonAskId,
   AvalonPersonId,
-  type AvalonRpcs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonRpcs } from "@t3tools/contracts/avalonRpcs";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

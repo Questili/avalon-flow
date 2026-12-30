@@ -1,8 +1,6 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { AvalonAskBlock } from "@t3tools/contracts/avalonAsk";
 import {
-  EnvironmentAuthorizationError,
-  type AvalonAskBlock,
-  AvalonConnectionId,
-  type AvalonHandoverThing,
   AvalonChatError,
   type AvalonChoiceOutcome,
   type AvalonMemberId,
@@ -10,7 +8,9 @@ import {
   AvalonPersonId,
   AvalonSendTry,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -3,7 +3,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { AVALON_CONNECTIONS_LIST as LIST } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_GITHUB_COPY, avalonGitHubRow } from "@t3tools/client-runtime/avalon/avalonGitHub";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 

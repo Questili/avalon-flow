@@ -1,12 +1,11 @@
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonOrgId,
-  AvalonPersonId,
   AvalonPushError,
   AvalonPushPlatform,
   AvalonPushSendingStatus,
   AvalonPushTopic,
   AvalonPushReconcileResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";

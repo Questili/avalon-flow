@@ -4,7 +4,8 @@ import {
   AVALON_VISUAL_HOSTS,
   AVALON_VISUAL_SEAL,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
-import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -28,7 +29,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const { appAtomRegistry } = await import("../rpc/atomRegistry");
   const { sealedAtom } = await import("./avalonVisualSeal.testkit");
   return {

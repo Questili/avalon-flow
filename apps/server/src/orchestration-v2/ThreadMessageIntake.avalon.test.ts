@@ -3,16 +3,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  ChatAttachmentId,
-  CommandId,
-  MessageId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2Command,
-  type OrchestrationV2ServerCommand,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { TEST_UPLOAD_OWNER } from "../assets/AttachmentUpload.testkit.ts";

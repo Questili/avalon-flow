@@ -1,12 +1,9 @@
-import {
-  type AvalonAgentId,
-  type AvalonAgentPage,
-  AvalonRecordKey,
-  type AvalonOrgId,
-  AvalonTriggerSettings,
-  NonNegativeInt,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentPage } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonTriggerSettings } from "@t3tools/contracts/avalonTriggers";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

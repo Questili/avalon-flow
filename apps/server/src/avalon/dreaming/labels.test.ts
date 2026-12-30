@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 
 import { fixtureItem } from "../memory/__fixtures__/items.ts";

@@ -1,18 +1,17 @@
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_COMPANY_SETTINGS,
   AVALON_COMPANY_SETTINGS_DEFAULTS,
-  AvalonChatError,
   AvalonCompanySettingsValues,
   type AvalonCompanySettingsRead,
   type AvalonCompanySettingsSetInput,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCompanySettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import type { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -36,18 +35,26 @@ const invalid = new AvalonChatError({
 export class AvalonCompanySettings extends Context.Service<
   AvalonCompanySettings,
   {
-    readonly get: (orgId: AvalonOrgId) => Effect.Effect<AvalonCompanySettingsRead, SqlError>;
+    readonly get: (
+      orgId: AvalonOrgId,
+    ) => Effect.Effect<AvalonCompanySettingsRead, SqlError.SqlError>;
     readonly scheduledRunCap: (
       person: PersonIdentity,
-    ) => Effect.Effect<number, PersistenceSqlError | SqlError>;
+    ) => Effect.Effect<number, PersistenceSqlError | SqlError.SqlError>;
     readonly view: (
       people: ReadonlyArray<PersonIdentity>,
       orgId: AvalonOrgId,
-    ) => Effect.Effect<AvalonCompanySettingsRead, AvalonChatError | PersistenceSqlError | SqlError>;
+    ) => Effect.Effect<
+      AvalonCompanySettingsRead,
+      AvalonChatError | PersistenceSqlError | SqlError.SqlError
+    >;
     readonly set: (
       people: ReadonlyArray<PersonIdentity>,
       input: AvalonCompanySettingsSetInput,
-    ) => Effect.Effect<AvalonCompanySettingsRead, AvalonChatError | PersistenceSqlError | SqlError>;
+    ) => Effect.Effect<
+      AvalonCompanySettingsRead,
+      AvalonChatError | PersistenceSqlError | SqlError.SqlError
+    >;
   }
 >()("t3/avalon/companySettings/AvalonCompanySettings") {}
 

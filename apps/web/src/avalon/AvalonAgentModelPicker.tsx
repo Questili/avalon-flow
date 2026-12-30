@@ -6,12 +6,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonModelCostAdvice } from "@t3tools/client-runtime/avalon/avalonModelCost";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type AvalonWorkLane,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { AvalonWorkLane } from "@t3tools/contracts/avalonModelRouting";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
@@ -86,7 +84,7 @@ export function AvalonAgentModelPicker(props: {
           modelOptionsByInstance={modelOptionsByInstance}
           isComposerOwned={false}
           triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-          triggerAriaLabel={props.label}
+          settingLabel={props.label}
           onInstanceModelChange={(instanceId, model) =>
             props.onChange(withMediumEffort(createModelSelection(instanceId, model)))
           }

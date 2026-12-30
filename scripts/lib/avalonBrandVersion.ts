@@ -10,7 +10,7 @@ export const decodeBrandVersion = Schema.decodeEffect(
 );
 
 const mobileConfig = "apps/mobile/app.config.ts";
-const mobileUpstream = 'repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2"';
+const mobileUpstream = 'repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3"';
 
 const pair = (source: string) => ({ context: `({ ${source} })`, selector: "pair" });
 
@@ -89,8 +89,14 @@ export function versionGuards(version: string): ReadonlyArray<Guard> {
     {
       file: "apps/web/src/components/settings/AboutVersionTitle.tsx",
       reason: displayOnly,
-      pattern: 'import { APP_VERSION } from "../../branding";',
-      replace: 'import { APP_DISPLAY_VERSION as APP_VERSION } from "../../branding";',
+      pattern: 'import { useRunningAppVersion } from "../../state/desktopUpdate";',
+      replace: 'import { APP_DISPLAY_VERSION } from "../../branding";',
+    },
+    {
+      file: "apps/web/src/components/settings/AboutVersionTitle.tsx",
+      reason: displayOnly,
+      pattern: "const version = useRunningAppVersion();",
+      replace: "const version = APP_DISPLAY_VERSION;",
     },
     {
       file: "apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx",
@@ -123,9 +129,10 @@ export function versionGuards(version: string): ReadonlyArray<Guard> {
       file: "apps/web/src/components/settings/EnvironmentsMapDetails.tsx",
       reason:
         "Keep the real remote host version; show the display version only for this copy's host.",
-      pattern: "` · ${environment.serverConfig.environment.serverVersion}`",
+      pattern:
+        'environment.connection.phase === "connected" ? environment.serverConfig.environment.serverVersion : gt`Last known host version ${{ version: environment.serverConfig.environment.serverVersion }}`',
       replace:
-        '` · ${environment.entry.target._tag === "PrimaryConnectionTarget" ? APP_DISPLAY_VERSION : environment.serverConfig.environment.serverVersion}`',
+        'environment.entry.target._tag === "PrimaryConnectionTarget" ? APP_DISPLAY_VERSION : environment.connection.phase === "connected" ? environment.serverConfig.environment.serverVersion : gt`Last known host version ${{ version: environment.serverConfig.environment.serverVersion }}`',
     },
     {
       file: "apps/web/src/routes/__root.tsx",

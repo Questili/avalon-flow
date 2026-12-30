@@ -1,7 +1,8 @@
 import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AvalonChatId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

@@ -1,4 +1,5 @@
-import { avalonWhenParts, AvalonWorkHours } from "@t3tools/contracts";
+import { AvalonWorkHours } from "@t3tools/contracts/avalonPeople";
+import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

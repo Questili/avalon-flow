@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -8,16 +8,13 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAvalonVisualMoved } from "@t3tools/client-runtime/avalon/react/avalonSettled";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AssetAttachmentNotFoundError,
-  type EnvironmentId,
-  type AvalonOrgId,
-  type AvalonVisualCardState,
-  type AvalonVisualHosts,
-} from "@t3tools/contracts";
+import { AssetAttachmentNotFoundError } from "@t3tools/contracts/assets";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonVisualCardState, AvalonVisualHosts } from "@t3tools/contracts/avalonVisual";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   htmlRenderFileName,
-  htmlRenderFrameHeight,
+  htmlRenderFitHeight,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   type HtmlRenderTheme,
@@ -32,7 +29,8 @@ import {
 import { avalonVisualSaveBytes } from "@t3tools/shared/avalonVisualSvg";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createContext, memo, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -576,7 +574,7 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     setWasFrozen(frozen);
     if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
   }
-  const frameHeight = htmlRenderFrameHeight(
+  const frameHeight = htmlRenderFitHeight(
     {
       attachmentId,
       title,

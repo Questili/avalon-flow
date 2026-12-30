@@ -1,12 +1,10 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
-import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  AvalonChatError,
-  avalonPreviewText,
-} from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { avalonPreviewText } from "@t3tools/contracts/avalonPage";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 

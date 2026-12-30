@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Writes bash stubs for the host backup/restore scripts into a throwaway home.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

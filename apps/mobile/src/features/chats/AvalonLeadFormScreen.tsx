@@ -3,15 +3,11 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import {
-  AuthProvidersManageScope,
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonOrgId,
-  type AvalonAgentDefaults,
-  type AvalonLeadProfile,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentDefaults, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   AVALON_AGENT_PAGE,
   avalonAgentReadyCharacterLine,
@@ -35,7 +31,8 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View } from "react-native";

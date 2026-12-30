@@ -1,4 +1,5 @@
-import { AvalonChatError, AvalonMailRuleCardState } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonMailRuleCardState } from "@t3tools/contracts/avalonMailRules";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

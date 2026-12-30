@@ -1,15 +1,14 @@
-import {
-  AvalonChatError,
-  AvalonOrgId,
-  type AvalonGitHubAgents,
-  type AvalonGitHubAppAccount,
-  type AvalonGitHubInstant,
-  type AvalonGitHubRepoSetInput,
-  type AvalonGitHubStatus,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonGitHubAgents,
+  AvalonGitHubAppAccount,
+  AvalonGitHubInstant,
+  AvalonGitHubRepoSetInput,
+  AvalonGitHubStatus,
+} from "@t3tools/contracts/avalonConnections";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   createAvalonGitHubGuardActions,

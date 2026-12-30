@@ -19,9 +19,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import type { EnvironmentId, AvalonMemoryItemId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   BrainIcon,
   ChevronDownIcon,

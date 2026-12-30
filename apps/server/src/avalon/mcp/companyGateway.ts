@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -71,6 +71,11 @@ export const companyGateway = <E, R>(base: Layer.Layer<McpGateway.McpGateway, E,
           if (!(yield* company(input.threadId))) return yield* gateway.route(input);
           yield* gateway.forgetThread(input.threadId);
           return { ...input.tools, servers: [] };
+        }),
+        stdio: Effect.fn("AvalonMcp.gatewayStdio")(function* (threadId, credentialId) {
+          return (yield* company(threadId))
+            ? undefined
+            : yield* gateway.stdio(threadId, credentialId);
         }),
         upstream: Effect.fn("AvalonMcp.gatewayUpstream")(function* (scope, name) {
           if (!(yield* company(scope.thread.threadId))) return yield* gateway.upstream(scope, name);

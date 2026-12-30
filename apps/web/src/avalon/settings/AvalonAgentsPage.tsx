@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PlusIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";

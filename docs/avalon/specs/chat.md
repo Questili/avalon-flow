@@ -432,7 +432,7 @@ Upstream files touched, hooks only:
 
 | File                              | Hook                                                                                                                                                             |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/index.ts` | `export * from "./avalonChat.ts";`                                                                                                                               |
+| `packages/contracts/package.json` | the `"./avalon*"` export                                                                                                                                         |
 | `packages/contracts/src/rpc.ts`   | import `AvalonRpcs` from `avalonRpcs.ts`; `...AvalonRpcs,` as the last argument of `RpcGroup.make(` in `WsRpcGroup`                                              |
 | `apps/server/src/ws.ts`           | import; `const avalonChatHandlers = yield* makeAvalonChatHandlers(currentSession);` in `layerWsRpc`; `...avalonChatHandlers,` in `ServerWsRpcGroup.of({`         |
 | `apps/server/src/server.ts`       | import; `Avalon.mcpLayer(McpHttpServer.layer)` and `Avalon.mcpRegistryLayer(McpSessionRegistry.layer)` share one Avalon Flow root (including request middleware) |

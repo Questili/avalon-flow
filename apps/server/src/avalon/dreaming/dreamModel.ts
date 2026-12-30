@@ -1,4 +1,5 @@
-import type { ModelSelection, ServerSettings } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 
 import { driverOf } from "../lead/leadModels.ts";
 import { avalonProviderOf } from "../lead/turn/providers.ts";

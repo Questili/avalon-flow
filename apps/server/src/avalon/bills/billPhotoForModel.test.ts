@@ -3,7 +3,8 @@ import * as NodeBuffer from "node:buffer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { type ChatAttachment, STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

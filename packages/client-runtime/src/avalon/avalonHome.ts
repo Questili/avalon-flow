@@ -1,4 +1,6 @@
-import type { AvalonBellItem, AvalonEngineWaitItem, AvalonWaitingItem } from "@t3tools/contracts";
+import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
+import type { AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import { msg } from "gt-i18n";
 
 import { avalonSpaceWaitRows, type AvalonSpaceWaitRow } from "./engine/waits.ts";

@@ -1,15 +1,17 @@
+import { sessionGrantsScope } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
   AVALON_ATTACHMENT_TILE_EDGE,
   AVALON_ATTACHMENT_TILE_QUERY,
-  AVALON_FILES_ROUTE,
   AvalonOrgId,
-  sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_FILES_ROUTE } from "@t3tools/contracts/avalonFiles";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";

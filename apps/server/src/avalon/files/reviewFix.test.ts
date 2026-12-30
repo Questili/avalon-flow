@@ -1,15 +1,13 @@
 import { assert, describe } from "@effect/vitest";
 import {
-  AVALON_DOC_CARD,
   AvalonAgentId,
   AvalonChatId,
-  type AvalonDocReadersInput,
   AvalonMessageId,
   type AvalonPersonId,
-  AvalonRecordId,
-  AvalonRecordKey,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD, type AvalonDocReadersInput } from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordId, AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";

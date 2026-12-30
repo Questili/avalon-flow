@@ -10,11 +10,8 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type {
-  AvalonEngineDraftRole,
-  AvalonEngineDraftView,
-  AvalonEnginePageView,
-} from "@t3tools/contracts";
+import type { AvalonEngineDraftView, AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineDraftRole } from "@t3tools/contracts/avalonEngineBuild";
 import { useRouter } from "@tanstack/react-router";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";

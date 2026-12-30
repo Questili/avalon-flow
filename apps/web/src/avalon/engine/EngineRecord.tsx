@@ -9,13 +9,9 @@ import {
   avalonDetailsCopy,
   type AvalonRecordLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import {
-  formatAvalonMoney,
-  type AvalonEngineCell,
-  type AvalonEngineDoable,
-  type AvalonSpaceRow,
-  type AvalonSpaceValue,
-} from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineCell, AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
+import type { AvalonSpaceRow, AvalonSpaceValue } from "@t3tools/contracts/avalonSpace";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useId, useState } from "react";

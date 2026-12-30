@@ -32,18 +32,18 @@ import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonM
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonConnectionKey,
-  type EnvironmentId,
   type AvalonConnection,
   type AvalonConnectionCallsInput,
-  type AvalonConnectionToolAudience,
   type AvalonConnectionToolMode,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { AvalonConnectionToolAudience } from "@t3tools/contracts/avalonDecisionModel";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 

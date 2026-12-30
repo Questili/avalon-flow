@@ -1,4 +1,5 @@
-import { AvalonPersonId, AvalonRecordId } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordId } from "@t3tools/contracts/avalonWork";
 import * as DateTime from "effect/DateTime";
 
 import { HOUR_MS } from "../../durations.ts";

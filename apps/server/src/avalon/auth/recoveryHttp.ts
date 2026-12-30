@@ -1,10 +1,15 @@
-import { AVALON_RECOVERY_REDEEM_ROUTE, AvalonRecoveryRedeemRequest } from "@t3tools/contracts";
+import {
+  AVALON_RECOVERY_REDEEM_ROUTE,
+  AvalonRecoveryRedeemRequest,
+} from "@t3tools/contracts/avalonPeople";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import { AvalonServer } from "../AvalonServer.ts";

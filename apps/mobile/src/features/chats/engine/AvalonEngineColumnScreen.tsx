@@ -20,7 +20,7 @@ import type {
   AvalonEngineColumn,
   AvalonEngineListBlock,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import { type TextInputInstance, View } from "react-native";

@@ -1,9 +1,6 @@
-import {
-  type AuthSessionId,
-  type AvalonChatId,
-  AvalonPushError,
-  type AvalonPushWatchBeat,
-} from "@t3tools/contracts";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { AvalonPushError, type AvalonPushWatchBeat } from "@t3tools/contracts/avalonPush";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

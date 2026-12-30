@@ -3,7 +3,8 @@ import {
   AVALON_SETTINGS_SUBPAGE_TITLES,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
-import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -157,17 +158,18 @@ function AvalonScopeReady(props: { readonly children: ReactNode }) {
 
 /** Settings › AI accounts, at the account the address names. */
 export function AvalonAiAccountsPanel({ environmentId }: AvalonSettingsTarget) {
+  const find = useFind();
   return (
     <AvalonScopedPanel computer={environmentId} singleEnvironment>
-      <AvalonAiAccounts />
+      <AvalonAiAccounts key={find} find={find} />
     </AvalonScopedPanel>
   );
 }
 
-function AvalonAiAccounts() {
+function AvalonAiAccounts({ find }: { readonly find: ReturnType<typeof useFind> }) {
   const m = useMessages();
   const { environment, scope } = useSettingsScope();
-  const instanceId = Option.getOrUndefined(decodeInstanceId(useFind()));
+  const [instanceId, openInstance] = useState(() => Option.getOrNull(decodeInstanceId(find)));
   if (!environment) return null;
   if (AVALON_WEB_ONLY) return <AvalonProvidersPage environment={environment} />;
   return (
@@ -177,7 +179,8 @@ function AvalonAiAccounts() {
       </p>
       <ProviderSettingsPanel
         environmentId={environment.environmentId}
-        {...(instanceId === undefined ? {} : { instanceId })}
+        instanceId={instanceId ?? undefined}
+        onOpenInstance={openInstance}
         projectIds={
           scope.kind === "project" || scope.kind === "checkout"
             ? scope.members
@@ -185,7 +188,6 @@ function AvalonAiAccounts() {
                 .map((member) => member.id)
             : []
         }
-        scoped
       />
     </>
   );
@@ -199,9 +201,11 @@ const useNamedComputer = ({ environmentId }: AvalonSettingsTarget) =>
 export function AvalonAccessPanel(props: AvalonSettingsTarget) {
   const computer = useNamedComputer(props);
   return (
-    <AvalonPanel key={computer} computer={computer}>
-      <ConnectionsSettings view="access" />
-    </AvalonPanel>
+    <SettingsScopeProvider key={computer} search={{ machine: computer }} onChange={() => {}}>
+      <AvalonPanel computer={computer}>
+        <ConnectionsSettings view="access" />
+      </AvalonPanel>
+    </SettingsScopeProvider>
   );
 }
 

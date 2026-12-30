@@ -1,9 +1,11 @@
 import * as Effect from "effect/Effect";
-import { avalonDayName, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
+import { regionOf } from "@t3tools/contracts/avalonRegion";
+import { avalonDayName } from "@t3tools/contracts/avalonWhen";
 
 import { homeStateOf } from "../../gendocs/compute.ts";
 import { agentProfile, countryFirst } from "../../work/companyProfile.ts";
-import { regionOf } from "@t3tools/contracts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { typeOf } from "../build/words.ts";
 import { kindOfId } from "../engine.ts";

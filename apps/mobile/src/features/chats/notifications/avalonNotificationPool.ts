@@ -5,17 +5,17 @@ import {
   type AvalonInboxState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_PUSH_TOPICS_MAX,
-  type EnvironmentId,
-  type AvalonOrgId,
   type AvalonPushTopic,
   type AvalonPushReconcileInput,
   type AvalonPushReconcileResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
+import { coalescedRun } from "../../../lib/coalescedRun";
 import type { createAvalonBadges } from "./avalonBadge";
-import { avalonCoalesced } from "./avalonCoalesced";
 import {
   avalonDeliveredTopics,
   avalonReconcileRemovals,
@@ -86,7 +86,7 @@ export function createAvalonNotificationPool(options: {
     return complete;
   };
 
-  const trigger = avalonCoalesced(async () => {
+  const trigger = coalescedRun(async () => {
     cancelRetry?.();
     if (stopped) return;
     const incoming = arrivals.splice(0);
@@ -101,7 +101,10 @@ export function createAvalonNotificationPool(options: {
     failures++;
     if (failures <= 3) {
       arrivals.push(...incoming);
-      cancelRetry = scheduleAvalonBounded({ delayMs: 5_000 * failures, maxRuns: 1 }, trigger);
+      cancelRetry = scheduleAvalonBounded(
+        { delayMs: 5_000 * failures, maxRuns: 1 },
+        () => void trigger(),
+      );
     }
   });
 
@@ -119,12 +122,12 @@ export function createAvalonNotificationPool(options: {
   return {
     connect() {
       started = true;
-      trigger();
+      void trigger();
     },
     bellChanged(unread: number) {
       bell = unread;
       liveBadge();
-      if (started) trigger();
+      if (started) void trigger();
     },
     inboxChanged(live: AvalonInboxState) {
       const before = inbox;
@@ -150,11 +153,11 @@ export function createAvalonNotificationPool(options: {
           avalonInboxSettledSince(before, live) ||
           (badges && fresh))
       )
-        trigger();
+        void trigger();
     },
     arrived(notification: unknown) {
       arrivals.push(notification);
-      trigger();
+      void trigger();
     },
     restoreBadge: () => liveBadge(true),
     stop() {

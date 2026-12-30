@@ -1,4 +1,4 @@
-import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import { GO_ON } from "@t3tools/shared/nodeSqliteClient";
 
 import { isListed } from "./asleep.ts";

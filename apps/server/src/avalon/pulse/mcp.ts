@@ -1,19 +1,20 @@
 import {
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
   AvalonChatError,
-  AvalonDay,
+  AvalonPersonId,
+  AvalonRecordName,
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonDay } from "@t3tools/contracts/avalonMoney";
+import {
   AvalonPulseFact,
   AvalonPulseFamily,
   AvalonPulseAside,
   AvalonPulseHandleAction,
   AvalonPulseRead,
-  AvalonPersonId,
-  AvalonRecordName,
-  AvalonWakeupId,
-  OrchestratorMcpFailure,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPulse";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -22,7 +23,9 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";

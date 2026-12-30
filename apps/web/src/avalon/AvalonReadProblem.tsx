@@ -8,7 +8,7 @@ import {
   type AvalonReadWords,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";

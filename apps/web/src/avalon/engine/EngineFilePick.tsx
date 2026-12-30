@@ -6,10 +6,10 @@ import {
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import type { AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { FolderOpenIcon } from "lucide-react";
 import { useState } from "react";

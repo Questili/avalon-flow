@@ -1,11 +1,11 @@
 // layout.ts: one record as a page. What a kind says its page holds is laid out as said; guess.ts does the rest.
 import type {
-  AvalonCompanyProfile,
   AvalonEnginePrintMailHint,
   AvalonEnginePrintResult,
   AvalonEnginePrintOption,
-} from "@t3tools/contracts";
-import { numberLocaleOf, paperOf, regionOf, regionWords } from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEnginePrints";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
+import { numberLocaleOf, paperOf, regionOf, regionWords } from "@t3tools/contracts/avalonRegion";
 
 import { amountInWords } from "../../gendocs/compute.ts";
 import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";

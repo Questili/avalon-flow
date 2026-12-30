@@ -1,10 +1,10 @@
-import {
-  formatAvalonMoney,
-  type AvalonEngineOwnLine,
-  type AvalonEngineOwnLines,
-  type AvalonEngineOwnLinesAdded,
-  type AvalonEngineOwnLinesAddInput,
-} from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineOwnLine,
+  AvalonEngineOwnLines,
+  AvalonEngineOwnLinesAdded,
+  AvalonEngineOwnLinesAddInput,
+} from "@t3tools/contracts/avalonEngineFeeds";
 import { useRef, useState } from "react";
 
 import { avalonSpaceDay } from "../avalonSpace.ts";

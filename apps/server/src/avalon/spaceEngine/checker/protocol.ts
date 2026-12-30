@@ -1,4 +1,4 @@
-import { AvalonEngineCheckReport, AvalonEngineProblemLine } from "@t3tools/contracts";
+import { AvalonEngineCheckReport, AvalonEngineProblemLine } from "@t3tools/contracts/avalonEngine";
 import * as Schema from "effect/Schema";
 
 import type { CheckAsk } from "../types.ts";

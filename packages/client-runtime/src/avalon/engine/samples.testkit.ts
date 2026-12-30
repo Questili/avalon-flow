@@ -1,17 +1,17 @@
-import {
-  avalonCurrency,
-  type AvalonEngineBlockView,
-  type AvalonEngineCard,
-  type AvalonEngineCell,
-  type AvalonEngineColumn,
-  type AvalonEngineDoable,
-  type AvalonEngineFigure,
-  type AvalonEngineFormField,
-  type AvalonEngineListBlock,
-  type AvalonEnginePageView,
-  type AvalonEngineRow,
-  type AvalonEngineValueType,
-} from "@t3tools/contracts";
+import { avalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineBlockView,
+  AvalonEngineCard,
+  AvalonEngineCell,
+  AvalonEngineColumn,
+  AvalonEngineDoable,
+  AvalonEngineFigure,
+  AvalonEngineFormField,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+  AvalonEngineValueType,
+} from "@t3tools/contracts/avalonEngine";
 
 /** Made-up pages for building and checking the blocks. No screen a person uses shows these. */
 export const AVALON_ENGINE_SAMPLE_TODAY = "2026-12-22";

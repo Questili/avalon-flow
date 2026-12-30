@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
 
 import { markTold, SHELL_QUIET_EVENT_PREFIX } from "../../pulse/told.ts";

@@ -30,6 +30,9 @@ function avalonOpener(popup = "[role=menu]") {
   return document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(menu.id)}"]`) ?? active;
 }
 
+/** What is open over the page, popovers too. T3 keeps a phone's closed sidebar in it as a hidden dialog. */
+export const AVALON_OPEN_DIALOG = ':is([role="dialog"], [role="alertdialog"]):not([hidden])';
+
 const shown = (element: Element) =>
   element.isConnected && element.checkVisibility() && !element.matches(":disabled");
 

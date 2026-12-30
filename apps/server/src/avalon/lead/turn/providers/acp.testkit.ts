@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { AcpAdapterRuntimeInput, AcpMakeRuntime } from "@t3tools/provider-acp/server/adapter";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";

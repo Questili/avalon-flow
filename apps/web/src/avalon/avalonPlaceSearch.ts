@@ -2,9 +2,9 @@ import {
   AvalonAgentId,
   AvalonDocSectionId,
   AvalonFileId,
-  AvalonRecordKey,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Schema from "effect/Schema";
 
 import type { AvalonDocWhere } from "./AvalonDocPage";

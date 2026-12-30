@@ -10,17 +10,12 @@ import { AVALON_AGENTS_COPY } from "@t3tools/client-runtime/avalon/avalonLeadPre
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
-import type {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonLeadProfile,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonReachParty,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";

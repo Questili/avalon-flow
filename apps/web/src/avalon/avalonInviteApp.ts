@@ -1,4 +1,4 @@
-import { AVALON_INVITE_APP_ROUTE, AvalonInviteAppResult } from "@t3tools/contracts";
+import { AVALON_INVITE_APP_ROUTE, AvalonInviteAppResult } from "@t3tools/contracts/avalonPeople";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

@@ -2,7 +2,7 @@ import {
   createAvalonSearch,
   type AvalonSearchState,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonLinkPlace, type AvalonLinkRoute } from "./avalonLinkStack";

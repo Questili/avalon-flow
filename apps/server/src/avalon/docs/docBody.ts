@@ -1,9 +1,6 @@
 import { cutText } from "../text.ts";
-import {
-  AvalonChatError,
-  type AvalonDocOperation,
-  type AvalonDocSection,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocOperation, AvalonDocSection } from "@t3tools/contracts/avalonDocs";
 import { diffLines, FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import * as Schema from "effect/Schema";
 

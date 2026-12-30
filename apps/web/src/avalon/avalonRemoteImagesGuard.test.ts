@@ -44,7 +44,7 @@ describe("outside media loads only through our own server on every web screen", 
   it("every outside picture, video and audio file in markdown goes to AvalonOutsideMarkdownMedia", () => {
     const markdown = sources.find(({ path }) => path === "components/ChatMarkdown.tsx")!.text;
     expect(markdown).toMatch(
-      /if \(avalonLoadsOutside\(imageSource, sourceControlMedia\)\)\s*return \(\s*<AvalonOutsideMarkdownMedia\b/,
+      /if \(avalonLoadsOutside\(imageSource, sourceControlContent\)\)\s*return \(\s*<AvalonOutsideMarkdownMedia\b/,
     );
     // The check runs before any branch that hands a Direct source to an element.
     const check = markdown.indexOf("avalonLoadsOutside(imageSource");

@@ -1,4 +1,4 @@
-import { AvalonChatId, AvalonMessageId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonMessageId } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonNotificationDestination } from "./avalonNotificationDestination.ts";

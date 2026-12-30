@@ -1,4 +1,4 @@
-import { avalonPlainBody, avalonThreadLinksAsWords } from "@t3tools/contracts";
+import { avalonPlainBody, avalonThreadLinksAsWords } from "@t3tools/contracts/avalonPage";
 import type { PhrasingContent, Root, RootContent } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";

@@ -1,4 +1,6 @@
-import { AVALON_SCOPE_COMPANY, type AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_SCOPE_COMPANY } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 
 export const streamBehind = new AvalonChatError({
   reason: "unavailable",

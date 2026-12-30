@@ -1,7 +1,7 @@
 import { avalonPeopleChatProblem } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { useNavigate } from "@tanstack/react-router";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

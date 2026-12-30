@@ -17,9 +17,11 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
-import { EnvironmentId, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

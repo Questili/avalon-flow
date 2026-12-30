@@ -7,18 +7,17 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonNewChatAgent } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import type { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import {
-  EnvironmentId,
   AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
-  type AvalonAgentId,
-  type AvalonChatId,
   type AvalonChatsSettleAfterHours,
-  type AvalonLeadsListResult,
-  type AvalonOrgId,
   type AvalonPeopleProfilesResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Pressable, View, type ScrollViewProps } from "react-native";

@@ -1,8 +1,5 @@
-import {
-  githubWakeHasShell,
-  type AvalonGitHubNotifyMode,
-  type AvalonGithubTrigger,
-} from "@t3tools/contracts";
+import type { AvalonGitHubNotifyMode } from "@t3tools/contracts/avalonConnections";
+import { githubWakeHasShell, type AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 
 import { isOutsideReview } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";

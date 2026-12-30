@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases remove a stored blob under the service.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";

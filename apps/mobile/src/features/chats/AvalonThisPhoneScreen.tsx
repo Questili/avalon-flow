@@ -12,10 +12,11 @@ import {
   avalonSignOutGroup,
   type AvalonPhoneLeaver,
 } from "@t3tools/client-runtime/avalon/avalonDevice";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import { makeAvalonSpaceAskHooks } from "@t3tools/client-runtime/avalon/react/avalonSpaceAskHooks";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { Option } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as Option from "effect/Option";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonClient } from "./avalonClient";

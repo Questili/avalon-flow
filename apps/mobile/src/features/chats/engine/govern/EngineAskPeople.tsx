@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
 import { avalonWorkPrincipalKey } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
-import { AvalonPersonId } from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -1,4 +1,7 @@
-import type { AvalonEngineFeedPart, AvalonEngineFeedRead } from "@t3tools/contracts";
+import type {
+  AvalonEngineFeedPart,
+  AvalonEngineFeedRead,
+} from "@t3tools/contracts/avalonEngineFeeds";
 
 export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>> & {
   /** When it came, to the last figure: mails of one minute keep their order. */

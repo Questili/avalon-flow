@@ -1,10 +1,6 @@
-import {
-  AvalonHostStatusArea,
-  AvalonPersonAccess,
-  parseAvalonSupportContact,
-  type AvalonAppHelp,
-  type AvalonHostStatusRow,
-} from "@t3tools/contracts";
+import { parseAvalonSupportContact, type AvalonAppHelp } from "@t3tools/contracts/avalonApp";
+import { AvalonPersonAccess } from "@t3tools/contracts/avalonChat";
+import { AvalonHostStatusArea, type AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 

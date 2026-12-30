@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 

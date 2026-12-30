@@ -4,14 +4,13 @@ import {
   AvalonChatError,
   AvalonChoiceCardState,
   AvalonChoiceOption,
-  AvalonText,
-  AvalonTrimmedText,
   avalonChoiceActionNote,
   type AvalonPersonId,
   type AvalonReactionEmoji,
   type AvalonSendCard,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonText, AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";

@@ -16,16 +16,13 @@ import {
   AVALON_FILE_SEND,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  AvalonFileId,
-  AvalonOrgId,
-  type AvalonFilesGetResult,
-} from "@t3tools/contracts";
+import { AvalonFileId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";

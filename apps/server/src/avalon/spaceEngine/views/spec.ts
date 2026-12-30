@@ -2,7 +2,7 @@ import type {
   AvalonEngineViewChoice,
   AvalonEngineViewFilter,
   AvalonEngineViewMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineViews";
 import * as Effect from "effect/Effect";
 
 import type { CKind } from "../lang.ts";

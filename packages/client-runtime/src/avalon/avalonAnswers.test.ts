@@ -1,11 +1,9 @@
-import {
-  AVALON_READ_STOPPED,
-  EnvironmentAuthorizationError,
-  AvalonChatError,
-} from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_READ_STOPPED } from "@t3tools/contracts/avalonEngine";
 import { mSource, type M, type Msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

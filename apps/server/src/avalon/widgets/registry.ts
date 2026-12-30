@@ -1,15 +1,17 @@
+import { AvalonChartCardState } from "@t3tools/contracts/avalonChart";
 import {
-  AvalonChartCardState,
   AvalonChatError,
   AvalonChoiceCardState,
+  AvalonTaskCardState,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonDocCardState } from "@t3tools/contracts/avalonDocs";
+import { AvalonCountryCardState } from "@t3tools/contracts/avalonFinance";
+import { AvalonDeferralCard } from "@t3tools/contracts/avalonLead";
+import {
   AvalonMailRuleCardState,
   AVALON_MAIL_RULE_CARD_TYPE,
-  AvalonCountryCardState,
-  AvalonDocCardState,
-  AvalonDeferralCard,
-  AvalonTaskCardState,
-  AvalonVisualCardState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonMailRules";
+import { AvalonVisualCardState } from "@t3tools/contracts/avalonVisual";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

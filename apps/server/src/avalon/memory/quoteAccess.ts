@@ -1,9 +1,14 @@
-import type { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import {
+  type AvalonAgentId,
+  type AvalonChatId,
+  type AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parseDocument } from "yaml";
 
-import { AvalonPersonId, STORED_ID } from "@t3tools/contracts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.ts";

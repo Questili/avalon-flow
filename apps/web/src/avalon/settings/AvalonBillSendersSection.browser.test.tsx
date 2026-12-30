@@ -1,4 +1,4 @@
-import type { AvalonBillSendersResult } from "@t3tools/contracts";
+import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -32,7 +32,7 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const read = A.make(() => R.success({ rows: [...host.rows] })).pipe(A.keepAlive);
   const granted = A.make("granted" as const);
   const allowed = A.make(true);

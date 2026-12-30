@@ -1,4 +1,4 @@
-import type { AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 
 export type KeyUse = {
   readonly kind: "connection_key";

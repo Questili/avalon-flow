@@ -62,6 +62,7 @@ targetRules = ["generic-api-key"]
 paths = [
   '''^evals/mcp-tool-use/cases/avalon-(?:fence-adversarial|github-events)\.ndjson$''',
   '''^apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode(?:_unavailable)?/claude_transcript\.ndjson$''',
+  '''^apps/server/testkit/fixtures/claude_[^/]+/claude_transcript\.ndjson$''',
 ]
 
 [[allowlists]]
@@ -139,3 +140,11 @@ condition = "AND"
 targetRules = ["stripe-access-token"]
 paths = ['''^packages/client-runtime/src/secretRequest\.test\.ts$''']
 regexes = ['''sk_test_RunIntegrationSuiteV2Final''']
+
+[[allowlists]]
+description = "Minified code beside the word key, in upstream's patch of the Cursor SDK"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+paths = ['''^patches/@cursor__sdk@[0-9.]+\.patch$''']
+regexes = ['''createMemoKey=\w+\.MemoPrefix=void''']

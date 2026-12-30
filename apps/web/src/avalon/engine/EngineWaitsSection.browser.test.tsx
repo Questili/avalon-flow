@@ -1,13 +1,11 @@
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonWaitCalls } from "@t3tools/client-runtime/avalon/engine/waitSteps";
 import { avalonSpaceWaitRows } from "@t3tools/client-runtime/avalon/engine/waits";
-import {
-  type AvalonEngineCommand,
-  type AvalonEngineQuickAddResult,
-  type AvalonEngineWaitItem,
-  AvalonOrgId,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineQuickAddResult } from "@t3tools/contracts/avalonEngineSearch";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";

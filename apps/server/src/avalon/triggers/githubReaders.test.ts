@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

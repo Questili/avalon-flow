@@ -1,6 +1,6 @@
 // ease.ts: what is right and still hard to use, measured on the pages a Space draws. No rule here
 // knows what a record is about: only what a reader can tell apart, reach and do.
-import type { AvalonEngineDoable } from "@t3tools/contracts";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 
 import type {
   AvalonBlockLook,

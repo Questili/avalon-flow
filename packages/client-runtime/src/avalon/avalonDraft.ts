@@ -1,5 +1,5 @@
-import { STORED_ID } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import * as Atom from "effect/reactivity/Atom";
 import type { AvalonScreenTarget } from "./avalonScreenReads.ts";
 
 /** Every Avalon host uses the same org id, so the environment keeps two hosts' drafts apart. */

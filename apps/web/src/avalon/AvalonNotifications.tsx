@@ -7,12 +7,12 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
 import type { AvalonNotificationDestination } from "@t3tools/client-runtime/avalon/avalonNotificationDestination";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { useNavigate } from "@tanstack/react-router";
 import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useEffect, useState } from "react";

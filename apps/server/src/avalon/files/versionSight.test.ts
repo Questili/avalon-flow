@@ -3,9 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, describe } from "@effect/vitest";
-import type { AvalonChatError } from "@t3tools/contracts";
+import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import * as Effect from "effect/Effect";
-import type { Success } from "effect/Effect";
 
 import { addRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
 import {
@@ -23,7 +22,7 @@ import {
 // when that version was written, or by the owner level, however sight widens afterwards.
 
 const test = filesTest();
-type T = Success<typeof setup>;
+type T = Effect.Success<typeof setup>;
 
 /** The file as it was, then written again; the second write's batch brings the first back. */
 const twoVersions = Effect.fn("test.twoVersions")(function* (t: T, parentId: string, name: string) {

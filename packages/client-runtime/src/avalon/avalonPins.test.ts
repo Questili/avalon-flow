@@ -11,8 +11,8 @@ import {
   type AvalonChatMember,
   type AvalonChatPin,
   type AvalonChatSummary,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as DateTime from "effect/DateTime";
 
 import { selectAvalonInboxView } from "./avalonInboxModel.ts";

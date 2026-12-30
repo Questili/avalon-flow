@@ -1,4 +1,6 @@
-import { AvalonWakeupId, ThreadId, STORED_ID } from "@t3tools/contracts";
+import { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

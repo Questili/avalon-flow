@@ -4,7 +4,7 @@ import {
   avalonOutsideMediaCanRetry,
   type AvalonOutsideMediaProblem,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useContext, useState } from "react";
 

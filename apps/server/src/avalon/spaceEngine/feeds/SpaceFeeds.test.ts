@@ -2,14 +2,13 @@
 import "../../chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type AvalonEngineFeedPlan,
-  type AvalonEngineFeedRead,
-  type AvalonEngineRow,
-  AvalonOrgId,
-  AvalonPersonId,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineFeedPlan,
+  AvalonEngineFeedRead,
+} from "@t3tools/contracts/avalonEngineFeeds";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

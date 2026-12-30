@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
   AVALON_MESSAGE_BODY_MAX_LENGTH,
   AvalonAttachment,
   AvalonChatError,
@@ -11,10 +10,12 @@ import {
   AvalonMessageRef,
   type AvalonMessage,
   type AvalonOrgsListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as Schema from "effect/Schema";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource, msg, type M } from "gt-i18n";
 
 /** `AvalonMessagesSendInput.body`'s max length; longer bodies would be refused for good. */

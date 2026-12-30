@@ -1,17 +1,17 @@
 import { sha256Hex } from "../shortHash.ts";
 
 import {
-  AvalonCardAsker,
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
   AvalonWidgetId,
-  ThreadId,
   type AvalonAgentId,
   type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonCardAsker } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

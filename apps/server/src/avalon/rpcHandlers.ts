@@ -2,18 +2,17 @@ import { makeAvalonBellHandlers } from "./bell/rpcHandlers.ts";
 import { makeAvalonScheduledHandlers } from "./scheduled/rpcHandlers.ts";
 import { makeAvalonMailRuleHandlers } from "./arrivals/rpcHandlers.ts";
 import { makeAvalonPeopleHandlers } from "./people/rpcHandlers.ts";
+import { EnvironmentAuthorizationError, authScopeRequiredResponse } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
-  AuthAvalonChatScope,
-  EnvironmentAuthorizationError,
-  AvalonChatError,
   AvalonRpcs,
-  WsRpcGroup,
   avalonHandoverAccess,
-  authScopeRequiredResponse,
   avalonAccessAllows,
   avalonRpcAccess,
   type AvalonRpcAccess,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonRpcs";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

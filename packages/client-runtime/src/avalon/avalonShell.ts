@@ -1,4 +1,4 @@
-import type { AvalonShell } from "@t3tools/contracts";
+import type { AvalonShell } from "@t3tools/contracts/avalonShell";
 
 /** The company's built-in sections, in the host's fixed order. */
 export type AvalonSectionId = "clients" | "deals" | "money" | "invoices" | "docs";

@@ -9,10 +9,11 @@ import {
   avalonFileClosed,
   avalonFileVersions,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { type AvalonFileId, type AvalonFilesGetResult } from "@t3tools/contracts";
+import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import {

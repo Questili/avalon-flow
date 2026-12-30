@@ -20,14 +20,15 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonSynced } from "@t3tools/client-runtime/avalon/avalonStreams";
 import { avalonWorkingAgents } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import {
-  EnvironmentId,
-  type AvalonAgentId,
-  type AvalonOrgId,
-  type AvalonOrgsListResult,
-} from "@t3tools/contracts";
+import type {
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonOrgsListResult,
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { Atom, type AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";

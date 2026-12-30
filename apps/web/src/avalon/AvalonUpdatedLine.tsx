@@ -12,6 +12,7 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { useAttachmentUploadStore } from "../lib/attachmentUploadQueue";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { hasUnsentAvalonDraft } from "./avalonDraft";
+import { AVALON_OPEN_DIALOG } from "./avalonFocus";
 import { AvalonPageLine } from "./AvalonPageLine";
 import { devBundle, pageBuild, reloadPage, serverBuildAtom } from "./avalonPageBuild";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
@@ -44,11 +45,7 @@ function avalonPageIsBusy(): boolean {
   if (hasUnsentAvalonDraft()) return true;
   const uploads = Object.values(useAttachmentUploadStore.getState().uploadsByImageId);
   if (uploads.some((upload) => upload.status === "uploading")) return true;
-  if (
-    document.querySelector(`[role="dialog"], [role="alertdialog"], [${AVALON_UNSENT_ATTRIBUTE}]`)
-  ) {
-    return true;
-  }
+  if (document.querySelector(`${AVALON_OPEN_DIALOG}, [${AVALON_UNSENT_ATTRIBUTE}]`)) return true;
   const focused = document.activeElement;
   for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
     "textarea, input",

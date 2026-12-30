@@ -1,17 +1,19 @@
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthStandardClientScopes,
-  AuthAvalonChatScope,
-  AVALON_OWNER_NAME_UNSET,
-  type AuthSessionId,
   AvalonChatError,
-  TrimmedNonEmptyString,
   AvalonAgentId,
   AvalonPersonId,
-  ThreadId,
   type AvalonOrgId,
   type AvalonWakeupId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_OWNER_NAME_UNSET } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  type AuthSessionId,
+  TrimmedNonEmptyString,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

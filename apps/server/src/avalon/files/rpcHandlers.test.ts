@@ -1,10 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  AuthAdministrativeClientScopes,
-  AuthSessionId,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

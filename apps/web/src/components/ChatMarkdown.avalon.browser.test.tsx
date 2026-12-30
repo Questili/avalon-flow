@@ -1,5 +1,5 @@
 import { type LegendListRef } from "@legendapp/list/react";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { createRef, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -11,6 +11,7 @@ import ChatMarkdown from "./ChatMarkdown";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { FileMarkdownPreview } from "./files/FileMarkdownPreview";
+import { markdownPieces } from "./files/markdownPieces";
 import { AvalonMarkdown } from "../avalon/AvalonMarkdown";
 
 // One of the thread's own files, served from the app's own origin.
@@ -43,7 +44,7 @@ vi.mock(import("../avalon/avalonClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const { Cause } = await import("effect");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const refused = Atom.make(
     AsyncResult.failure(Cause.fail(new AvalonChatError({ reason: "not_allowed", message: "no" }))),
   );
@@ -138,7 +139,12 @@ describe("outside pictures outside Avalon Flow's own screens load nothing from o
       <FileMarkdownPreview
         cwd="/tmp/project"
         relativePath="docs/README.md"
-        text={"# Readme\n\n![build](https://badges.ambermill-invented.com/b.svg?d=5)"}
+        piece={
+          markdownPieces(
+            "# Readme\n\n![build](https://badges.ambermill-invented.com/b.svg?d=5)",
+            false,
+          )[0]!
+        }
         threadRef={{ environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-file") }}
         workspaceMutationId={null}
       />,

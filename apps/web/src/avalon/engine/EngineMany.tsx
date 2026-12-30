@@ -20,7 +20,10 @@ import {
   type AvalonManyWay,
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
-import type { AvalonEngineManyCheck, AvalonEngineManyPick } from "@t3tools/contracts";
+import type {
+  AvalonEngineManyCheck,
+  AvalonEngineManyPick,
+} from "@t3tools/contracts/avalonEngineMany";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useId, useState } from "react";
 

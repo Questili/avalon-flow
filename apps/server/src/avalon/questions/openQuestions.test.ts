@@ -9,29 +9,26 @@ import * as ChatLayers from "../chat/layer.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentId,
   AVALON_CHOICE_DISMISS_ACTION,
   AvalonAgentId,
   type AvalonAskId,
   AvalonChatId,
-  AvalonEvent,
   type AvalonChatListEvent,
-  AvalonMemoryItemId,
   type AvalonMessageId,
   AvalonOrgId,
   type AvalonWakeupId,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonWidget,
   AvalonWidgetId,
-  avalonDraftOpeningOf,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonDraftOpeningOf } from "@t3tools/contracts/avalonDocs";
+import { AvalonEvent, AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -48,7 +45,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";

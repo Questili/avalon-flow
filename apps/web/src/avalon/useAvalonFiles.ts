@@ -1,7 +1,8 @@
 import { makeAvalonFilesClient } from "@t3tools/client-runtime/avalon/avalonFilesClient";
 import { makeAvalonFilesHooks } from "@t3tools/client-runtime/avalon/react/avalonFilesHooks";
-import type { EnvironmentId, AvalonAttachment } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { ComposerFileAttachment } from "../composerDraftStore";
 import { connectionAtomRuntime } from "../connection/runtime";

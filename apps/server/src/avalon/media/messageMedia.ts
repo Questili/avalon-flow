@@ -1,26 +1,30 @@
+import { sessionGrantsScope } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  avalonNormalizeOutsideMediaAddress,
-  sessionGrantsScope,
   type AvalonMessage,
-  type AvalonOutsideMediaIssueInput,
-  type AvalonOutsideMediaIssueResult,
+} from "@t3tools/contracts/avalonChat";
+import {
+  avalonNormalizeOutsideMediaAddress,
   type AvalonOutsideMediaItem,
   type AvalonOutsideMediaKind,
   type AvalonOutsideMediaLoad,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonOutsideMedia";
+import type {
+  AvalonOutsideMediaIssueInput,
+  AvalonOutsideMediaIssueResult,
+} from "@t3tools/contracts/avalonOutsideMediaRpcs";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -65,7 +69,7 @@ const fromTurn = Effect.fnUntraced(function* (
   orgId: AvalonOrgId,
   turn: OutsideMediaComposer,
   address: string,
-): Effect.fn.Return<Verdict, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<Verdict, SqlError.SqlError, SqlClient.SqlClient> {
   // After outside text, only an address a person gave loads by itself, never one that text showed.
   const decision = yield* webAddressForFetch({ orgId, ...turn }, address, { seen: false });
   return decision._tag === "open"
@@ -82,7 +86,7 @@ const fromTurn = Effect.fnUntraced(function* (
 const decideAddress = Effect.fnUntraced(function* (
   context: MessageAuthorContext,
   address: string,
-): Effect.fn.Return<Verdict, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<Verdict, SqlError.SqlError, SqlClient.SqlClient> {
   const tap = { load: "tap", fetchUrl: address } as const;
   if (context.composedIn !== undefined)
     return yield* fromTurn(context.orgId, context.composedIn, address);
@@ -125,11 +129,11 @@ export const decideComposedPage = Effect.fn("AvalonOutsideMedia.decidePage")(fun
 
 const decideText = Effect.fnUntraced(function* (
   body: string,
-  decide: (address: string) => Effect.Effect<Verdict, SqlError, SqlClient.SqlClient>,
+  decide: (address: string) => Effect.Effect<Verdict, SqlError.SqlError, SqlClient.SqlClient>,
   /** A decision already stored for this address of this kind, which then stands undecided. */
   storedFor: (kind: AvalonOutsideMediaKind, address: string) => Verdict | undefined = () =>
     undefined,
-): Effect.fn.Return<ReadonlyArray<DecidedOutsideMedia>, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<ReadonlyArray<DecidedOutsideMedia>, SqlError.SqlError, SqlClient.SqlClient> {
   const extracted = extractMessageOutsideMedia(body);
   const decided: Array<DecidedOutsideMedia> = [];
   for (const address of extracted.mediaAddresses) {

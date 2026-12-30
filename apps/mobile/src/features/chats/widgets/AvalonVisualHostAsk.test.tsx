@@ -65,6 +65,7 @@ vi.mock("react-native", async () => {
     Platform: { OS: "ios" },
   };
 });
+vi.mock("../../../components/ui/HoldDragRow", () => ({ HELD_ROW_PRESS: {} }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 // What the phone's visual needs around it; the page itself is the WebView's props, driven below.
 vi.mock("react-native-webview", async () => {
@@ -105,7 +106,6 @@ vi.mock("../../../components/ui/RowPressable", () => ({
     </button>
   ),
 }));
-vi.mock("../../../components/ui/Dialog", () => ({ alert: () => {}, confirm: () => {} }));
 vi.mock("../../../lib/attachmentDownload", () => ({
   downloadAndShareAttachment: async () => true,
   shareGeneratedAttachment: async () => true,
@@ -191,14 +191,11 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
   };
 });
 
-import {
-  AssetAttachmentNotFoundError,
-  AvalonChatError,
-  AvalonOrgId,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import { AssetAttachmentNotFoundError } from "@t3tools/contracts/assets";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { AvalonVisualHosts } from "../AvalonVisualHosts";
 import { AvalonVisual } from "./AvalonVisual";

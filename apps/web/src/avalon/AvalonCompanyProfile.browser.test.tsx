@@ -1,4 +1,5 @@
-import { AvalonChatError, AvalonCompanyProfile } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

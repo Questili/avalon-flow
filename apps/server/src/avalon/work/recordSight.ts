@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { docVisible } from "../docs/access.ts";
 import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 

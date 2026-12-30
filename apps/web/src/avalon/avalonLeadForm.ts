@@ -1,6 +1,8 @@
 import type { AvalonLeadDraft } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import type { EnvironmentId, AvalonLeadProfile, AvalonOrgId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 /** The lead form that is open: a new lead when `lead` is null, else the one being edited. */
 export interface AvalonLeadFormTarget {

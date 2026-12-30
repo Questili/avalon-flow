@@ -1,7 +1,7 @@
 import type { AvalonSettingsPage } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter, ParsedLocation } from "@tanstack/react-router";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonGroupFormAtom } from "./avalonGroupForm";

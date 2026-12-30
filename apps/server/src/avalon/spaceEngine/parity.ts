@@ -3,7 +3,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import { GO_ON, goesOn } from "@t3tools/shared/nodeSqliteClient";
-import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Result from "effect/Result";
 
 import type { CompanyDetails } from "./companyDetails.ts";

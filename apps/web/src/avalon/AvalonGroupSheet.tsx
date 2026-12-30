@@ -20,12 +20,13 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { avalonChatPinned } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   AVALON_COMPANY_CHAT_TEAM_ID,
-  type EnvironmentId,
   type AvalonChatMembersResult,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { AVALON_TASK_DISCUSS_COPY } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
 import { useId, useState } from "react";

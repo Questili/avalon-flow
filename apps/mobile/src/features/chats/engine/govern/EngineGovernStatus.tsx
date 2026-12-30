@@ -1,7 +1,7 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
-import { formatAvalonWhen } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 

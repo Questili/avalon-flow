@@ -1,4 +1,5 @@
-import { AVALON_SENSITIVE_FIELDS, type AvalonDocKind } from "@t3tools/contracts";
+import type { AvalonDocKind } from "@t3tools/contracts/avalonDocs";
+import { AVALON_SENSITIVE_FIELDS } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

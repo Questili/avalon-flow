@@ -1,9 +1,6 @@
-import type {
-  AvalonEngineFeed,
-  AvalonEnginePeople,
-  AvalonEngineTrigger,
-  AvalonEngineVersion,
-} from "@t3tools/contracts";
+import type { AvalonEnginePeople, AvalonEngineVersion } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineFeed } from "@t3tools/contracts/avalonEngineFeeds";
+import type { AvalonEngineTrigger } from "@t3tools/contracts/avalonEngineTriggers";
 
 /** Who can open a Space, once each, owners first; `everyone` when a role is the whole team's. */
 export function avalonManagePeople(read: Pick<AvalonEnginePeople, "owners" | "roles">) {

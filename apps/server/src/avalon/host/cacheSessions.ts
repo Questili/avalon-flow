@@ -1,12 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- short synchronous hashes for the provider/MCP seam.
 import * as NodeCrypto from "node:crypto";
-import type {
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonWakeupId,
-  ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

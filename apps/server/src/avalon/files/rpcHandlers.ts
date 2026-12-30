@@ -1,9 +1,9 @@
 import {
   AvalonChatError,
-  AvalonFilesRpcs,
   type AvalonOrgId,
   type AvalonPersonId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonFilesRpcs } from "@t3tools/contracts/avalonFiles";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

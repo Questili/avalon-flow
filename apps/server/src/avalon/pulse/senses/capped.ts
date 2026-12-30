@@ -1,7 +1,7 @@
-import type { AvalonPulseFact } from "@t3tools/contracts";
+import type { AvalonPulseFact } from "@t3tools/contracts/avalonPulse";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { iso, type SenseContext, type SensedFact } from "./shared.ts";
 
@@ -39,7 +39,7 @@ export const cappedRows = Effect.fn("AvalonPulse.cappedRows")(function* <Row ext
   ctx: SenseContext,
   facts: Array<SensedFact>,
   kind: Cap,
-  query: Fragment,
+  query: Statement.Fragment,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<Row>`${query} LIMIT ${SENSE_CAP + 1}`;

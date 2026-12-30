@@ -1,4 +1,4 @@
-import type { AvalonEngineSearchHit } from "@t3tools/contracts";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { runAvalonCommand } from "../avalonRunCommand.ts";

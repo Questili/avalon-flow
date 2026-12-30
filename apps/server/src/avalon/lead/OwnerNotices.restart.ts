@@ -1,4 +1,5 @@
-import { AVALON_TEXT_LOCALE, type AvalonAgentId, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

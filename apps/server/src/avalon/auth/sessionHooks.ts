@@ -8,13 +8,10 @@ import * as Schema from "effect/Schema";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type * as Ref from "effect/Ref";
-import {
-  AuthAvalonChatScope,
-  type AuthClientSession,
-  type AuthEnvironmentScope,
-  type AuthSessionId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import type { AuthClientSession, AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { allowsGeneralSession, allowsSessionToken } from "../tasksKey/audience.ts";
 
 export const AVALON_MEMBER_SUBJECT = STORED_ID.memberSubject;

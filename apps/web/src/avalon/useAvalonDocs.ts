@@ -10,10 +10,13 @@ import {
   type AvalonSearchState,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { makeAvalonDocsHooks } from "@t3tools/client-runtime/avalon/react/avalonDocsHooks";
-import type { AvalonDocDetail, AvalonLeadsListResult, AvalonMessageRef } from "@t3tools/contracts";
+import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

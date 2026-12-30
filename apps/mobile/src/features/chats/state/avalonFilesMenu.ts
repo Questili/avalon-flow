@@ -9,7 +9,7 @@ import {
   avalonFileOwnersOnlySwitch,
   type AvalonFileAction,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
-import type { AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 
 import type { MessageResolver } from "../../../i18n/messages";

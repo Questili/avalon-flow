@@ -1,5 +1,5 @@
 import { cutText } from "../text.ts";
-import type { AvalonGithubTrigger } from "@t3tools/contracts";
+import type { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
 import { WRITE_BRANCH_PREFIX } from "../memory/MemoryConfig.ts";
 import { isAgentText, postKey } from "./agentMark.ts";
 

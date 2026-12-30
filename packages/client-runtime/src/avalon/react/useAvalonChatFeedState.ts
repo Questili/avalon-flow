@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/global-date -- A chat's day cut, read in React render outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type {
-  EnvironmentId,
   AvalonChatId,
   AvalonChatMember,
   AvalonWaitingItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as Exit from "effect/Exit";
 import { useEffect, useRef, useState } from "react";

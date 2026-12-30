@@ -1,14 +1,13 @@
-import {
-  formatAvalonMoney,
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  type AvalonEngineHistoryActor,
-  type AvalonEngineHistoryEntry,
-  type AvalonEngineHistoryFieldChange,
-  type AvalonEngineHistoryVia,
-  type AvalonEngineUndoResult,
-  type AvalonEngineFile,
-} from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonEngineFile } from "@t3tools/contracts/avalonEngineFiles";
+import type {
+  AvalonEngineHistoryActor,
+  AvalonEngineHistoryEntry,
+  AvalonEngineHistoryFieldChange,
+  AvalonEngineHistoryVia,
+  AvalonEngineUndoResult,
+} from "@t3tools/contracts/avalonEngineHistory";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 
 import type { C, CKind, T } from "../lang.ts";
 import { WITH_NUMBER } from "../serials.ts";

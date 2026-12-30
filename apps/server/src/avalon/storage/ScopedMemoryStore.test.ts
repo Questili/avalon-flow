@@ -4,14 +4,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  AvalonOrgId,
-  AvalonPersonId,
   type AvalonScopeId,
   avalonPrivateScopeId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonScopes";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

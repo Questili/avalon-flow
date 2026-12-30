@@ -1,4 +1,7 @@
-import { avalonIsOwnerClientService, type AvalonOwnerClientService } from "@t3tools/contracts";
+import {
+  avalonIsOwnerClientService,
+  type AvalonOwnerClientService,
+} from "@t3tools/contracts/avalonConnections";
 
 import { googleMail } from "./Google.ts";
 import type { MailProvider } from "./MailProvider.ts";

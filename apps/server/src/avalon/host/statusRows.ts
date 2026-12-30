@@ -1,8 +1,5 @@
-import {
-  AvalonHostStatusArea,
-  type AvalonHostStatusRow,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonHostStatusArea, type AvalonHostStatusRow } from "@t3tools/contracts/avalonHostCare";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

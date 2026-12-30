@@ -1,15 +1,15 @@
 // oxlint-disable effecttsgo/global-date -- A chat's first view cuts at the reader's local midnight.
 import type { AvalonJumpWindow } from "./avalonChatJump.ts";
 import {
-  avalonComputerNoticeId,
   type AvalonChatId,
   type AvalonChatMembersResult,
   type AvalonChatSummary,
-  type AvalonLeadsListResult,
   type AvalonMessage,
   AvalonMessageId,
   type AvalonWaitingItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { avalonComputerNoticeId } from "@t3tools/contracts/avalonHostCare";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 
 import {
   avalonAgentGroups,

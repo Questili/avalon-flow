@@ -4,7 +4,8 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonImportTooBig } from "@t3tools/client-runtime/avalon/avalonImport";
-import { AvalonFileId, type EnvironmentId } from "@t3tools/contracts";
+import { AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getMessages } from "gt-react-native";
 
 import { downloadAttachmentForPreview } from "../../../lib/attachmentDownload";

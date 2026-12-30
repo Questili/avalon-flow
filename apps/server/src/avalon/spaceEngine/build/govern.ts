@@ -1,17 +1,17 @@
-import {
-  AvalonChatError,
-  type AvalonEngineArchived,
-  type AvalonEngineCard,
-  type AvalonEngineDraftView,
-  type AvalonEngineNote,
-  type AvalonEnginePeople,
-  type AvalonEngineRole,
-  type AvalonEngineRoleChange,
-  type AvalonEngineRoleNeed,
-  type AvalonEngineVersion,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineArchived,
+  AvalonEngineCard,
+  AvalonEngineDraftView,
+  AvalonEngineNote,
+  AvalonEnginePeople,
+  AvalonEngineRole,
+  AvalonEngineRoleChange,
+  AvalonEngineRoleNeed,
+  AvalonEngineVersion,
+} from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
@@ -86,12 +86,14 @@ type Governing = {
   readonly opened?: TellOpened | undefined;
   readonly drafts: DraftStore;
   readonly engine: string;
-  readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
+  readonly people: (
+    orgId: string,
+  ) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError.SqlError>;
   readonly owners: (asker: Asker) => Effect.Effect<void, AvalonChatError>;
   readonly card: (
     asker: Asker,
     space: string,
-  ) => Effect.Effect<AvalonEngineCard | undefined, SqlError>;
+  ) => Effect.Effect<AvalonEngineCard | undefined, SqlError.SqlError>;
   readonly saveBack: (
     asker: Asker,
     input: {
@@ -100,7 +102,7 @@ type Governing = {
       readonly rev: number;
       readonly back: number;
     },
-  ) => Effect.Effect<DraftState, AvalonChatError | SqlError>;
+  ) => Effect.Effect<DraftState, AvalonChatError | SqlError.SqlError>;
   readonly view: (state: DraftState) => AvalonEngineDraftView;
 };
 
@@ -864,7 +866,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     change: ManageChange,
     /** Roles in other Spaces to give the same person on the same card. */
     also: ReadonlyArray<Omit<GivenBeside, "version">> = [],
-  ): Effect.fn.Return<Proposed, AvalonChatError | SqlError> {
+  ): Effect.fn.Return<Proposed, AvalonChatError | SqlError.SqlError> {
     yield* owners(asker);
     const { orgId } = asker;
     if (change.do === "bring_back") {

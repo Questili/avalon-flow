@@ -4,7 +4,7 @@ import {
   AvalonChatId,
   AvalonPersonId,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

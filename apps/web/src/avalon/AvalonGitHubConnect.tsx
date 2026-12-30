@@ -30,14 +30,14 @@ import {
   avalonGitHubSteps,
 } from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import type { AvalonConnectionTone } from "@t3tools/client-runtime/avalon/avalonConnections";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
-  EnvironmentId,
   AvalonGitHubAppCreateStart,
   AvalonGitHubStatus,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";

@@ -1,4 +1,5 @@
-import { AVALON_READ_STOPPED, AvalonChatError } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_READ_STOPPED } from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

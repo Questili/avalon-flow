@@ -1,16 +1,16 @@
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { canonicalTimeZone } from "@t3tools/contracts/avalonTime";
 import {
-  canonicalTimeZone,
-  AvalonChatError,
   avalonWhenFormat,
   avalonZoneName,
   AVALON_ZONE_NAMES,
   avalonZoneWords,
-  type EnvironmentId,
-  type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { runAvalonCommand } from "./avalonRunCommand.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";

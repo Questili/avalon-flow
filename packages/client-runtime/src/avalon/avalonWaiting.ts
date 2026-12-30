@@ -1,11 +1,11 @@
-import { STORED_ID } from "@t3tools/contracts";
 import type {
   AvalonChatSummary,
   AvalonMessage,
   AvalonMessageId,
   AvalonMessageRef,
   AvalonPresence,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { msg } from "gt-i18n";
 
 import { avalonFailedTurnNotice } from "./avalonChatFeed.ts";

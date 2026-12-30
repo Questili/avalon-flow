@@ -11,10 +11,12 @@ import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { AvalonPinnableChat } from "@t3tools/client-runtime/avalon/avalonPins";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import type { EnvironmentId, AvalonChatId, AvalonFileItem, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 

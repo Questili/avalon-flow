@@ -1,7 +1,12 @@
 import {
+  AvalonChatError,
+  type AvalonOrgId,
+  type AvalonPersonAccess,
+  avalonOwnerLevel,
+} from "@t3tools/contracts/avalonChat";
+import {
   AVALON_SIGN_IN_CLIENTS,
   AVALON_SIGN_IN_RETURN_BY_SCHEME,
-  AvalonChatError,
   AvalonConnectionKey,
   avalonIsOwnerClientService,
   type AvalonOwnerClientService,
@@ -22,18 +27,17 @@ import {
   type AvalonConnectionSignInStartInput,
   type AvalonConnectionsView,
   type AvalonConnectionTool,
-  type AvalonConnectionToolAudience,
-  type AvalonConnectionToolHold,
   type AvalonConnectionToolDefinition,
   type AvalonConnectionToolMode,
   type AvalonMyMailbox,
-  type AvalonOrgId,
-  type AvalonPersonAccess,
-  avalonOwnerLevel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type {
+  AvalonConnectionToolAudience,
+  AvalonConnectionToolHold,
+} from "@t3tools/contracts/avalonDecisionModel";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
@@ -44,6 +48,7 @@ import {
   avalonFailureText,
 } from "./avalonAnswers.ts";
 import { avalonSettingSetAll, avalonSettingSpread } from "./avalonSettingsSpread.ts";
+import { avalonSearchText } from "./avalonSearchText.ts";
 
 /**
  * The owner's Connections screens: plain-word states for connections and their tools, the Add
@@ -635,12 +640,12 @@ export const avalonServicesFound = (
   choices: ReadonlyArray<AvalonConnectionService>,
   query: string,
 ): ReadonlyArray<AvalonConnectionService> => {
-  const words = query.trim().toLowerCase().split(/\s+/);
-  return choices.filter(
-    (one) =>
-      one.service === "custom" ||
-      words.every((word) => `${one.label} ${one.purpose ?? ""}`.toLowerCase().includes(word)),
-  );
+  const words = avalonSearchText(query).split(" ");
+  return choices.filter((one) => {
+    if (one.service === "custom") return true;
+    const text = avalonSearchText(`${one.label} ${one.purpose ?? ""}`);
+    return words.every((word) => text.includes(word));
+  });
 };
 
 export { avalonIsOwnerClientService, type AvalonOwnerClientService };

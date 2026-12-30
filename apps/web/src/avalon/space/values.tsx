@@ -1,5 +1,5 @@
 import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
-import type { AvalonSpaceField, AvalonSpaceRow } from "@t3tools/contracts";
+import type { AvalonSpaceField, AvalonSpaceRow } from "@t3tools/contracts/avalonSpace";
 
 import { Badge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";

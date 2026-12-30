@@ -1,21 +1,23 @@
-import type { AvalonChoiceOutcome } from "@t3tools/contracts";
 import {
+  type AvalonChoiceOutcome,
   AvalonAgentId,
   type AvalonChatId,
-  AvalonDay,
-  AvalonLeadCreateInput,
   AvalonMessageId,
-  AvalonMailRuleCardState,
-  AvalonPeopleUpdateProfileInput,
   type AvalonOrgId,
   AvalonPersonId,
-  AvalonHandoverThing,
-  AvalonEngineFeedPlan,
+  type AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEngineFeedPlan } from "@t3tools/contracts/avalonEngineFeeds";
+import {
   AvalonEngineTriggerAction,
   AvalonEngineTriggerWhen,
-  type AvalonWidgetId,
-  ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineTriggers";
+import { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { AvalonLeadCreateInput } from "@t3tools/contracts/avalonLead";
+import { AvalonMailRuleCardState } from "@t3tools/contracts/avalonMailRules";
+import { AvalonDay } from "@t3tools/contracts/avalonMoney";
+import { AvalonPeopleUpdateProfileInput } from "@t3tools/contracts/avalonPeople";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { PrintLook } from "../spaceEngine/prints/look.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

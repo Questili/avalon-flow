@@ -1,5 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AvalonAgentId, AvalonOrgId, STORED_ID, ThreadId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

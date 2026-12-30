@@ -5,10 +5,12 @@ import type {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import type {
   AvalonEngineViewFilter,
   AvalonEngineViewMode,
   AvalonEngineViewSort,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineViews";
 
 import type { AvalonLaneDrop } from "./forms.ts";
 import type { AvalonRowLook } from "./lookTypes.ts";

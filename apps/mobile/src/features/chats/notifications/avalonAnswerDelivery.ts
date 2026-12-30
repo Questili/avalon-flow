@@ -1,8 +1,10 @@
 import { createAvalonOutboxRetry } from "@t3tools/client-runtime/avalon/avalonOutboxRetry";
-import { EnvironmentId, AvalonChatId, AvalonWidgetsActInput } from "@t3tools/contracts";
+import { AvalonChatId, AvalonWidgetsActInput } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as Schema from "effect/Schema";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { avalonActionDelivery } from "./avalonPushPayload";
 

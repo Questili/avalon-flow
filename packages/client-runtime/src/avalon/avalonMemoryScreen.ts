@@ -5,23 +5,25 @@ import { avalonFailureText } from "./avalonAnswers.ts";
 import { avalonMidSentence, avalonWorkName } from "./avalonWork.ts";
 import {
   AvalonChatError,
-  type AvalonMemoryForgetInput,
-  type AvalonMemoryForgetResult,
-  type AvalonMemoryItemId,
-  type AvalonMemoryListItem,
-  type AvalonMemoryListInput,
-  type AvalonMemoryListResult,
-  type AvalonMemorySetTeamMemoryInput,
-  type AvalonMemorySetTeamMemoryResult,
-  type AvalonMemorySetVisibilityInput,
-  type AvalonMemorySetVisibilityResult,
-  type AvalonMemoryVisibility,
   type AvalonOrgId,
   AvalonAgentId,
   AvalonPersonId,
-  avalonWhenFormat,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonMemoryForgetInput,
+  AvalonMemoryForgetResult,
+  AvalonMemoryListItem,
+  AvalonMemoryListInput,
+  AvalonMemoryListResult,
+  AvalonMemorySetTeamMemoryInput,
+  AvalonMemorySetTeamMemoryResult,
+  AvalonMemorySetVisibilityInput,
+  AvalonMemorySetVisibilityResult,
+  AvalonMemoryVisibility,
+} from "@t3tools/contracts/avalonMemory";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 

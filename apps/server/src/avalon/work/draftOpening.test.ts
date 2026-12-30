@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { avalonDraftOpeningOf } from "@t3tools/contracts";
+import { avalonDraftOpeningOf } from "@t3tools/contracts/avalonDocs";
 
 import { DRAFT_TEXT_MAX, draftOnCard, draftOpening, isLongDraft } from "./draftOpening.ts";
 

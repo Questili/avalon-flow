@@ -1,14 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- hashing the code as the host stores it.
 import * as NodeCrypto from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AVALON_RECOVERY_REDEEM_ROUTE,
-  AvalonAgentId,
-  AvalonChatId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonAgentId, AvalonChatId } from "@t3tools/contracts/avalonChat";
+import { AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts/avalonPeople";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

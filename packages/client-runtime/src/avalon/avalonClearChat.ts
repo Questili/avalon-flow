@@ -1,4 +1,4 @@
-import type { AvalonChat, AvalonChatMember } from "@t3tools/contracts";
+import type { AvalonChat, AvalonChatMember } from "@t3tools/contracts/avalonChat";
 
 export const AVALON_CLEAR_CHAT_ACTION = "Clear chat";
 export const AVALON_CLEAR_CHAT_TITLE = "Clear this chat?";

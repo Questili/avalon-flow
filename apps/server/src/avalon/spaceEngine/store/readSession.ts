@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { topAggs } from "../engine.ts";
 import type { C, Node } from "../lang.ts";
@@ -46,7 +46,7 @@ export const withReadSession = <A, E, R>(
   org: string,
   effect: Effect.Effect<A, E, R>,
   few = false,
-): Effect.Effect<A, E | SqlError, R> =>
+): Effect.Effect<A, E | SqlError.SqlError, R> =>
   Effect.flatMap(CurrentReadSession, (existing) => {
     if (existing !== undefined) return effect;
     const session: ActiveReadSession = {

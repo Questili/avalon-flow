@@ -1,13 +1,15 @@
 import { assert, it } from "@effect/vitest";
 import {
   AvalonChatId,
-  AvalonDeferralCard,
-  AvalonMemoryItemId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AvalonDeferralCard,
+  AvalonMemoryItemId,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

@@ -6,7 +6,7 @@ import type {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { mSource, type M } from "gt-i18n";
 
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";

@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
-import { AVALON_INVITE_ACCEPT_ROUTE } from "@t3tools/contracts";
+import { AVALON_INVITE_ACCEPT_ROUTE } from "@t3tools/contracts/avalonPeople";
 
 import {
   type Instance,

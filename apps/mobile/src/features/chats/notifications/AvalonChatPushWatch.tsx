@@ -1,6 +1,7 @@
 import { useAtomMount } from "@effect/atom-react";
 import { useIsFocused, useRoute, type RouteProp } from "@react-navigation/native";
-import { EnvironmentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";

@@ -6,17 +6,18 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { assert, it } from "@effect/vitest";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskResult,
-  type ServerProvider,
-  ServerSettings,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { ServerSettings } from "@t3tools/contracts/settings";
 import {
   SpaceFindResult,
   SpaceMapResult,

@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { injectHtmlRenderBootstrap } from "./htmlRender.ts";
 
 export const AVALON_VISUAL_TOOL_NAME = "avalon_visual";

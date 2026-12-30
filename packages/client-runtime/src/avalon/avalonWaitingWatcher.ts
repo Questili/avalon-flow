@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/global-timers -- One timer per watched chat, outside an Effect runtime.
-import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts";
-import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts/avalonChat";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { AvalonInboxState } from "./avalonInboxModel.ts";
 import { AVALON_COMPOSER_COPY, AVALON_MESSAGE_MAX_LENGTH } from "./avalonOutbox.ts";

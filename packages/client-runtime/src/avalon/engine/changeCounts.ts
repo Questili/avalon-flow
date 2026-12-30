@@ -1,4 +1,4 @@
-import type { AvalonEnginePublishCard } from "@t3tools/contracts";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import { msg, type M } from "gt-i18n";
 
 import type { AvalonChangeGroup } from "./changeCard.ts";

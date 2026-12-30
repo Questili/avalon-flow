@@ -1,9 +1,9 @@
 import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type {
-  AvalonEngineDraftStudio,
   AvalonEngineDraftView,
   AvalonEnginePublishCard,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineDraftStudio } from "@t3tools/contracts/avalonEngineBuild";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

@@ -1,13 +1,14 @@
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonChatError, AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../../config.ts";
@@ -114,7 +115,9 @@ describe("OAuthVault", () => {
       const read = yield* vault.readForShownAccount(orgId, "conn_mail", shown, Effect.succeed(1));
       assert.strictEqual(read, 1);
 
-      const refusedWhen = Effect.fnUntraced(function* (change: Effect.Effect<unknown, SqlError>) {
+      const refusedWhen = Effect.fnUntraced(function* (
+        change: Effect.Effect<unknown, SqlError.SqlError>,
+      ) {
         yield* change;
         const refused = yield* vault
           .verifyGeneration(orgId, "conn_mail", 0, "rhea@example.test")

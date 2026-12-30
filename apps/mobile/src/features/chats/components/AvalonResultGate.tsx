@@ -4,7 +4,7 @@ import {
   AVALON_GATE_FAILED,
   avalonTeamAccessAtom,
 } from "@t3tools/client-runtime/avalon/avalonAccess";
-import type { AvalonAccessMeResult } from "@t3tools/contracts";
+import type { AvalonAccessMeResult } from "@t3tools/contracts/avalonPeople";
 import { Fragment, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";

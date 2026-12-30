@@ -3,7 +3,7 @@ import {
   AVALON_SPACE_COPY,
   avalonSpaceBlockTitle,
 } from "@t3tools/client-runtime/avalon/avalonSpace";
-import type { AvalonSpaceLayout, AvalonSpaceListBlock } from "@t3tools/contracts";
+import type { AvalonSpaceLayout, AvalonSpaceListBlock } from "@t3tools/contracts/avalonSpace";
 import { CalendarIcon, ChevronDownIcon, KanbanIcon, ListIcon, TableIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";

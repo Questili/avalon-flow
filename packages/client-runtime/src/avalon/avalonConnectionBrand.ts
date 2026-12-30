@@ -1,4 +1,4 @@
-import type { AvalonConnectionPreset } from "@t3tools/contracts";
+import type { AvalonConnectionPreset } from "@t3tools/contracts/avalonConnections";
 
 /** The services whose own mark a connection row draws on web and phone. */
 export type AvalonConnectionBrand = "google" | "microsoft" | "github";

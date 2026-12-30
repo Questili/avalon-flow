@@ -1,4 +1,4 @@
-import { AVALON_TEXT_LOCALE } from "@t3tools/contracts";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Schema from "effect/Schema";
 
 import { print } from "../formula.ts";

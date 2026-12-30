@@ -17,14 +17,14 @@ import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import {
-  formatAvalonWhen,
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
-  type AvalonEngineCard,
   type AvalonEngineTransferCheckInput,
   type AvalonEngineTransferSource,
   type AvalonEngineTransferUndone,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineTransfer";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

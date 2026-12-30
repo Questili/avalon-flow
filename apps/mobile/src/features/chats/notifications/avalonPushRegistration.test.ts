@@ -1,4 +1,6 @@
-import { EnvironmentId, AvalonOrgId, AvalonPersonId, AvalonPushError } from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonPushError } from "@t3tools/contracts/avalonPush";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 

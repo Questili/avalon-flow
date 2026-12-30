@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- A face reads the clock in React, outside an Effect runtime.
-import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts/avalonChat";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useEffect, useState, useSyncExternalStore } from "react";
 

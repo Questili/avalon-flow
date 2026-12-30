@@ -23,18 +23,14 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonShareLink } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  AuthStandardClientScopes,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonPersonDevice,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonDevice } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Share, View } from "react-native";

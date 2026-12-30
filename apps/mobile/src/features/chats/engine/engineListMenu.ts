@@ -15,7 +15,8 @@ import type {
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
-import type { AvalonEngineColumn, AvalonEngineSavedView } from "@t3tools/contracts";
+import type { AvalonEngineColumn } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineSavedView } from "@t3tools/contracts/avalonEngineViews";
 import type { useGT, useMessages } from "gt-react-native";
 
 import type { ConfirmDialogRequest } from "../../../components/ui/Dialog.types";

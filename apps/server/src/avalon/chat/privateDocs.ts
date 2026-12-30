@@ -1,14 +1,13 @@
-import {
-  AVALON_DOC_CARD,
-  AvalonDocCardState,
-  type AvalonChatId,
-  type AvalonMessageRefInput,
-  type AvalonMessage,
-  type AvalonMessageRef,
-  type AvalonOrgId,
-  type AvalonPersonId,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+import type {
+  AvalonChatId,
+  AvalonMessageRefInput,
+  AvalonMessage,
+  AvalonMessageRef,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import { AVALON_DOC_CARD, AvalonDocCardState } from "@t3tools/contracts/avalonDocs";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -1,10 +1,10 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Git object identity uses the native byte-oriented hash API.
 import * as NodeCrypto from "node:crypto";
-import { VcsProcessExitError } from "@t3tools/contracts";
+import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 
 /** An in-memory git remote: `files` is the tree, `commit()` makes a new head. */

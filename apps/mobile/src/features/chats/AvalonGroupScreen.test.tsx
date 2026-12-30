@@ -6,7 +6,8 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   type AvalonChatMembersResult,
-} from "@t3tools/contracts";
+  AvalonChatError,
+} from "@t3tools/contracts/avalonChat";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -150,11 +151,10 @@ vi.mock("./components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
 vi.mock("./components/AvalonScreenState", () => ({ AvalonLoading: () => null }));
 vi.mock("./components/AvalonWorkPieces", () => ({ AvalonWorkToggleRow: () => null }));
 
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { avalonClearChatBody } from "@t3tools/client-runtime/avalon/avalonClearChat";
 import { AVALON_GROUP_FORM } from "@t3tools/client-runtime/avalon/avalonGroups";
-import { AvalonChatError } from "@t3tools/contracts";
 
 import { AvalonGroupScreen } from "./AvalonGroupScreen";
 

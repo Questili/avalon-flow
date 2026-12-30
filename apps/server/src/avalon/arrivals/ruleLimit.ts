@@ -1,5 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import type { AvalonMailRuleRef } from "@t3tools/contracts";
+import type { AvalonMailRuleRef } from "@t3tools/contracts/avalonMailRules";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -7,16 +7,13 @@ import {
 } from "../scheduled/rows.ts";
 import { canResume } from "../scheduled/controls.ts";
 import { LIVE_RUN_STATES, scheduledMoved } from "../scheduled/wait.ts";
+import { AvalonChatId, type AvalonPersonId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatId,
   type AvalonDeferralCard,
   AvalonMemoryItemId,
-  type AvalonPersonId,
-  AvalonOrgId,
-  AvalonTriggerSchedule,
-  AvalonTriggerSubject,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
+import { AvalonTriggerSchedule, AvalonTriggerSubject } from "@t3tools/contracts/avalonTriggers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,7 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
@@ -405,7 +402,7 @@ const make = Effect.gen(function* () {
       (cause: unknown) =>
         new AvalonTriggerSyncError({
           orgId,
-          cause: isSqlError(cause)
+          cause: SqlError.isSqlError(cause)
             ? toPersistenceSqlError("AvalonTriggerService.sync")(cause)
             : cause,
         }),

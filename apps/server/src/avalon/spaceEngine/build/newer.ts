@@ -1,11 +1,8 @@
-import {
-  AvalonChatError,
-  type AvalonEngineDraftView,
-  type AvalonEngineNewer,
-} from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineDraftView, AvalonEngineNewer } from "@t3tools/contracts/avalonEngine";
 import { avalonStarterUpdates, avalonStarterNews } from "@t3tools/shared/avalonStarterUpdates";
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { shortHash } from "../../shortHash.ts";
 import { awakeSources } from "../asleep.ts";
@@ -242,7 +239,7 @@ type NewerDeps = {
       readonly savedAt: number;
       readonly revision: string;
     },
-  ) => Effect.Effect<void, AvalonChatError | SqlError>;
+  ) => Effect.Effect<void, AvalonChatError | SqlError.SqlError>;
   readonly offers: BuildDeps["offers"];
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
@@ -256,8 +253,8 @@ type NewerDeps = {
       readonly ready?: DraftReady;
       readonly brought?: true;
     },
-  ) => Effect.Effect<DraftState, AvalonChatError | SqlError>;
-  readonly state: (draft: SpaceDraft) => Effect.Effect<DraftState, SqlError>;
+  ) => Effect.Effect<DraftState, AvalonChatError | SqlError.SqlError>;
+  readonly state: (draft: SpaceDraft) => Effect.Effect<DraftState, SqlError.SqlError>;
   readonly view: (state: DraftState) => AvalonEngineDraftView;
   readonly needsExample: (def: Def, c: C, before: C) => ReadonlyArray<ProblemLine>;
 };
@@ -445,7 +442,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     asker: Asker,
     space: string,
     onPage = false,
-  ): Effect.fn.Return<AvalonEngineNewer, SqlError> {
+  ): Effect.fn.Return<AvalonEngineNewer, SqlError.SqlError> {
     const company = yield* store.company(asker.orgId);
     if (!onPage) {
       const result = yield* newerFor(asker, company, space);

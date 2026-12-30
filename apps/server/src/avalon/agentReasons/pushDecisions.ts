@@ -3,8 +3,8 @@ import type {
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonPushPlatform,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonPushPlatform } from "@t3tools/contracts/avalonPush";
 import type { AvalonWhyCode, AvalonWhyPushOutcome } from "./schema.ts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

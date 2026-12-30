@@ -1,10 +1,10 @@
 import { cutText } from "../text.ts";
+import type { AvalonTroubleCause } from "@t3tools/contracts/avalonHostCare";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type {
-  AvalonTroubleCause,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ThreadProjection,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 
 import { setupFailure } from "../reply/classify.ts";

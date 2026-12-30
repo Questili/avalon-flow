@@ -8,7 +8,7 @@ import {
   avalonWrittenWith,
   avalonFigure,
   avalonScaleMinor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonCurrency";
 import { addDays } from "../../dayText.ts";
 import { currencyDigits, formatMoney, isCurrency } from "../money.ts";
 import {

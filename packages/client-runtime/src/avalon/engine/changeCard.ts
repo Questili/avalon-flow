@@ -1,4 +1,4 @@
-import type { AvalonEnginePublishCard } from "@t3tools/contracts";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import { avalonStarterUpdates } from "@t3tools/shared/avalonStarterUpdates";
 import type { M } from "gt-i18n";
 

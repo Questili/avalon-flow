@@ -1,4 +1,5 @@
-import { AvalonPushSubject, type AvalonChatId, type AvalonMessageId } from "@t3tools/contracts";
+import type { AvalonChatId, AvalonMessageId } from "@t3tools/contracts/avalonChat";
+import { AvalonPushSubject } from "@t3tools/contracts/avalonPush";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

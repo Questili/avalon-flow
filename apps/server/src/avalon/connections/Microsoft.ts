@@ -1,5 +1,5 @@
 import { capText } from "../text.ts";
-import type { AvalonMailAddress } from "@t3tools/contracts";
+import type { AvalonMailAddress } from "@t3tools/contracts/avalonConnections";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";

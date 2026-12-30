@@ -29,7 +29,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { PlusIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 

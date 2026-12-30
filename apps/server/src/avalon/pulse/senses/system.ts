@@ -1,10 +1,7 @@
 import { capText } from "../../text.ts";
-import {
-  AVALON_TEXT_LOCALE,
-  AvalonAgentId,
-  avalonMailGapText,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { avalonMailGapText } from "@t3tools/contracts/avalonMailGap";
+import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

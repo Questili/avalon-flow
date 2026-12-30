@@ -1,4 +1,4 @@
-import type { AvalonEngineIcon } from "@t3tools/contracts";
+import type { AvalonEngineIcon } from "@t3tools/contracts/avalonEngineIcon";
 
 import { awakeSources } from "../asleep.ts";
 import type { C, Def } from "../lang.ts";

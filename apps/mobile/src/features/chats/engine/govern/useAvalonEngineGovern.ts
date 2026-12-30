@@ -9,7 +9,8 @@ import {
   type AvalonEngineReview,
 } from "@t3tools/client-runtime/avalon/engine/governHooks";
 import { avalonPlacesFor, avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
-import type { EnvironmentId, AvalonEngineCard } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 
 import { AVALON_ACTION_ICONS, type AvalonBarAct } from "../../components/avalonMenus";

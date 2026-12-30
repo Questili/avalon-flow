@@ -1,4 +1,4 @@
-import { AVALON_CHOICE_CARD_TTL_MS } from "@t3tools/contracts";
+import { AVALON_CHOICE_CARD_TTL_MS } from "@t3tools/contracts/avalonChat";
 
 import { iso } from "../dayText.ts";
 import type { WhyWindow } from "./AvalonWhy.ts";

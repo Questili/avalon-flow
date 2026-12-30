@@ -3,7 +3,8 @@ import {
   avalonWentBackSays,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
-import { formatAvalonWhen, type AvalonEngineVersion } from "@t3tools/contracts";
+import type { AvalonEngineVersion } from "@t3tools/contracts/avalonEngine";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

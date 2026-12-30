@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { ANY } from "../lang.ts";
 import type { Query } from "../sql.ts";
@@ -52,14 +52,14 @@ export const underOf = Effect.fn("SpaceHistory.under")(function* (
   viewer: Viewer,
   about: Held,
   under: boolean,
-): Effect.fn.Return<ReadonlyArray<Under>, SqlError> {
+): Effect.fn.Return<ReadonlyArray<Under>, SqlError.SqlError> {
   const { c, names } = viewer;
   const { kind: ofKind } = about.row;
   const found = new Map<number, Under>();
   const ask = Effect.fnUntraced(function* (
     kind: string,
     where: (q: Query, a: string) => string,
-  ): Effect.fn.Return<ReadonlyArray<number>, SqlError> {
+  ): Effect.fn.Return<ReadonlyArray<number>, SqlError.SqlError> {
     const q = viewer.query();
     const a = q.alias();
     const rows = yield* viewer.run<Under>(
@@ -127,7 +127,7 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   },
 ): Effect.fn.Return<
   { readonly items: ReadonlyArray<SeenChange>; readonly left: number },
-  SqlError
+  SqlError.SqlError
 > {
   const q = viewer.query();
   const rows = yield* viewer.run<ChangeRow>(

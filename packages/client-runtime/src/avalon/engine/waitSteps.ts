@@ -1,4 +1,5 @@
-import type { AvalonEngineQuickAddResult, AvalonEngineWaitItem } from "@t3tools/contracts";
+import type { AvalonEngineQuickAddResult } from "@t3tools/contracts/avalonEngineSearch";
+import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import type { M } from "gt-i18n";
 import { useState } from "react";
 

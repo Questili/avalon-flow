@@ -15,7 +15,8 @@ import {
   avalonTeamView,
   type AvalonTeammate,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";

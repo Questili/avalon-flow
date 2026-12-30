@@ -1,5 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
-import { AvalonChatError, AvalonEvent, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

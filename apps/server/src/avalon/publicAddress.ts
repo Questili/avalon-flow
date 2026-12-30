@@ -1,4 +1,4 @@
-import { avalonIsLocalOnlyHost } from "@t3tools/contracts";
+import { avalonIsLocalOnlyHost } from "@t3tools/contracts/avalonPeople";
 import { normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

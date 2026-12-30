@@ -6,14 +6,11 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
-import {
-  AuthAvalonChatScope,
-  AuthAvalonTasksScope,
-  AuthSessionId,
-  AuthStandardClientScopes,
-  AVALON_FILES_ROUTE,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope, AuthAvalonTasksScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_FILES_ROUTE } from "@t3tools/contracts/avalonFiles";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { createCanvas } from "@napi-rs/canvas";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import * as Context from "effect/Context";
@@ -21,7 +18,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";

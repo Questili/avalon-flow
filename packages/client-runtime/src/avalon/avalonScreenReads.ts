@@ -1,4 +1,5 @@
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { AvalonClient } from "./avalonClient.ts";
 

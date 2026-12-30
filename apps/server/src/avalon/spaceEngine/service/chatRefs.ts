@@ -1,4 +1,4 @@
-import { AvalonChatError, AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatError, AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

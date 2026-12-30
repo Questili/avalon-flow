@@ -18,12 +18,9 @@ import {
   avalonWorkPrincipalKey,
 } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
-import {
-  formatAvalonWhen,
-  AvalonPersonId,
-  type AvalonEnginePeople,
-  type AvalonEngineRole,
-} from "@t3tools/contracts";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEnginePeople, AvalonEngineRole } from "@t3tools/contracts/avalonEngine";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { PlusIcon, UsersIcon, XIcon } from "lucide-react";

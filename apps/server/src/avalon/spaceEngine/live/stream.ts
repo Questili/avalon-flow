@@ -1,8 +1,11 @@
-import type { AvalonEngineLiveEvent, AvalonEngineLiveSubscribeInput } from "@t3tools/contracts";
+import type {
+  AvalonEngineLiveEvent,
+  AvalonEngineLiveSubscribeInput,
+} from "@t3tools/contracts/avalonEngineLive";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import type { CompanyDetails } from "../companyDetails.ts";
@@ -406,7 +409,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
   readonly rows: ReadonlyArray<LoggedChange>;
   readonly upToSeq: number;
   readonly codec: LiveCursorCodec;
-}): Effect.fn.Return<AvalonEngineLiveEvent | null, SqlError, SqlClient.SqlClient> {
+}): Effect.fn.Return<AvalonEngineLiveEvent | null, SqlError.SqlError, SqlClient.SqlClient> {
   const { asker, company, scope, rows, upToSeq, codec } = params;
   const cursor = codec.seal(asker.org, asker.person.personId, asker.today, upToSeq);
   if (rows.length === 0) return null;
@@ -601,7 +604,7 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
   burstCache: BurstCache,
   afterSeq: number,
   params: Omit<Parameters<typeof evaluatePage>[0], "rows">,
-): Effect.fn.Return<AvalonEngineLiveEvent | null, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<AvalonEngineLiveEvent | null, SqlError.SqlError, SqlClient.SqlClient> {
   const kinds = new Set<string>();
   const records = new Set<string>();
   let definition = false;

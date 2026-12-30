@@ -1,15 +1,11 @@
-import {
-  AvalonBillRpcs,
-  AvalonChatError,
-  AvalonDocsRpcs,
-  AvalonFinanceRpcs,
-  AvalonOpenRpcs,
-  AvalonPulseRpcs,
-  AvalonRefreshRpcs,
-  type AvalonOrgId,
-  type AvalonWorkDiscussInput,
-  type AvalonWorkLookedInput,
-} from "@t3tools/contracts";
+import { AvalonBillRpcs } from "@t3tools/contracts/avalonBills";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonDocsRpcs } from "@t3tools/contracts/avalonDocs";
+import { AvalonFinanceRpcs } from "@t3tools/contracts/avalonFinance";
+import { AvalonOpenRpcs } from "@t3tools/contracts/avalonOpen";
+import { AvalonPulseRpcs } from "@t3tools/contracts/avalonPulse";
+import { AvalonRefreshRpcs } from "@t3tools/contracts/avalonRefresh";
+import type { AvalonWorkDiscussInput, AvalonWorkLookedInput } from "@t3tools/contracts/avalonWork";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

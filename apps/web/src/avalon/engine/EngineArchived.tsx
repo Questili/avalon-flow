@@ -1,5 +1,5 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import type { AvalonEngineArchived } from "@t3tools/contracts";
+import type { AvalonEngineArchived } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react";
 import { RotateCwIcon } from "lucide-react";
 

@@ -1,8 +1,8 @@
 import {
   AVALON_ATTACHMENT_TILE_EDGE,
   AVALON_ATTACHMENT_TILE_QUERY,
-  type AuthSessionId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   AVALON_VISUAL_LIBRARIES,
   AVALON_VISUAL_LIBRARY_ROUTE,
@@ -19,8 +19,11 @@ import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import type { PlatformError } from "effect/PlatformError";
-import { type HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type * as PlatformError from "effect/PlatformError";
+import type * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as AssetAccess from "../../assets/AssetAccess.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
@@ -47,7 +50,7 @@ export type AttachmentPolicyResponse = (
   request: HttpServerRequest.HttpServerRequest,
 ) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  PlatformError | MediaFileStatError,
+  PlatformError.PlatformError | MediaFileStatError,
   FileSystem.FileSystem | HttpPlatform.HttpPlatform | AssetSigner.AssetSigner | Digest.Digest
 >;
 
@@ -105,7 +108,7 @@ const imageResponse = Effect.fn("AvalonAttachment.imageResponse")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
-  PlatformError | MediaFileStatError,
+  PlatformError.PlatformError | MediaFileStatError,
   FileSystem.FileSystem | HttpPlatform.HttpPlatform | Digest.Digest
 > {
   const tile =

@@ -1,13 +1,15 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import {
-  IsoDateTime,
   AVALON_ASK_BLOCKS_VERSION,
-  AVALON_CHOICE_DISMISS_ACTION,
   AvalonAskBlocks,
   decodeAvalonAskBlocks,
-  type AvalonAskId,
   type AvalonAskButton,
+  type AvalonAskSubmit,
+} from "@t3tools/contracts/avalonAsk";
+import {
+  AVALON_CHOICE_DISMISS_ACTION,
+  type AvalonAskId,
   AvalonChatError,
   AvalonChatId,
   AvalonChoiceCardState,
@@ -16,17 +18,16 @@ import {
   AvalonPersonId,
   type AvalonAgentId,
   type AvalonAttachment,
-  type AvalonAskSubmit,
   type AvalonChoiceOutcome,
   type AvalonOrgId,
-  type AvalonHandoverThing,
   type AvalonSendTry,
   type AvalonWakeupId,
   type AvalonWidget,
   type AvalonWidgetId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonHandoverThing } from "@t3tools/contracts/avalonHandovers";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

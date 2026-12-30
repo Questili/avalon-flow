@@ -1,9 +1,6 @@
-import {
-  formatAvalonWhen,
-  type AvalonAgentId,
-  type AvalonOrgId,
-  type AvalonScheduledTaskCard,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";

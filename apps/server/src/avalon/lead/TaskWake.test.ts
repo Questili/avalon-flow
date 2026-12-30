@@ -1,17 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import {
-  EventId,
-  AvalonAgentId,
-  type AvalonEvent,
-  AvalonOrgId,
-  MessageId,
-  NodeId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  RunId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EventId, MessageId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

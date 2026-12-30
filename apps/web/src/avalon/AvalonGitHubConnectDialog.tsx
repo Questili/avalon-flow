@@ -4,7 +4,7 @@ import {
   type createAvalonGitHubActions,
 } from "@t3tools/client-runtime/avalon/avalonGitHub";
 import { AVALON_GITHUB_VIEW_COPY as VIEW } from "@t3tools/client-runtime/avalon/avalonGitHubView";
-import type { AvalonGitHubStatus } from "@t3tools/contracts";
+import type { AvalonGitHubStatus } from "@t3tools/contracts/avalonConnections";
 import { useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useId, useState } from "react";

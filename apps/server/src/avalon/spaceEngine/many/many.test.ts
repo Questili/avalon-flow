@@ -1,12 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AvalonOrgId,
-  AvalonPersonId,
-  type AvalonEngineCommand,
-  type AvalonEngineManyChange,
-  type AvalonEngineManyPick,
-} from "@t3tools/contracts";
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineManyChange,
+  AvalonEngineManyPick,
+} from "@t3tools/contracts/avalonEngineMany";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

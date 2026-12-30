@@ -1,18 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  CommandId,
-  MessageId,
   AvalonWakeupId,
   AvalonAskId,
   AvalonChatId,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
-  NodeId,
-  ThreadId,
-  ProjectId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { CommandId, MessageId, NodeId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ReplyBridge from "../reply/AvalonReplyBridge.ts";
 import * as Clock from "effect/Clock";

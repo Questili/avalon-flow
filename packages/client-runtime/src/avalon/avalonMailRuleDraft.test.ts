@@ -2,14 +2,16 @@ import {
   AvalonChatError,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonConnection,
-  type AvalonMailRule,
-  type AvalonMailRuleCreateInput,
-  type AvalonMailRuleUpdateInput,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonConnection } from "@t3tools/contracts/avalonConnections";
+import type {
+  AvalonMailRule,
+  AvalonMailRuleCreateInput,
+  AvalonMailRuleUpdateInput,
+} from "@t3tools/contracts/avalonMailRules";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

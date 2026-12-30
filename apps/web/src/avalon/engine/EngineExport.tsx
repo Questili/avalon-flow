@@ -5,7 +5,8 @@ import {
   type AvalonExportList,
   type AvalonSavedFile,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
-import type { AvalonEngineCard, AvalonEngineTransferExport } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineTransferExport } from "@t3tools/contracts/avalonEngineTransfer";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useGT, useMessages } from "gt-react";
 import { DownloadIcon } from "lucide-react";

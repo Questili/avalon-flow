@@ -1,9 +1,5 @@
-import type {
-  AvalonAgentId,
-  AvalonOrgId,
-  AvalonPulseActor,
-  AvalonPulseFact,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPulseActor, AvalonPulseFact } from "@t3tools/contracts/avalonPulse";
 import * as DateTime from "effect/DateTime";
 
 /** What every sense reads with: the org, the instant, the owner's zone and who acts by default. */

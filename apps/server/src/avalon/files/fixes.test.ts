@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the probes look at the real tree Avalon writes, in a fresh temp folder.
-import { STORED_ID } from "@t3tools/contracts";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

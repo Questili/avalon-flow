@@ -1,4 +1,6 @@
-import { type AvalonDocKind, type AvalonOrgId, AvalonRecordKey } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocKind } from "@t3tools/contracts/avalonDocs";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

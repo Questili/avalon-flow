@@ -1,5 +1,5 @@
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
-  AvalonChatError,
   AvalonEngineViewChoice,
   AvalonEngineViewSpec,
   type AvalonEngineSavedView,
@@ -10,7 +10,7 @@ import {
   type AvalonEngineViewSaveInput,
   type AvalonEngineViewsListInput,
   type AvalonEngineViewsState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineViews";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

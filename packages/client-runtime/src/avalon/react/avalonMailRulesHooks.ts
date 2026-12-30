@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonLeadsListResult,
-  AvalonMailRule,
-} from "@t3tools/contracts";
+import type { AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import type { AvalonMailRule } from "@t3tools/contracts/avalonMailRules";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import type { M } from "gt-i18n";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { avalonAccessMeAtom } from "../avalonAccess.ts";

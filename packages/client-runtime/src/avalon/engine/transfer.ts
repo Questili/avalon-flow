@@ -1,6 +1,6 @@
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineStatementTableInput } from "@t3tools/contracts/avalonEngineFeeds";
 import type {
-  AvalonEngineCard,
-  AvalonEngineStatementTableInput,
   AvalonEngineTransferApplyInput,
   AvalonEngineTransferCheckInput,
   AvalonEngineTransferExport,
@@ -9,8 +9,8 @@ import type {
   AvalonEngineTransferFitInput,
   AvalonEngineTransferRunsInput,
   AvalonEngineTransferUndoInput,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/avalonEngineTransfer";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createAvalonRpcCommand } from "../avalonAccess.ts";

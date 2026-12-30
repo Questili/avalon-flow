@@ -1,9 +1,9 @@
 import {
   type AvalonAgentId,
   AvalonRoleTags,
-  AvalonWorkHours,
   type AvalonOrgId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonWorkHours } from "@t3tools/contracts/avalonPeople";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

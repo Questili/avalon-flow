@@ -6,8 +6,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
-import { pruneBell } from "../bell/bell.ts";
-import { prunePushSent } from "../push/AvalonPushTopics.ts";
 
 /** How long history stays after its wake-up ended, and how much one pass deletes. */
 const KEEP = Duration.days(90);
@@ -63,6 +61,10 @@ export const prune = Effect.fn("AvalonRetention.prune")(function* () {
       ORDER BY at LIMIT ${BATCH}) RETURNING 1`;
     if (gone.length < BATCH) break;
   }
+  // Loaded here: the command line opens this database too, and must not load the whole app for it.
+  const [{ pruneBell }, { prunePushSent }] = yield* Effect.promise(() =>
+    Promise.all([import("../bell/bell.ts"), import("../push/AvalonPushTopics.ts")]),
+  );
   yield* pruneBell(before);
   // What pushes told each person of keeps 7 days (`push/AvalonPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);

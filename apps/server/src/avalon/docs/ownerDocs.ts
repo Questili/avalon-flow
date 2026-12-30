@@ -2,32 +2,36 @@ import { KEY_SENT } from "../chat/keySent.ts";
 import { shortHash } from "../shortHash.ts";
 import {
   AvalonChatError,
-  type AvalonDocDetail,
-  type AvalonDocDiffInput,
-  type AvalonDocEditSectionInput,
-  type AvalonDocGetInput,
-  type AvalonDocHistoryInput,
-  type AvalonDocLabelInput,
-  type AvalonDocReadersInput,
-  type AvalonDocSight,
-  type AvalonDocRestoreInput,
-  type AvalonDocStartWhatWeSellInput,
-  type AvalonDocRenderInput,
-  type AvalonDocRenderResult,
   type AvalonOrgId,
   type AvalonPersonId,
-  type AvalonRecipeClearLabelResult,
-  type AvalonRecipeLabelInput,
-  type AvalonRecipesInput,
-  type AvalonRecipesResult,
-  type AvalonRecipeUndoInput,
-  type AvalonRecipeUndoResult,
+} from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonDocDetail,
+  AvalonDocDiffInput,
+  AvalonDocEditSectionInput,
+  AvalonDocGetInput,
+  AvalonDocHistoryInput,
+  AvalonDocLabelInput,
+  AvalonDocReadersInput,
+  AvalonDocSight,
+  AvalonDocRestoreInput,
+  AvalonDocStartWhatWeSellInput,
+  AvalonDocRenderInput,
+  AvalonDocRenderResult,
+  AvalonRecipeClearLabelResult,
+  AvalonRecipeLabelInput,
+  AvalonRecipesInput,
+  AvalonRecipesResult,
+  AvalonRecipeUndoInput,
+  AvalonRecipeUndoResult,
+  AvalonSearchInput,
+  AvalonSearchKind,
+} from "@t3tools/contracts/avalonDocs";
+import {
   AvalonRecordId,
   AvalonRecordKey,
-  type AvalonSearchInput,
-  type AvalonSearchKind,
   type AvalonWorkLookedInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWork";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

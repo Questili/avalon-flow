@@ -4,11 +4,10 @@ import {
   AvalonMessageRelay,
   type AvalonOrgId,
   type AvalonPersonId,
-  AvalonPersonQuietHours,
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonPersonQuietHours } from "@t3tools/contracts/avalonPeople";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

@@ -3,7 +3,7 @@ import {
   AVALON_IMPORT_FILE,
   avalonImportFileName,
 } from "@t3tools/client-runtime/avalon/engine/importFile";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";

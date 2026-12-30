@@ -1,20 +1,21 @@
 import {
-  EnvironmentId,
-  AVALON_RECORD_LINKED_FROM_CAP,
   AvalonChatError,
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
+  type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_RECORD_LINKED_FROM_CAP,
   AvalonRecordId,
   AvalonRecordKey,
-  ThreadId,
-  type AvalonOrgId,
   type AvalonRecord,
   type AvalonRecordDetail,
   type AvalonRecordLink,
   type AvalonRecordRelation,
   type AvalonWorkPrincipal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonWork";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

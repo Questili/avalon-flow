@@ -1,5 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, STORED_ID, type AvalonMessageId } from "@t3tools/contracts";
+import type { AvalonMessageId, AvalonMessage } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AvalonOutboxEntry } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import {
   AVALON_WAITING_EMPTY,
@@ -13,7 +15,9 @@ import {
   type AvalonReplyTarget,
 } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -229,7 +233,6 @@ vi.mock("./AvalonMessageText", () => ({
 
 import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
-import type { AvalonMessage } from "@t3tools/contracts";
 
 import { mSource } from "gt-react-native";
 

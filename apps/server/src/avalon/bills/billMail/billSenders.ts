@@ -1,12 +1,12 @@
+import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
 import {
   AVALON_CHOICE_CARD_TTL_MS,
   AvalonChatError,
-  type AvalonBillSendersResult,
   type AvalonChoiceOutcome,
   type AvalonOrgId,
   type AvalonPersonId,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

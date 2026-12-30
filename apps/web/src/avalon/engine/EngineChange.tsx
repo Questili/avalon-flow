@@ -19,7 +19,7 @@ import {
   useAvalonDraftGone,
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
-import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
+import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";

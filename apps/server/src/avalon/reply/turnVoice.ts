@@ -1,5 +1,6 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonEvent, AvalonWakeupId } from "@t3tools/contracts";
+import type { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonDocSightChange } from "@t3tools/client-runtime/avalon/react/avalonDocsHooks";
 import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
-import type { AvalonDocDetail } from "@t3tools/contracts";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";

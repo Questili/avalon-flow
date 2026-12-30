@@ -1,5 +1,5 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import type { AvalonEngineSavedView } from "@t3tools/contracts";
+import type { AvalonEngineSavedView } from "@t3tools/contracts/avalonEngineViews";
 import { useGT, useMessages } from "gt-react";
 import { BookmarkIcon, ListIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";

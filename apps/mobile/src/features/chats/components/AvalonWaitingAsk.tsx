@@ -24,14 +24,10 @@ import {
   type AvalonWaitingAskView,
 } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type AvalonAskId,
-  type AvalonPersonId,
-  type AvalonWaitingItem,
-} from "@t3tools/contracts";
+import type { AvalonAskId, AvalonPersonId, AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";

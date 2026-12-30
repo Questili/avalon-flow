@@ -1,15 +1,14 @@
 import type { EnvironmentConnectionPresentation } from "../connection/presentation.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/index.ts";
-import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  AvalonChatError,
-  type AvalonOrgsListResult,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { AvalonChatError, type AvalonOrgsListResult } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { RpcClientError } from "effect/rpc";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as RpcClientError from "effect/rpc/RpcClientError";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

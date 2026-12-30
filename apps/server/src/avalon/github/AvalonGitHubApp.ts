@@ -1,5 +1,9 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonGitHubAgents, AvalonGitHubAppAccount, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonGitHubAgents,
+  AvalonGitHubAppAccount,
+} from "@t3tools/contracts/avalonConnections";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -14,8 +18,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { HttpMethod } from "effect/http/HttpMethod";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpMethod from "effect/http/HttpMethod";
 
 import { ServerConfig } from "../../config.ts";
 import { shortHash } from "../shortHash.ts";
@@ -51,7 +57,7 @@ import { MINUTE_MS } from "../durations.ts";
 const API = "https://api.github.com";
 
 export const githubRequest = (
-  method: HttpMethod,
+  method: HttpMethod.HttpMethod,
   path: string,
   accept = "application/vnd.github+json",
   headers?: ApiRequest["headers"],

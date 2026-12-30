@@ -1,7 +1,7 @@
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonFoundLine } from "@t3tools/client-runtime/avalon/engine/search";
-import type { AvalonEngineSearchHit } from "@t3tools/contracts";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
 import { useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";

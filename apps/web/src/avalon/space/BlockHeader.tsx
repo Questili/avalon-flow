@@ -1,5 +1,5 @@
 import { avalonSpaceBlockTitle } from "@t3tools/client-runtime/avalon/avalonSpace";
-import type { AvalonSpaceBlock } from "@t3tools/contracts";
+import type { AvalonSpaceBlock } from "@t3tools/contracts/avalonSpace";
 
 import { Amount } from "./values";
 

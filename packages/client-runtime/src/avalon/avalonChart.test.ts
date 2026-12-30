@@ -1,4 +1,4 @@
-import type { AvalonChartSpec, AvalonChartUnit } from "@t3tools/contracts";
+import type { AvalonChartSpec, AvalonChartUnit } from "@t3tools/contracts/avalonChart";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatAvalonChartValue, avalonChartView } from "./avalonChart.ts";

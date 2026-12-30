@@ -11,10 +11,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonGroups";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonChatMembersResult } from "@t3tools/contracts";
+import type { AvalonChatMembersResult } from "@t3tools/contracts/avalonChat";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useRef, useState } from "react";

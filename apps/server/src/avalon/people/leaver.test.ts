@@ -1,23 +1,22 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAvalonChatScope,
-  AuthSessionId,
-  AuthStandardClientScopes,
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonEventId,
   AvalonMessageId,
   AvalonPersonId,
-  AVALON_SCOPE_COMPANY,
-  AVALON_SCOPE_OWNERS,
   AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
-  STORED_ID,
-} from "@t3tools/contracts";
+  AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEventId } from "@t3tools/contracts/avalonLead";
+import { AVALON_SCOPE_COMPANY, AVALON_SCOPE_OWNERS } from "@t3tools/contracts/avalonScopes";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -37,7 +36,6 @@ import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AvalonGroups } from "../chat/AvalonGroups.ts";
 import { ownerSessionAudience } from "../lead/sessionAudience.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
-import { AvalonWakeupId } from "@t3tools/contracts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";

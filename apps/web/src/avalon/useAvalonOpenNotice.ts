@@ -1,5 +1,6 @@
 import { avalonDesktopNoticeDestination } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
-import type { EnvironmentId, AvalonDesktopNotice } from "@t3tools/contracts";
+import type { AvalonDesktopNotice } from "@t3tools/contracts/avalonPush";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import { openAvalonBellTarget } from "./avalonBellState";

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, AvalonQualityDailyResult } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonQualityDailyResult } from "@t3tools/contracts/avalonHostCare";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";

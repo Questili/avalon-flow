@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 
 const decodeInput = Schema.decodeSync(OrchestratorMcpDelegateTaskInput);

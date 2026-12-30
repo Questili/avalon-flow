@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 
 /**

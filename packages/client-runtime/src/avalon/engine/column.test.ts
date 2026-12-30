@@ -1,4 +1,6 @@
-import { EnvironmentId, AvalonOrgId, type AvalonEngineRow } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { avalonSessionEnds } from "../avalonSessionEnd.ts";

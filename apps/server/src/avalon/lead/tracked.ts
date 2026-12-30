@@ -2,13 +2,8 @@ import { paused } from "../scheduled/controls.ts";
 import { scheduleRows } from "../scheduled/rows.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { encoded } from "./quote.ts";
-import {
-  AvalonAgentId,
-  AvalonCardAsker,
-  AvalonChatId,
-  type AvalonOrgId,
-  MemoryItemEvery,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonCardAsker, MemoryItemEvery } from "@t3tools/contracts/avalonLead";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

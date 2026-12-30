@@ -1,8 +1,5 @@
-import {
-  AVALON_PULSE_LATER_SENSES,
-  type AvalonOpenSubscribeInput,
-  avalonOpenApply,
-} from "@t3tools/contracts";
+import { type AvalonOpenSubscribeInput, avalonOpenApply } from "@t3tools/contracts/avalonOpen";
+import { AVALON_PULSE_LATER_SENSES } from "@t3tools/contracts/avalonPulse";
 
 import { subscribeAvalonDynamic } from "./avalonSubscription.ts";
 import { avalonHashedLive } from "./avalonHashedLive.ts";

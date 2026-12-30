@@ -1,10 +1,7 @@
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type {
-  EnvironmentId,
-  AvalonBrief,
-  AvalonBriefSaveInput,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonBrief, AvalonBriefSaveInput } from "@t3tools/contracts/avalonPulse";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -25,7 +22,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
   const { sync } = await import("effect/Effect");
   const { fail } = await import("effect/Cause");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
   const { some } = await import("effect/Option");
   const read = A.make(() =>

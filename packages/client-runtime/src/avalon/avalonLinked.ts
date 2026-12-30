@@ -1,10 +1,6 @@
-import {
-  AvalonMessageId,
-  type AvalonChatId,
-  type AvalonDocDetail,
-  type AvalonRecordLink,
-  type AvalonRecordRef,
-} from "@t3tools/contracts";
+import { AvalonMessageId, type AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import type { AvalonRecordLink, AvalonRecordRef } from "@t3tools/contracts/avalonWork";
 import { msg } from "gt-i18n";
 
 const AVALON_LINKED_GROUPS = ["records", "docs", "chats"] as const;

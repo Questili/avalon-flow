@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@t3tools/contracts";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 
 export const mimeOf = ({ mimeType }: Pick<ChatAttachment, "mimeType">) =>
   mimeType.toLowerCase().split(";", 1)[0]?.trim() ?? "";

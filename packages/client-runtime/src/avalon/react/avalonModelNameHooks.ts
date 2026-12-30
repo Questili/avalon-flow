@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type { AvalonModelName } from "../avalonCardPresentation.ts";
 import { avalonListedModelName, type AvalonModelProviders } from "../avalonLeadPresentation.ts";

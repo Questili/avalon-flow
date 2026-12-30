@@ -15,7 +15,7 @@ import type {
   AvalonEngineColumn,
   AvalonEngineListBlock,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useId, useRef, type KeyboardEvent } from "react";
 

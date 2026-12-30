@@ -1,14 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import {
-  AuthAdministrativeClientScopes,
-  AuthAvalonChatScope,
-  AuthSessionId,
   AvalonAgentId,
   AvalonChatError,
   AvalonOrgId,
   AvalonPersonId,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

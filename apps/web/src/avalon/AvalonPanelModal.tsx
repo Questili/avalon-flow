@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -15,7 +15,7 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 /** The computer an address names, or null when what it holds is no id at all. */
 export const environmentIdIn = (raw: unknown) => Option.getOrNull(decodeEnvironmentId(raw));
 
-export const useAvalonPanelComputer = () => use(AvalonPanelComputer);
+const useAvalonPanelComputer = () => use(AvalonPanelComputer);
 
 type ModalProps = ComponentProps<typeof RouteModal.AppRouteModal>;
 

@@ -3,16 +3,15 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
+import { AVALON_ASK_BLOCKS_VERSION, decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
-  AVALON_ASK_BLOCKS_VERSION,
-  decodeAvalonAskBlocks,
   AvalonChoiceCardState,
   AvalonChatError,
-  type AvalonConnectionDetail,
   AvalonMessageId,
   type AvalonWidget,
   AvalonWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonConnectionDetail } from "@t3tools/contracts/avalonConnections";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,12 +1,7 @@
-import {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonChatId,
-  AvalonOrgId,
-  type AvalonEngineCard,
-  type AvalonEngineDraftCard,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonEngineCard, AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -189,8 +184,10 @@ vi.mock(import("../components/CommandPalette.logic"), async (importOriginal) => 
 import { render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
-import { CommandPalette } from "../components/CommandPalette";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { CommandPalette } from "./AvalonCommandPalette";
+// The palette loads on its first open; loading it here runs the mocks above before `setup`.
+import "../components/CommandPalette";
 import {
   EMPTY_ENGINE_NAV_PREFS,
   engineNavStorageKey,

@@ -1,4 +1,4 @@
-import type { AvalonChartUnit } from "@t3tools/contracts";
+import type { AvalonChartUnit } from "@t3tools/contracts/avalonChart";
 
 import {
   formatAvalonChartValue,

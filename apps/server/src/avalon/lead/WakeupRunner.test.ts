@@ -14,31 +14,33 @@ import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  CommandId,
-  DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION,
-  EventId,
-  MessageId,
   AvalonAgentId,
   AvalonWakeupId,
   AvalonWidgetId,
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "@t3tools/contracts/avalonSessionSettings";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import {
+  AuthSessionId,
+  CommandId,
+  EventId,
+  MessageId,
   ThreadId,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   type RunId,
   TurnItemId,
-  type ChatAttachment,
-  type OrchestrationV2DomainEvent,
-  type ServerProvider,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
@@ -150,7 +152,6 @@ import {
   selection,
   toolCall,
 } from "./WakeupRunner.testkit.ts";
-import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   provideDeterministicTestRuntime,
   database,

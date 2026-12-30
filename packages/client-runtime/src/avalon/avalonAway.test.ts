@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build days and times relative to a fixed clock.
-import { STORED_ID } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { describe, expect, it } from "@effect/vitest";
 import {
   avalonAwayLine,
@@ -11,7 +12,6 @@ import {
   avalonMessageOnMyClock,
   avalonWhenText,
 } from "./avalonAway.ts";
-import type { AvalonMessage } from "@t3tools/contracts";
 
 import { makeAvalonFixtureMessages } from "./avalonChatFixtures.ts";
 

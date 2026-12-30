@@ -1,5 +1,9 @@
-import { EnvironmentId, AvalonOrgId, type AvalonRefreshes } from "@t3tools/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonRefreshes } from "@t3tools/contracts/avalonRefresh";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonRefreshTriggers } from "./avalonRefresh.ts";

@@ -1,14 +1,16 @@
 import {
-  AVALON_REMINDER_CARD_ACTIONS,
   AvalonChatError,
-  AvalonReminderCard,
   AvalonWidgetId,
   type AvalonPersonId,
+  type AvalonWidget,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_REMINDER_CARD_ACTIONS,
+  AvalonReminderCard,
   avalonDeferralWidgetId,
   type AvalonReminderCardAction,
-  type AvalonWidget,
   avalonReminderWidgetId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -7,16 +7,15 @@ import type {
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import type { AvalonEngineCell, AvalonEngineColumn } from "@t3tools/contracts/avalonEngine";
 import type {
-  AvalonEngineCell,
-  AvalonEngineColumn,
   AvalonSpaceField,
   AvalonSpaceList,
   AvalonSpaceListBlock,
   AvalonSpaceRow,
   AvalonSpaceValue,
   AvalonSpaceView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 import { useLocale, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 

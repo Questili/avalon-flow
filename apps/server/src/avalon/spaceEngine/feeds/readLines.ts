@@ -1,4 +1,5 @@
-import { AVALON_CURRENCY_CODES, AVALON_MONEY_WORD, avalonWhenFormat } from "@t3tools/contracts";
+import { AVALON_CURRENCY_CODES, AVALON_MONEY_WORD } from "@t3tools/contracts/avalonCurrency";
+import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

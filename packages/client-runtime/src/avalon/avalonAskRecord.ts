@@ -1,10 +1,5 @@
-import type {
-  AvalonAgentId,
-  AvalonChatId,
-  AvalonLeadContact,
-  AvalonLeadsListResult,
-  AvalonMessageRef,
-} from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonChatId, AvalonMessageRef } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadContact, AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 
 import { avalonRecordRef } from "./avalonDocs.ts";
 import type { AvalonDocAsk, AvalonPendingRef } from "./avalonPendingRef.ts";

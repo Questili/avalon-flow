@@ -1,7 +1,7 @@
-import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 
@@ -15,8 +15,8 @@ export const AVALON_NUDGE_MESSAGE_PREFIX = STORED_ID.nudgeMsg;
  */
 export const wakeupOfRuns = (
   sql: SqlClient.SqlClient,
-  start: Fragment,
-  where: Fragment,
+  start: Statement.Fragment,
+  where: Statement.Fragment,
   selection: "first" | "all" = "first",
 ) =>
   sql<{ orgId: AvalonOrgId; agentId: AvalonAgentId; wakeupId: string }>`
@@ -71,7 +71,7 @@ export const wakeupOfRuns = (
 export const wakeupOfRun = (
   sql: SqlClient.SqlClient,
   run: { readonly threadId: string; readonly runId: string },
-  where: Fragment,
+  where: Statement.Fragment,
 ) =>
   wakeupOfRuns(
     sql,
@@ -85,7 +85,11 @@ export const wakeupOfRun = (
  * on that thread now. None while no run is going, or while one no wake-up owns is (T3 started it
  * by itself). `where` filters `w` further.
  */
-export const wakeupOfActiveRun = (sql: SqlClient.SqlClient, threadId: string, where?: Fragment) =>
+export const wakeupOfActiveRun = (
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  where?: Statement.Fragment,
+) =>
   wakeupOfRuns(
     sql,
     sql`SELECT run_id, thread_id, ordinal, payload_json

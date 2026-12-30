@@ -1,11 +1,11 @@
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
-import {
-  AvalonOrgId,
-  type AvalonEngineCommand,
-  type AvalonEnginePageView,
-  type AvalonEnginePeople,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonEngineCommand,
+  AvalonEnginePageView,
+  AvalonEnginePeople,
+} from "@t3tools/contracts/avalonEngine";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

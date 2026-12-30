@@ -6,9 +6,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
-import { avalonFeedMeans } from "@t3tools/contracts";
+import { avalonFeedMeans } from "@t3tools/contracts/avalonEngineFeeds";
 
 import { makeSmallModel } from "../../apps/server/src/avalon/reader/smallModel.ts";
 import { compileSources } from "../../apps/server/src/avalon/spaceEngine/company.ts";

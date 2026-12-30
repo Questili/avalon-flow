@@ -1,9 +1,7 @@
-import {
-  EnvironmentAuthorizationError,
-  AvalonChatError,
-  AVALON_EXPORT_TOO_LARGE,
-  AVALON_READ_STOPPED,
-} from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import { AVALON_READ_STOPPED } from "@t3tools/contracts/avalonEngine";
+import { AVALON_EXPORT_TOO_LARGE } from "@t3tools/contracts/avalonFinance";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";

@@ -14,7 +14,9 @@ import {
   avalonTeammateNameMatch,
   type AvalonMadeInvite,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import { EnvironmentId, AvalonOrgId, type AvalonPersonPlaceSwitches } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";

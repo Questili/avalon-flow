@@ -1,5 +1,5 @@
 import type { AvalonFileIcon } from "@t3tools/client-runtime/avalon/avalonFiles";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Image as ExpoImage } from "expo-image";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

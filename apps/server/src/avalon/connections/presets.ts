@@ -3,7 +3,7 @@ import type {
   AvalonConnectionPreset,
   AvalonConnectionReach,
   AvalonConnectionService,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 
 import { googleMail } from "./Google.ts";
 import { microsoftMail } from "./Microsoft.ts";

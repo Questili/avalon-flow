@@ -14,7 +14,7 @@ import {
   avalonTypingView,
   type AvalonSeenByMember,
 } from "./avalonSeenBy.ts";
-import type { AvalonMessage } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
 
 const members: ReadonlyArray<AvalonSeenByMember> = [
   { memberId: "m-me", displayName: "Me", kind: "person" },

@@ -10,7 +10,7 @@ import type {
   AvalonEngineFeed,
   AvalonEngineFeedDo,
   AvalonEngineFeedItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineFeeds";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { EllipsisIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";

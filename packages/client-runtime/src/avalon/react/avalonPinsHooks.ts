@@ -6,13 +6,14 @@ import type {
   AvalonChatPinInput,
   AvalonChatPinsResult,
   AvalonChatUnpinInput,
-  AvalonOwnerTimeZone,
-  AvalonPeopleProfilesResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import type { AvalonPeopleProfilesResult } from "@t3tools/contracts/avalonPeople";
+import type { AvalonOwnerTimeZone } from "@t3tools/contracts/avalonTriggers";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";

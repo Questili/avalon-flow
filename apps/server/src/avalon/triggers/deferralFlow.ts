@@ -1,10 +1,9 @@
+import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonDeferralCard,
   AvalonMemoryItemId,
-  AvalonOrgId,
-  AvalonPersonId,
   type MemoryItemHead,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonLead";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

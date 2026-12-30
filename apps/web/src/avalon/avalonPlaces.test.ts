@@ -1,4 +1,5 @@
-import { AvalonAgentId, AvalonRecordKey } from "@t3tools/contracts";
+import { AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,5 +1,4 @@
 import {
-  EnvironmentId,
   AVALON_PEOPLE_CHAT_TEAM_PREFIX,
   AvalonAgentId,
   AvalonChatId,
@@ -7,7 +6,8 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   type AvalonChatMembersResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
@@ -55,7 +55,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
 vi.mock("../state/use-atom-command", async () => {
   const { Cause } = await import("effect");
   const { AsyncResult } = await import("effect/reactivity");
-  const { AvalonChatError } = await import("@t3tools/contracts");
+  const { AvalonChatError } = await import("@t3tools/contracts/avalonChat");
   return {
     useAtomCommand:
       (command: { readonly label: string }) =>

@@ -3,7 +3,7 @@ import {
   AVALON_PAIRING_TITLE,
 } from "@t3tools/client-runtime/avalon/avalonInviteLook";
 import { avalonJoinOffersApp } from "@t3tools/client-runtime/avalon/avalonJoin";
-import type { AvalonInviteAppResult } from "@t3tools/contracts";
+import type { AvalonInviteAppResult } from "@t3tools/contracts/avalonPeople";
 import { avalonPairOpenInAppLink } from "@t3tools/shared/avalonJoinLink";
 import { T, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";

@@ -1,4 +1,5 @@
-import type { AvalonMemoryItemId, AvalonWidgetId } from "@t3tools/contracts";
+import type { AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
 
 import { type NowState, nowSettled } from "../pulse/nowState.ts";
 

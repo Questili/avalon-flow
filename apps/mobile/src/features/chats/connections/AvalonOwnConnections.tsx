@@ -21,17 +21,17 @@ import {
   avalonOwnConnectionRemoveTitle,
   avalonTheirConnectionDetail,
 } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
+import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonConnectionKey,
   type AvalonConnectionId,
   type AvalonConnectionsView,
   type AvalonMyMailbox,
   type AvalonOwnKeyConnection,
-  type AvalonPersonId,
   type AvalonPersonKeyConnection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";

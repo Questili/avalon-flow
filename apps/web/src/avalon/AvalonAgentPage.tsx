@@ -36,19 +36,18 @@ import {
 import { AVALON_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AvalonOrgId,
-  type EnvironmentId,
-  type AvalonAgentChange,
-  type AvalonAgentId,
-  type AvalonAgentPage,
-  type AvalonLeadProfile,
-  type ModelSelection,
-  formatAvalonWhen,
-} from "@t3tools/contracts";
+import { AvalonOrgId, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonAgentChange,
+  AvalonAgentPage,
+  AvalonLeadProfile,
+} from "@t3tools/contracts/avalonLead";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { BrainIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { useContext, useId, useState } from "react";
 

@@ -1,4 +1,4 @@
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";

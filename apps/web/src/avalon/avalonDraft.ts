@@ -8,9 +8,9 @@ import {
 import { avalonChatDraftLine } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { useAtomValue } from "@effect/atom-react";
 import { ensureInlineContextReferences } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 
 import {

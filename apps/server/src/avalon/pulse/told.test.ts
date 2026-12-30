@@ -2,11 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AvalonAgentId,
   AvalonChatId,
-  AvalonMemoryItemId,
   AvalonPersonId,
   AvalonWakeupId,
-  type AvalonPulseFact,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import type { AvalonPulseFact } from "@t3tools/contracts/avalonPulse";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

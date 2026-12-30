@@ -5,7 +5,8 @@ import {
   type AvalonFilesProgress,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
-import type { AvalonFileId, EnvironmentId } from "@t3tools/contracts";
+import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { avalonFilesBatches, type AvalonCapture } from "./avalonFilesLocal";
 import type { M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";

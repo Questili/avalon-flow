@@ -1,6 +1,8 @@
-import { AvalonOrgId, type EnvironmentId, type AvalonChatOpensIn } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonChatOpensIn } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { useAvalonMe } from "./useAvalonMe";
 import { useAvalonProfileResult } from "./useAvalonWork";

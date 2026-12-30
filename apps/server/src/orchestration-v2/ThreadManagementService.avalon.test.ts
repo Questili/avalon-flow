@@ -5,14 +5,16 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestrationV2StoredEvent,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -156,8 +158,9 @@ const onDisk = <A, E>(
       const runUpdates = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
       const subscribed = yield* Deferred.make<void>();
       let pending = (_run: OrchestrationV2Run) => false;
-      const service = yield* ThreadManagementService.ThreadManagementService.pipe(
-        Effect.provide(
+      // Built in the test's scope, because the service keeps a scoped cache.
+      const service = Context.get(
+        yield* Layer.build(
           ThreadManagementService.layer.pipe(
             Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
             Layer.provide(
@@ -165,6 +168,7 @@ const onDisk = <A, E>(
                 getThreadEventSequence: () => Effect.succeed(0),
                 restartContinuationPending: (run) => Effect.succeed(pending(run)),
                 awaitRestartContinuation: () => Effect.never,
+                recoveredQuestionPending: () => Effect.succeed(false),
                 delegatedTaskResultPending: () => Effect.succeed(false),
                 streamStoredEventsFrom: (input) =>
                   input?.eventType === "run.updated"
@@ -188,6 +192,7 @@ const onDisk = <A, E>(
             Layer.provide(layerReceiptsTest),
           ),
         ),
+        ThreadManagementService.ThreadManagementService,
       );
       return yield* body({
         putRun,

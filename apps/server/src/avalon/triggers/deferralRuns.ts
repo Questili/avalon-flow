@@ -1,4 +1,5 @@
-import type { AvalonOrgId, MemoryItemHead } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

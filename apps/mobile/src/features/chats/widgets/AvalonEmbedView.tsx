@@ -1,5 +1,7 @@
 import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
-import type { EnvironmentId, AvalonMessageEmbed, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMessageEmbed } from "@t3tools/contracts/avalonUiBlock";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AvalonVisual } from "./AvalonVisual";

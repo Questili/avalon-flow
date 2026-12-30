@@ -1,10 +1,11 @@
-import { AvalonChatError, type AvalonMailGapCatchUp, type AvalonOrgId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { AvalonMailGapCatchUp } from "@t3tools/contracts/avalonMailGap";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { AvalonConnections, type BillSearchMessage } from "../connections/ConnectionsService.ts";
 import { receivedAfter } from "../connections/MailProvider.ts";
@@ -72,7 +73,7 @@ export const mailGapCatchUpOf = (row: {
 const isChatError = Schema.is(AvalonChatError);
 export const gapErrorKind = (error: unknown) => {
   if (isChatError(error)) return error.reason;
-  if (isSqlError(error)) return error.reason._tag;
+  if (SqlError.isSqlError(error)) return error.reason._tag;
   return Schema.isSchemaError(error) ? "SchemaError" : "unknown";
 };
 

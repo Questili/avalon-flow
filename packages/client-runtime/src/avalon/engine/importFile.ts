@@ -1,4 +1,5 @@
-import type { AvalonEngineCard, AvalonEngineTransferCheck } from "@t3tools/contracts";
+import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineTransferCheck } from "@t3tools/contracts/avalonEngineTransfer";
 import { msg } from "gt-i18n";
 
 import { avalonImportKinds } from "./transfer.ts";

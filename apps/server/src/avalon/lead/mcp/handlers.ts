@@ -12,7 +12,8 @@ import { AvalonScheduled } from "../../scheduled/AvalonScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText, quoteLine } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { AvalonChatError, AvalonWakeupId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   AVALON_VISUAL_MAX_BYTES,
   avalonVisualPageRefusal,

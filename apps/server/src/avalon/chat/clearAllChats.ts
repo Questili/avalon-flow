@@ -3,14 +3,14 @@ import {
   AvalonChatId,
   type AvalonOrgId,
   AvalonWakeupId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Fragment } from "effect/sql/Statement";
+import type * as Statement from "effect/sql/Statement";
 
 import { actedAlready } from "../lead/AvalonEventQueue.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
@@ -235,7 +235,7 @@ const answersChat = (sql: SqlClient.SqlClient) =>
  * do. Every other mention (a tidy-up run's positions, a stopped ping) is history: it keeps no
  * group, and the dry run lists it.
  */
-const TEXT_POSTERS: Readonly<Record<string, (sql: SqlClient.SqlClient) => Fragment>> = {
+const TEXT_POSTERS: Readonly<Record<string, (sql: SqlClient.SqlClient) => Statement.Fragment>> = {
   // A reminder, routine or GitHub delivery still to run answers in its chat.
   "avalon_events.json": (sql) => sql`state IN ('queued', 'claimed') AND NOT ${answersChat(sql)}`,
   // A ping still open reads its answer there.

@@ -1,15 +1,15 @@
+import { sessionIsChatOnly } from "@t3tools/contracts/auth";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_INVITE_ACCEPT_ROUTE,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
   AvalonAppScheme,
-  AvalonChatError,
   AVALON_INVITE_LOOK_ROUTE,
   AvalonInviteAcceptRequest,
   AvalonInviteLook,
-  sessionIsChatOnly,
   type AvalonInviteAppResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -19,7 +19,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";

@@ -1,15 +1,12 @@
 import { avalonBillRowView } from "@t3tools/client-runtime/avalon/avalonBills";
 import { makeAvalonBillsHooks } from "@t3tools/client-runtime/avalon/react/avalonBillsHooks";
-import {
-  AvalonChatError,
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonRecordKey,
-  type AvalonBillBatchSummary,
-  type AvalonBillRow,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AvalonBillBatchSummary, AvalonBillRow } from "@t3tools/contracts/avalonBills";
+import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

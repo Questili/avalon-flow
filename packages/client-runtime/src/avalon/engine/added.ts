@@ -1,4 +1,4 @@
-import type { AvalonEngineCommand } from "@t3tools/contracts";
+import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
 
 import type { AvalonEngineAnswer } from "./act.ts";
 import { avalonUndoLeft } from "./copy.ts";

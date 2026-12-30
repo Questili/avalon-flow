@@ -8,7 +8,7 @@ import {
   type AvalonPresence,
   type AvalonWakeupId,
   type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
 import * as Schema from "effect/Schema";
 
 import { AVALON_TASK_STATUS } from "./avalonCardPresentation.ts";

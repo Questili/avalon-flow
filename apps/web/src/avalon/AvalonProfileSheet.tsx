@@ -28,17 +28,14 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
-import type {
-  EnvironmentId,
-  AvalonAttachment,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonPersonProfile,
-} from "@t3tools/contracts";
+import type { AvalonAttachment, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { useRef, useState } from "react";
 

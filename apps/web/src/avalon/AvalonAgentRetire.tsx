@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_RESTORE_ACTION,
   AVALON_RETIRE_ACTION,
+  AVALON_RETIRE_NEXT_CHOOSE,
   AVALON_RETIRE_NEXT_TEAM_AGENT,
   avalonNextTeamAgentChoices,
   avalonRestoreProblem,
@@ -10,9 +11,10 @@ import {
   avalonRetireProblem,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -188,7 +190,7 @@ export function AvalonRetireAgent(props: {
               </span>
               <Menu>
                 <MenuTrigger render={<Button size="sm" variant="outline" />}>
-                  {nextName ?? "Choose an agent"}
+                  {nextName ?? AVALON_RETIRE_NEXT_CHOOSE}
                   <ChevronDownIcon aria-hidden />
                 </MenuTrigger>
                 <MenuPopup align="end" side="bottom">

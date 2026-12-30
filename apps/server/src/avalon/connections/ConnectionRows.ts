@@ -1,5 +1,10 @@
+import {
+  type AvalonAgentId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+  AvalonChatError,
+} from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAgentId,
   AvalonConnection,
   AvalonConnectionId,
   AvalonConnectionPreset,
@@ -9,11 +14,9 @@ import type {
   AvalonConnectionToolDefinition,
   AvalonConnectionToolMode,
   AvalonMailAddress,
-  AvalonOrgId,
-  AvalonPersonId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { AvalonChatError, STORED_ID } from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

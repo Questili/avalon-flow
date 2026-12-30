@@ -1,7 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  AuthSessionId,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
   AvalonChoiceCardState,
@@ -10,18 +8,20 @@ import {
   AvalonOrgId,
   AvalonWakeupId,
   AvalonPersonId,
+  AvalonWidgetId,
+  avalonPeopleChatTeamId,
+} from "@t3tools/contracts/avalonChat";
+import { avalonCodeSpan } from "@t3tools/contracts/avalonPage";
+import {
   AvalonPushData,
   AvalonPushReconcileResult,
-  AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
   type AvalonPushError,
   type AvalonPushToken,
   type AvalonPushTopic,
-  avalonPeopleChatTeamId,
-  avalonCodeSpan,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPush";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
@@ -36,7 +36,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -2555,7 +2555,7 @@ describe("AvalonPushSender", () => {
         const ownerDevices = [ownerPhone, ownerTablet, token("d"), token("e")];
         /** Sends Priya's message, changes the rows while the owner's sends hold the slots. */
         const parkedSend = (
-          change: (messageId: AvalonMessageId) => Effect.Effect<void, SqlError>,
+          change: (messageId: AvalonMessageId) => Effect.Effect<void, SqlError.SqlError>,
         ) =>
           Effect.gen(function* () {
             round = { parked: 0, full: Deferred.makeUnsafe(), release: Deferred.makeUnsafe() };

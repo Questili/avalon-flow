@@ -4,12 +4,6 @@ import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
-  AVALON_MESSAGE_FIGURES_MAX,
-  AVALON_MESSAGE_PAGES_MAX,
-  AVALON_FIGURE_SCHEME,
-  AvalonEmbed,
-  AvalonMessageEmbed,
-  isAvalonUiRef,
   AvalonWakeupId,
   AvalonOrg,
   AvalonOrgId,
@@ -39,12 +33,21 @@ import {
   AvalonChatError,
   AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
+} from "@t3tools/contracts/avalonChat";
+import {
+  AVALON_MESSAGE_FIGURES_MAX,
+  AVALON_MESSAGE_PAGES_MAX,
+  AVALON_FIGURE_SCHEME,
+  AvalonEmbed,
+} from "@t3tools/contracts/avalonEmbed";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import { AvalonMessageEmbed, isAvalonUiRef } from "@t3tools/contracts/avalonUiBlock";
+import {
   ThreadId,
   IsoDateTime,
   NonNegativeInt,
   TrimmedNonEmptyString,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
 import { liveScopes } from "../access/liveScopes.ts";
 import { avalonMessageBlocks } from "@t3tools/shared/avalonDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";

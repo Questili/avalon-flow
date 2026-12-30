@@ -16,16 +16,16 @@ import {
   avalonOwnConnectionRemoveTitle,
   avalonTheirConnectionDetail,
 } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonConnectionKey,
   type AvalonConnectionId,
-  type EnvironmentId,
-  type AvalonOrgId,
   type AvalonOwnKeyConnection,
   type AvalonPersonKeyConnection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonConnections";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";

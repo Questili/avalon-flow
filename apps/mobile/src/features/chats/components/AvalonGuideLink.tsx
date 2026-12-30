@@ -4,7 +4,8 @@ import {
   AVALON_GUIDE_COPY,
   type AvalonGuideContext,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { Pressable } from "react-native";
 

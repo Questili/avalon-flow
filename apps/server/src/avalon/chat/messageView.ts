@@ -1,4 +1,4 @@
-import type { AvalonChatMember, AvalonMessage } from "@t3tools/contracts";
+import type { AvalonChatMember, AvalonMessage } from "@t3tools/contracts/avalonChat";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { dismissedArrivalSql, isDismissedArrival } from "./arrivalNotes.ts";
 

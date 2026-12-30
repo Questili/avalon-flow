@@ -11,12 +11,12 @@ import {
   SpeechModelNotFoundError,
 } from "../../../speech/SpeechService.ts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   type ChatAttachment,
-  AvalonEvent,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  STORED_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

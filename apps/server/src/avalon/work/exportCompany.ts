@@ -1,4 +1,4 @@
-import { regionOf, regionWords } from "@t3tools/contracts";
+import { regionOf, regionWords } from "@t3tools/contracts/avalonRegion";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";

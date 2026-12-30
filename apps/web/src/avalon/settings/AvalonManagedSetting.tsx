@@ -1,4 +1,6 @@
-import { isManagedSettingPath, type EnvironmentId, type ServerSettings } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 

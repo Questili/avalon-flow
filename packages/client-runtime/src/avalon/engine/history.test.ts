@@ -1,4 +1,5 @@
-import type { AvalonEngineHistoryEntry, AvalonEngineRecordNote } from "@t3tools/contracts";
+import type { AvalonEngineHistoryEntry } from "@t3tools/contracts/avalonEngineHistory";
+import type { AvalonEngineRecordNote } from "@t3tools/contracts/avalonEngineNotes";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,6 +1,5 @@
+import type { AvalonEngineListBlock, AvalonEngineRow } from "@t3tools/contracts/avalonEngine";
 import type {
-  AvalonEngineListBlock,
-  AvalonEngineRow,
   AvalonEngineSavedView,
   AvalonEngineViewChoice,
   AvalonEngineViewDeleteInput,
@@ -12,9 +11,9 @@ import type {
   AvalonEngineViewSpec,
   AvalonEngineViewsListInput,
   AvalonEngineViewsState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngineViews";
 import { useAtomValue } from "@effect/atom-react";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef, useState } from "react";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";

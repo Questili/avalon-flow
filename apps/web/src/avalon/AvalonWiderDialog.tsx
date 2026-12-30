@@ -6,7 +6,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { AvalonDocSightChange } from "@t3tools/client-runtime/avalon/react/avalonDocsHooks";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import type { AvalonDocDetail, AvalonFilePlanId, AvalonFilesWhenWider } from "@t3tools/contracts";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
+import type { AvalonFilePlanId, AvalonFilesWhenWider } from "@t3tools/contracts/avalonFiles";
 import { msg, useMessages } from "gt-react";
 import { useState } from "react";
 

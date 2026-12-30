@@ -1,15 +1,17 @@
 import {
-  formatAvalonMoney,
-  avalonCompactNumber,
-  avalonCurrency,
-  avalonGroupDigits,
   AvalonChartCardState,
   type AvalonChartColor,
   type AvalonChartKind,
   type AvalonChartSpec,
   type AvalonChartUnit,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChart";
+import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
+import {
+  formatAvalonMoney,
+  avalonCompactNumber,
+  avalonCurrency,
+  avalonGroupDigits,
+} from "@t3tools/contracts/avalonCurrency";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

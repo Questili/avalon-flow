@@ -1,4 +1,4 @@
-import type { AvalonMessage } from "@t3tools/contracts";
+import type { AvalonMessage } from "@t3tools/contracts/avalonChat";
 import { msg } from "gt-i18n";
 
 /**

@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type { C, CGrant } from "../lang.ts";
 import { cx, empty, run, type Cell, type Rec } from "../reader.ts";
@@ -32,7 +32,10 @@ export const unseenBy = Effect.fn("SpaceEngine.unseenBy")(function* (
   asker: Who,
   people: ReadonlyArray<{ readonly id: string; readonly owner: boolean }>,
   record: { readonly kind: string; readonly id?: string | undefined; readonly given: Given },
-): Effect.fn.Return<ReadonlyArray<{ readonly person: string; readonly link?: string }>, SqlError> {
+): Effect.fn.Return<
+  ReadonlyArray<{ readonly person: string; readonly link?: string }>,
+  SqlError.SqlError
+> {
   const { c } = yield* store.company(org);
   const at = c.kinds[record.kind];
   if (at === undefined) return [];

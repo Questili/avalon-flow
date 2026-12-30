@@ -1,4 +1,4 @@
-import { type AvalonDocFile } from "@t3tools/contracts";
+import type { AvalonDocFile } from "@t3tools/contracts/avalonDocs";
 
 import { avalonFileSize } from "./avalonFiles.ts";
 

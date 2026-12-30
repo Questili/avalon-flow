@@ -3,16 +3,17 @@ import "../../chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
-  AvalonEvent,
   AvalonOrgId,
   AvalonPersonId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { McpSchema, McpServer, Toolkit } from "effect/ai";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

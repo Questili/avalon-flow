@@ -8,17 +8,18 @@ import {
   AvalonMessageId,
   AvalonReaction,
   AvalonReactionEmoji,
-  OrchestratorMcpFailure,
-  AvalonGitHubNotifyMode,
-  AvalonGitHubRepos,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonChat";
+import { AvalonGitHubNotifyMode, AvalonGitHubRepos } from "@t3tools/contracts/avalonConnections";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema, Prompt, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Prompt from "effect/ai/Prompt";
+import * as Tool from "effect/ai/Tool";
 import { turnEventToolkit } from "../eventIds.ts";
 import {
   AcceptedUnadvertisedArguments,

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonOrgId, AvalonTrigger, AvalonTriggerSettings } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonTrigger, AvalonTriggerSettings } from "@t3tools/contracts/avalonTriggers";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

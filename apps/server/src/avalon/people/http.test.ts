@@ -1,14 +1,14 @@
 import { assert, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentHttpApi,
   AVALON_INVITE_ACCEPT_ROUTE,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
   AVALON_INVITE_LOOK_ROUTE,
   AvalonInviteAcceptResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonPeople";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

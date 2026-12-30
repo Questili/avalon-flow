@@ -1,6 +1,8 @@
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_CONNECTIONS_COPY } from "@t3tools/client-runtime/avalon/avalonConnections";
-import { EnvironmentId, AvalonConnectionId, AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";

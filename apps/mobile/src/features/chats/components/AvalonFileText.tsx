@@ -1,6 +1,6 @@
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonDocMarkdown, avalonLinkToOpen } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";

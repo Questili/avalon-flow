@@ -16,13 +16,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type { AvalonAvatarView } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  AvalonChatId,
-  AvalonLeadContact,
-  AvalonLeadProfile,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadContact, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 

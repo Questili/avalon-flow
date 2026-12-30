@@ -1,11 +1,11 @@
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   CommandId,
-  STORED_ID,
-  type OrchestrationV2DomainEvent,
   type ProjectId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

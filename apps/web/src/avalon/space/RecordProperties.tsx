@@ -11,7 +11,7 @@ import {
   type AvalonSpaceField,
   type AvalonSpaceList,
   type AvalonSpaceRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonSpace";
 import { useGT, useLocale } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { useState } from "react";

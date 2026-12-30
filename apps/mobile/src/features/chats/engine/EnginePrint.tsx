@@ -14,7 +14,10 @@ import {
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type { AvalonEnginePrintOption, AvalonEnginePrintResult } from "@t3tools/contracts";
+import type {
+  AvalonEnginePrintOption,
+  AvalonEnginePrintResult,
+} from "@t3tools/contracts/avalonEnginePrints";
 import { useNavigation } from "@react-navigation/native";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";

@@ -24,7 +24,9 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import { EnvironmentId, AVALON_NO_CURRENCY, type AvalonAgentId } from "@t3tools/contracts";
+import type { AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 

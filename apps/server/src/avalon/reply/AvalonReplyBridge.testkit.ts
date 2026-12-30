@@ -4,16 +4,21 @@ import { claudeThinkingItemId } from "./claudeThinkingItem.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import { assert } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthSessionId,
-  AuthStandardClientScopes,
-  EventId,
   AvalonAgentId,
   AvalonChatId,
   AvalonChatError,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
+  AvalonMemberId,
+  type AvalonMessage,
+} from "@t3tools/contracts/avalonChat";
+import { AvalonMemoryItemId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import {
+  AuthSessionId,
+  EventId,
   MessageId,
   NodeId,
   ProviderThreadId,
@@ -21,14 +26,12 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  AvalonMemberId,
-  AvalonMemoryItemId,
-  DEFAULT_SERVER_SETTINGS,
-  type AvalonEvent,
-  type AvalonMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

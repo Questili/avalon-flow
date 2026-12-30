@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, AvalonMessagesRetryInput } from "@t3tools/contracts";
+import type { AvalonMessagesRetryInput } from "@t3tools/contracts/avalonChat";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, type M } from "gt-i18n";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useRef, useState } from "react";
 
 import { isAtomCommandInterrupted } from "../../state/runtime.ts";

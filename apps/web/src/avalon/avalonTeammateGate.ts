@@ -1,4 +1,4 @@
-import { sessionIsChatOnly } from "@t3tools/contracts";
+import { sessionIsChatOnly } from "@t3tools/contracts/auth";
 
 // T3's sign-in imports this file, so it must import nothing from T3's sign-in.
 export const isAvalonTeammateSession = sessionIsChatOnly;

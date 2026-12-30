@@ -11,10 +11,11 @@ import {
   type AvalonDocCardDraftView,
   type AvalonDocCardView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
-import { type EnvironmentId, AvalonRecordKey } from "@t3tools/contracts";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useGT, useMessages } from "gt-react-native";
 import { memo, use, useState } from "react";
 import { Pressable, View } from "react-native";

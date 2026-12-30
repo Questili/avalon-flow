@@ -1,20 +1,16 @@
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import {
-  AuthAvalonChatScope,
-  AuthProvidersManageScope,
-  type AuthSessionState,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  AvalonAgentId,
-  AvalonChatId,
-  AvalonOrgId,
-  type AvalonAgentPage,
-  type AvalonAgentDefaults,
-  type AvalonLeadProfile,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthProvidersManageScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
+import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonAgentPage,
+  AvalonAgentDefaults,
+  AvalonLeadProfile,
+} from "@t3tools/contracts/avalonLead";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -35,7 +31,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
-  const { AvalonChatError: Refused } = await import("@t3tools/contracts");
+  const { AvalonChatError: Refused } = await import("@t3tools/contracts/avalonChat");
   const allowed = Atom.make(true);
   const denied = Atom.make(false);
   const empty = Atom.make(AsyncResult.success({ leads: [] }));

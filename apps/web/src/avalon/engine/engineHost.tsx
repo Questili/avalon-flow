@@ -7,13 +7,13 @@ import {
   AVALON_LIST_QUERY,
   type AvalonListQuery,
 } from "@t3tools/client-runtime/avalon/engine/lists";
+import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 import type {
-  AvalonAttachment,
   AvalonEngineCard,
   AvalonEngineCommand,
   AvalonEngineListBlock,
   AvalonEngineRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/avalonEngine";
 import type { ReactNode } from "react";
 
 import type { AvalonWorkTarget } from "../useAvalonWork";

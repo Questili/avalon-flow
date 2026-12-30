@@ -15,18 +15,18 @@ import {
   avalonPageTabs,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonStack, type avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
-import {
-  isAvalonCurrency,
-  type AvalonChartSpec,
-  type AvalonEngineBlockView,
-  type AvalonEngineCell,
-  type AvalonEngineColumn,
-  type AvalonEngineCommand,
-  type AvalonEngineDoable,
-  type AvalonEngineFormField,
-  type AvalonEngineRow,
-  type AvalonEngineSearchHit,
-} from "@t3tools/contracts";
+import type { AvalonChartSpec } from "@t3tools/contracts/avalonChart";
+import { isAvalonCurrency } from "@t3tools/contracts/avalonCurrency";
+import type {
+  AvalonEngineBlockView,
+  AvalonEngineCell,
+  AvalonEngineColumn,
+  AvalonEngineCommand,
+  AvalonEngineDoable,
+  AvalonEngineFormField,
+  AvalonEngineRow,
+} from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
 
 /**
  * A page as one flat list, so a list of thousands scrolls as smoothly as a list of ten: every

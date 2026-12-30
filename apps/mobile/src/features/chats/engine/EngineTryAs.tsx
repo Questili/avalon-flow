@@ -1,6 +1,6 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
-import type { AvalonEngineDraftRole } from "@t3tools/contracts";
+import type { AvalonEngineDraftRole } from "@t3tools/contracts/avalonEngineBuild";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

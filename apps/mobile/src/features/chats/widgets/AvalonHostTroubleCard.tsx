@@ -8,23 +8,23 @@ import {
   avalonHostWhen,
   avalonRetryLine,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { AVALON_HELP_COPY } from "@t3tools/client-runtime/avalon/avalonHelp";
 import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type AvalonTroubleAction,
-  type AvalonWidget,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
+import type { AvalonTroubleAction } from "@t3tools/contracts/avalonHostCare";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
-import * as Clipboard from "expo-clipboard";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useMessages } from "gt-react-native";
 import { memo, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
@@ -49,6 +49,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   readonly onDone?: (done: AvalonHostTapDone) => void;
 }) {
   const { widget, environmentId, onDone } = props;
+  const m = useMessages();
   const now = useNowMinuteMs();
   const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
   const navigation = useNavigation();
@@ -104,8 +105,12 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       if (view.connectionId !== null)
         navigation.navigate("AvalonConnection", { ...params, connectionId: view.connectionId });
     } else if (action === "copy_details" && view.detail !== null) {
-      void Clipboard.setStringAsync(view.detail);
-      setDone({ line: AVALON_HOST_COPY.copied, failed: false });
+      void tryCopyTextWithHaptic(view.detail, { target: "host-trouble-details" }).then((ok) =>
+        setDone({
+          line: ok ? AVALON_HOST_COPY.copied : m(AVALON_HELP_COPY.copyFailed),
+          failed: !ok,
+        }),
+      );
     }
   };
   // The provider's own text is never on the phone's screen: Copy details carries it, for anyone.
