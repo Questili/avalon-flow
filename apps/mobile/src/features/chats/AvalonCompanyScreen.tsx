@@ -36,6 +36,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsRow } from "../settings/components/SettingsRow";
 import {
   AvalonGateView,
   AvalonWorkFrame,
@@ -281,7 +282,8 @@ function Profile(
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
       <ListSection footer={m(AVALON_COMPANY_TEXT.detail)}>
-        <ListActionRow
+        <SettingsRow
+          labelWholeWords
           icon="doc.text"
           label={m(AVALON_COMPANY_TEXT.title)}
           onPress={() => navigation.navigate("AvalonCompanyText", { environmentId, orgId })}
