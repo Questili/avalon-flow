@@ -2595,7 +2595,7 @@ it.effect(
   "earlier messages never cross a pair kept apart, and are not offered where only owners were",
   () =>
     Effect.gen(function* () {
-      const { groups, chats, owner, orgId, priya, sam, say, sql } = yield* seed;
+      const { groups, chats, owner, orgId, tech, priya, sam, say, sql } = yield* seed;
       const add = (by: typeof sam, chatId: AvalonChatId, showEarlier: boolean) =>
         groups.addMember([by], {
           chatId,
@@ -2608,7 +2608,7 @@ it.effect(
       const alone = yield* groups.create([owner], {
         orgId,
         title: "Owners",
-        agentIds: [],
+        agentIds: [tech],
         personIds: [],
       });
       yield* say(owner, alone.chatId, "Only owners were here");
