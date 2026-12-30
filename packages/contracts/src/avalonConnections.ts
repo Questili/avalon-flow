@@ -279,7 +279,7 @@ export const AvalonOwnMailbox = Schema.Struct({
 export type AvalonOwnMailbox = typeof AvalonOwnMailbox.Type;
 
 /**
- * Settings › Connections › Your mailboxes, for anyone: their own mailboxes, and the mail services
+ * Settings › Connections › Your own mail, for anyone: their own mailboxes, and the mail services
  * they may sign in with (only those the owner has set up).
  */
 export const AvalonMyMailbox = Schema.Struct({

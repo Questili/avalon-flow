@@ -280,7 +280,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
 
 /** An agent sets or lifts a hold only on a person's own word in this turn, never on its own. */
 const NOT_ON_WORD =
-  "Only a person can set something aside or lift it: in their own message to you, or from Needs attention. This turn was not woken by a person's own message, so nothing changed.";
+  "Only a person can set something aside or lift it, in their own message to you. This turn was not woken by a person's own message, so nothing changed.";
 
 /** A request to snooze belongs to the person who made it, regardless of role. */
 const holdingOf = Effect.fn("AvalonPulseTools.holding")(function* (
@@ -629,7 +629,7 @@ export const AvalonPulseToolkit = Toolkit.make(
   Tool.make("pulse_handle", {
     ...shared,
     description:
-      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. Asked to clear the list: got_it each, reread, say what stayed. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, also for a record another agent looks after: a hand-off can't carry their word. It covers only that person's reminders and that record. If refused, say it is not set aside and they can do it from Needs attention.",
+      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. Asked to clear the list: got_it each, reread, say what stayed. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, also for a record another agent looks after: a hand-off can't carry their word. It covers only that person's reminders and that record. If refused, say it is not set aside and they can ask you themselves, in their own message.",
     parameters: PulseHandleInput,
     success: Schema.Union([AvalonPulseFact, PulseAsideResult]),
   }).annotate(McpSchema.EnabledWhen, enabled),

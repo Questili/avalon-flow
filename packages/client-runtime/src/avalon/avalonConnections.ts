@@ -1487,7 +1487,7 @@ export const avalonTakesMailbox = (kind: AvalonPersonAccess | null | undefined) 
 export const avalonMyMailboxes = (view: AvalonMyMailbox) =>
   view.mailboxes ?? (view.mailbox === null ? [] : [view.mailbox]);
 
-/** What Your mailboxes says: none yet, several, or the one, connected or needing a sign-in. */
+/** What Your own mail says: none yet, several, or the one, connected or needing a sign-in. */
 export const avalonMyMailboxLine = (view: AvalonMyMailbox, resolve: M = mSource) => {
   const all = avalonMyMailboxes(view);
   const mailbox = all[0];

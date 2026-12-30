@@ -256,7 +256,7 @@ export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boole
 export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: boolean) =>
   elsewhere
     ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
-    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
+    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your own mail. Say so when asked about their mail.`;
 
 const REPLY_LENGTH =
   "answer first and only what was asked, one short sentence if it will do, three at most unless they asked for more.";

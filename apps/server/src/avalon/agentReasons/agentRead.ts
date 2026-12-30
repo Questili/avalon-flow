@@ -65,7 +65,7 @@ export const WHY_READ_MEMBER =
 const KEPT_A_WEEK = "Most reasons are kept for 7 days, so older ones may be missing.";
 
 const SIGN_IN_COMPANY = "Sign in again in Settings › Connections.";
-const SIGN_IN_OWN = "Sign in again in Settings › Connections › Your mailboxes.";
+const SIGN_IN_OWN = "Sign in again in Settings › Connections › Your own mail.";
 const CONNECTION_WORDS = {
   needs_sign_in: "Its sign-in stopped working, so Avalon Flow can't read it.",
   error: "Avalon Flow couldn't reach it.",

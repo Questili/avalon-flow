@@ -132,7 +132,7 @@ it.effect("a person's own mailbox shows its address only to them", () =>
       [
         {
           about: "zoya.home@mail.example",
-          fix: "Sign in again in Settings › Connections › Your mailboxes.",
+          fix: "Sign in again in Settings › Connections › Your own mail.",
         },
       ],
     );
