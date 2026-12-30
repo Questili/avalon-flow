@@ -22,9 +22,6 @@ interface NativeProps {
   readonly ref?: Ref<unknown>;
   readonly controlledDocumentJson: string;
   readonly onComposerChange: (event: { readonly nativeEvent: NativeEvent }) => void;
-  readonly onComposerPasteContext: (event: {
-    readonly nativeEvent: NativeEvent & Readonly<Record<"text" | "fragment" | "html", string>>;
-  }) => void;
 }
 
 // Mirrors the iOS editor's revision and reset bookkeeping (T3ComposerEditorView.setControlledDocumentJson).
@@ -168,10 +165,8 @@ const DRAFT_KEY = "environment:thread";
 function ThreadComposer({
   draftKey = DRAFT_KEY,
   editorRef,
-  pasteContext = true,
 }: {
   draftKey?: string;
-  pasteContext?: boolean;
   editorRef?: Ref<ComposerEditorHandle>;
 }) {
   const draft = useComposerDraft(draftKey);
@@ -179,7 +174,6 @@ function ThreadComposer({
     <ComposerEditor
       ref={editorRef}
       draftKey={draftKey}
-      pasteContext={pasteContext}
       value={draft.text}
       onChangeText={(text) => setComposerDraftText(draftKey, text)}
     />
@@ -292,27 +286,6 @@ it("holds submission when a native paste has not reached the draft", async () =>
   });
   expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("draft with context");
   await act(async () => clearComposerDraftContent(DRAFT_KEY));
-});
-
-it("keeps a pasted thread link as words where the message takes no context", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const root = createRoot(document.createElement("div"));
-  await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
-  await act(async () =>
-    root.render(
-      <RegistryContext.Provider value={appAtomRegistry}>
-        <ThreadComposer draftKey="words-only" pasteContext={false} />
-      </RegistryContext.Provider>,
-    ),
-  );
-  await act(async () => emit("See "));
-  await act(async () =>
-    native.props!.onComposerPasteContext({
-      nativeEvent: { ...pend("See "), text: "https://t3.example/thread", fragment: "", html: "" },
-    }),
-  );
-  expect(getComposerDraftSnapshot("words-only").text).toBe("See https://t3.example/thread");
-  expect(native.text).toBe("See https://t3.example/thread");
 });
 
 it("retains a sent draft's reset generation while its composer is off screen", async () => {
