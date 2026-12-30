@@ -231,11 +231,7 @@ const written = Effect.fnUntraced(function* (
 
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
-  const {
-    profile: current,
-    shown: before,
-    countryNeeded,
-  } = yield* agentProfile(lead.orgId, input.rates);
+  const { profile: current, shown: before, countryNeeded } = yield* agentProfile(lead.orgId);
   let proposed: ReadonlyArray<string> | undefined;
   let changed: ReadonlyArray<string> | undefined;
   if (input.set !== undefined) {

@@ -32,7 +32,6 @@ import { holds } from "../people/handoverRows.ts";
 import type { setCompanyZone } from "../triggers/routines.ts";
 import { PrintLook } from "../spaceEngine/prints/look.ts";
 import { countryCurrency } from "./countryCurrency.ts";
-import { referenceView } from "./referenceRates.ts";
 import { iso, requireOwnerZone } from "./recordRows.ts";
 import { homeMoneyKept, settleCurrency } from "./homeMoney.ts";
 
@@ -95,8 +94,6 @@ const EMPTY: AvalonCompanyProfileData = {
   logo: null,
   brand: { primaryColor: null, secondaryColor: null, font: null, footer: null },
   homeCurrency: AVALON_DEFAULT_HOME_CURRENCY,
-  rates: [],
-  autoRates: true,
 };
 /** A new logo is the host's own copy (`keepLogo`), of a chat file or the owner's upload. */
 export type ProfilePatch = Omit<AvalonCompanyProfileSetInput, "orgId" | "rev" | "logo"> & {
@@ -445,20 +442,9 @@ export const workingDays = Effect.fn("AvalonCompanyProfile.workingDays")(functio
   return [0, 1, 2, 3, 4, 5, 6].filter((day) => !daysOff.includes(day));
 });
 
-/** The reference rates a company with them on reads, into its home currency. */
-const withReference = Effect.fn("AvalonCompanyProfile.withReference")(function* (
-  stored: Effect.Success<ReturnType<typeof storedProfile>>,
-) {
-  const reference: Pick<AvalonCompanyProfile, "referenceRates" | "rateFetch"> = stored.data
-    .autoRates
-    ? yield* referenceView(stored.data.homeCurrency)
-    : {};
-  return { ...profileOf(stored), ...reference };
-});
-
 /** The profile with its country, year and tax as they read, set or not. */
 export const readProfile = Effect.fn("AvalonCompanyProfile.read")(function* (orgId: AvalonOrgId) {
-  return yield* withReference(yield* storedProfile(orgId));
+  return profileOf(yield* storedProfile(orgId));
 });
 
 /** What an agent reads instead of a currency, country, year or tax while the country waits. */
@@ -467,36 +453,27 @@ export const COUNTRY_NEEDED =
 
 /**
  * The profile as an agent reads it: `shown` drops what only Avalon's default says (a currency, a year,
- * a tax) while a new company's country waits, and `countryNeeded` says so instead. The day's
- * reference rates, about thirty, come only when asked for.
+ * a tax) while a new company's country waits, and `countryNeeded` says so instead.
  */
 export const agentProfile = Effect.fn("AvalonCompanyProfile.agentRead")(function* (
   orgId: AvalonOrgId,
-  withRates = false,
 ) {
   const stored = yield* storedProfile(orgId);
-  const profile: AvalonCompanyProfile = withRates
-    ? yield* withReference(stored)
-    : profileOf(stored);
-  // The switch is a person's own setting, which no card proposes; an agent reads only its effect.
-  const { autoRates: _autoRates, ...read } = profile;
-  if (!stored.pending) return { profile, shown: read, countryNeeded: undefined };
+  const profile = profileOf(stored);
+  if (!stored.pending) return { profile, shown: profile, countryNeeded: undefined };
   const {
     homeCurrency: _home,
     country: _country,
     financialYearStartMonth: _year,
     tax: _tax,
     daysOff: _daysOff,
-    referenceRates: _reference,
-    rates,
     ...rest
-  } = read;
+  } = profile;
   const { financialYearStartMonth, tax, daysOff } = stored.data;
   return {
     profile,
     shown: {
       ...rest,
-      ...(rates.length === 0 ? {} : { rates }),
       ...(financialYearStartMonth === undefined ? {} : { financialYearStartMonth }),
       ...(tax === undefined ? {} : { tax }),
       ...(daysOff === undefined ? {} : { daysOff }),
@@ -732,7 +709,7 @@ const PatchJson = Schema.fromJsonString(
 );
 const encodePatch = Schema.encodeEffect(PatchJson);
 const decodePatch = Schema.decodeUnknownEffect(PatchJson);
-// Home currency, rates, country, year and tax are the owner's own settings; no agent card proposes them.
+// Home currency, country, year and tax are the owner's own settings; no agent card proposes them.
 const LABELS: Record<
   Exclude<
     keyof ProfilePatch,
@@ -740,8 +717,6 @@ const LABELS: Record<
     | "brand"
     | "logo"
     | "homeCurrency"
-    | "rates"
-    | "autoRates"
     | "country"
     | "financialYearStartMonth"
     | "tax"

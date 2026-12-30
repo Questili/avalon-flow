@@ -321,7 +321,6 @@ const enabled = Layer.effect(
       Layer.merge(AvalonFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(AvalonScheduled.layer),
       Layer.merge(OwnerNotices.layer),
-      Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
       Layer.provideMerge(RoutineModel.layer),
       Layer.provideMerge(AvalonChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
@@ -343,6 +342,7 @@ const enabled = Layer.effect(
       }),
     ),
   ),
+  Layer.provide(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
   // Everything Avalon builds above reads the time from here: a play-test's moved clock in dev.
   Layer.provide(DevClock.layer),
   // The server's own instance: layers are shared by reference.
