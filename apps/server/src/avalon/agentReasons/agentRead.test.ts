@@ -8,6 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { HOUR_MS } from "../durations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import { WHY_READ_CAP, WhyReadInput, whyFacts } from "./agentRead.ts";
 
 // Invented company: Ambermill, its owner Rhea and a member, Zoya.
@@ -30,26 +31,47 @@ const company = Effect.fn("test.company")(function* () {
         'needs_sign_in', 'hello@ambermill.example', 1, ${now - HOUR_MS}, NULL),
       (${orgId}, 'zoya-own', 'google', 'Mail', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed',
         'needs_sign_in', 'zoya.home@mail.example', 1, ${now - 2 * HOUR_MS}, ${zoya})`;
+  yield* ensureFeedTables();
+  yield* rule(sql, "bank", "alerts@tidewater-bank.example");
   return sql;
 });
 
-const alert = (sql: SqlClient.SqlClient, id: string, seenAt: number, outcome = "unverified") =>
-  sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome, seen_at,
-      sender_address)
-    VALUES (${orgId}, ${id}, 'company', ${`thread-${id}`}, ${outcome}, ${seenAt},
-      'alerts@tidewater-bank.example')`;
+const UNCONFIRMED = "The mail server couldn't confirm who sent it.";
+const rule = Effect.fn("test.rule")(function* (
+  sql: SqlClient.SqlClient,
+  id: string,
+  address: string,
+  person: string | null = null,
+) {
+  yield* sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+      created_by, created_at, updated_at, person_id)
+    VALUES (${orgId}, ${id}, 'money', ${address}, '{"kind":"bank_alerts"}', 'on', 'rhea', 0, 0,
+      ${person})`;
+});
+const alert = (
+  sql: SqlClient.SqlClient,
+  id: string,
+  seenAt: number,
+  state = "held",
+  why: string = UNCONFIRMED,
+  feed = "bank",
+) =>
+  sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id, message_ref,
+      subject, received_at, state, why, next_at, done_at)
+    VALUES (${orgId}, ${feed}, ${id}, 'company', ${id}, 'Rs 4,200 spent at Marigold Cafe', ${seenAt},
+      ${state}, ${why}, 0, ${seenAt})`;
 
 it.effect("returns at most the cap, newest first, and says there is more", () =>
   Effect.gen(function* () {
     const sql = yield* company();
     for (let i = 0; i < WHY_READ_CAP + 5; i++) yield* alert(sql, `a${i}`, now - i * 60_000);
-    yield* alert(sql, "counted", now, "recorded");
+    yield* alert(sql, "counted", now, "made");
     const read = yield* whyFacts(orgId, null, { kind: "bank_alert" });
     assert.lengthOf(read.facts, WHY_READ_CAP);
     assert.isTrue(read.more);
     assert.strictEqual(read.facts[0]?.at, "2026-12-15T09:00:00.000Z");
     assert.isTrue(read.facts.every((fact, i) => i === 0 || read.facts[i - 1]!.at >= fact.at));
-    assert.include(read.facts[0]?.why, "did not confirm the sender");
+    assert.include(read.facts[0]?.why, "couldn't confirm who sent it");
   }).pipe(Effect.provide(database)),
 );
 
@@ -57,12 +79,12 @@ it.effect("a name finds a reason older than the newest answers", () =>
   Effect.gen(function* () {
     const sql = yield* company();
     for (let i = 0; i < WHY_READ_CAP + 5; i++) yield* alert(sql, `a${i}`, now - i * 60_000);
-    yield* alert(sql, "older", now - 2 * HOUR_MS);
-    yield* sql`UPDATE avalon_bank_alerts SET bank = 'Harbor Bank' WHERE alert_id = 'older'`;
+    yield* rule(sql, "harbor", "alerts@harbor.example");
+    yield* alert(sql, "older", now - 2 * HOUR_MS, "held", UNCONFIRMED, "harbor");
     const read = yield* whyFacts(orgId, null, { kind: "bank_alert", about: "harbor" });
     assert.deepStrictEqual(
       read.facts.map((fact) => fact.about),
-      ["A Harbor Bank alert mail on hello@ambermill.example"],
+      ["A mail for bank alerts on hello@ambermill.example"],
     );
   }).pipe(Effect.provide(database)),
 );
@@ -71,7 +93,7 @@ it.effect("reads the last 24 hours unless asked further back, up to 14 days", ()
   Effect.gen(function* () {
     const sql = yield* company();
     yield* alert(sql, "today", now - 2 * HOUR_MS);
-    yield* alert(sql, "yesterday", now - 30 * HOUR_MS, "unparsed");
+    yield* alert(sql, "yesterday", now - 30 * HOUR_MS, "skipped");
     const day = yield* whyFacts(orgId, null, { kind: "bank_alert" });
     assert.deepStrictEqual(
       day.facts.map((fact) => fact.at),
@@ -122,7 +144,10 @@ it.effect("a person's own mailbox shows its address only to them", () =>
 it.effect("carries no sender address, subject or mail text from outside", () =>
   Effect.gen(function* () {
     const sql = yield* company();
-    yield* alert(sql, "held", now - HOUR_MS);
+    yield* alert(sql, "held", now - HOUR_MS, "held", "“Marigold Cafe” fits two suppliers.");
+    // Zoya's own card mail is hers: no owner hears that it exists.
+    yield* rule(sql, "zoya-card", "card@harbor.example", zoya);
+    yield* alert(sql, "own", now - HOUR_MS, "skipped", "You passed it over.", "zoya-card");
     yield* sql`INSERT INTO avalon_bill_mail (org_id, connection_id, message_id, address, state, reason,
         next_at, queued_at, done_at)
       VALUES (${orgId}, 'company', 'bill-1', 'billing@harbor-power.example', 'skipped', 'unverified',
@@ -131,6 +156,7 @@ it.effect("carries no sender address, subject or mail text from outside", () =>
     const text = JSON.stringify(read);
     assert.notInclude(text, "tidewater-bank.example");
     assert.notInclude(text, "harbor-power.example");
+    assert.notInclude(text, "Marigold");
     assert.sameMembers(
       read.facts.map((fact) => fact.kind),
       ["bank_alert", "bill_mail", "connection", "connection"],
