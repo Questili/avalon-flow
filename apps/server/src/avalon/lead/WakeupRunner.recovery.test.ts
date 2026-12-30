@@ -2175,9 +2175,7 @@ describe("WakeupRunner (recovery)", () => {
           if (how === "its task ended first") {
             const {
               subagents: [asked],
-            } = yield* threads.getThreadProjection(
-              task.thread.lineage.parentThreadId!,
-            );
+            } = yield* threads.getThreadProjection(task.thread.lineage.parentThreadId!);
             yield* (yield* EventSink.EventSinkV2).write({
               events: [
                 {
