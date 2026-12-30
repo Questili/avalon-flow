@@ -4,6 +4,7 @@ import { useNavigation } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   avalonHostFailed,
+  type AvalonHostPageView,
   type AvalonHostSpaceView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import {
@@ -61,6 +62,7 @@ export function AvalonHostStatus(props: {
   readonly offered?: ReadonlySet<AvalonHostStatusControl>;
   /** The screen's own read of the disk, which its Space section draws. */
   readonly space?: AvalonHostSpaceView | null;
+  readonly rates?: AvalonHostPageView["rates"];
   readonly taps: Readonly<Record<ScreenControl, AvalonHostScreenTap>> | null;
 }) {
   const { environmentId, orgId } = props.target;
@@ -174,7 +176,7 @@ export function AvalonHostStatus(props: {
         </View>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown);
+    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown, props.rates);
     const tiles = avalonHostTiles(rows, space, m);
     if (view.fine === null && view.rows.length === 0) return <Quiet text={m(COPY.empty)} />;
     return (

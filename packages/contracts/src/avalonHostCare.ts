@@ -378,6 +378,15 @@ export const AvalonComputerNotice = Schema.Struct({
 });
 export type AvalonComputerNotice = typeof AvalonComputerNotice.Type;
 
+/** Beside `AvalonHostStatusArea`, whose list an older app reads whole: a new area would fail there. */
+export const AvalonHostRatesProblem = Schema.Struct({
+  since: IsoDateTime,
+  checkedAt: IsoDateTime,
+  sentence: Schema.String,
+  action: Schema.NullOr(Schema.String),
+});
+export type AvalonHostRatesProblem = typeof AvalonHostRatesProblem.Type;
+
 /**
  * Settings › Avalon's computer. `host` is false on a dev or desktop server (no `AVALON_CHECKOUT`): it has
  * no nightly backup and no hourly clean, so those parts are absent.
@@ -401,6 +410,8 @@ export const AvalonHostStatus = Schema.Struct({
       failed: Schema.NullOr(AvalonText),
     }),
   ),
+  /** Only while exchange rates haven't come for days. */
+  rates: Schema.optionalKey(AvalonHostRatesProblem),
   agents: Schema.Struct({
     running: NonNegativeInt,
     held: NonNegativeInt,
