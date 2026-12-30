@@ -1,4 +1,4 @@
-import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { AvalonPushError, type AvalonPushWatchBeat } from "@t3tools/contracts/avalonPush";
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
@@ -7,9 +7,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
+import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import type { AvalonPushCaller } from "./AvalonPushDevices.ts";
 
 /**
@@ -19,6 +21,8 @@ import type { AvalonPushCaller } from "./AvalonPushDevices.ts";
  */
 const AVALON_PUSH_BEAT_INTERVAL = Duration.seconds(5);
 const AVALON_PUSH_PRESENCE_TTL = Duration.seconds(8);
+/** The web app repeats its activity report every 75 seconds; one that went silent stops counting. */
+const AVALON_COMPUTER_TTL = Duration.minutes(2);
 
 /**
  * Which sessions have a chat open right now. Upstream owns the phone's foreground handler,
@@ -38,6 +42,17 @@ export class AvalonPushPresence extends Context.Service<
       chatId: AvalonChatId,
     ) => Stream.Stream<AvalonPushWatchBeat, AvalonPushError>;
     readonly isWatching: (sessionId: AuthSessionId, chatId: AvalonChatId) => Effect.Effect<boolean>;
+    /**
+     * One computer connection, until its scope closes: gives what to call at each activity report,
+     * with who is using it now, or no one.
+     */
+    readonly computer: Effect.Effect<
+      (people: ReadonlyArray<PersonIdentity>) => Effect.Effect<void>,
+      never,
+      Scope.Scope
+    >;
+    /** Whether this person is active on any computer (`computerActivity.ts`). */
+    readonly atComputer: (orgId: AvalonOrgId, personId: AvalonPersonId) => Effect.Effect<boolean>;
   }
 >()("t3/avalon/push/AvalonPushPresence") {}
 
@@ -90,6 +105,9 @@ export const makeWith = (member: AvalonPushChatMember) =>
     const open = new Map<string, Set<Watcher>>();
     const slot = (sessionId: AuthSessionId, chatId: AvalonChatId) => `${sessionId}\u0000${chatId}`;
     const ttl = Duration.toMillis(AVALON_PUSH_PRESENCE_TTL);
+    type Computer = { people: ReadonlyArray<PersonIdentity>; at: number };
+    const computers = new Set<Computer>();
+    const computerTtl = Duration.toMillis(AVALON_COMPUTER_TTL);
 
     const mark = Effect.fn("AvalonPushPresence.mark")(function* (key: string) {
       const watcher: Watcher = { refreshedAt: yield* Clock.currentTimeMillis };
@@ -132,6 +150,31 @@ export const makeWith = (member: AvalonPushChatMember) =>
         if (watchers === undefined) return false;
         const now = yield* Clock.currentTimeMillis;
         for (const watcher of watchers) if (now - watcher.refreshedAt < ttl) return true;
+        return false;
+      }),
+      computer: Effect.acquireRelease(
+        Effect.sync(() => {
+          const computer: Computer = { people: [], at: 0 };
+          computers.add(computer);
+          return computer;
+        }),
+        (computer) => Effect.sync(() => computers.delete(computer)),
+      ).pipe(
+        Effect.map(
+          (computer) => (people) =>
+            Effect.map(Clock.currentTimeMillis, (at) => {
+              Object.assign(computer, { people, at });
+            }),
+        ),
+      ),
+      atComputer: Effect.fn("AvalonPushPresence.atComputer")(function* (orgId, personId) {
+        const now = yield* Clock.currentTimeMillis;
+        for (const { people, at } of computers)
+          if (
+            now - at < computerTtl &&
+            people.some((person) => person.orgId === orgId && person.personId === personId)
+          )
+            return true;
         return false;
       }),
     });
