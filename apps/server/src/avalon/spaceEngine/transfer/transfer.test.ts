@@ -324,9 +324,25 @@ describe("SpaceTransfer", () => {
         assert.include(check.notices.join(), "Left out line 2, where an amount may be split.");
       }
       const alone = yield* Effect.flip(read("Lamp,1,20,000,Office"));
-      assert.include(alone.message, "line 2 in quotes");
+      assert.include(alone.message, "Line 2 has more cells than headings");
+      // A comma in words, or a second split amount, never moves another figure into the amount.
+      for (const [rows, line, why] of [
+        ["Tea,30,Desk\nRent, 2026,45000,Office", 3, "which has more cells than headings"],
+        ["Tea,30,Desk\nRent,2026,45000,Office", 3, "which has more cells than headings"],
+        ["Cab,1,200\nLamp,1,300,Office\nTea,30,Desk", 2, "where an amount may be split"],
+      ] as const) {
+        const check = yield* read(rows);
+        assert.notInclude(
+          check.preview.map((one) => one.line),
+          line,
+          rows,
+        );
+        assert.include(check.notices.join(), `Left out line ${line}, ${why}`);
+      }
+      const worded = yield* Effect.flip(read("Rent, 2026,45000,Office\nFees, 2025,900,Desk"));
+      assert.include(worded.message, "Line 2 has more cells than headings");
 
-      const spare = yield* read("Lamp,40,Office,DR\nBook,55,Desk");
+      const spare = yield* read("Lamp,40,Office,DR\nBook,55,Desk,DR");
       assert.isTrue(spare.ready);
       assert.strictEqual(spare.willAdd, 2);
       assert.include(spare.notices.join(), "Left out on line 2, with no heading: DR");
