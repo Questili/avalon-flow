@@ -5,6 +5,7 @@ import {
   AVALON_COMPANY,
   AVALON_COUNTRY_FIRST,
   AVALON_COMPANY_SETTINGS,
+  AVALON_COMPANY_TEXT,
   avalonCompanyCountrySuggestion,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
@@ -35,6 +36,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsRow } from "../settings/components/SettingsRow";
 import {
   AvalonGateView,
   AvalonWorkFrame,
@@ -279,6 +281,14 @@ function Profile(
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
+      <ListSection footer={m(AVALON_COMPANY_TEXT.detail)}>
+        <SettingsRow
+          labelWholeWords
+          icon="doc.text"
+          label={m(AVALON_COMPANY_TEXT.title)}
+          onPress={() => navigation.navigate("AvalonCompanyText", { environmentId, orgId })}
+        />
+      </ListSection>
       <AvalonCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </AvalonWorkFrame>
   );

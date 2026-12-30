@@ -42,6 +42,7 @@ import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
+import { AvalonCompanyTextRow } from "./AvalonCompanyText";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
@@ -464,7 +465,8 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   const link = useAtomCommand(avalonClient.exportLink, { reportFailure: false });
   const [state, setState] = useState<"idle" | "preparing" | "started">("idle");
   const [problem, setProblem] = useState<string | null>(null);
-  if (!allowed) return null;
+  const readable = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
+  if (!allowed && !readable) return null;
   const download = async () => {
     setState("preparing");
     setProblem(null);
@@ -486,30 +488,35 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   };
   return (
     <AvalonSettingsSection title={AVALON_COMPANY.export.title} problem={problem}>
-      <AvalonSettingsRow
-        title={AVALON_COMPANY_SETTINGS.exportRow}
-        wrap
-        detail={
-          <>
-            {state === "started" ? (
-              <span role="status">{AVALON_COMPANY.export.started}</span>
-            ) : (
-              `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
-            )}
-            <span className="mt-1 block">{m(AVALON_COMPANY.export.closing)}</span>
-          </>
-        }
-        control={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={state === "preparing"}
-            onClick={() => void download()}
-          >
-            {state === "preparing" ? AVALON_COMPANY.export.preparing : AVALON_COMPANY.export.action}
-          </Button>
-        }
-      />
+      {readable ? <AvalonCompanyTextRow {...props} /> : null}
+      {allowed ? (
+        <AvalonSettingsRow
+          title={AVALON_COMPANY_SETTINGS.exportRow}
+          wrap
+          detail={
+            <>
+              {state === "started" ? (
+                <span role="status">{AVALON_COMPANY.export.started}</span>
+              ) : (
+                `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
+              )}
+              <span className="mt-1 block">{m(AVALON_COMPANY.export.closing)}</span>
+            </>
+          }
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state === "preparing"}
+              onClick={() => void download()}
+            >
+              {state === "preparing"
+                ? AVALON_COMPANY.export.preparing
+                : AVALON_COMPANY.export.action}
+            </Button>
+          }
+        />
+      ) : null}
     </AvalonSettingsSection>
   );
 }
