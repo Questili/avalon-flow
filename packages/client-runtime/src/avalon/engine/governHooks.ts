@@ -15,6 +15,7 @@ import type {
   AvalonEngineFeedItemInput,
   AvalonEngineOwnLinesAddInput,
   AvalonEngineFeedPlan,
+  AvalonEngineOwnFollow,
   AvalonEngineFeedTurnInput,
 } from "@t3tools/contracts/avalonEngineFeeds";
 import type { AvalonEngineLooks } from "@t3tools/contracts/avalonEnginePrints";
@@ -65,6 +66,8 @@ interface SpaceFeeds {
   readonly senders: ReadonlyArray<string>;
   readonly mailbox?: boolean | undefined;
   readonly refused?: string | undefined;
+  /** Own mail: shops whose subscription receipts are added without asking. */
+  readonly follows?: ReadonlyArray<AvalonEngineOwnFollow> | undefined;
   readonly statement?: AvalonEngineFeed | null | undefined;
 }
 interface NotesPage {
@@ -662,6 +665,17 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         );
         refresh();
         return added;
+      },
+      /** From then on that shop's receipts ask again. */
+      stopShop: async (shop: string) => {
+        const stopped = await run(() =>
+          runAvalonCommand(app.registry, client.engineOwnFollowStop, {
+            ...send,
+            input: { orgId, shop },
+          }),
+        );
+        refresh();
+        return stopped;
       },
       items: (feedId: string, before?: string) =>
         run(() =>

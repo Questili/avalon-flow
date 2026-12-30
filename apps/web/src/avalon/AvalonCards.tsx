@@ -138,6 +138,7 @@ import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AvalonMarkdown } from "./AvalonMarkdown";
+import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonFoldText } from "./AvalonFold";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
@@ -1071,6 +1072,7 @@ function AvalonChoiceCard(props: {
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
   const [ticked, setTicked] = useState<AvalonSendTry | null>(null);
+  const [off, setOff] = useState<ReadonlyArray<string>>([]);
   const status = visibleAvalonCardStatus(lastStatus, choice.revision);
   const phase = avalonChoicePhase(choice, nowMs);
   const sentOption =
@@ -1110,7 +1112,7 @@ function AvalonChoiceCard(props: {
           avalonSendCheckPending(warnedView, ticked),
         );
   const busy = switching || pending !== null || editBusy !== null;
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
+  const { tick, pick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -1149,6 +1151,7 @@ function AvalonChoiceCard(props: {
         editing: setEditing,
         ack: (value) => updateReview({ ack: value }),
         ticked: setTicked,
+        off: setOff,
       },
     });
   const openPublished = useOpenPublished({ environmentId, orgId: choice.orgId });
@@ -1240,7 +1243,7 @@ function AvalonChoiceCard(props: {
             choice,
             stopOptions,
             dismissible,
-            { editable, editing: shownEdit, controls, ticked },
+            { editable, editing: shownEdit, controls, ticked, off },
             m,
           );
   const pressBar = (id: string) => {
@@ -1288,6 +1291,7 @@ function AvalonChoiceCard(props: {
         )
       : null;
   const question = blocks?.question ?? choice.question;
+  const picks = phase === "open" && canAct && answered === null ? choice.picks : null;
   return (
     <>
       <AvalonReviewStatusLine
@@ -1354,6 +1358,13 @@ function AvalonChoiceCard(props: {
                 draft={choice.draft}
                 environmentId={environmentId}
                 choice={choice}
+              />
+            ) : picks !== null ? (
+              <AvalonChoicePicks
+                picks={picks}
+                off={off}
+                disabled={pending !== null}
+                onPick={pick}
               />
             ) : choice.detail === null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>

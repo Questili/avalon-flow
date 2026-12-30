@@ -117,6 +117,7 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
 import {
   AvalonAskFor,
@@ -806,6 +807,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
   const [ticked, setTicked] = useState<AvalonSendTry | null>(null);
+  const [off, setOff] = useState<ReadonlyArray<string>>([]);
   const status = visibleAvalonCardStatus(lastStatus, choice.revision);
   const phase = avalonChoicePhase(choice, nowMs);
   // Until the answered card arrives, the tapped option already reads as chosen.
@@ -857,7 +859,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId);
 
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
+  const { tick, pick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -896,6 +898,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         editing: setEditing,
         ack: (value) => updateReview({ ack: value }),
         ticked: setTicked,
+        off: setOff,
       },
     });
   const navigation = useNavigation();
@@ -1043,6 +1046,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         )
       : null;
   const question = blocks?.question ?? choice.question;
+  const picks = phase === "open" && canAct && answered === null ? choice.picks : null;
   const bar =
     phase !== "open" ||
     answered !== null ||
@@ -1056,7 +1060,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
             choice,
             stopOptions,
             dismissible,
-            { editable, editing: shownEdit, controls, ticked },
+            { editable, editing: shownEdit, controls, ticked, off },
             messages,
           );
   const pressBar = (id: string) => {
@@ -1158,7 +1162,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   })
                 }
               />
-            ) : choice.detail === null ? null : (
+            ) : choice.detail === null || picks !== null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
                   <Text textRole="footnote" className="text-foreground-secondary">
@@ -1168,6 +1172,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               </AvalonFoldText>
             )}
           </View>
+          {picks === null ? null : (
+            <AvalonChoicePicks picks={picks} off={off} disabled={pending !== null} onPick={pick} />
+          )}
           {choice.send !== null && shownEdit === null && choice.send.folds ? (
             <SendFold send={choice.send} />
           ) : null}

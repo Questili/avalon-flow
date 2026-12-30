@@ -490,6 +490,7 @@ describe("a Space's import and export", () => {
       },
       ownLines: async () => null,
       ownLinesAdd: async () => null,
+      stopShop: async () => null,
       items: async () => ({ items: [held] }),
       item: async (change) => {
         done.push(change.do);
@@ -643,6 +644,7 @@ describe("a Space's import and export", () => {
       turn: async () => feed,
       ownLines: async () => null,
       ownLinesAdd: async () => null,
+      stopShop: async () => null,
       items: async () => ({ items: [held] }),
       item: async (change) => {
         done.push(change.do);
@@ -782,6 +784,7 @@ describe("a Space's import and export", () => {
           ],
         };
       },
+      stopShop: async () => null,
       ownLinesAdd: async (picked) => {
         sent.push(picked);
         return sent.length === 1

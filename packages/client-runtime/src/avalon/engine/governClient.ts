@@ -206,6 +206,10 @@ export function makeAvalonEngineGovernClient<R, ER>(
       label: "avalon:engine:ownLinesAdd",
       tag: "avalon.engine.ownLinesAdd",
     }),
+    engineOwnFollowStop: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:ownFollowStop",
+      tag: "avalon.engine.ownFollowStop",
+    }),
     engineOlderNotes: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:notes:older",
       tag: "avalon.engine.notes",
