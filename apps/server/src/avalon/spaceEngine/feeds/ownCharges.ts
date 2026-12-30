@@ -198,7 +198,7 @@ const shopWords = (name: string) => {
   return named.length > 0 ? named : words;
 };
 /** "FIGMA* MONTHLY" is Figma. "Google Ads" and "Google One" share a word and are two. */
-const isOneShop = (one: string, other: string) => {
+export const isOneShop = (one: string, other: string) => {
   const [a, b] = [shopWords(one), shopWords(other)];
   return a.every((word) => b.includes(word)) || b.every((word) => a.includes(word));
 };
@@ -326,7 +326,7 @@ export const matchingStatementBills = Effect.fn("SpaceFeeds.matchingStatementBil
 
 /** How far an amount may be from a last one, each currency by itself: rates and plans move a bit. */
 const NEAR_PERCENT = 15;
-const isNear = (now: Told, last: { readonly minor: number; readonly currency: string }) =>
+export const isNearAmount = (now: Money, last: Money) =>
   now.currency === last.currency &&
   Math.abs(now.minor - last.minor) * 100 <= Math.abs(last.minor) * NEAR_PERCENT;
 /** Amounts kept of a pair, the newest: a shop can bill two plans, and give one back. */
@@ -352,7 +352,8 @@ const pairBefore = Effect.fn("SpaceFeeds.pairBefore")(function* (
     FROM avalon_engine_own_same WHERE ${pair} ORDER BY said_at DESC`;
   const near = rows.filter(
     (last) =>
-      isNear(a, last) && isNear(b, { minor: last.otherMinor, currency: last.otherCurrency }),
+      isNearAmount(a, last) &&
+      isNearAmount(b, { minor: last.otherMinor, currency: last.otherCurrency }),
   );
   return { a, b, pair, rows, near };
 });
@@ -564,7 +565,7 @@ const KIND = 10;
 /** A card adds its own few percent to the day's rate. */
 const RATE_PERCENT = 10;
 /** Whether two amounts in two currencies are about the same on a day, where the host holds rates. */
-const makeWorth = () => {
+export const makeWorth = () => {
   const held = new Map<string, number | undefined>();
   const inEuros = Effect.fn("SpaceFeeds.inEuros")(function* (
     { minor, currency }: Pick<Near, "minor" | "currency">,

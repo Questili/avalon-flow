@@ -711,7 +711,7 @@ describe("nothing is lost, doubled or stuck", () => {
         vendor: "Else",
       });
       yield* later();
-      yield* sql`UPDATE avalon_engine_feed_reads SET n = 200`;
+      yield* sql`UPDATE avalon_engine_feed_reads SET n = 1000`;
       const asked = seen.prompts.length;
       for (const [subject, what] of [
         ["Receipt", "always"],

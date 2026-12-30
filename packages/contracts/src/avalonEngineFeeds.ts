@@ -16,6 +16,7 @@ import { AvalonStatementPassword } from "./avalonStatements.ts";
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Phrase = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
 const Value = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(400));
 
 export const AvalonEngineFeedPart = Schema.Literals([
@@ -90,6 +91,16 @@ export const AvalonEngineFeed = Schema.Struct({
   updatedAt: NonNegativeInt,
   /** Read from the reader's own mailbox, for what they paid themselves. Nobody else is given it. */
   own: Schema.optional(Schema.Literal(true)),
+  /** Old mail its person asked for: from which day, and how many of those found are read. */
+  back: Schema.optional(
+    Schema.Struct({
+      from: Schema.String,
+      found: NonNegativeInt,
+      done: NonNegativeInt,
+      /** The mailbox is still being looked through, so more may be found. */
+      listing: Schema.optional(Schema.Literal(true)),
+    }),
+  ),
 });
 export type AvalonEngineFeed = typeof AvalonEngineFeed.Type;
 
@@ -140,6 +151,8 @@ export const AvalonEngineFeedItem = Schema.Struct({
   can: Schema.optional(Schema.Array(FeedDo)),
   /** Own mail: whom they paid, when it waits for their word on whether that was for the company. */
   shop: Schema.optional(Schema.String),
+  /** Own mail: the subscriptions it may be a receipt of, when only its person can tell. */
+  which: Schema.optional(Schema.Array(Schema.Struct({ id: Id, title: Schema.String }))),
   /** A line of a person's own statement, which each app words in its own way. `subject` says it too. */
   paid: Schema.optional(
     Schema.Struct({
@@ -177,6 +190,8 @@ export const AvalonEngineFeedTurnInput = Schema.Struct({
   mark: Schema.String,
   /** Own mail, turning on: read what came since the month began too. */
   month: Schema.optional(Schema.Literal(true)),
+  /** Own mail, turning on: read what came since this day too. A host from before it goes by `month`. */
+  from: Schema.optional(Day),
 });
 export type AvalonEngineFeedTurnInput = typeof AvalonEngineFeedTurnInput.Type;
 export const AvalonEngineFeedItemsInput = Schema.Struct({
@@ -191,6 +206,8 @@ export const AvalonEngineFeedItemInput = Schema.Struct({
   itemId: Id,
   /** `add`: the person looked at what held it back and wants the record anyway. */
   do: FeedDo,
+  /** With `add`, the one of `which` it is for. Left out, it is for none of them. */
+  subscription: Schema.optional(Id),
 });
 export type AvalonEngineFeedItemInput = typeof AvalonEngineFeedItemInput.Type;
 
@@ -239,7 +256,6 @@ export const AvalonEngineOwnLinesInput = Schema.Struct({
   way: Schema.optional(Schema.Literals(["paid", "back"])),
 });
 export type AvalonEngineOwnLinesInput = typeof AvalonEngineOwnLinesInput.Type;
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
 /** In the currency's smallest unit, below zero for a refund. */
 const Minor = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(-Number.MAX_SAFE_INTEGER),

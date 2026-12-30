@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { AvalonDevFakes } from "../../connections/DevFakes.ts";
 import { guardMailText } from "../../connections/mailSecretGuard.ts";
 import { RoutineModel } from "../../reader/routineAsk.ts";
+import { addDays } from "../../dayText.ts";
 import { capText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
@@ -127,6 +128,9 @@ export class MailReaderUnavailable extends Schema.TaggedError<MailReaderUnavaila
   /** The host has no model at all, not only none that answered this once. */
   { isMissing: Schema.optionalKey(Schema.Literal(true)) },
 ) {}
+/** All a value may be printed in. When the mail came is always last. */
+export const wholeOf = ({ subject, text, sender, address, received }: FeedMail) =>
+  [subject, text, sender, address, received].join("\n");
 export type MailReader = (
   ask: MeaningAsk,
 ) => Effect.Effect<MailMeaningReply, MailReaderUnavailable>;
@@ -212,7 +216,7 @@ const LANGUAGES =
   );
 let months: Map<string, Set<number>> | undefined;
 /** What each language calls the months, in full and short. */
-const monthsNamed = (word: string) => {
+export const monthsNamed = (word: string) => {
   if (months === undefined) {
     months = new Map();
     for (const language of LANGUAGES)
@@ -315,6 +319,24 @@ const dayIn = (
   };
 };
 
+const LONG_AGO = 400;
+const AHEAD = 62;
+/** The day this prints, nearest to when its mail came, as a model would have said it. */
+export const dayMeant = (printed: string, received: string, order: string | undefined) => {
+  const how = { timed: false, received, order, after: "", zone: "UTC" };
+  const came = received.slice(0, 10);
+  let unsure: string | undefined;
+  for (let away = 0; away <= LONG_AGO; away += 1)
+    for (const day of away === 0
+      ? [came]
+      : [addDays(came, -away), ...(away <= AHEAD ? [addDays(came, away)] : [])]) {
+      const found = dayIn(tidy(printed), day, how);
+      if ("value" in found && found.value === day) return day;
+      if ("say" in found && found.say === DAY_ORDER) unsure ??= day;
+    }
+  return unsure;
+};
+
 const SEVERAL = new Set<MeantField["kind"]>(["texts", "links", "people"]);
 
 /**
@@ -333,7 +355,7 @@ export const meantFields = (
     readonly own?: boolean;
   },
 ): ReadonlyMap<string, Found> => {
-  const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
+  const whole = wholeOf(mail);
   const found = new Map<string, Found>();
   for (const field of fields) {
     const read = said

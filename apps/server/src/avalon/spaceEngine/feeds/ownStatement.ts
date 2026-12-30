@@ -11,7 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { checkBillCurrency, pausedMessage } from "../../bills/spaceTarget.ts";
+import { checkBillCurrency, pausedMessage, subscribedFields } from "../../bills/spaceTarget.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { DAY_MS } from "../../durations.ts";
 import type { AvalonBudget } from "../../lead/AvalonBudget.ts";
@@ -52,6 +52,7 @@ import {
   shopInLine,
 } from "./readLines.ts";
 import { encodePlan } from "./schema.ts";
+import { makeSubscriptionOf, type SubscriptionFound } from "./subscriptionOf.ts";
 
 /**
  * A statement of a person's own, for them to pick what they paid for the company. The file, its
@@ -308,6 +309,17 @@ export const makeOwnStatement = (deps: {
     const locale = yield* textLocale(orgId);
     const says = ({ day, minor, shop }: (typeof lines)[number]) =>
       `${shop}, ${formatAvalonMoney(minor, currency)}, ${avalonDayName(day, locale)}`;
+    const subscriptions = yield* makeSubscriptionOf(
+      orgId,
+      asker.who,
+      yield* asker.store.company(asker.org),
+      target,
+    );
+    // They look at the lines, not at which subscription each is for: only a sure one is taken.
+    const oneOf = (found: SubscriptionFound) => (found?._tag === "one" ? found.one : undefined);
+    const receipts = yield* Effect.forEach(lines, ({ shop, minor, day }) =>
+      subscriptions.find({ shop, minor, currency, day, payer: person }),
+    );
     const adds = lines.map((line, at): Extract<Cmd, { readonly do: "add" }> => ({
       do: "add",
       kind: target.kind,
@@ -322,6 +334,7 @@ export const makeOwnStatement = (deps: {
         ...(target.paybackField === undefined
           ? {}
           : { [target.paybackField.name]: target.paybackField.owed }),
+        ...subscribedFields(target, oneOf(receipts[at]), true),
       },
     }));
     const now = yield* Clock.currentTimeMillis;
