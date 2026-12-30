@@ -2335,7 +2335,7 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("blocks bare $ and ¥ in an INR company until compatible currencies are given", () =>
+  it.effect("reads a file of bare $ or ¥ as USD or JPY, changeable, and asks when mixed", () =>
     Effect.gen(function* () {
       yield* seed;
       const mixed =
@@ -2365,15 +2365,39 @@ describe("SpaceTransfer", () => {
         "What for,Amount,Bought on\nTea,£50,2026-12-20\nTaxi,500元,2026-12-20\nFare,Rs. 150,2026-12-20",
       );
 
-      // Dollar-only file becomes ready once USD is chosen, and saves in USD.
-      const dollars = "What for,Amount,Bought on\r\nUS SaaS,$50,2026-12-20";
-      const dAsk = yield* checkPaste("rhea", "spending", "expenses", dollars);
-      assert.isFalse(dAsk.ready);
-      assert.isTrue(dAsk.asks.currency);
-      const dUsd = yield* checkPaste("rhea", "spending", "expenses", dollars, {
-        mapping: { ...dAsk.mapping, currency: "USD" },
+      const file = (...rows: ReadonlyArray<string>) =>
+        ["What for\tAmount\tBought on", ...rows.map((row) => `${row}\t2026-12-20`)].join("\n");
+      for (const [sheet, currency] of [
+        [file("US SaaS\t$50", "Domain\t$1,200.50"), "USD"],
+        [file("Tokyo train\t¥1500"), "JPY"],
+      ] as const) {
+        const assumed = yield* checkPaste("rhea", "spending", "expenses", sheet);
+        assert.isTrue(assumed.ready, JSON.stringify(assumed.problems));
+        assert.isTrue(assumed.asks.currency);
+        assert.strictEqual(assumed.mapping.currency, currency);
+      }
+      const dollars = file("US SaaS\t$50");
+      const canadian = yield* checkPaste("rhea", "spending", "expenses", dollars, {
+        mapping: { ...first.mapping, currency: "CAD" },
       });
-      assert.isTrue(dUsd.ready);
+      assert.isTrue(canadian.ready);
+      assert.strictEqual(canadian.mapping.currency, "CAD");
+      yield* importPaste("rhea", "spending", "expenses", dollars);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, rhea, { kind: "expenses" }))!.rows;
+      const saved = rows.find((one) => one.cells.what === "US SaaS")!;
+      assert.deepStrictEqual([saved.cells.amount, saved.currency], [5_000, "USD"]);
+      // A bare amount beside it may be rupees, so nothing is taken for granted.
+      const bare = yield* checkPaste(
+        "rhea",
+        "spending",
+        "expenses",
+        file("US SaaS\t$50", "Tea\t700"),
+      );
+      assert.isFalse(bare.ready);
+      assert.isTrue(bare.asks.currency);
+      assert.isUndefined(bare.mapping.currency);
     }).pipe(Effect.provide(testLayer)),
   );
 

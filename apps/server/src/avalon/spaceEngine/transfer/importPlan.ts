@@ -39,7 +39,7 @@ import { inTurns } from "../turns.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import { cellFits } from "./cellFits.ts";
 import { transferFields } from "./columns.ts";
-import { detectDateFormats, lacksYear } from "./csv.ts";
+import { detectDateFormats, lacksYear, parseMoneyValue } from "./csv.ts";
 import { groupRows, numbersRecord, type GroupRow } from "./groups.ts";
 import type { Csv } from "./table.ts";
 import { commandsFor, judgeRows, type Planned, type PlannedLink } from "./judge.ts";
@@ -255,7 +255,8 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
     return fieldByName.has(chosen) ? chosen : "skip";
   });
-  const { currency: asked, decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
+  const { decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
+  let asked = input.mapping?.currency;
   const columnsFor = new Map<string, Array<number>>();
   for (const [index, target] of targets.entries())
     columnsFor.set(target, [...(columnsFor.get(target) ?? []), index]);
@@ -654,6 +655,40 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     }
   }
 
+  /** Whose word an amount's currency is: its own record's, or the one it stands beside. */
+  const currencyFrom = (name: string, cur: string) => {
+    const side = usedSides.find((one) => one.kind === splitTarget(name).side);
+    if (side === undefined) return { side, cur };
+    const up = `@${side.link}`;
+    return cur === up || cur.startsWith(`${up}.`)
+      ? { side: undefined, cur: `@${cur.slice(up.length + 1)}` }
+      : { side, cur };
+  };
+  // Where every amount says only "$" or "¥", the question comes with the usual one chosen.
+  if (
+    asked === undefined &&
+    input.source._tag !== "rows" &&
+    !fields.some((one) => one.kind === "currency" && isSaid(one.name))
+  ) {
+    const signs = new Set<string | undefined>();
+    look: for (const { name } of fields) {
+      const type = defOf(name)?.ty;
+      if (type?.t !== "money" || currencyFrom(name, type.cur).cur !== "@" || !mapped(name))
+        continue;
+      if (/\([a-z]{3}\)\s*$/iu.test(headerOf(name))) signs.add(undefined);
+      for (const at of rowsFor(name)) {
+        yield* turn;
+        const raw = textOf(at, name);
+        if (raw === "") continue;
+        const read = parseMoneyValue(raw, { fallbackCurrency: home, decimalMark, signed: true });
+        signs.add(read.ok || read.ask !== "currency" ? undefined : /[$¥￥]/u.exec(raw)?.[0]);
+        if (signs.has(undefined)) break look;
+      }
+    }
+    const [sign] = signs;
+    if (sign !== undefined && signs.size === 1) asked = sign === "$" ? "USD" : "JPY";
+  }
+
   for (const { of, rows: naming, values, name: called } of newLinks.values()) {
     if (!of.fields.some((one) => one.kind === "currency")) continue;
     const name = inSide(of.field, "currency");
@@ -674,15 +709,6 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   // Which currency each amount is kept in, wherever the definition says it comes from.
   const keptIn = new Map<string, (at: Reading) => string | undefined>();
-  /** Whose word an amount's currency is: its own record's, or the one it stands beside. */
-  const currencyFrom = (name: string, cur: string) => {
-    const side = usedSides.find((one) => one.kind === splitTarget(name).side);
-    if (side === undefined) return { side, cur };
-    const up = `@${side.link}`;
-    return cur === up || cur.startsWith(`${up}.`)
-      ? { side: undefined, cur: `@${cur.slice(up.length + 1)}` }
-      : { side, cur };
-  };
   const holderOf = (side: Side | undefined, at: Reading) => (side ? at : headFor(at));
   const currencyName = (side: Side | undefined) =>
     side ? inSide(side.kind, "currency") : "currency";
