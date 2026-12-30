@@ -6271,7 +6271,6 @@ describe("someone active on a computer", () => {
       yield* queuePersonPush({
         orgId,
         personId: owner,
-        senderId: member,
         chatId,
         messageId,
         urgent: true,
