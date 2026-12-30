@@ -96,6 +96,8 @@ export interface AvalonChoiceCardView {
     readonly space: string | null;
     /** Spaces that went live with nobody but owners in them. */
     readonly unheld: ReadonlyArray<string>;
+    /** The one batch of Files changes it made, for Undo. */
+    readonly filesBatch: string | null;
     /** The tap did nothing: nobody chose, and nothing waits to be approved. */
     readonly refused: boolean;
   } | null;
@@ -849,6 +851,7 @@ export function avalonChoiceCardView(
             open: card.outcome.open ?? null,
             space: card.outcome.space ?? null,
             unheld: card.outcome.unheld ?? [],
+            filesBatch: card.outcome.files?.batchId ?? null,
             refused: card.outcome.refused === true,
           },
     undone:
@@ -1087,6 +1090,22 @@ export const avalonChoiceUndoneLine = (
   view.undone === null
     ? null
     : `Undone by ${view.undone.personId === viewerPersonId ? "you" : view.undone.name}.`;
+
+/**
+ * The Files changes this viewer may put back from the card: theirs when they made them, or an
+ * owner's. The host checks again, and may first ask about who would see the files.
+ */
+export const avalonChoiceFilesUndo = (
+  view: Pick<AvalonChoiceCardView, "answer" | "outcome" | "undone">,
+  viewerPersonId: AvalonPersonId | null,
+  ownerLevel: boolean | undefined,
+): string | null =>
+  view.undone === null &&
+  view.answer !== null &&
+  viewerPersonId !== null &&
+  (ownerLevel === true || view.answer.personId === viewerPersonId)
+    ? (view.outcome?.filesBatch ?? null)
+    : null;
 
 /**
  * A card's spoken label. Where the group it labels hides its children from the screen reader
@@ -1653,6 +1672,7 @@ export function avalonSettledTone(
   view: AvalonChoiceCardView,
 ): "done" | "declined" | "lapsed" | null {
   if (view.outcome?.refused === true || view.send?.answer?.warn === true) return null;
+  if (view.outcome?.filesBatch != null && view.undone === null) return null;
   // Closed or answered by the host: one that only ran out of time here is still its own.
   const tone = avalonReviewStatusLine(view, null, new Date(0))?.tone;
   return tone === "done" || tone === "declined" || tone === "lapsed" ? tone : null;

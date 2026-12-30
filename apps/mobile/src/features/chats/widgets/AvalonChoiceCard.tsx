@@ -55,6 +55,7 @@ import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { AvalonOutsideMediaPlaceContext } from "../components/avalonOutsidePlace";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { AvalonFilingUndo } from "./AvalonFilingUndo";
 import { AvalonReviewStatusLine } from "../components/AvalonReviewStatusLine";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
@@ -77,6 +78,7 @@ import {
   avalonSettledRepeats,
   avalonChoiceDecidedLine,
   avalonChoicePhase,
+  avalonChoiceFilesUndo,
   avalonChoiceUndoneLine,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
@@ -1011,6 +1013,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const notice = noticeLine(status?.notice);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
+  const filesBatch = avalonChoiceFilesUndo(choice, props.viewerPersonId, props.ownerLevel);
+  const [filesProblem, setFilesProblem] = useState<string | null>(null);
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1022,7 +1026,14 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         disabled={pending !== null}
         onPress={() => void dismiss(true)}
       />
-    ) : null;
+    ) : filesBatch === null ? null : (
+      <AvalonFilingUndo
+        environmentId={environmentId}
+        choice={choice}
+        batchId={filesBatch}
+        onProblem={setFilesProblem}
+      />
+    );
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1085,7 +1096,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={phase === "open" ? null : noticeLine(status?.notice)}
+        notice={
+          phase === "open"
+            ? null
+            : noticeLine(
+                filesProblem === null ? status?.notice : { kind: "error", text: filesProblem },
+              )
+        }
       >
         <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
           <View

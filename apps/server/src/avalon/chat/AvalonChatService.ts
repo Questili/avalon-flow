@@ -235,7 +235,7 @@ import {
 } from "../people/AvalonAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
-import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
+import { relayWakeup } from "../triggers/quietHold.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
@@ -575,6 +575,13 @@ export type AvalonChatServiceShape = {
     readonly widgetId: AvalonWidgetId;
     readonly awaiting: ReadonlyArray<AvalonPersonId>;
   }) => Effect.Effect<boolean, ServiceError>;
+  /** Server-only: the Files changes a card's tap made were undone; the card says by whom. */
+  readonly noteFilesUndone: (input: {
+    readonly orgId: AvalonOrgId;
+    readonly widgetId: AvalonWidgetId;
+    readonly batchId: string;
+    readonly personId: AvalonPersonId;
+  }) => Effect.Effect<void, ServiceError>;
   readonly reopenAnswered: (input: {
     readonly orgId: AvalonOrgId;
     readonly widgetId: AvalonWidgetId;
@@ -3505,16 +3512,6 @@ const make = Effect.gen(function* () {
               : [],
           )
         : [input.askPersonId];
-    // A question to people all on hold now posts quiet for good: whenever its push goes, it is a
-    // badge, as a message to them now would be held (`holdFor`). Nothing rings for it later.
-    const held =
-      awaiting.length > 0 &&
-      (yield* Effect.forEach(awaiting, (personId) =>
-        holdFor({ orgId: identity.orgId, personId, chatId: input.chatId }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("AvalonChatService.postCard")),
-        ),
-      )).every((hold) => hold !== undefined);
     const message = yield* post(identity, member, {
       chatId: input.chatId,
       body: "",
@@ -3532,7 +3529,7 @@ const make = Effect.gen(function* () {
         ? { serverMailRule: yield* mailRuleAudience(identity.orgId, input.chatId) }
         : {}),
       ...(input.forChat === true ? { forChat: true } : {}),
-      silent: input.silent ?? (held ? true : undefined),
+      silent: input.silent,
     });
     if (authorization.runId === null && authorization.owed !== true)
       yield* floor.recordNotice(identity, message);
@@ -5872,6 +5869,36 @@ const make = Effect.gen(function* () {
       const { outcome: _outcome, ...asked } = card;
       yield* reopenChoice(existing.value, asked, input.awaiting);
       return true;
+    }, transaction),
+    noteFilesUndone: Effect.fn("AvalonChatService.noteFilesUndone")(function* (input) {
+      const existing = yield* repo.getWidget(input);
+      if (Option.isNone(existing) || existing.value.type !== "choice") return;
+      const card = yield* decodeChoiceCard(existing.value.state).pipe(
+        Effect.mapError(() => invalidState),
+      );
+      const { outcome } = card;
+      if (outcome?.files?.batchId !== input.batchId || outcome.undone !== undefined) return;
+      const [person] = yield* repo.listPeople({
+        orgId: input.orgId,
+        personIds: [input.personId],
+      });
+      const at = yield* now;
+      const widget = yield* repo.updateWidget({
+        ...existing.value,
+        // Only a name and a time are added.
+        audience: "chat",
+        state: {
+          ...card,
+          outcome: {
+            ...outcome,
+            text: "The files are back as they were.",
+            undone: { personId: input.personId, name: person?.displayName ?? "Someone", at },
+          },
+        },
+        expectedRevision: existing.value.revision,
+        updatedAt: at,
+      });
+      yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId: input.orgId, widget }));
     }, transaction),
     reopenAnswered: Effect.fn("AvalonChatService.reopenAnswered")(function* (input) {
       const existing = yield* repo.getWidget(input);

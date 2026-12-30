@@ -563,14 +563,14 @@ const filingEntry = define({
         reason: "unavailable",
         message: "Open Files to make this change.",
       });
-    yield* files.value.filing(
+    const { batchId } = yield* files.value.filing(
       ctx.tap.orgId,
       { _tag: "agent", agentId: plan.agentId, wakeupId: plan.wakeupId, people: plan.people },
       ctx.tap.personId,
       plan.changes,
       plan.seal,
     );
-    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+    return { title: "Applied", text: "The files are changed as shown.", files: { batchId } };
   }),
 });
 

@@ -921,7 +921,11 @@ export const AvalonChoiceCardState = Schema.Struct({
           line: AvalonText.check(Schema.isMaxLength(200)),
         }),
       ),
-      /** Set when the person undid what a default Avalon took: who, by name then, and when. */
+      /** Files the tap changed, as one batch: what `avalon.files.undo` takes, with this card's id. */
+      files: Schema.optionalKey(
+        Schema.Struct({ batchId: AvalonTrimmedText.check(Schema.isMaxLength(200)) }),
+      ),
+      /** Set when a person undid what the tap, or a default, did: who, by name then, and when. */
       undone: Schema.optionalKey(
         Schema.Struct({
           personId: AvalonPersonId,
