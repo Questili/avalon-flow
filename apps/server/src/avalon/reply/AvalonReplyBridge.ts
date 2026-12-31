@@ -3079,6 +3079,9 @@ const make = Effect.gen(function* () {
           -1,
           ...[...wake.steers].flatMap(([ordinal, n]) => (ordinal < nudgedAt ? [n] : [])),
         );
+      // Its words were a note, and nobody was waiting for more.
+      const keptQuiet =
+        turn.unsent !== "" && wake.withheld === null && (yield* quietAllowed(wake, true));
       const showing =
         !stopped &&
         nudged &&
@@ -3087,7 +3090,7 @@ const make = Effect.gen(function* () {
         wake.sentThrough === undefined &&
         !skipping &&
         wake.withheld === null &&
-        !(yield* quietAllowed(wake, true)) &&
+        !keptQuiet &&
         (yield* wake.lock.withPermits(1)(showUnsent(wake, turn.unsent, nudgedAt)));
       if (!showing) yield* noteUnsent(turn.unsent);
       yield* deliverRest;
@@ -3095,7 +3098,7 @@ const make = Effect.gen(function* () {
         yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
       yield* settled(stopped);
       const ending = reactedOnly && !nudged ? "reacted" : endingFor(nudged, showing);
-      const reached = turn.answered || reactedOnly || showing || !owed;
+      const reached = turn.answered || reactedOnly || showing || keptQuiet || !owed;
       if (
         stopped ||
         (reached && wake.withheld?.ownMessageId === undefined) ||

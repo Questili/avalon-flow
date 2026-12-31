@@ -1975,7 +1975,7 @@ it.effect("words left where the agent may stay quiet stay in its journal", () =>
     fake.items = [text("note", 1, "Not mine, staying out.", runId)];
     yield* complete;
     assert.strictEqual(fake.rescues, 1);
-    assert.notInclude((yield* posted).map((row) => row.body).join("\n"), "staying out");
+    assert.deepStrictEqual(yield* posted, []);
     assert.include(journalLines.join("\n"), "Not sent: Not mine, staying out.");
   }).pipe(Effect.provide(layer));
 });
