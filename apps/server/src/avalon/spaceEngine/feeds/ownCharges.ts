@@ -114,7 +114,7 @@ export const withPayer = (
 
 /** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
 export const OWN_RECORD =
-  "payment made to a shop or service, as told by a receipt, a paid invoice, a card alert or word that a subscription has renewed, or refund of one (paying off a card or loan is neither)";
+  "payment made to a shop or service, as told by a receipt, a paid invoice, a card alert or word that a subscription has renewed (paid, even when no amount is given), or refund of one (paying off a card or loan is neither)";
 /** Asked beside a Space's own fields, whose names are all in small letters. */
 const WAY = "WAY";
 const REFUNDED = "Refunded";
@@ -138,12 +138,15 @@ export const ownReply = (reply: MailMeaningReply): MailMeaningReply =>
     ? { kind: "other" }
     : reply;
 
-/** What is asked of the mail. A card alert names no thing bought: the shop then stands for it. */
+/**
+ * What is asked of the mail. A card alert names no thing bought: the shop then stands for it. An
+ * amount isn't asked as needed, or a mail that only says a plan renewed is taken for no payment.
+ */
 export const ownAsk = (
-  { amountField, fromField }: OwnTarget,
+  { fromField }: OwnTarget,
   fields: ReadonlyArray<MeantField>,
 ): ReadonlyArray<MeantField> => [
-  ...fields.map((one) => ({ ...one, need: one.name === amountField || one.name === fromField })),
+  ...fields.map((one) => ({ ...one, need: one.name === fromField })),
   wayField,
 ];
 
