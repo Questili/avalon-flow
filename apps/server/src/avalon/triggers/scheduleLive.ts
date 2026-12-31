@@ -18,12 +18,20 @@ export interface NativeTask {
   readonly lastRunAt?: string | null;
 }
 
+/**
+ * A schedule's own title or prompt for native task `n`. A private one's are kept off the task, which
+ * T3's own screens list, so nothing may read `n.title` or `n.prompt` itself.
+ */
+export const scheduleWords = (sql: SqlClient.SqlClient, field: "title" | "prompt") =>
+  sql`COALESCE((SELECT json_extract(p.private_words_json, ${`$.${field}`}) FROM avalon_schedules p
+    WHERE p.task_id = n.task_id), n.${sql.literal(field)})`;
+
 const nativeTasks = (sql: SqlClient.SqlClient) => sql`
-  SELECT task_id, title, prompt, enabled, project_id, thread_id, thread_mode, schedule_json,
+  SELECT task_id, ${scheduleWords(sql, "title")} AS title, ${scheduleWords(sql, "prompt")} AS prompt, enabled, project_id, thread_id, thread_mode, schedule_json,
     json_extract(schedule_json, '$.type') AS schedule_type,
     json_extract(schedule_json, '$.timeOfDay') AS time_of_day,
     json_extract(schedule_json, '$.weekdays') AS weekdays, next_run_at, last_run_at
-  FROM scheduled_tasks`;
+  FROM scheduled_tasks n`;
 
 /** Raw native metadata for edits and in-flight dispatch, not a liveness check. */
 export const readNativeTask = Effect.fn("AvalonScheduleLive.readNativeTask")(function* (

@@ -39,6 +39,7 @@ import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.t
 import { isStrayAvalonTask, AVALON_COMMAND_PREFIX, AVALON_TASK_PREFIX } from "./taskIds.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
+import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -101,6 +102,9 @@ const OwnerTime = Schema.fromJsonString(
 );
 export const decodeOwnerTime = Schema.decodeUnknownOption(OwnerTime);
 const encodeOwnerTime = Schema.encodeEffect(OwnerTime);
+const encodeWords = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Struct({ title: Schema.String, prompt: Schema.String })),
+);
 /** The zone a schedule was set in by name ("15:00 Berlin"), which it keeps wherever its person is. */
 export const namedZone = (ownerTime: string | null) => {
   const own = ownerTime === null ? undefined : Option.getOrUndefined(decodeOwnerTime(ownerTime));
@@ -448,17 +452,18 @@ const make = Effect.gen(function* () {
       Effect.catch(failed("The schedule could not be saved.")),
     );
     // Before the task: a tick may apply a waiting pause between the two reads.
-    const waiting = input.existing
-      ? (yield* readScheduleByTask(sql, taskId))?.pendingEnabled
-      : undefined;
+    const before = input.existing ? yield* readScheduleByTask(sql, taskId) : undefined;
+    const waiting = before?.pendingEnabled;
+    // Private words stay out of the native task, which T3's own screens list (`scheduleWords`).
+    const secret = (before?.privateTo ?? input.privateTo ?? null) !== null;
     const existing = input.existing ? yield* readNativeTask(sql, taskId) : undefined;
     // Unbound, plan mode and approval-required: if the sink were ever bypassed, a run is harmless.
     const upsert = yield* decodeUpsert({
       ...(existing === undefined
         ? { commandId: commandIdOf(input.orgId, input.scheduleId) }
         : { id: taskId, requireExisting: true }),
-      title: input.title,
-      prompt: input.prompt,
+      title: secret ? PRIVATE_SCHEDULE_TITLE : input.title,
+      prompt: secret ? PRIVATE_SCHEDULE_TITLE : input.prompt,
       // A change keeps a pause, set here or in the Scheduled tasks screen.
       enabled:
         existing === undefined
@@ -485,13 +490,15 @@ const make = Effect.gen(function* () {
     // After the task: a crash between leaves a task with no row, which the sink refuses.
     yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-        loose_at, check_in, owner_time_json, scheduled_zone, private_to)
+        loose_at, check_in, owner_time_json, scheduled_zone, private_to,
+        private_words_json)
       VALUES (${taskId}, ${input.orgId}, ${input.scheduleId}, ${input.agentId}, ${input.chatId},
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true ? input.every.at : null},
         ${input.checkIn === true ? 1 : 0},
         ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()},
-        ${input.privateTo ?? null})
+        ${input.privateTo ?? null},
+        ${secret ? yield* encodeWords(input) : null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
           ELSE pending_enabled END,
@@ -503,6 +510,7 @@ const make = Effect.gen(function* () {
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
         private_to = COALESCE(avalon_schedules.private_to, excluded.private_to),
+        private_words_json = excluded.private_words_json,
         asked_sha256 = CASE WHEN ${keep} THEN asked_sha256 ELSE NULL END,
         updated_at = excluded.updated_at`.pipe(
       Effect.catch((cause) =>
