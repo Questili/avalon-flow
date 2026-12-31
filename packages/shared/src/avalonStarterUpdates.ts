@@ -120,7 +120,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
-    ["9a83218e821c5cee", null],
+    ["35263608aff48d38", null],
     [
       "0fe481b7181b9ac4",
       msg(
