@@ -235,7 +235,7 @@ export const [dev, zoya, arjun, meera] = ["dev", "zoya", "arjun", "meera"].map((
 ) as [AvalonPersonId, AvalonPersonId, AvalonPersonId, AvalonPersonId];
 export const finance = AvalonAgentId.make("finance");
 export const front = AvalonAgentId.make("front");
-export const space = (name: string) => `
+const space = (name: string) => `
 space: ${name}
 name: ${name}
 kinds:
