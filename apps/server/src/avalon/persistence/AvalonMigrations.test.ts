@@ -6810,3 +6810,43 @@ it.effect("K338 gives a company's quiet hours to each of its people who set none
     assert.deepStrictEqual(yield* people, { ...moved, dev: none });
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
+
+it.effect("K341 takes a private schedule's words off T3's list and leaves every other's", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runAvalonMigrations();
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    for (const [id, privateTo] of [
+      ["hers", "zoya"],
+      ["team", null],
+    ] as const) {
+      yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+          source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at, private_to)
+        VALUES (${id}, 'o', ${id}, 'a', 'c', 'e', 'zoya', 'owner_only', 'h', 't', 0, 0, ${privateTo})`;
+      yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json, project_id,
+          model_selection_json, runtime_mode, interaction_mode, workspace_strategy_json, created_by,
+          creation_source, created_at, updated_at, last_run_status, run_count)
+        VALUES (${id}, ${`${id} title`}, ${`${id} words`}, 1, '{}', 'p', '{}', 'approval-required', 'plan',
+          '{}', 'system', 'server', ${timestamp}, ${timestamp}, 'never', 0)`;
+    }
+    const rerun = sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 341`.pipe(
+      Effect.andThen(runAvalonMigrations()),
+    );
+    const said = sql`SELECT n.task_id AS id, n.title, n.prompt, s.private_words_json AS kept
+      FROM scheduled_tasks n JOIN avalon_schedules s USING (task_id) ORDER BY id`;
+    const moved = [
+      {
+        id: "hers",
+        title: "Private schedule",
+        prompt: "Private schedule",
+        kept: '{"title":"hers title","prompt":"hers words"}',
+      },
+      { id: "team", title: "team title", prompt: "team words", kept: null },
+    ];
+    yield* rerun;
+    assert.deepStrictEqual(yield* said, moved);
+    // Again: the words it kept are not lost to the placeholder.
+    yield* rerun;
+    assert.deepStrictEqual(yield* said, moved);
+  }).pipe(Effect.provide(layer)),
+);

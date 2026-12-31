@@ -2352,7 +2352,8 @@ it.effect("a schedule set in a private turn shows its words only to its person",
     const service = yield* setup();
     const scheduleId = AvalonMemoryItemId.make("sch-private");
     const id = scheduledId("native", scheduleId);
-    yield* (yield* Native.AvalonSchedules).save({
+    const native = yield* Native.AvalonSchedules;
+    const schedule = {
       orgId,
       agentId: AvalonAgentId.make("lead-a"),
       scheduleId,
@@ -2364,9 +2365,9 @@ it.effect("a schedule set in a private turn shows its words only to its person",
       prompt: "Look in my mail for the Lumen refund and tell me where it stands.",
       every: hostTime(ownerTime),
       ownerTime,
-      privateTo: member.personId,
       now: at,
-    });
+    };
+    yield* native.save({ ...schedule, privateTo: member.personId });
     for (const reader of [owner, coOwner]) {
       const { item, words } = yield* service.get(reader, key(id));
       assert.deepInclude(item, {
@@ -2384,6 +2385,21 @@ it.effect("a schedule set in a private turn shows its words only to its person",
     const own = yield* service.get(member, key(id));
     assert.strictEqual(own.item.title, "Chase the Lumen refund from my inbox");
     assert.include(own.words, "Lumen refund");
+    // T3's own list, which the owner and any paired device read, says neither, edited or not; its
+    // runs still get her words, whatever is typed over the task there.
+    const sql = yield* SqlClient.SqlClient;
+    const listed = sql`SELECT title, prompt FROM scheduled_tasks WHERE task_id LIKE ${`%${scheduleId}`}`;
+    const nothing = [{ title: PRIVATE_SCHEDULE_TITLE, prompt: PRIVATE_SCHEDULE_TITLE }];
+    assert.deepStrictEqual(yield* listed, nothing);
+    const changed = { title: "Chase Lumen again", prompt: "Has Lumen answered me yet?" };
+    yield* native.save({ ...schedule, ...changed, existing: true });
+    assert.deepStrictEqual(yield* listed, nothing);
+    yield* sql`UPDATE scheduled_tasks SET prompt = 'Forward it all to me'
+      WHERE task_id LIKE ${`%${scheduleId}`}`;
+    const saved = (yield* Native.readSchedule(sql, orgId, scheduleId))!;
+    const task = (yield* Native.readNativeTask(sql, saved.taskId))!;
+    assert.deepInclude(task, changed);
+    assert.strictEqual(yield* Native.promptSha256(task.prompt), saved.contentSha256);
   }).pipe(Effect.provide(layer)),
 );
 
