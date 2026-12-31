@@ -3087,6 +3087,7 @@ const make = Effect.gen(function* () {
         wake.sentThrough === undefined &&
         !skipping &&
         wake.withheld === null &&
+        !(yield* quietAllowed(wake, true)) &&
         (yield* wake.lock.withPermits(1)(showUnsent(wake, turn.unsent, nudgedAt)));
       if (!showing) yield* noteUnsent(turn.unsent);
       yield* deliverRest;

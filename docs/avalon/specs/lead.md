@@ -395,7 +395,7 @@ The reply bridge (`avalon/reply/AvalonReplyBridge.ts`) owns `avalon_send` and `a
 
 - Someone waits and it wrote words: they go out as one message under a line saying the agent didn't send them, so they may not be finished (`unsentLine`).
 - Someone waits and it wrote none: "{Agent} didn't reply." with Try again.
-- No one waits: nothing posts, and the first words go to the journal as "Not sent: …".
+- No one waits, or it was free to stay quiet (a group message not meant for it, a reaction, a passed hand-off): its words stay out of the chat, and the first of them go to the journal as "Not sent: …".
 
 A failed or stopped run is never nudged and shows none of its loose words; the failure lines below cover it.
 
