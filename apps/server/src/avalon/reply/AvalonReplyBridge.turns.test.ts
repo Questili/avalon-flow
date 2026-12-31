@@ -1860,6 +1860,7 @@ it.effect("a notice wake-up's send goes to the owner's chat, outside any floor",
 
 const written = "Yes: the van has room for both crates.\n\nLoad the tall one first.";
 const labelled = `_Ada wrote this but didn't send it, so it may not be finished._\n\n${written}`;
+const correction = "Correction: only one fits.";
 // The two faults of text as a reply: words before a tool call were dropped, and words beside a card
 // were lost without anyone asking the agent again.
 it.effect.each([
@@ -1872,7 +1873,8 @@ it.effect.each([
   },
   { wrote: "last", after: "send", ending: "nudged_sent", said: [written] },
   { wrote: "last", after: "nothing", ending: "nudged_shown", said: [labelled] },
-  { wrote: "last", after: "more words", ending: "nudged_shown", said: [labelled] },
+  { wrote: "last", after: "the same", ending: "nudged_shown", said: [labelled] },
+  { wrote: "last", after: "a correction", ending: "nudged_shown", said: [labelled, correction] },
   { wrote: "before a card", after: "send", ending: "nudged_sent", said: [written] },
   { wrote: "before a card", after: "skip", ending: "nudged_skipped", said: [] },
   { wrote: "after a card", after: "nothing", ending: "nudged_shown", said: [labelled] },
@@ -1940,8 +1942,8 @@ it.effect.each([
         fake.rescueItems =
           row.after === "send"
             ? [sent("again", 10, written, rescueRunId)]
-            : row.after === "more words"
-              ? [text("again", 10, "Already sent.", rescueRunId)]
+            : row.after === "the same" || row.after === "a correction"
+              ? [text("again", 10, row.after === "the same" ? written : correction, rescueRunId)]
               : [];
         yield* complete;
         assert.strictEqual(fake.rescues, 1);

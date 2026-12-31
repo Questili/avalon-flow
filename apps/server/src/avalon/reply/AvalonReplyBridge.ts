@@ -2402,15 +2402,20 @@ const make = Effect.gen(function* () {
     wake.steers.clear();
     wake.heard.length = 1;
     for (const item of items) reopen(wake, item);
-    // After a nudge the longer of the two: "Already sent." must not stand in for the answer.
+    // After a nudge both, in order: which one is the answer, or corrects the other, would be a guess.
     const unsent = projection.runs
+      .toSorted((a, b) => a.ordinal - b.ordinal)
       .map((run) =>
         wordsAfterWork(
           items.filter((item) => item.runId === run.id),
           projection,
         ),
       )
-      .reduce((longest, words) => (words.length > longest.length ? words : longest), "");
+      .reduce(
+        (shown, words) =>
+          words.includes(shown) ? words : shown.includes(words) ? shown : `${shown}\n\n${words}`,
+        "",
+      );
     const nudge = projection.runs.find(
       (run) =>
         run.userMessageId === nudgeMessageId(wake.wakeupId) ||
