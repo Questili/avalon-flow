@@ -344,7 +344,7 @@ kinds:
           on: "if(blank(funded_by), added_by, funded_by)",
           ask_on: "if(not blank(look_again) and look_again > renews + 3, look_again, renews + 3)",
           while: "receipts = 'nothing yet'",
-          say: "Nothing came for its last renewal. Did it renew?",
+          say: "Did it renew? Nothing came for it.",
         }
 figures:
   spent: "sum(money_out.amount on paid_on)"
