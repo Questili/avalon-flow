@@ -102,6 +102,26 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
     const row = rows.find((one) => one.id === id);
     return row && asOne(row);
   };
+  /** The one of theirs with this shop that renews about then, for a mail that gives no amount. */
+  const renewed = ({ shop, day, payer }: Pick<Receipt, "shop" | "day" | "payer">) => {
+    if (subscription === undefined || kind === undefined) return undefined;
+    const { title, amount, from } = subscription;
+    const { on, every } = kind.repeat ?? {};
+    const [only, ...others] = rows.filter((row) => {
+      const off = fromRenewal(day, textIn(row, on), textIn(row, every));
+      return (
+        !isRowDone(kind, row) &&
+        textIn(row, subscription.payer) === payer &&
+        isOneShop(shop, textIn(row, from) ?? textIn(row, title) ?? "") &&
+        off !== undefined &&
+        off <= DAYS
+      );
+    });
+    const [money] = only === undefined ? [] : moneyIn(only, amount);
+    return only === undefined || others.length > 0 || money === undefined
+      ? undefined
+      : { title: asOne(only).title, ...money };
+  };
   const find = Effect.fn("SpaceFeeds.subscriptionOf")(function* ({
     shop,
     minor,
@@ -169,5 +189,5 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
     const maybe = live.filter((each) => each.isNear || each.mayBe);
     return maybe.length === 0 ? undefined : asks(maybe);
   });
-  return { find, named, receiptsOf };
+  return { find, named, receiptsOf, renewed };
 });
