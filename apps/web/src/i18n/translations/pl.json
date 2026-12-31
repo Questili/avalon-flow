@@ -4954,6 +4954,18 @@
   "3e19d1b8fd6b499c": "It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   "d2be01e323898765": "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   "acb6076dc5a8dd63": ["jeszcze ", ["more"]],
+  "61eb5023bdfd4c49": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Obietnice i terminy będą dalej przypominać o ", ["count"], " otwartej sprawie: ", ["names"], "."],
+        "few": ["Obietnice i terminy będą dalej przypominać o ", ["count"], " otwartych sprawach: ", ["names"], "."],
+        "many": ["Obietnice i terminy będą dalej przypominać o ", ["count"], " otwartych sprawach: ", ["names"], "."],
+        "other": ["Obietnice i terminy będą dalej przypominać o ", ["count"], " otwartej sprawy: ", ["names"], "."]
+      }
+    ]
+  ],
   "197d39fa30e09aec": [
     [
       "count",
@@ -12528,6 +12540,9 @@
   "55c406df380ae045": "It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.",
   "cb7777afa7342da4": "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.",
   "f43742c161576878": "Zostaw włączoną",
+  "4b5d6e434e982365": "Przypominaj dalej",
+  "865946e8b4538ed7": "Wstrzymaj i zakończ przypomnienia",
+  "577a4cf00eff686f": "Archiwizuj i zakończ przypomnienia",
   "11dc4ae7b3837ff9": [
     [
       "count",
@@ -15609,6 +15624,10 @@
   "1bfa6f81236f53b1": "Własne godziny",
   "c4fdc6f519bdfb6b": "Strefa czasowa firmy",
   "738d58543bd97d2f": "Do",
+  "6c833c6f4a85e9fc": "Obietnice i terminy",
+  "6844d330bb68a8fc": "Nic otwartego. Tu trafiają obietnice, umowy i terminy, które nie mają innego miejsca.",
+  "dcae29469988db48": [["count", "plural", { "one": ["Otwarte: ", ["count"]], "few": ["Otwarte: ", ["count"]], "many": ["Otwarte: ", ["count"]], "other": ["Otwarte: ", ["count"]] }]],
+  "abcc11bc04b38a99": [["count", "plural", { "one": ["Otwarte: ", ["count"], ", termin ", ["day"]], "few": ["Otwarte: ", ["count"], ", najwcześniejszy termin ", ["day"]], "many": ["Otwarte: ", ["count"], ", najwcześniejszy termin ", ["day"]], "other": ["Otwarte: ", ["count"], ", najwcześniejszy termin ", ["day"]] }]],
   "419168704823deac": ["Godziny w strefie ", ["zone"], ", chyba że zaznaczono inaczej."],
   "df1c9b789d55e697": ["Okno otwiera się: ", ["time"]],
   "52ef83e5f15d3d4d": "Wpisz kod parowania",

@@ -563,6 +563,8 @@ export interface SpaceStore {
       readonly paused?: ReadonlyArray<string>;
       /** Records that change with it: both are saved, or neither. */
       readonly moving?: Moving;
+      /** An owner let the reminders go that end with it. Without this they go on. */
+      readonly letGo?: boolean | undefined;
       /** Roles given with it: both, or neither. */
       readonly gives?: ReadonlyArray<RolesGiven>;
     },
@@ -594,7 +596,7 @@ export interface SpaceStore {
     space: string,
     paused: boolean,
     by: string,
-    /** How many open records reminders stop for, kept in its history. */
+    /** How many open records an owner let reminders stop for, kept in its history. */
     quiet?: number,
   ) => Io<boolean>;
   readonly changes: (

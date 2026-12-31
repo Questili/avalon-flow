@@ -70,6 +70,8 @@ import { withLinks } from "./sameName.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
+import { isSilenced } from "../build/govern.ts";
+import { PROMISES, PROMISES_STAYS } from "../promises/builtIn.ts";
 import { quietWith } from "../waits/goingQuiet.ts";
 import { withUnasked } from "../waits/unasked.ts";
 import { activePersonIn } from "./chatRefs.ts";
@@ -153,7 +155,10 @@ export class SpaceBuilding extends Context.Service<
     readonly archived: (
       asker: SpaceAsker,
     ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }>;
-    readonly archive: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineArchived>;
+    readonly archive: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly letGo?: boolean | undefined },
+    ) => Answer<AvalonEngineArchived>;
     readonly newer: (
       asker: SpaceAsker,
       input: OneSpace & { readonly onPage?: boolean | undefined },
@@ -268,7 +273,12 @@ export class SpaceEngine extends Context.Service<
     readonly undo: (people: People, input: AvalonEngineUndoInput) => Answer<AvalonEngineUndoResult>;
     readonly pause: (
       people: People,
-      input: { readonly orgId: AvalonOrgId; readonly space: string; readonly paused: boolean },
+      input: {
+        readonly orgId: AvalonOrgId;
+        readonly space: string;
+        readonly paused: boolean;
+        readonly letGo?: boolean | undefined;
+      },
     ) => Answer<AvalonEngineCard>;
   }
 >()("t3/avalon/spaceEngine/service/SpaceEngine") {}
@@ -493,16 +503,24 @@ const make = Effect.gen(function* () {
   const pause = Effect.fn("SpaceEngine.pause")(
     function* (
       people: People,
-      input: { readonly orgId: AvalonOrgId; readonly space: string; readonly paused: boolean },
+      input: {
+        readonly orgId: AvalonOrgId;
+        readonly space: string;
+        readonly paused: boolean;
+        readonly letGo?: boolean | undefined;
+      },
     ) {
       const one = yield* asker(people, input.orgId);
       if (!one.who.owner) return yield* ownersOnly;
+      if (input.space === PROMISES)
+        return yield* new AvalonChatError({ reason: "invalid_state", message: PROMISES_STAYS });
       const has = (cards: ReadonlyArray<AvalonEngineCard>) =>
         cards.find((card) => card.space === input.space);
       yield* theirs(has(yield* drawSpaces(one)));
       const quiet = input.paused ? yield* quietWith(one.org, input.space) : undefined;
       const { personId } = one.person;
-      if (!(yield* store.pause(one.org, input.space, input.paused, personId, quiet?.count)))
+      const stops = isSilenced(quiet, input.letGo) ? quiet.count : undefined;
+      if (!(yield* store.pause(one.org, input.space, input.paused, personId, stops)))
         return yield* ownersOnly;
       return yield* theirs(has(yield* drawSpaces(one)));
     },

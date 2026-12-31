@@ -15,9 +15,10 @@ export const publishStarters = Effect.fn("tasksTestkit.publish")(function* (
   orgId: AvalonOrgId,
   by: AvalonPersonId,
 ) {
-  const out = yield* (yield* spaceStore()).publish(orgId, {
+  const store = yield* spaceStore();
+  const out = yield* store.publish(orgId, {
     sources: starterSources(),
-    over: 0,
+    over: (yield* store.company(orgId)).definition,
     checkId: "check-1",
     by,
   });

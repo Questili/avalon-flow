@@ -10,6 +10,7 @@ import { avalonDueElsewhere, type AvalonDueElsewhere } from "@t3tools/contracts/
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
@@ -17,6 +18,7 @@ import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
 import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { hasPromises, KEPT_IN, PROMISES } from "../promises/builtIn.ts";
 import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -379,7 +381,11 @@ export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     readonly dueBy?: string | undefined;
     readonly ids?: ReadonlyArray<string> | undefined;
   },
-) {
+): Effect.fn.Return<
+  { readonly rows: ReadonlyArray<WaitRow>; readonly mayHaveDay: boolean },
+  SqlError.SqlError,
+  SqlClient.SqlClient
+> {
   const { on, dueBy } = input;
   const asked =
     wait.who === undefined
@@ -431,9 +437,12 @@ export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
       [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
+  const quiet: ReadonlySet<string> =
+    kind.name === PROMISES && rows.length > 0 ? yield* keptQuiet(room, moment) : new Set();
   return {
     rows: rows.flatMap(
       ({ holder, stage: at, due, about, amount, coin, ...row }): ReadonlyArray<WaitRow> => {
+        if (quiet.has(row.id)) return [];
         const all =
           holder === null
             ? (asked?.get(row.id) ?? [])
@@ -461,6 +470,61 @@ export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     mayHaveDay: by !== "NULL",
   };
 });
+
+/** Each open entry of Promises and dates that is about another record, with that record's id. */
+const keptEntries = Effect.fn("SpaceWaits.keptEntries")(function* (room: Room, moment: string) {
+  const kind = room.c.kinds[PROMISES];
+  if (kind?.done === undefined || !hasPromises(room) || !room.catalog.has(PROMISES)) return [];
+  const names = new Query(room.c, room.names, EVERYTHING, moment, room.currencies, room.facts);
+  const [about, due] = [names.node(PROMISES, KEPT_IN), names.node(PROMISES, "due")];
+  const src = over(room, EVERYTHING, moment, kind, [kind.done, about, due], [], undefined, {
+    holds: [],
+    over: kind.done,
+  });
+  if (src === undefined) return [];
+  return yield* run<{ id: string; record: string; due: string | null }>(
+    src.select(`${idOf(src.a)} AS id, ${src.words(about)} AS record, ${src.words(due)} AS due`, [
+      `COALESCE(${src.is(kind.done)}, 0) <> 1`,
+      `COALESCE(${src.is(about)}, '') <> ''`,
+    ]),
+  );
+});
+/** Those entries, for whoever keeps them in step with the records they are about. */
+export const readKeptEntries = Effect.fn("SpaceWaits.readKeptEntries")(function* (
+  orgId: string,
+  moment: string,
+) {
+  const store = yield* spaceStore();
+  return yield* inOnePicture(
+    Effect.flatMap(roomFor(orgId, store), (room) => keptEntries(room, moment)),
+    orgId,
+  );
+});
+/**
+ * Entries whose own record waits on someone now, by a day when the entry has one: that record does
+ * the reminding, so there is one. Once it can't, paused or put away, the entry is asked for again.
+ */
+const keptQuiet = (room: Room, moment: string) =>
+  onceInSession(
+    `kept-quiet:${room.company.definition}:${moment}`,
+    Effect.gen(function* () {
+      const byKind = Map.groupBy(yield* keptEntries(room, moment), (one) => kindOfId(one.record));
+      const quiet = new Set<string>();
+      if (byKind.size === 0) return quiet;
+      for (const { kind } of waitingKinds(room.company, room.catalog)) {
+        const entries = kind.name === PROMISES ? undefined : byKind.get(kind.name);
+        if (entries === undefined) continue;
+        const ids = [...new Set(entries.map((one) => one.record))];
+        for (const wait of kind.waits) {
+          const { rows } = yield* rowsOver(room, EVERYTHING, moment, kind, wait, { ids });
+          const hasDay = new Map(rows.map((row) => [row.id, row.due !== null]));
+          for (const { id, record, due } of entries)
+            if (hasDay.get(record) === true || (due === null && hasDay.has(record))) quiet.add(id);
+        }
+      }
+      return quiet;
+    }),
+  );
 
 /** The clocks what is due is read by: a time of day is the company's, for whoever reads it. */
 export interface DueClock {
@@ -898,7 +962,9 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
               src.open,
             ),
           );
-          for (const { id, holder, stage: at } of rows)
+          const quiet: ReadonlySet<string> =
+            kind.name === PROMISES && rows.length > 0 ? yield* keptQuiet(room, moment) : new Set();
+          for (const { id, holder, stage: at } of rows.filter((row) => !quiet.has(row.id)))
             for (const one of room.isShutOut(holder, kind.name, at) ? room.owners : [holder])
               add(one, id);
         }

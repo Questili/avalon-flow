@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { ANY, type Def } from "../lang.ts";
+import { withoutPromises } from "../promises/builtIn.ts";
 import type { Source } from "../types.ts";
 import { defsOf } from "./whole.ts";
 
@@ -33,7 +34,12 @@ type Side = {
  * far, as they are live and as they would be. The rest of the company can change without it.
  */
 export const standsOn = (spaces: ReadonlyArray<string>, live: Side, then: Side): string => {
-  const sides = [live, then].map((side) => ({ ...side, defs: defsOf(side.sources) }));
+  const { sources, before } = withoutPromises({ sources: then.sources, before: live.sources });
+  const both = [
+    { ...live, sources: before },
+    { ...then, sources },
+  ];
+  const sides = both.map((side) => ({ ...side, defs: defsOf(side.sources) }));
   const near = new Set(spaces);
   // A set grows while it is read.
   for (const space of near)

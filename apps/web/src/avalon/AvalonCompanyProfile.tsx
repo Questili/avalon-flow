@@ -40,6 +40,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
 import { AvalonCompanyChangesRow } from "./AvalonCompanyChanges";
+import { AvalonPromisesRow } from "./AvalonPromisesRow";
 import { AvalonCompanyTextRow } from "./AvalonCompanyText";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
@@ -488,6 +489,7 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
     <AvalonSettingsSection title={AVALON_COMPANY.export.title} problem={problem}>
       {readable ? (
         <>
+          <AvalonPromisesRow {...props} />
           <AvalonCompanyChangesRow {...props} />
           <AvalonCompanyTextRow {...props} />
         </>
