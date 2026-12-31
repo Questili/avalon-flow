@@ -172,7 +172,6 @@ import { tellDraftMade } from "../questions/sentUpDraft.ts";
 import { iso } from "../dayText.ts";
 import { fitParts } from "./fitParts.ts";
 
-export { rescueMessageId };
 /** No output from the lead or its helpers for this long shows the owner a stall and Stop. */
 const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Avalon replaces with longer names when it stores.
