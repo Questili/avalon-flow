@@ -35,7 +35,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "details.documents.font": msg("Document font"),
   "details.documents.footer": msg("Document footer"),
   "time.days_off": msg("Days off each week"),
-  "time.open": msg("Working hours"),
+  "time.open": msg("Opening hours"),
   "money.currency": msg("Currency"),
   "money.year_starts": msg("Financial year starts in"),
   "tax.registered": msg("Registered for tax"),

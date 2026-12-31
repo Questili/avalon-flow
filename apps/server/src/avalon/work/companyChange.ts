@@ -33,6 +33,7 @@ import {
   changedCompany,
   changingCompany,
   decodeLines,
+  IsChanging,
   settleHistory,
 } from "./companyHistory.ts";
 import {
@@ -355,6 +356,8 @@ export const askingOwner = Effect.fn("AvalonCompanyChange.asking")(function* <A,
   save: (changes: ReadonlyArray<Change>) => Effect.Effect<void, E2, R2>,
 ) {
   const { orgId, by } = who;
+  // Part of a change under way, as one line of an Undo: whoever began that asks for all of it.
+  if (yield* IsChanging) return { result: Option.some(yield* change), waiting: 0 };
   if (yield* ownerLevel(orgId, by))
     return { result: Option.some(yield* changingCompany(who, change)), waiting: 0 };
   const sql = yield* SqlClient.SqlClient;

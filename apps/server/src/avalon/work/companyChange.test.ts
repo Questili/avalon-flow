@@ -363,6 +363,14 @@ it.effect("services and who can message whom wait for an owner too", () =>
       assert.strictEqual((yield* file).services?.["ledger-line"]?.open_to, "owners");
       assert.deepStrictEqual((yield* file).kept_apart?.people, { dev: ["zoya"] });
       assert.notProperty(yield* open(rhea, true), "waitsForOwner");
+      // Their Undo of what an owner did there waits the same way.
+      const opened = (yield* at.last()).number;
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* at.undo(opened, arjun), { undone: 0, left: 0, waiting: 1 });
+      yield* apart(rhea, zoya, false);
+      const lifted = (yield* at.last()).number;
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* at.undo(lifted, arjun), { undone: 0, left: 0, waiting: 1 });
     }),
   ),
 );

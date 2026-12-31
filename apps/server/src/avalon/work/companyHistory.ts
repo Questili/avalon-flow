@@ -107,7 +107,7 @@ export const settleHistory = Effect.fn("AvalonCompanyHistory.settle")(function* 
 });
 
 /** Set while a change is under way, so what it is made of is one entry, by whoever began it. */
-const IsChanging = Context.Reference<boolean>("t3/avalon/work/companyHistory/IsChanging", {
+export const IsChanging = Context.Reference<boolean>("t3/avalon/work/companyHistory/IsChanging", {
   defaultValue: () => false,
 });
 
