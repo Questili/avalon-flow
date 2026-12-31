@@ -404,8 +404,8 @@ roles:
       # Of one already there they change one thing: the subscription it goes under.
       - see: "funded_by = me and hidden = 'no'"
         do: [edit]
-        show: [funded_by, subscription]
-        fixed: [funded_by]
+        show: [funded_by, subscription, due, repeat_every, stage]
+        fixed: [funded_by, due, repeat_every]
     # What they pay for themselves each month, and no other.
     subscriptions:
       {
@@ -1529,6 +1529,7 @@ examples:
       - { edit: dec, with: { subscription: editor } }
       - { expect: { editor.owed_back: 40, editor.first_receipt: 2026-12-10 } }
       - { expect: { editor.owed_back: 40, editor.receipts: up to date } }
+      - { refuse: { move: editor, by: later, with: { look_again: 2027-01-20 } }, because: waiting }
       - { day: 2027-02-13 }
       - { refuse: { move: editor, by: later, with: { look_again: 2027-02-13 } }, because: ahead }
       - { move: editor, by: later, with: { look_again: 2027-02-20 } }
