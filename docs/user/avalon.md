@@ -584,7 +584,8 @@ included, and it doesn't bring the same matter up twice unless you ask it to. Sa
 change it or stop it, or open it in **Scheduled**, where you can also pause it; mail that comes while
 it is paused isn't told later. It is yours alone: anyone else sees only that you have something
 private set. It waits while the mailbox is signed out or paused, and ends when you disconnect the
-last one. Nothing in a mail can set, change or stop it. With none set, your mailbox isn't checked.
+last one. If your mail can't be checked for about a day for another reason, such as no AI account
+being signed in, you are told once in that chat, and it goes on from where it stopped. Nothing in a mail can set, change or stop it. With none set, your mailbox isn't checked.
 
 Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your

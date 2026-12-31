@@ -182,6 +182,7 @@ const fakeMailDigester = AvalonMailDigester.of({
 
 /** The rig's sorter of own mail: a mail fits when its sender or subject holds a name they said. */
 const fakeOwnMailSorter = OwnMailSorter.of({
+  ready: Effect.succeed(true),
   fitting: Effect.fn("OwnMailSorter.fake")(function* ({ asked, mails }) {
     if (mails.some((mail) => (mail.text ?? "").includes(FAKE_DIGEST_FAILS)))
       return yield* new OwnMailSorterUnavailable({});

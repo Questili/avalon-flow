@@ -1,5 +1,10 @@
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import {
+  AvalonChatError,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
 import type { AvalonPulseOutsideLine } from "@t3tools/contracts/avalonLead";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,7 +19,7 @@ import type { MailMessage } from "../connections/MailProvider.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { guardMailFile } from "../connections/mailSecretGuard.ts";
 import type { MailCursor } from "../connections/mailFeed.ts";
-import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { mailLine } from "../pulse/outside.ts";
 import { RoutineModel } from "../reader/routineAsk.ts";
 import type { MailWish } from "../triggers/mailWish.ts";
@@ -41,8 +46,15 @@ export const encodeSorterInput = Schema.encodeEffect(Schema.fromJsonString(Sorte
 
 export class OwnMailSorterUnavailable extends Schema.TaggedError<OwnMailSorterUnavailable>()(
   "OwnMailSorterUnavailable",
-  { cause: Schema.optional(Schema.Defect()) },
+  {
+    /** No signed-in AI account can sort mail, so only a person can end it. */
+    isMissing: Schema.optionalKey(Schema.Literal(true)),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
+
+const isSorterError = Schema.is(OwnMailSorterUnavailable);
+const isChatError = Schema.is(AvalonChatError);
 
 export class OwnMailSorter extends Context.Service<
   OwnMailSorter,
@@ -51,6 +63,8 @@ export class OwnMailSorter extends Context.Service<
     readonly fitting: (
       input: OwnMailSorterInput,
     ) => Effect.Effect<ReadonlyArray<number>, OwnMailSorterUnavailable>;
+    /** False while no signed-in AI account can sort mail. */
+    readonly ready: Effect.Effect<boolean>;
   }
 >()("t3/avalon/arrivals/ownMailWatch/OwnMailSorter") {}
 
@@ -58,8 +72,9 @@ export class OwnMailSorter extends Context.Service<
 export const ownMailSorter = Effect.gen(function* () {
   const fake = (yield* AvalonDevFakes)?.ownMailSorter;
   if (fake !== undefined) return Option.some(fake);
-  return Option.map(yield* Effect.serviceOption(RoutineModel), ({ ask }) =>
+  return Option.map(yield* Effect.serviceOption(RoutineModel), ({ ask, ready }) =>
     OwnMailSorter.of({
+      ready,
       fitting: Effect.fn("OwnMailSorter.fitting")(
         function* (input) {
           const reply = yield* ask({
@@ -71,7 +86,16 @@ export const ownMailSorter = Effect.gen(function* () {
           });
           return reply.mails;
         },
-        Effect.mapError((cause) => new OwnMailSorterUnavailable({ cause })),
+        Effect.catch((cause) =>
+          Effect.flatMap(ready, (isReady) =>
+            Effect.fail(
+              new OwnMailSorterUnavailable({
+                cause,
+                ...(isReady ? {} : { isMissing: true as const }),
+              }),
+            ),
+          ),
+        ),
       ),
     }),
   );
@@ -85,9 +109,49 @@ const TOLD_MS = 30 * DAY_MS;
 const TOLD_MAX = 40;
 const TOLD_CHARS = 300;
 
+/** About a day of hourly checks, all failed. Time alone won't do: no check runs on days off. */
+const TROUBLE_MS = 23 * HOUR_MS;
+const TROUBLE_TRIES = 6;
+
+/** A mailbox that hasn't been checked for about a day of tries. */
+export type OwnMailTrouble = {
+  readonly connectionId: string;
+  readonly mailbox: string;
+  readonly since: number;
+  /** Why, where it is known. */
+  readonly why?: "no model" | "model" | "mailbox" | undefined;
+  /** Its place is kept, so its mail waits; without one it never could be read. */
+  readonly waits: boolean;
+};
+
+const WHY = {
+  "no model": ": no AI account that can read it is signed in",
+  model: ": the AI account that reads it isn't working",
+  mailbox: ": the mailbox isn't answering",
+} as const;
+/** One line for each kind of trouble, however many mailboxes have it. */
+export const troubleLines = (troubles: ReadonlyArray<OwnMailTrouble>) => {
+  const lines = new Map<string, Array<string>>();
+  for (const { mailbox, why, waits } of troubles) {
+    const rest = `can't be checked right now${why === undefined ? "" : WHY[why]}. ${
+      waits
+        ? "Nothing is lost so far: what you asked to hear about goes on from where it stopped once that works again."
+        : "Mail that comes until that works won't be looked at, so look there yourself."
+    }`;
+    lines.set(rest, [...(lines.get(rest) ?? []), mailbox]);
+  }
+  return [...lines].map(([rest, boxes]) => `Your mail in ${boxes.join(" and ")} ${rest}`);
+};
+export const leftOutLine = ({ mailbox, count }: OwnMailFound["leftOut"][number]) =>
+  `${count === 1 ? "One new mail" : `${count} new mails`} in ${mailbox} couldn't be opened, and may be what you asked to hear about. Look there yourself.`;
+
 /** What a check of the mailboxes found: how far each was read, and the mail that fits. */
 export type OwnMailFound = {
   readonly read: MailWish["read"];
+  readonly failing: NonNullable<MailWish["failing"]>;
+  /** Told now, once in a stretch of trouble: `failing` has them as told. */
+  readonly troubles: ReadonlyArray<OwnMailTrouble>;
+  readonly leftOut: ReadonlyArray<{ readonly mailbox: string; readonly count: number }>;
   readonly mails: ReadonlyArray<AvalonPulseOutsideLine>;
   readonly gaps: ReadonlyArray<{
     readonly mailbox: string;
@@ -138,6 +202,8 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
     readonly now: number;
   },
   row: ConnectionRow,
+  /** It has failed to give its mail for about a day of tries, this one included. */
+  stuck: boolean,
 ) {
   const { orgId, personId, wish, now } = input;
   const { connectionId } = row;
@@ -162,18 +228,29 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
   if (cursor === null) return undefined;
   const { position, at } = cursor;
   const read = { position, at, since: kept?.since ?? now };
-  if (kept === undefined) return { read, mails: [], gap: null };
+  if (kept === undefined) {
+    // Asked for, but not reachable until now: what came meanwhile wasn't looked at.
+    const from = wish.failing?.[connectionId]?.since;
+    return {
+      read,
+      mails: [],
+      gap: from === undefined ? null : { mailbox, from, to: now },
+      leftOut: 0,
+    };
+  }
 
   // Older mail a change names was moved or relabelled, not new.
   const floor = Math.max(kept.since, kept.at - LAG_MS);
   const messages: Array<MailMessage> = [];
+  let leftOut = 0;
   for (const messageId of named) {
     const message = yield* deps.connections
       .billMessage(orgId, connectionId, messageId, personId)
       .pipe(
-        // One mail that can't be read holds up the rest for a day, not for good.
+        // One mail that can't be read holds up the rest for a day of tries, not for good. With
+        // none that can, the trouble is the mailbox's, and all of it waits.
         Effect.catch((error) =>
-          now - kept.at < DAY_MS
+          !stuck || ++leftOut === named.size
             ? Effect.fail(error)
             : Effect.logWarning("Avalon left out an own mail it couldn't read for a day", {
                 orgId,
@@ -203,6 +280,7 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
   return {
     read,
     gap,
+    leftOut,
     mails: fitting.map((message) =>
       mailLine(row.label, row.accountLabel, {
         from: message.from,
@@ -215,6 +293,34 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
   };
 });
 
+const whyOf = (
+  cause: Cause.Cause<unknown>,
+): { readonly why?: "no model" | "model" | "mailbox" } => {
+  const error = Cause.squash(cause);
+  if (isSorterError(error)) return { why: error.isMissing === true ? "no model" : "model" };
+  return isChatError(error) ? { why: "mailbox" } : {};
+};
+
+/**
+ * Whether to tell of `trouble`: not when its mailbox was paused or signed out since, which has its
+ * own notice, nor when another of its person's wishes told of this stretch.
+ */
+export const troubleUntold = Effect.fn("AvalonOwnMail.troubleUntold")(function* (
+  orgId: AvalonOrgId,
+  personId: string,
+  scheduleId: string,
+  { connectionId, since }: OwnMailTrouble,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const told = `$.failing."${connectionId}".told`;
+  const rows = yield* sql`SELECT 1 FROM avalon_connections WHERE org_id = ${orgId}
+    AND connection_id = ${connectionId} AND removed_at IS NULL AND paused_at IS NULL
+    AND state = 'active' AND NOT EXISTS (SELECT 1 FROM avalon_schedules
+      WHERE org_id = ${orgId} AND said_by = ${personId} AND schedule_id <> ${scheduleId}
+        AND deleted_at IS NULL AND json_extract(own_mail_json, ${told}) >= ${since})`;
+  return rows.length > 0;
+});
+
 /**
  * The new mail in `personId`'s own mailboxes that fits their wish, read with their own sign-in.
  * Nothing of a mail is kept. A mailbox that is paused, signed out or can't be read just now, or
@@ -224,7 +330,10 @@ export const checkOwnMail = Effect.fn("AvalonOwnMail.check")(function* (
   deps: Deps,
   input: Parameters<typeof checkMailbox>[1],
 ) {
-  const { orgId, personId, wish } = input;
+  const { orgId, personId, wish, now } = input;
+  const failing: Record<string, OwnMailFound["failing"][string]> = {};
+  const troubles: Array<OwnMailTrouble> = [];
+  const leftOut: Array<OwnMailFound["leftOut"][number]> = [];
   const mails: Array<AvalonPulseOutsideLine> = [];
   const gaps: Array<OwnMailFound["gaps"][number]> = [];
   const read: Record<string, MailWish["read"][string]> = {};
@@ -232,20 +341,47 @@ export const checkOwnMail = Effect.fn("AvalonOwnMail.check")(function* (
     if (!MAIL_PRESETS.some((preset) => preset === row.preset)) continue;
     const kept = wish.read[row.connectionId];
     if (kept !== undefined) read[row.connectionId] = kept;
-    if (kept !== undefined && input.notNow) continue;
-    const found = yield* checkMailbox(deps, input, row).pipe(
+    const before = wish.failing?.[row.connectionId];
+    if (kept !== undefined && input.notNow) {
+      if (before !== undefined) failing[row.connectionId] = before;
+      continue;
+    }
+    const mailbox = row.accountLabel ?? row.label;
+    const { since, tries } = { since: before?.since ?? now, tries: (before?.tries ?? 0) + 1 };
+    const long = now - since >= TROUBLE_MS && tries >= TROUBLE_TRIES;
+    const found = yield* checkMailbox(deps, input, row, long && before?.why === "mailbox").pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Avalon couldn't check a person's own mailbox", {
           orgId,
           connectionId: row.connectionId,
           cause,
-        }).pipe(Effect.as(undefined)),
+        }).pipe(Effect.as(whyOf(cause))),
       ),
     );
+    // Paused or signed out: that has its own notice, and its trouble here is over.
     if (found === undefined) continue;
+    if (!("read" in found)) {
+      const told = before?.told ?? (long ? now : undefined);
+      failing[row.connectionId] = {
+        since,
+        tries,
+        ...found,
+        ...(told === undefined ? {} : { told }),
+      };
+      if (long && before?.told === undefined)
+        troubles.push({
+          connectionId: row.connectionId,
+          mailbox,
+          since,
+          waits: kept !== undefined,
+          ...found,
+        });
+      continue;
+    }
     read[row.connectionId] = found.read;
     mails.push(...found.mails);
     if (found.gap !== null) gaps.push(found.gap);
+    if (found.leftOut > 0) leftOut.push({ mailbox, count: found.leftOut });
   }
-  return { read, mails, gaps } satisfies OwnMailFound;
+  return { read, failing, troubles, leftOut, mails, gaps } satisfies OwnMailFound;
 });

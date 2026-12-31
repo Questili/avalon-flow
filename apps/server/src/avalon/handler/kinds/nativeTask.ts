@@ -12,7 +12,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { checkOwnMail, ownMailSorter } from "../../arrivals/ownMailWatch.ts";
+import {
+  checkOwnMail,
+  leftOutLine,
+  ownMailSorter,
+  type OwnMailTrouble,
+  troubleLines,
+  troubleUntold,
+} from "../../arrivals/ownMailWatch.ts";
 import * as Repository from "../../chat/AvalonChatRepository.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
 import { markEventPrivate } from "../../connections/privateCarry.ts";
@@ -171,7 +178,8 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
     const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
     const lead = yield* scheduleLead(sql, orgId, schedule.agentId);
     const hash = task === undefined ? undefined : yield* AvalonSchedules.promptSha256(task.prompt);
-    const confirmed = hash === schedule.contentSha256;
+    // A wish's words aren't the task's, so a change to those on T3's screen changes nothing.
+    const confirmed = schedule.ownMail !== null || hash === schedule.contentSha256;
     const hadLead = lead !== undefined;
     const admitted = yield* budgetAllows(budget, orgId, lead, "P2");
     const paused = yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -296,7 +304,11 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
         )
           return heardNothing;
         yield* sql`UPDATE avalon_schedules
-          SET own_mail_json = ${yield* encodeWish({ ...wish, read: heard.read })}
+          SET own_mail_json = ${yield* encodeWish({
+            ...wish,
+            read: heard.read,
+            failing: heard.failing,
+          })}
           WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
         for (const [index, gap] of heard.gaps.entries())
           yield* postNotice(
@@ -311,6 +323,24 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
                 Effect.provideService(SqlClient.SqlClient, sql),
               ),
             }),
+            now,
+            "chat",
+          );
+        const untold: Array<OwnMailTrouble> = [];
+        for (const trouble of heard.troubles)
+          if (
+            yield* troubleUntold(orgId, row.saidBy, row.scheduleId, trouble).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            )
+          )
+            untold.push(trouble);
+        const lines = [...troubleLines(untold), ...heard.leftOut.map(leftOutLine)];
+        for (const [index, line] of lines.entries())
+          yield* postNotice(
+            orgId,
+            AvalonChatId.make(row.chatId),
+            `${fire.fireId}:unread:${index}`,
+            line,
             now,
             "chat",
           );

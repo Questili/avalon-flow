@@ -466,6 +466,7 @@ const make = Effect.gen(function* () {
             words: input.prompt,
             ...(input.every.when === undefined ? {} : { when: input.every.when }),
             read: heard?.read ?? {},
+            ...(heard?.failing === undefined ? {} : { failing: heard.failing }),
           })
         : null;
     // A wish's words stay out of the native task, which T3's own screens list.

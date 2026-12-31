@@ -28,6 +28,22 @@ const MailWish = Schema.Struct({
     Schema.String,
     Schema.Struct({ position: Schema.String, at: Schema.Number, since: Schema.Number }),
   ),
+  /**
+   * Mailboxes that couldn't be checked, by connection, until a check works again: since when, how
+   * many tries in a row, and when their person was told.
+   */
+  failing: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        since: Schema.Number,
+        tries: Schema.Number,
+        /** Why the last try failed, where it is known. */
+        why: Schema.optionalKey(Schema.Literals(["no model", "model", "mailbox"])),
+        told: Schema.optionalKey(Schema.Number),
+      }),
+    ),
+  ),
 });
 export type MailWish = typeof MailWish.Type;
 /** In place of a time in `SaveInput.every`. */
@@ -51,9 +67,11 @@ export const wantedText = (when: AvalonWorkHours) =>
     ...(wholeDay({ ...when, days: [0, 1, 2, 3, 4, 5, 6] }) ? [] : [`${when.start} to ${when.end}`]),
   ].join(", ") || "any day";
 
+const anew = (sql: SqlClient.SqlClient) =>
+  sql`json_remove(json_set(own_mail_json, '$.read', json('{}')), '$.failing')`;
 /** Columns that make a wish start anew from now, and take its place in the mailbox at once. */
 export const wishAfresh = (sql: SqlClient.SqlClient, now: number) =>
-  sql`own_mail_json = json_set(own_mail_json, '$.read', json('{}')),
+  sql`own_mail_json = ${anew(sql)},
     run_now_at = CASE WHEN own_mail_json IS NULL THEN run_now_at ELSE ${now} END`;
 
 /**
@@ -74,8 +92,9 @@ export const tendWishes = Effect.fn("AvalonMailWish.tend")(function* (
         WHERE c.org_id = s.org_id AND c.person_id = s.said_by AND c.removed_at IS NULL
           AND c.preset IN ${sql.in(MAIL_PRESETS)})`;
   yield* sql`UPDATE avalon_schedules AS s
-    SET own_mail_json = json_set(s.own_mail_json, '$.read', json('{}'))
+    SET own_mail_json = ${anew(sql)}
     WHERE s.org_id = ${orgId} AND s.own_mail_json IS NOT NULL
-      AND json_extract(s.own_mail_json, '$.read') <> '{}'
+      AND (json_extract(s.own_mail_json, '$.read') <> '{}'
+        OR json_extract(s.own_mail_json, '$.failing') IS NOT NULL)
       AND EXISTS (SELECT 1 FROM scheduled_tasks n WHERE n.task_id = s.task_id AND n.enabled = 0)`;
 });

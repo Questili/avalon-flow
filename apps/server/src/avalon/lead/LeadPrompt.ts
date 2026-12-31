@@ -337,7 +337,8 @@ export class AvalonLeadPrompt extends Context.Service<
                 task === undefined ? undefined : AvalonSchedules.everyOf(task, schedule.looseAt),
               confirmed:
                 task !== undefined &&
-                (yield* AvalonSchedules.promptSha256(task.prompt)) === schedule.contentSha256,
+                (schedule.ownMail !== null ||
+                  (yield* AvalonSchedules.promptSha256(task.prompt)) === schedule.contentSha256),
             };
           },
           (effect, orgId) =>
