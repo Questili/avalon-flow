@@ -1,6 +1,6 @@
 import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonChoicePicks } from "@t3tools/contracts/avalonChat";
-import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
+import { avalonCurrency, formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
 import { avalonDayName, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -170,6 +170,11 @@ const sumsOf = (all: ReadonlyArray<{ readonly minor: number; readonly currency: 
 };
 const said = (all: ReadonlyArray<{ readonly minor: number; readonly currency: string }>) =>
   sumsOf(all).map(({ minor, currency }) => formatAvalonMoney(minor, currency, { cents: "always" }));
+/** An estimate, in whole rupees or dollars: its cents would say it is exact. */
+const roughly = (minor: number, currency: string) => {
+  const one = 10 ** avalonCurrency(currency).decimals;
+  return formatAvalonMoney(Math.round(minor / one) * one || Math.round(minor), currency);
+};
 const andAll = (some: ReadonlyArray<string>) =>
   some.length < 2 ? (some[0] ?? "") : `${some.slice(0, -1).join(", ")} and ${some.at(-1)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -583,7 +588,7 @@ export const makeOwnPlan = (deps: Deps) => {
             ...(foreign.length === 0 || about === undefined
               ? []
               : [
-                  `${foreign.length === news.length ? "That is" : `${andAll(said(foreign))} of it is`} about ${formatAvalonMoney(Math.round(about), home)} at each day's rate.`,
+                  `${foreign.length === news.length ? "That is" : `${andAll(said(foreign))} of it is`} about ${roughly(about, home)} at each day's rate.`,
                 ]),
             ...(joins === 0
               ? []
