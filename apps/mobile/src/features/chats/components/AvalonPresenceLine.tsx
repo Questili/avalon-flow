@@ -1,4 +1,4 @@
-import { use, useEffect } from "react";
+import { use, useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -64,6 +64,8 @@ export function AvalonPresenceLines(props: {
   readonly agentNames: ReadonlyMap<string, string>;
   /** A Stop asked for from the composer, said on its agent's line until the run ends. */
   readonly stops: ReadonlyMap<string, AvalonStopState>;
+  /** Who else is typing, over the working lines or in the room kept for one. */
+  readonly typing?: ReactNode;
 }) {
   const now = useAvalonPresenceNow(props.visible && props.presence.some(avalonPresenceNeedsClock));
   const arrival = use(AvalonDocArrival);
@@ -79,12 +81,13 @@ export function AvalonPresenceLines(props: {
   if (slots.length === 0) {
     return (
       <View className="pt-1.5">
-        <View className="h-12 android:h-[52px]" />
+        <View className="h-12 justify-center android:h-[52px]">{props.typing}</View>
       </View>
     );
   }
   return (
     <View className="gap-1.5 pt-1.5">
+      {props.typing}
       {slots.map((agentId) => {
         const row = rows.find((one) => one.presence.agentId === agentId);
         return row === undefined ? (

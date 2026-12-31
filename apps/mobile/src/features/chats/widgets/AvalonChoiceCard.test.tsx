@@ -173,6 +173,8 @@ vi.mock("@effect/atom-react", async () => {
     },
   };
 });
+// Its Files undo reaches the phone's own file viewer, which can't load here.
+vi.mock("./AvalonFilingUndo", () => ({ AvalonFilingUndo: () => null }));
 vi.mock("../state/avalonClient", () => {
   const command = { permissionAtom: () => harness.atoms.allowed };
   return {

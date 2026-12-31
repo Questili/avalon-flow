@@ -498,7 +498,7 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
     // A paused or signed-out one is named with the way back, never left out in silence.
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailbox "mate@ambermill.example" is signed out or paused: nothing in it can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.',
+        'Their own mailbox "mate@ambermill.example" is signed out or paused: nothing in it can be read until they sign in again in Settings › Connections › Your own mail. Say so when asked about their mail.',
       ),
     );
     yield* sql`UPDATE avalon_connections SET paused_at = NULL WHERE org_id = ${orgId} AND person_id = ${teammateId}`;

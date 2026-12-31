@@ -339,8 +339,8 @@ after open records, **Hand over** gives those to one other person, in every Spac
 ## Change a Space or go back
 
 Change it in **Settings**, or ask your Chief of staff in your own chat. Everyone keeps using the live
-version meanwhile, and the Space tells its owners **A change is waiting**, above its real records.
-**Review** opens it: what is new, then anything you have now that goes or stays as it was, who can
+version meanwhile, and the Space shows its owners **Review update** above its real records (**Review draft** before it
+is first published). It opens what is new, then anything you have now that goes or stays as it was, who can
 see or do more, and what the Space does by itself. **All changes** lists the smaller things. Nothing
 changes until you tap **Update**. One change waits at a time. Changes that would strand live records (dropping a
 kind, stage or choice, or changing a field's type) are refused; a new required field asks for a value

@@ -91,7 +91,7 @@ export const AVALON_RULES_COPY = {
   replace: {
     title: "These rules are too large to show",
     detail: (over: string, limit: string) =>
-      `The standing rules in your memory repository are ${over} over the ${limit} limit, so Avalon Flow can't show them. Your agents can't work until they're replaced. Write shorter rules below to replace them, or shorten them in the repository.`,
+      `Your standing rules are ${over} over the ${limit} limit, so Avalon Flow can't show them. Your agents can't work until they're replaced. Write shorter rules below to replace them.`,
     editor: "Replacement rules",
     action: "Replace rules",
     confirmTitle: "Replace rules you can't see?",
@@ -99,7 +99,7 @@ export const AVALON_RULES_COPY = {
       "Every current standing rule is replaced with what you wrote, and Avalon Flow can't show you the current ones first.",
   },
   disabled: "Avalon Flow is turned off on this computer, so standing rules can't be changed.",
-  unavailable: "Avalon Flow can't reach your memory repository right now.",
+  unavailable: "Avalon Flow can't read your standing rules right now.",
   loadFailed: "Couldn't load your standing rules.",
   saveFailed: "Couldn't save your rules. Your text is kept.",
   ownerOnly: "Only owners can open this",

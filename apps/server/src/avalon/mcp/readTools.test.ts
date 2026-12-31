@@ -50,6 +50,8 @@ import * as AvalonToolGate from "./AvalonToolGate.ts";
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import { AVALON_READ_TOOLS, onToolReader } from "./readTools.ts";
+import { DOUBTS } from "../spaceEngine/feeds/mailReasons.ts";
+import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import { WHY_READ_MEMBER } from "../agentReasons/agentRead.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
@@ -314,14 +316,19 @@ it.effect(
         reach, state, account_label, created_at, updated_at)
       VALUES (${orgId}, 'company', 'google', 'Mail', 'builtin', 'gmail.googleapis.com', 'oauth',
         'closed', 'active', 'hello@ambermill.example', ${now}, ${now})`;
-      yield* sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome,
-        seen_at, sender_address)
-      VALUES (${orgId}, 'alert-1', 'company', 'thread-1', 'unverified', ${now},
-        'alerts@tidewater-bank.example')`;
+      yield* ensureFeedTables();
+      yield* sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+        created_by, created_at, updated_at)
+      VALUES (${orgId}, 'bank', 'money', 'alerts@tidewater-bank.example', '{"kind":"bank_alerts"}',
+        'on', 'rhea', 0, 0)`;
+      yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+        message_ref, received_at, state, why, next_at, done_at)
+      VALUES (${orgId}, 'bank', 'alert-1', 'company', 'mail-1', ${now}, 'held',
+        ${DOUBTS.unknown}, 0, ${now})`;
       const wakeupId = yield* wake("Why didn't you alert me about the bank mail?");
       const owner = yield* call("avalon_why_read", { kind: "bank_alert" });
       assert.isTrue(owner.ok, owner.text);
-      assert.include(owner.text, "did not confirm the sender");
+      assert.include(owner.text, DOUBTS.unknown);
       assert.notInclude(owner.text, "tidewater-bank.example");
       assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
       // The company's reasons are the owner's: what this turn writes down stays theirs.

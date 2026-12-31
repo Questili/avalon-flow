@@ -162,7 +162,11 @@ function AvalonPeoplePicker(props: { readonly target: AvalonPeopleChatTarget }) 
       ? m(AVALON_PEOPLE_CHAT.searchPeople)
       : m(AVALON_PEOPLE_CHAT.searchAgents);
   const description =
-    activeTab === "people" ? AVALON_PEOPLE_CHAT.pickDetail : (list?.agentsNote ?? null);
+    activeTab === "people"
+      ? AVALON_PEOPLE_CHAT.pickDetail
+      : list?.agentsNote == null
+        ? null
+        : m(list.agentsNote);
 
   return (
     <Dialog

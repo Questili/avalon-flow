@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonServer, type Services } from "../AvalonServer.ts";
 import * as DocItems from "./docItems.ts";
@@ -141,7 +142,28 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
         DocItems.label(input.orgId, actor, input.id, input.label, input.plan),
       ),
     "avalon.files.undo": (input) =>
-      call(input.orgId, (_, actor) => DocItems.undo(input.orgId, actor, input.batchId, input.plan)),
+      call(
+        input.orgId,
+        Effect.fnUntraced(function* (_, actor) {
+          const { orgId, batchId, widgetId } = input;
+          const result = yield* DocItems.undo(orgId, actor, batchId, input.plan);
+          const chat = yield* Effect.serviceOption(AvalonChatService);
+          if (
+            widgetId !== undefined &&
+            result._tag === "changed" &&
+            actor._tag === "person" &&
+            Option.isSome(chat)
+          )
+            yield* chat.value
+              .noteFilesUndone({ orgId, widgetId, batchId, personId: actor.personId })
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Avalon couldn't mark a card's files as undone", cause),
+                ),
+              );
+          return result;
+        }),
+      ),
     "avalon.files.bringBack": (input) =>
       call(input.orgId, (files, actor) =>
         files.bringBack(input.orgId, actor, input.fileId, input.version),

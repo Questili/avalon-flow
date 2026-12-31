@@ -3,7 +3,14 @@ import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { AvalonChatError, AvalonOrgId, AvalonPersonId, AvalonSendTry } from "./avalonChat.ts";
+import {
+  AvalonAgentId,
+  AvalonChatError,
+  AvalonChatId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonSendTry,
+} from "./avalonChat.ts";
 import {
   AvalonConnectionToolAudience,
   AvalonConnectionToolHold,
@@ -273,7 +280,7 @@ export const AvalonOwnMailbox = Schema.Struct({
 export type AvalonOwnMailbox = typeof AvalonOwnMailbox.Type;
 
 /**
- * Settings › Connections › Your mailboxes, for anyone: their own mailboxes, and the mail services
+ * Settings › Connections › Your own mail, for anyone: their own mailboxes, and the mail services
  * they may sign in with (only those the owner has set up).
  */
 export const AvalonMyMailbox = Schema.Struct({
@@ -835,6 +842,30 @@ export const AvalonGitHubRepos = Schema.Struct({
 });
 export type AvalonGitHubRepos = typeof AvalonGitHubRepos.Type;
 
+/** What a person can choose for a repo: who handles it, and the chats its news can go to. */
+export const AvalonGitHubRepoChoices = Schema.Struct({
+  /** Handles every repo that names no agent; null while the company has none. */
+  defaultAgentId: Schema.NullOr(AvalonAgentId),
+  agents: Schema.Array(Schema.Struct({ agentId: AvalonAgentId, name: Schema.String })),
+  /** Chats this person is in that only owners read, with the agents in each. */
+  chats: Schema.Array(
+    Schema.Struct({
+      chatId: AvalonChatId,
+      title: Schema.String,
+      agentIds: Schema.Array(AvalonAgentId),
+    }),
+  ),
+});
+export type AvalonGitHubRepoChoices = typeof AvalonGitHubRepoChoices.Type;
+
+/** The repos as a person's screen reads them; `notifyMode` is where the news goes now. */
+export const AvalonGitHubReposView = Schema.Struct({
+  ...AvalonGitHubRepos.fields,
+  /** Absent from an older server, which can't say who handles a repo. */
+  choices: Schema.optional(AvalonGitHubRepoChoices),
+});
+export type AvalonGitHubReposView = typeof AvalonGitHubReposView.Type;
+
 /** Puts Avalon's GitHub App on these repos of one account, or takes it off, with the owner's login. */
 export const AvalonGitHubAppReposSetInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -1073,7 +1104,7 @@ export const AvalonConnectionRpcs = [
   }),
   Rpc.make("avalon.github.repos", {
     payload: AvalonGitHubInput,
-    success: AvalonGitHubRepos,
+    success: AvalonGitHubReposView,
     error: AvalonError,
   }),
   Rpc.make("avalon.github.repos.set", {

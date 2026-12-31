@@ -6,7 +6,6 @@ import {
   type AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
-import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -69,19 +68,12 @@ export const reholdAfter = <A, E, R>(
   change: Effect.Effect<A, E, R>,
 ) => change;
 
-/** Messages are never withheld for quiet hours; always reports free now. */
-export const personQuiet = Effect.fn("AvalonQuiet.person")(function* (
+/** `personId`'s clock: the company's for an owner, else their own. */
+export const personZone = Effect.fn("AvalonQuiet.zone")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
-  now: number,
 ) {
-  const { zone } = yield* personQuietSettings(orgId, personId);
-  return {
-    quiet: false as boolean,
-    why: undefined as "quiet" | "off" | "away" | undefined,
-    endsAt: now,
-    zone,
-  };
+  return (yield* personQuietSettings(orgId, personId)).zone;
 });
 
 /**
@@ -101,38 +93,6 @@ export const personHoldNow = Effect.fn("AvalonQuiet.holdNow")(function* (
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });
-
-/**
- * When a held line reaches them, in their own zone: "07:00 their time (Tue 17 Nov)", in `locale`
- * (the company's `textLocale` for people, `AVALON_TEXT_LOCALE` for an agent).
- */
-export const theirTime = (at: number, zone: string, locale: string) => {
-  const part = (style: "time" | "day") =>
-    formatAvalonWhen(at, style, { zone, locale }).replace(/,/g, "");
-  return `${part("time")} their time (${part("day")})`;
-};
-
-/** What the sending agent is told of a held line: "Zoya Sheikh is off until 10:00 their time (Tue 17 Nov)". */
-export const heldUntil = (
-  name: string,
-  held: { readonly at: number; readonly zone: string; readonly why: "quiet" | "off" | "away" },
-) =>
-  `${name} is ${held.why === "off" ? "off" : held.why === "away" ? "away" : "in quiet hours"} until ${theirTime(held.at, held.zone, AVALON_TEXT_LOCALE)}`;
-
-/** Messages post immediately during quiet hours; never withholds. */
-export const holdFor = Effect.fn("AvalonQuiet.holdFor")(
-  (_input: {
-    readonly orgId: AvalonOrgId;
-    readonly personId: AvalonPersonId;
-    readonly chatId: AvalonChatId | undefined;
-    readonly unasked?: boolean;
-  }) =>
-    Effect.succeed(
-      undefined as
-        | { readonly at: number; readonly zone: string; readonly why: "quiet" | "off" | "away" }
-        | undefined,
-    ),
-);
 
 /**
  * Stores one line for `personId` to post at `at` (`deliverHeld`), as `agentId` when given, else

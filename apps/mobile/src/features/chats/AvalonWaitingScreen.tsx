@@ -636,7 +636,7 @@ function AvalonWaitingBody({
                 });
               const waitingRows = view.waiting.map((item) => {
                 const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
-                const ask = row.asking === null ? avalonWaitingAskView(item, nowMs) : null;
+                const ask = row.asking === null ? avalonWaitingAskView(item) : null;
                 const record = avalonAskedRecord(home.asked.get(item.waitingId), new Date(nowMs));
                 const about =
                   record === null ? null : (

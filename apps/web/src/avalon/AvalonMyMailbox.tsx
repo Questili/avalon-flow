@@ -466,7 +466,7 @@ export function AvalonPeopleMailboxes(
   const [problem, setProblem] = useState<(Target & { readonly text: string }) | null>(null);
   const sending = useRef(false);
   const me = useAvalonMe(environmentId, orgId);
-  // The viewer's own are under Your mailboxes already.
+  // The viewer's own are under Your own mail already.
   const teammates = avalonBrokenFirst(props.mailboxes.filter((mailbox) => mailbox.personId !== me));
   const here = (at: Target) => at.environmentId === environmentId && at.orgId === orgId;
   const disconnecting =
