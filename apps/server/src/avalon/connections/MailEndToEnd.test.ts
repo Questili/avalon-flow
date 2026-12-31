@@ -2369,7 +2369,8 @@ it.effect("new own mail wakes the agent only as its person asked, from when they
           // Trouble is told once, after about a day of tries, however many asks it holds up.
           yield* told;
           yield* native.cancel(orgId, AvalonMemoryItemId.make("sch-days"));
-          const hours = (count: number) => Effect.repeat(hour, { times: count - 1 });
+          const hours = (count: number) =>
+            Effect.forEach(Array.from({ length: count }), () => hour, { discard: true });
           const lines = sql<{ body: string; chat: string }>`SELECT body, chat_id AS chat
             FROM avalon_messages WHERE kind = 'system' ORDER BY seq`;
           yield* wish("sch-long", words);
