@@ -115,7 +115,7 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const begun = { ...avalonFormStart(doable, row, locale), ...typed };
-  const liveCountry = useAvalonCountryFirst(props.target);
+  const liveCountry = useAvalonCountryFirst(props.target, m);
   const country = props.practice ? null : liveCountry;
   // Practice ids may also exist in the live Space. Never resolve those against live records.
   const liveDoable = props.practice ? { ...doable, asks: [] } : doable;

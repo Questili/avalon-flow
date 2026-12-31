@@ -82,7 +82,52 @@ const THOUSANDS = /^\d{3}(?:\.\d+)?\s*(?:\/-|\)|\p{Sc}|[a-z]{3})?$/iu;
 const DECIMALS = /^\d{2}$/u;
 const NUMBERS_HEAD =
   /\b(?:amount|price|rate|cost|total|fee|value|tax|qty|quantity|paid|due|balance|debit|credit)\b/i;
+/** Other columns a bare number belongs in, so the comma before it parts two cells. */
+const COUNTS_HEAD =
+  /\b(?:no|nos|number|num|id|ref|reference|code|room|count|units?|stock|score|points?|age|year|days?|hours?|percent|gst|vat|discount|size|weight)\b|[#%№]/iu;
 const NAMED = 5;
+const isStart = (cell = "") => cell.length < 40 && AMOUNT_START.test(cell.trim());
+
+/**
+ * "Lamp,1,200" under three headings is three cells or two. Where neither the second one's heading nor
+ * another row says it holds numbers, the row says so, for whoever knows which column is money.
+ */
+const markParted = (table: Csv): Csv => {
+  const starts = table.rows.map(
+    ({ cells }) =>
+      new Set(
+        cells.flatMap((cell, i) => {
+          const next = cells[i + 1]?.trim() ?? "";
+          return isStart(cell) && (THOUSANDS.test(next) || DECIMALS.test(next)) ? [i] : [];
+        }),
+      ),
+  );
+  const told = new Map<number, boolean>();
+  const isTold = (i: number) => {
+    const head = table.headers[i + 1] ?? "";
+    const had =
+      told.get(i) ??
+      (NUMBERS_HEAD.test(head) ||
+        COUNTS_HEAD.test(head) ||
+        table.rows.some(
+          ({ cells }, at) =>
+            !starts[at]!.has(i) && /^\D{0,4}\d[\d.,]*$/u.test(cells[i + 1]?.trim() ?? ""),
+        ));
+    told.set(i, had);
+    return had;
+  };
+  const rows = table.rows.map((row, at) => {
+    const parted = [...starts[at]!].flatMap((from) => {
+      if (isTold(from)) return [];
+      let to = from + 1;
+      while (THOUSANDS.test(row.cells[to + 1]?.trim() ?? "")) to += 1;
+      const whole = row.cells.slice(from, to + 1).map((cell) => cell.trim());
+      return [{ from, to, whole: whole.join(",") }];
+    });
+    return parted.length === 0 ? row : { ...row, parted };
+  });
+  return { ...table, rows };
+};
 
 /**
  * Rows with more cells than headings. "1,200" outside quotes is put back together where nothing else
@@ -92,7 +137,6 @@ const settleWide = (table: Csv, separator: string): Csv => {
   const width = table.headers.length;
   const wide = table.rows.filter(({ cells }) => cells.length > width);
   if (wide.length === 0) return table;
-  const isStart = (cell = "") => cell.length < 40 && AMOUNT_START.test(cell.trim());
   const splitAt = (cells: ReadonlyArray<string>, next: RegExp) =>
     separator === ","
       ? cells.flatMap((cell, i) =>
@@ -252,7 +296,9 @@ export const readingCsv = function* (
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
   const settled = settleWide(table, separator);
   return settled.rows.length > 0
-    ? settled
+    ? separator === "," && numberColumns === undefined
+      ? markParted(settled)
+      : settled
     : invalid(
         `Line ${table.rows[0]!.line} has more cells than headings. Put an amount or words with a comma in quotes, like "1,200", or name every column.`,
       );

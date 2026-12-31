@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AVALON_COMPANY_CHANGES } from "@t3tools/client-runtime/avalon/avalonCompanyChanges";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_COMPANY,
@@ -17,6 +18,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import {
+  AVALON_WAITS_FOR_OWNER,
+  avalonWaitsForOwner,
+} from "@t3tools/client-runtime/avalon/avalonWaitsForOwner";
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
@@ -51,6 +56,7 @@ import { AvalonBillSendersSection } from "./AvalonBillSenders";
 import { AvalonCompanyExportSection } from "./AvalonCompanyExport";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
+import { sayAvalonEngineDone } from "./engine/engineDone";
 import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { avalonClient } from "./state/avalonClient";
 import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
@@ -169,6 +175,8 @@ function Profile(
     setSavingCountry(false);
     props.onRefresh();
     if (!outcome.ok && !outcome.changed) setCountryProblem(outcome.problem);
+    if (outcome.ok && avalonWaitsForOwner(outcome.value))
+      sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_WAITS_FOR_OWNER), null);
   };
   const empty = avalonCompanyEmpty(profile);
   const quickCountry = canEdit && (waiting || (profile.country ?? null) === null);
@@ -281,6 +289,14 @@ function Profile(
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
+      <ListSection footer={m(AVALON_COMPANY_CHANGES.detail)}>
+        <SettingsRow
+          labelWholeWords
+          icon="clock.arrow.circlepath"
+          label={m(AVALON_COMPANY_CHANGES.title)}
+          onPress={() => navigation.navigate("AvalonCompanyChanges", { environmentId, orgId })}
+        />
+      </ListSection>
       <ListSection footer={m(AVALON_COMPANY_TEXT.detail)}>
         <SettingsRow
           labelWholeWords

@@ -27,7 +27,10 @@ import type {
   AvalonDocDiffInput,
   AvalonDocGetInput,
 } from "@t3tools/contracts/avalonDocs";
-import type { AvalonCompanyFileInput } from "@t3tools/contracts/avalonCompanyFile";
+import type {
+  AvalonCompanyFileInput,
+  AvalonCompanyHistoryInput,
+} from "@t3tools/contracts/avalonCompanyFile";
 import type { AvalonCompanyProfileInput } from "@t3tools/contracts/avalonFinance";
 import type { AvalonHostInput, AvalonCacheDailyInput } from "@t3tools/contracts/avalonHostCare";
 import type {
@@ -369,6 +372,12 @@ export function makeAvalonClient<R, ER>(
     createAvalonRpcCommand(runtime, {
       label: "avalon:company-file:read",
       tag: "avalon.work.companyFile",
+    }),
+  );
+  const readCompanyHistory = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:company-history:read",
+      tag: "avalon.work.companyHistory",
     }),
   );
   const recipesRead = createAvalonRpcCommand(runtime, {
@@ -1626,6 +1635,22 @@ export function makeAvalonClient<R, ER>(
         return yield* readCompanyFile(input);
       }),
       staleTimeMs: 0,
+    }),
+    /** What changed in the company's setup, newest first, with the lines this reader may see. */
+    companyHistory: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:company-history",
+      execute: Effect.fn("AvalonClient.companyHistory")(function* (
+        input: AvalonCompanyHistoryInput,
+      ) {
+        return yield* readCompanyHistory(input);
+      }),
+      staleTimeMs: 0,
+      refreshTrigger: avalonRefreshOn("company"),
+    }),
+    companyUndo: createAvalonRpcCommand(runtime, {
+      label: "avalon:company:undo",
+      tag: "avalon.work.companyUndo",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     exportLink: createAvalonRpcCommand(runtime, {
       label: "avalon:export",

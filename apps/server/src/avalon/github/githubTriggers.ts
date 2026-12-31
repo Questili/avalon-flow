@@ -1,5 +1,6 @@
 import { cutText } from "../text.ts";
 import type { AvalonGithubTrigger } from "@t3tools/contracts/avalonLead";
+import { blankMarkdownCode } from "@t3tools/shared/markdownLinks";
 import { WRITE_BRANCH_PREFIX } from "../memory/MemoryConfig.ts";
 import { isAgentText, postKey } from "./agentMark.ts";
 
@@ -157,18 +158,10 @@ export const triageReplies = (
 const clip = (text: string) => cutText(text, TEXT_CAP);
 
 /** Lines a person wrote here: no quoted replies and no code, so a quoted call never re-calls. */
-const ownLines = (text: string) => {
-  const lines: string[] = [];
-  let fenced = false;
-  for (const line of text.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    if (!fenced && !/^\s*>/.test(line)) lines.push(line);
-  }
-  return lines;
-};
+const ownLines = (text: string) =>
+  blankMarkdownCode(text)
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*>/.test(line));
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -283,7 +276,7 @@ export const decideTriggers = (
     itemInside &&
     !triggers.some((trigger) => trigger.kind === "label")
   ) {
-    const agentId = calledAgent(`${thread.title}\n${thread.body}`, context);
+    const agentId = calledAgent(`${thread.title}\n\n${thread.body}`, context);
     if (agentId !== undefined)
       triggers.push({
         ...onItem,

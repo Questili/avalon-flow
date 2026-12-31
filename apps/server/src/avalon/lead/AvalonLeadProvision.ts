@@ -52,6 +52,8 @@ import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
 import { isOwnerHimself, ownerLevelSql, ownsAgent } from "../people/AvalonAccess.ts";
+import { askingOwner } from "../work/companyChange.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
@@ -267,70 +269,74 @@ export const create = Effect.fn("AvalonLeadProvision.create")(function* (input: 
   return yield* transaction(
     sql,
     "AvalonLeadProvision.create",
-    Effect.gen(function* () {
-      // A re-run reports the creator's live lead of that name and domain. Writable transactions
-      // open with BEGIN IMMEDIATE, so this read-then-insert can't race another create.
-      const live = yield* leadsIn(orgId, { liveOnly: true });
-      const same = live.find(
-        (lead) =>
-          lead.ownerPersonId === owner.personId &&
-          lead.name === input.name &&
-          lead.domain === input.domain,
-      );
-      if (same !== undefined) return { _tag: "existing" as const, lead: same };
-      if (unsafeName.test(input.name)) return yield* nameUnsafe();
-      const taken = namedLike(live, input.name);
-      if (taken !== undefined) return yield* nameTaken(taken.name);
-      const agentId = AvalonAgentId.make(`lead-${SecureRandom.uuidV4Unsafe()}`);
-      const now = yield* DateTime.now;
-      yield* repo.insertAgent({
-        orgId,
-        agentId,
-        displayName: input.name,
-        role: "lead",
-        ownerPersonId: owner.personId,
-        createdAt: DateTime.formatIso(now),
-      });
-      const chat = yield* chats.createDirect(owner, { orgId, agentId });
-      for (const personId of yield* holders(orgId, "agents"))
-        if (!isOwnerHimself(owner, personId))
-          yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
-      // Both were decoded by the caller, so re-encoding them can't fail.
-      const modelsJson = encodeLeadModel(model);
-      const inserted = yield* AvalonLevels.insertLeadAtL0({
-        orgId,
-        agentId,
-        name: input.name,
-        since: DateTime.toEpochMillis(now),
-        modelsJson,
-        ownerChatId: chat.chatId,
-        domain: input.domain,
-        charter: input.charter,
-        createdByPersonId: person.personId,
-      });
-      if (!inserted) return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
-      const intro = input.intro?.trim() ?? "";
-      if (intro !== "")
-        yield* sql`UPDATE avalon_leads SET public_intro = ${intro}
-          WHERE org_id = ${orgId} AND agent_id = ${agentId}`.pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+    // The first one answers for the team.
+    changingCompany(
+      { orgId, by: person.personId },
+      Effect.gen(function* () {
+        // A re-run reports the creator's live lead of that name and domain. Writable transactions
+        // open with BEGIN IMMEDIATE, so this read-then-insert can't race another create.
+        const live = yield* leadsIn(orgId, { liveOnly: true });
+        const same = live.find(
+          (lead) =>
+            lead.ownerPersonId === owner.personId &&
+            lead.name === input.name &&
+            lead.domain === input.domain,
         );
-      const [lead] = yield* leadsIn(orgId, { liveOnly: true, agentId });
-      if (lead === undefined)
-        return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
-      if (
-        live.length === 0 &&
-        avalonCharacterSeat(input.domain) === CHIEF_OF_STAFF_DOMAIN &&
-        (yield* LeadAccess.teamAgent(orgId).pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
-        )) === null
-      ) {
-        yield* switchTeamAgent(orgId, person.personId, lead);
-      } else {
-        yield* leadsChanged(orgId);
-      }
-      return { _tag: "created" as const, lead };
-    }),
+        if (same !== undefined) return { _tag: "existing" as const, lead: same };
+        if (unsafeName.test(input.name)) return yield* nameUnsafe();
+        const taken = namedLike(live, input.name);
+        if (taken !== undefined) return yield* nameTaken(taken.name);
+        const agentId = AvalonAgentId.make(`lead-${SecureRandom.uuidV4Unsafe()}`);
+        const now = yield* DateTime.now;
+        yield* repo.insertAgent({
+          orgId,
+          agentId,
+          displayName: input.name,
+          role: "lead",
+          ownerPersonId: owner.personId,
+          createdAt: DateTime.formatIso(now),
+        });
+        const chat = yield* chats.createDirect(owner, { orgId, agentId });
+        for (const personId of yield* holders(orgId, "agents"))
+          if (!isOwnerHimself(owner, personId))
+            yield* chats.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId });
+        // Both were decoded by the caller, so re-encoding them can't fail.
+        const modelsJson = encodeLeadModel(model);
+        const inserted = yield* AvalonLevels.insertLeadAtL0({
+          orgId,
+          agentId,
+          name: input.name,
+          since: DateTime.toEpochMillis(now),
+          modelsJson,
+          ownerChatId: chat.chatId,
+          domain: input.domain,
+          charter: input.charter,
+          createdByPersonId: person.personId,
+        });
+        if (!inserted) return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
+        const intro = input.intro?.trim() ?? "";
+        if (intro !== "")
+          yield* sql`UPDATE avalon_leads SET public_intro = ${intro}
+          WHERE org_id = ${orgId} AND agent_id = ${agentId}`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+          );
+        const [lead] = yield* leadsIn(orgId, { liveOnly: true, agentId });
+        if (lead === undefined)
+          return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
+        if (
+          live.length === 0 &&
+          avalonCharacterSeat(input.domain) === CHIEF_OF_STAFF_DOMAIN &&
+          (yield* LeadAccess.teamAgent(orgId).pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+          )) === null
+        ) {
+          yield* switchTeamAgent(orgId, person.personId, lead);
+        } else {
+          yield* leadsChanged(orgId);
+        }
+        return { _tag: "created" as const, lead };
+      }),
+    ),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(orgId)));
 });
 
@@ -732,6 +738,18 @@ export const retirable = Effect.fn("AvalonLeadProvision.retirable")(function* (i
   return { lead, by: person?.personId ?? null };
 });
 
+/** One change of the agents or of who may message them, kept in the company's history. */
+const changing =
+  (orgId: AvalonOrgId, by: LeadActor) =>
+  <A, E, R>(change: Effect.Effect<A, E, R>) =>
+    changingCompany(
+      {
+        orgId,
+        by: by._tag === "host" ? null : creatorFor(by).pipe(Effect.map((one) => one.personId)),
+      },
+      change,
+    );
+
 /**
  * Retires a lead. It is not deleted: its chats, history, memory and Work stay, and `restore`
  * brings it back. In one transaction: no turn of it runs again, what it has in flight stops or
@@ -754,86 +772,91 @@ export const retire = Effect.fn("AvalonLeadProvision.retire")(function* (input: 
   return yield* transaction(
     sql,
     "AvalonLeadProvision.retire",
-    Effect.gen(function* () {
-      const { lead, by } = yield* retirable(input);
-      if (lead.retiredAt !== null)
-        return {
-          _tag: "already_retired" as const,
-          lead,
-          profile: yield* profileIn(lead, by ?? lead.ownerPersonId),
-        };
-      const { owner } = yield* AvalonIdentity;
-      const others = (yield* leadsIn(lead.orgId, { liveOnly: true })).filter(
-        (entry) => entry.agentId !== lead.agentId && entry.ownerPersonId === owner.personId,
-      );
-      if (lead.ownerPersonId === owner.personId && others.length === 0)
-        return yield* refuse(
-          "last_agent",
-          `${lead.name} is your only agent. Create another before retiring it.`,
+    changing(
+      input.orgId,
+      input.by,
+    )(
+      Effect.gen(function* () {
+        const { lead, by } = yield* retirable(input);
+        if (lead.retiredAt !== null)
+          return {
+            _tag: "already_retired" as const,
+            lead,
+            profile: yield* profileIn(lead, by ?? lead.ownerPersonId),
+          };
+        const { owner } = yield* AvalonIdentity;
+        const others = (yield* leadsIn(lead.orgId, { liveOnly: true })).filter(
+          (entry) => entry.agentId !== lead.agentId && entry.ownerPersonId === owner.personId,
         );
-      const team = yield* LeadAccess.teamAgent(lead.orgId).pipe(
-        Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.retire")),
-      );
-      if (team === lead.agentId) {
-        const live = yield* leadsIn(lead.orgId, { liveOnly: true });
-        if (input.nextTeamAgentId === undefined)
+        if (lead.ownerPersonId === owner.personId && others.length === 0)
           return yield* refuse(
-            "conflict",
-            `${lead.name} is the team agent, so teammates talk to it. Choose who they should talk to instead, then retire it.`,
+            "last_agent",
+            `${lead.name} is your only agent. Create another before retiring it.`,
           );
-        const next = live.find(
-          (entry) => entry.agentId === input.nextTeamAgentId && entry.agentId !== lead.agentId,
+        const team = yield* LeadAccess.teamAgent(lead.orgId).pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.retire")),
         );
-        if (next === undefined)
-          return yield* refuse(
-            "not_found",
-            `The team needs an active agent other than ${lead.name} to talk to instead.`,
+        if (team === lead.agentId) {
+          const live = yield* leadsIn(lead.orgId, { liveOnly: true });
+          if (input.nextTeamAgentId === undefined)
+            return yield* refuse(
+              "conflict",
+              `${lead.name} is the team agent, so teammates talk to it. Choose who they should talk to instead, then retire it.`,
+            );
+          const next = live.find(
+            (entry) => entry.agentId === input.nextTeamAgentId && entry.agentId !== lead.agentId,
           );
-        yield* switchTeamAgent(lead.orgId, by ?? owner.personId, next);
-      }
-      const now = yield* DateTime.now;
-      const retiredAt = DateTime.formatIso(now);
-      const changed = yield* sql`UPDATE avalon_agents
+          if (next === undefined)
+            return yield* refuse(
+              "not_found",
+              `The team needs an active agent other than ${lead.name} to talk to instead.`,
+            );
+          yield* switchTeamAgent(lead.orgId, by ?? owner.personId, next);
+        }
+        const now = yield* DateTime.now;
+        const retiredAt = DateTime.formatIso(now);
+        const changed = yield* sql`UPDATE avalon_agents
           SET retired_at = ${retiredAt}, retired_by_person_id = ${by}
           WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId} AND role = 'lead'
             AND retired_at IS NULL
           RETURNING agent_id`;
-      if (changed.length === 0)
-        return yield* refuse("conflict", `Agent ${lead.agentId} changed while retiring.`);
-      yield* leadsChanged(lead.orgId);
-      yield* chats.mootAsks({
-        orgId: lead.orgId,
-        reason: { kind: "agent_retired", agentId: lead.agentId },
-      });
-      const stopped = yield* Retirement.retire(
-        { orgId: lead.orgId, agentId: lead.agentId, retiredAt, now: DateTime.toEpochMillis(now) },
-        chats,
-      );
-      const after = Effect.gen(function* () {
-        if (Option.isSome(stop) && stopped.turns.length > 0)
-          yield* stop.value.abortTurns(lead.orgId, stopped.turns);
-        // Wakes the runner, which ends its thread.
-        if (Option.isSome(queue))
-          yield* queue.value
-            .expireAgent(lead.orgId, lead.agentId)
-            .pipe(
-              Effect.catchCause((cause) => Effect.logWarning("Avalon retire wake failed", cause)),
+        if (changed.length === 0)
+          return yield* refuse("conflict", `Agent ${lead.agentId} changed while retiring.`);
+        yield* leadsChanged(lead.orgId);
+        yield* chats.mootAsks({
+          orgId: lead.orgId,
+          reason: { kind: "agent_retired", agentId: lead.agentId },
+        });
+        const stopped = yield* Retirement.retire(
+          { orgId: lead.orgId, agentId: lead.agentId, retiredAt, now: DateTime.toEpochMillis(now) },
+          chats,
+        );
+        const after = Effect.gen(function* () {
+          if (Option.isSome(stop) && stopped.turns.length > 0)
+            yield* stop.value.abortTurns(lead.orgId, stopped.turns);
+          // Wakes the runner, which ends its thread.
+          if (Option.isSome(queue))
+            yield* queue.value
+              .expireAgent(lead.orgId, lead.agentId)
+              .pipe(
+                Effect.catchCause((cause) => Effect.logWarning("Avalon retire wake failed", cause)),
+              );
+          if (Option.isSome(care)) yield* care.value.refresh(lead.orgId);
+          if (Option.isSome(presence))
+            yield* syncQueued(presence.value, lead.orgId, lead.agentId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.catchCause((cause) => Effect.logWarning("Avalon retire line failed", cause)),
             );
-        if (Option.isSome(care)) yield* care.value.refresh(lead.orgId);
-        if (Option.isSome(presence))
-          yield* syncQueued(presence.value, lead.orgId, lead.agentId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.catchCause((cause) => Effect.logWarning("Avalon retire line failed", cause)),
-          );
-      });
-      yield* sql.afterCommit(after);
-      const retired = { ...lead, retiredAt, retiredByPersonId: by };
-      return {
-        _tag: "retired" as const,
-        lead: retired,
-        profile: yield* profileIn(retired, by ?? lead.ownerPersonId),
-      };
-    }),
+        });
+        yield* sql.afterCommit(after);
+        const retired = { ...lead, retiredAt, retiredByPersonId: by };
+        return {
+          _tag: "retired" as const,
+          lead: retired,
+          profile: yield* profileIn(retired, by ?? lead.ownerPersonId),
+        };
+      }),
+    ),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(input.orgId)));
 });
 
@@ -851,37 +874,42 @@ export const restore = Effect.fn("AvalonLeadProvision.restore")(function* (input
   return yield* transaction(
     sql,
     "AvalonLeadProvision.restore",
-    Effect.gen(function* () {
-      const { lead, by } = yield* retirable(input);
-      if (lead.retiredAt === null)
-        return {
-          _tag: "already_live" as const,
-          lead,
-          profile: yield* profileIn(lead, by ?? lead.ownerPersonId),
-        };
-      const twin = namedLike(yield* leadsIn(lead.orgId, { liveOnly: true }), lead.name);
-      if (twin !== undefined) return yield* nameTaken(twin.name);
-      const changed = yield* sql`UPDATE avalon_agents
+    changing(
+      input.orgId,
+      input.by,
+    )(
+      Effect.gen(function* () {
+        const { lead, by } = yield* retirable(input);
+        if (lead.retiredAt === null)
+          return {
+            _tag: "already_live" as const,
+            lead,
+            profile: yield* profileIn(lead, by ?? lead.ownerPersonId),
+          };
+        const twin = namedLike(yield* leadsIn(lead.orgId, { liveOnly: true }), lead.name);
+        if (twin !== undefined) return yield* nameTaken(twin.name);
+        const changed = yield* sql`UPDATE avalon_agents
           SET retired_at = NULL, retired_by_person_id = NULL
           WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId} AND role = 'lead'
             AND retired_at IS NOT NULL
           RETURNING agent_id`;
-      if (changed.length === 0)
-        return yield* refuse("conflict", `Agent ${lead.agentId} changed while restoring.`);
-      yield* leadsChanged(lead.orgId);
-      yield* Retirement.restore({
-        orgId: lead.orgId,
-        agentId: lead.agentId,
-        retiredAt: lead.retiredAt,
-        now: DateTime.toEpochMillis(yield* DateTime.now),
-      });
-      const restored = { ...lead, retiredAt: null, retiredByPersonId: null };
-      return {
-        _tag: "restored" as const,
-        lead: restored,
-        profile: yield* profileIn(restored, by ?? lead.ownerPersonId),
-      };
-    }),
+        if (changed.length === 0)
+          return yield* refuse("conflict", `Agent ${lead.agentId} changed while restoring.`);
+        yield* leadsChanged(lead.orgId);
+        yield* Retirement.restore({
+          orgId: lead.orgId,
+          agentId: lead.agentId,
+          retiredAt: lead.retiredAt,
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        });
+        const restored = { ...lead, retiredAt: null, retiredByPersonId: null };
+        return {
+          _tag: "restored" as const,
+          lead: restored,
+          profile: yield* profileIn(restored, by ?? lead.ownerPersonId),
+        };
+      }),
+    ),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(input.orgId)));
 });
 
@@ -1077,45 +1105,56 @@ export const reachSet = Effect.fn("AvalonLeadProvision.reachSet")(function* (inp
     sql,
     "AvalonLeadProvision.reachSet",
     Effect.gen(function* () {
-      const person = yield* reachEditor(input.editor, input.orgId);
       const { orgId } = input;
-      const change = yield* Reach.setLimit({
-        orgId,
-        by: person.personId,
-        a: toReach(input.a),
-        b: toReach(input.b),
-        restricted: input.restricted,
-      }).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.reachSet")));
-      yield* limitRefused(change);
-      if (change._tag !== "changed") return yield* reachRows(orgId);
-      const deps = yield* closeDeps;
-      const agent = [input.a, input.b].find((one) => one.kind === "agent");
-      const people = [input.a, input.b].flatMap((one) =>
-        one.kind === "person" ? [one.personId] : [],
-      );
-      if (agent?.kind === "agent" && people[0] !== undefined) {
-        const lead = { orgId, agentId: agent.agentId };
-        if (input.restricted) yield* closeDirect(deps, lead, people[0], null);
-        else {
-          const [had] = yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${orgId}
+      const person = yield* reachEditor(input.editor, orgId);
+      const save = Effect.gen(function* () {
+        const change = yield* Reach.setLimit({
+          orgId,
+          by: person.personId,
+          a: toReach(input.a),
+          b: toReach(input.b),
+          restricted: input.restricted,
+        }).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.reachSet")));
+        yield* limitRefused(change);
+        if (change._tag !== "changed") return yield* reachRows(orgId);
+        const deps = yield* closeDeps;
+        const agent = [input.a, input.b].find((one) => one.kind === "agent");
+        const people = [input.a, input.b].flatMap((one) =>
+          one.kind === "person" ? [one.personId] : [],
+        );
+        if (agent?.kind === "agent" && people[0] !== undefined) {
+          const lead = { orgId, agentId: agent.agentId };
+          if (input.restricted) yield* closeDirect(deps, lead, people[0], null);
+          else {
+            const [had] = yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${orgId}
             AND kind = 'direct' AND direct_key = ${LeadAccess.directKey(people[0], agent.agentId)}
             LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.reachSet")));
-          // A removed person or retired agent has the row lifted and no chat opened.
-          if (
-            had !== undefined &&
-            (yield* liveAgain(orgId, Reach.person(people[0]), Reach.agent(agent.agentId)))
-          )
-            yield* chats.createDirect({ _tag: "person", orgId, personId: people[0] }, lead);
-        }
-      } else if (people[0] !== undefined && people[1] !== undefined)
-        yield* setPeoplePair(
-          deps,
-          orgId,
-          [people[0], people[1]],
-          input.restricted ? "guest" : "member",
-        ).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.reachSet")));
-      yield* leadsChanged(orgId);
-      return yield* reachRows(orgId);
+            // A removed person or retired agent has the row lifted and no chat opened.
+            if (
+              had !== undefined &&
+              (yield* liveAgain(orgId, Reach.person(people[0]), Reach.agent(agent.agentId)))
+            )
+              yield* chats.createDirect({ _tag: "person", orgId, personId: people[0] }, lead);
+          }
+        } else if (people[0] !== undefined && people[1] !== undefined)
+          yield* setPeoplePair(
+            deps,
+            orgId,
+            [people[0], people[1]],
+            input.restricted ? "guest" : "member",
+          ).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.reachSet")));
+        yield* leadsChanged(orgId);
+        return yield* reachRows(orgId);
+      });
+      const { result, waiting } = yield* askingOwner(
+        { orgId, by: person.personId },
+        save,
+        () => Effect.void,
+      );
+      return {
+        ...(Option.getOrElse(result, () => undefined) ?? (yield* reachRows(orgId))),
+        ...(waiting > 0 ? { waitsForOwner: true as const } : {}),
+      };
     }),
   );
 });
@@ -1162,18 +1201,23 @@ export const setTeamAgent = Effect.fn("AvalonLeadProvision.setTeamAgent")(functi
   return yield* transaction(
     sql,
     "AvalonLeadProvision.setTeamAgent",
-    Effect.gen(function* () {
-      const person: PersonIdentity = yield* creatorFor(input.editor);
-      yield* mayCreate(person);
-      if (person.orgId !== input.orgId)
-        return yield* refuse("not_found", `Org ${input.orgId} has no such agent.`);
-      const live = yield* leadsIn(person.orgId, { liveOnly: true });
-      const next =
-        input.agentId === null ? null : live.find((lead) => lead.agentId === input.agentId);
-      if (next === undefined)
-        return yield* refuse("not_found", `Org ${input.orgId} has no agent ${input.agentId}.`);
-      return { teamAgentId: yield* switchTeamAgent(person.orgId, person.personId, next) };
-    }),
+    changing(
+      input.orgId,
+      input.editor,
+    )(
+      Effect.gen(function* () {
+        const person: PersonIdentity = yield* creatorFor(input.editor);
+        yield* mayCreate(person);
+        if (person.orgId !== input.orgId)
+          return yield* refuse("not_found", `Org ${input.orgId} has no such agent.`);
+        const live = yield* leadsIn(person.orgId, { liveOnly: true });
+        const next =
+          input.agentId === null ? null : live.find((lead) => lead.agentId === input.agentId);
+        if (next === undefined)
+          return yield* refuse("not_found", `Org ${input.orgId} has no agent ${input.agentId}.`);
+        return { teamAgentId: yield* switchTeamAgent(person.orgId, person.personId, next) };
+      }),
+    ),
   );
 });
 
