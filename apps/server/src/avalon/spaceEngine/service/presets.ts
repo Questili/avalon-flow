@@ -72,7 +72,7 @@ const answersOf = (kind: CKind): ReadonlyArray<Node | undefined> => [
   ...Object.values(kind.fields).flatMap((one) => [one.start, one.suggest]),
   ...Object.values(kind.sets).flatMap((some) => some.map((one) => one.node)),
   ...Object.values(kind.makes).flatMap((one) => one.with.map(({ node }) => node)),
-  ...kind.waits.map((one) => one.until),
+  ...kind.waits.flatMap((one) => [one.until, one.asked]),
 ];
 
 const uses = (c: C): ReadonlyMap<string, Used> => {

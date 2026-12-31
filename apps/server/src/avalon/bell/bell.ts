@@ -229,7 +229,13 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
       ),
     );
     const tomorrow = addDate(today, 1, "days") ?? today;
-    for (const item of yield* readSpaceWaits({ ...ask, who, ...clock, dueBy: tomorrow }))
+    for (const item of yield* readSpaceWaits({
+      ...ask,
+      who,
+      ...clock,
+      dueBy: tomorrow,
+      withAsked: true,
+    }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
   const figures = new Set<string>();
@@ -291,7 +297,7 @@ const shown = (
     if (row.wait !== null) {
       const item = waits.get(`${id}\0${row.wait}`);
       if (item === undefined) continue;
-      line = dueWords(item, today, locale);
+      line = item.asked === undefined ? dueWords(item, today, locale) : (item.say ?? "");
     }
     const target =
       record !== undefined && id !== undefined
