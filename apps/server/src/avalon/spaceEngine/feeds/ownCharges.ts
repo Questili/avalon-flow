@@ -31,7 +31,7 @@ import { readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, Who } from "../types.ts";
 import { parseDayCell } from "../transfer/csvFile.ts";
 import type { FeedMail, Found } from "./readMail.ts";
-import { DAY_ORDER, figuresIn, type MeantField } from "./readMeaning.ts";
+import { DAY_ORDER, figuresIn, type MailMeaningReply, type MeantField } from "./readMeaning.ts";
 import { decodeSame, encodeSame } from "./schema.ts";
 
 /**
@@ -114,21 +114,29 @@ export const withPayer = (
 
 /** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
 export const OWN_RECORD =
-  "purchase from a shop or service, or refund of one (paying off a card or loan is neither)";
+  "payment made to a shop or service, as told by a receipt, a paid invoice, a card alert or word that a subscription has renewed, or refund of one (paying off a card or loan is neither)";
 /** Asked beside a Space's own fields, whose names are all in small letters. */
 const WAY = "WAY";
 const REFUNDED = "Refunded";
+const NOT_YET = "Not paid yet";
 const wayField: MeantField = {
   name: WAY,
-  label: "Whether the shop was paid or gave money back",
+  label: "Whether the shop was paid, gave money back, or is still to be paid",
   kind: "choice",
   choices: [
     { id: "paid", label: "Paid" },
     { id: "refunded", label: REFUNDED },
+    { id: "not_yet", label: NOT_YET },
   ],
   need: true,
   hasStart: false,
 };
+/** What is still to be paid is no payment, however much of one the mail tells. */
+export const ownReply = (reply: MailMeaningReply): MailMeaningReply =>
+  reply.kind === "record" &&
+  reply.fields.some((one) => one.field === WAY && fold(one.means ?? "") === fold(NOT_YET))
+    ? { kind: "other" }
+    : reply;
 
 /** What is asked of the mail. A card alert names no thing bought: the shop then stands for it. */
 export const ownAsk = (

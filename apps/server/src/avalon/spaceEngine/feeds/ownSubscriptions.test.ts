@@ -268,7 +268,11 @@ const SILENT = [
     shop: "Lindwurm",
     is: "not paid",
     text: "Lindwurm Rechnung 7. Offener Betrag 15,00 USD. Bitte bis 28. Dezember 2026 überweisen.",
-    fields: undefined,
+    fields: {
+      vendor: "Lindwurm",
+      amount: "15,00 USD",
+      WAY: ["Offener Betrag", "Not paid yet"],
+    },
   },
   {
     shop: "Brisk",

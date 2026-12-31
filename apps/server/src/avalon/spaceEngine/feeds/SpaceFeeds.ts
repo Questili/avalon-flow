@@ -97,6 +97,7 @@ import {
   ownMeant,
   ownPlan,
   ownProblem,
+  ownReply,
   ownTargetIn,
   paidUnsaid,
   pairWith,
@@ -1189,6 +1190,7 @@ const make = Effect.gen(function* () {
           ask === undefined
             ? undefined
             : yield* readMeaning(ask).pipe(
+                Effect.map((said) => (isOwn ? ownReply(said) : said)),
                 Effect.catchTags({
                   MailReaderUnavailable: () => Effect.succeed("nobody" as const),
                 }),
@@ -2123,6 +2125,7 @@ const make = Effect.gen(function* () {
         : isKnown
           ? known
           : yield* readMeaning(ask).pipe(
+              Effect.map((said) => (isOwn ? ownReply(said) : said)),
               Effect.catchTags({
                 MailReaderUnavailable: ({ isMissing }) =>
                   Effect.succeed(
