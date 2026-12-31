@@ -12,10 +12,15 @@ import {
   avalonGitHubFindRepos,
   avalonGitHubGuardAsk,
   avalonGitHubRepoMarks,
+  avalonGitHubRepoRoute,
+  type AvalonGitHubRepoRoute,
   type AvalonGitHubTrigger,
 } from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import { makeAvalonGitHubHooks } from "@t3tools/client-runtime/avalon/react/avalonGitHubHooks";
-import type { AvalonGitHubRepo } from "@t3tools/contracts/avalonConnections";
+import type {
+  AvalonGitHubRepo,
+  AvalonGitHubRepoChoices,
+} from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
@@ -32,6 +37,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { SearchField } from "../../../components/ui/SearchField";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonBadge } from "../components/AvalonMarks";
+import { Menu } from "../components/AvalonMenu";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { avalonClient } from "../state/avalonClient";
 import { avalonHookApp } from "../state/avalonHookApp";
@@ -109,7 +115,8 @@ export function AvalonGitHubRepoRows(props: { readonly target: AvalonConnections
     problem: null,
   });
   const searchRef = useRef<TextInputInstance | null>(null);
-  const repos = Option.getOrNull(AsyncResult.value(result))?.repos ?? null;
+  const read = Option.getOrNull(AsyncResult.value(result));
+  const repos = read?.repos ?? null;
   if (repos === null)
     return AsyncResult.isFailure(result) ? (
       <ListActionRow
@@ -176,6 +183,7 @@ export function AvalonGitHubRepoRows(props: { readonly target: AvalonConnections
           key={repo.repo}
           target={props.target}
           repo={repo}
+          choices={read?.choices}
           canChange={canChange}
           actions={actions}
         />
@@ -207,6 +215,7 @@ function RowProblem(props: { readonly text: string }) {
 function RepoRow(props: {
   readonly target: AvalonConnectionsTarget;
   readonly repo: AvalonGitHubRepo;
+  readonly choices: AvalonGitHubRepoChoices | undefined;
   readonly canChange: boolean;
   readonly actions: ReturnType<typeof createAvalonGitHubRepoActions>;
 }) {
@@ -217,6 +226,7 @@ function RepoRow(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const marks = avalonGitHubRepoMarks(repo);
   const { reply } = marks;
+  const route = avalonGitHubRepoRoute(repo, props.choices, m);
   const change = async (sent: ReturnType<typeof actions.watch>) => {
     setBusy(true);
     setProblem(null);
@@ -247,6 +257,19 @@ function RepoRow(props: {
       <ListRowLayout
         label={repo.repo}
         {...(note === "" ? {} : { description: note })}
+        {...(route === null
+          ? {}
+          : {
+              meta: (
+                <RepoRouteLine
+                  repo={repo.repo}
+                  route={route}
+                  disabled={busy || !canChange}
+                  onAgent={(id) => void change(actions.handler(repo, id))}
+                  onNews={(id) => void change(actions.news(repo, id))}
+                />
+              ),
+            })}
         accessory={
           <View className="-mr-2 flex-row">
             {reply === null ? null : (
@@ -282,6 +305,78 @@ function RepoRow(props: {
       {problem === null ? null : <RowProblem text={problem} />}
       {guard.notice === null ? null : <View className="px-3 pb-3">{guard.notice}</View>}
     </View>
+  );
+}
+
+/** Who handles a repo, then where its news goes: each opens its own choices. */
+function RepoRouteLine(props: {
+  readonly repo: string;
+  readonly route: AvalonGitHubRepoRoute;
+  readonly disabled: boolean;
+  readonly onAgent: (id: string) => void;
+  readonly onNews: (id: string) => void;
+}) {
+  const m = useMessages();
+  const { repo, route, disabled } = props;
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-1.5">
+      <RouteChoice
+        words={route.name}
+        label={VIEW.changeHandler(repo, route.name, m)}
+        choices={route.agents}
+        current={route.agent}
+        disabled={disabled}
+        onPick={props.onAgent}
+      />
+      <Text textRole="footnote" className="text-foreground-muted">
+        ·
+      </Text>
+      <RouteChoice
+        words={route.newsLine}
+        label={VIEW.changeNews(repo, route.newsLine, m)}
+        choices={route.news}
+        current={route.to}
+        disabled={disabled}
+        onPick={props.onNews}
+      />
+    </View>
+  );
+}
+
+function RouteChoice(props: {
+  readonly words: string;
+  readonly label: string;
+  readonly choices: AvalonGitHubRepoRoute["news"];
+  readonly current: string;
+  readonly disabled: boolean;
+  readonly onPick: (id: string) => void;
+}) {
+  if (props.disabled)
+    return (
+      <Text textRole="footnote" className="text-foreground-muted">
+        {props.words}
+      </Text>
+    );
+  return (
+    <Menu
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      actions={props.choices.map((one) => ({
+        id: one.id,
+        title: one.label,
+        state: one.id === props.current ? ("on" as const) : ("off" as const),
+      }))}
+      onPressAction={({ nativeEvent: { event } }) => {
+        if (event !== props.current) props.onPick(event);
+      }}
+    >
+      <View className="min-h-11 justify-center android:min-h-12">
+        <Text textRole="footnote" className="text-primary-text">
+          {props.words}
+        </Text>
+      </View>
+    </Menu>
   );
 }
 

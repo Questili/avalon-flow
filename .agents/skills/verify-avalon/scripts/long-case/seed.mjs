@@ -78,7 +78,7 @@ function loadMail() {
   return generated.messages.length;
 }
 
-/** A person signs in to their own mailbox (Settings › Connections › Your mailboxes). */
+/** A person signs in to their own mailbox (Settings › Connections › Your own mail). */
 async function connectOwn(rpc, address) {
   const started = await rpc.call("avalon.connections.mineSignInStart", {
     orgId: ORG,

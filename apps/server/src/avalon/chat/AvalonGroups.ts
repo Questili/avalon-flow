@@ -1,4 +1,4 @@
-import { canManageGroup, teammateWipeBlock } from "./sharing.ts";
+import { canManageGroup, hasEarlierToShow, teammateWipeBlock } from "./sharing.ts";
 import { avalonStopRule } from "../lead/groupStop.ts";
 import { discussionRecordId, personCanReadChat, sightOf, taskChatRoleFor } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
@@ -331,18 +331,20 @@ const make = Effect.gen(function* () {
     principal._tag === "agent" ? Reach.agent(principal.agentId) : Reach.person(principal.personId);
   /**
    * And no pair the owner kept apart ends up together by a teammate's hand, through whoever is
-   * already there: `principal` against each of `alongside`.
+   * already there: `principal` against each of `alongside`, and of `earlier`, who left but whose
+   * words they would read.
    */
   const mayJoin = Effect.fn("AvalonGroups.mayJoin")(function* (
     person: PersonIdentity,
     principal: AvalonPrincipal,
     alongside: ReadonlyArray<AvalonPrincipal>,
     allowSelf = false,
+    earlier: ReadonlyArray<AvalonPrincipal> = [],
   ) {
     if (!allowSelf || principal._tag !== "person" || principal.personId !== person.personId)
       yield* mayAdd(person, principal);
     if (yield* isOwner(person)) return;
-    for (const other of alongside) {
+    for (const other of [...alongside, ...earlier]) {
       const reach = yield* query("AvalonGroups.mayJoin")(
         Reach.mayReach(person.orgId, party(other), party(principal)).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -351,8 +353,9 @@ const make = Effect.gen(function* () {
       if (reach === "restricted")
         return yield* new AvalonChatError({
           reason: "not_allowed",
-          message:
-            "Someone in this group can't message them here, so they can't be in it together.",
+          message: alongside.includes(other)
+            ? "Someone in this group can't message them here, so they can't be in it together."
+            : "Someone who was in this group can't message them here, so add them without earlier messages.",
         });
     }
   });
@@ -474,6 +477,9 @@ const make = Effect.gen(function* () {
         principal,
         rows.filter((row) => row.leftAt === null).map((row) => row.principal),
         record,
+        showEarlier === true
+          ? rows.filter((row) => row.leftAt !== null).map((row) => row.principal)
+          : [],
       );
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
@@ -905,6 +911,14 @@ const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
         )) === undefined;
+      const canShowEarlier =
+        canManage &&
+        avalonInvoiceChatRecordId(chat.teamId) === null &&
+        (yield* query("AvalonGroups.manage")(
+          hasEarlierToShow(chat, person.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        ));
       const canStopAgents = yield* avalonStopRule({
         orgId: chat.orgId,
         personId: person.personId,
@@ -945,6 +959,7 @@ const make = Effect.gen(function* () {
         canManage,
         canClear,
         canDelete,
+        ...(canShowEarlier ? { canShowEarlier } : {}),
         keptIn,
         canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members

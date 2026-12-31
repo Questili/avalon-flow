@@ -320,6 +320,15 @@ export function createAvalonGitHubRepoActions(options: {
     watch: (repo: AvalonGitHubRepo, watched: boolean) => run({ repo: repo.repo, watched }),
     mentions: (repo: AvalonGitHubRepo, mentions: boolean) => run({ repo: repo.repo, mentions }),
     triage: (repo: AvalonGitHubRepo, triage: boolean) => run({ repo: repo.repo, triage }),
+    handler: (repo: AvalonGitHubRepo, agentId: string) => run({ repo: repo.repo, agentId }),
+    /** `to` is one of `avalonGitHubRepoRoute`'s news ids. */
+    news: (repo: AvalonGitHubRepo, to: string) =>
+      run({
+        repo: repo.repo,
+        ...(to === "github_only" || to === "check_in"
+          ? { notifyMode: to }
+          : { notifyMode: "chat", notifyChatId: to }),
+      }),
     everything: () => run({ repo: null }),
   };
 }

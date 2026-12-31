@@ -474,6 +474,13 @@ describe("the group form's one list", () => {
       title: "Add to group",
       line: "They see only messages sent after they join.",
     });
+    // On, the switch changes the words only where the host has earlier messages to show.
+    expect(avalonGroupAddWords({ chat: {} } as never, undefined, true).line).toBe(
+      "They see only messages sent after they join.",
+    );
+    expect(
+      avalonGroupAddWords({ chat: {}, canShowEarlier: true } as never, undefined, true).line,
+    ).toMatch(/^They also see earlier messages/);
     expect(words({ chat: { task: { title: "Order form" } } }).line).toBe(
       "Anyone you add is put on Order form too.",
     );

@@ -12,7 +12,7 @@ import { avalonRetiredWhen } from "@t3tools/client-runtime/avalon/avalonAgentRet
 import {
   avalonDomainLabel,
   avalonLeadContactAbout,
-  avalonLeadOwnerSeesLine,
+  AVALON_AGENT_CHAT_PRIVACY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type { AvalonAvatarView } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -231,9 +231,7 @@ export function AvalonLeadSheet(props: {
               <p className="whitespace-pre-line text-sm text-foreground">
                 {avalonLeadContactAbout(about.contact)}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {avalonLeadOwnerSeesLine(about.contact.ownerName)}
-              </p>
+              <p className="text-xs text-muted-foreground">{m(AVALON_AGENT_CHAT_PRIVACY)}</p>
             </Section>
           ) : null}
           {manages ? null : notifications}

@@ -2,6 +2,7 @@ import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenC
 import {
   avalonBodyMarkdown,
   avalonChangedAfterReading,
+  avalonLapsedQuestionLine,
   avalonChangedMark,
   avalonIsRawDiagnosticNoise,
   avalonMessageLabel,
@@ -326,6 +327,8 @@ export function AvalonMessageRow(props: {
     deleted || message.afterReading === undefined
       ? null
       : m(avalonChangedAfterReading(message.afterReading));
+  const lapsedLine = avalonLapsedQuestionLine(message);
+  const lapsed = lapsedLine === null ? null : m(lapsedLine);
   const viaCodingAgent = avalonViaCodingAgentBadge(row);
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
@@ -353,7 +356,7 @@ export function AvalonMessageRow(props: {
   const pieces =
     hasBody && !update && author._tag !== "human" ? avalonMessagePieces(message.body, message) : [];
   const hasFigure = pieces.some((piece) => piece.type === "embed");
-  const label = `${avalonMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
+  const label = `${avalonMessageLabel(row, formatTime(message.createdAt))}${[afterReading, lapsed].map((note) => (note === null ? "" : ` ${note}`)).join("")}`;
   const drawCard = (
     widget: AvalonWidget | undefined,
     papers: ReadonlyArray<AvalonDocFile> | undefined,
@@ -420,6 +423,9 @@ export function AvalonMessageRow(props: {
       ) : null}
       {afterReading === null ? null : (
         <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+      )}
+      {lapsed === null ? null : (
+        <p className="pt-0.5 text-xs font-medium text-muted-foreground">{lapsed}</p>
       )}
       {askStatus === null ? null : (
         <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>

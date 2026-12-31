@@ -1,4 +1,8 @@
-import type { AvalonChatMembersResult, AvalonMessage } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonChatMember,
+  AvalonChatMembersResult,
+  AvalonMessage,
+} from "@t3tools/contracts/avalonChat";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 /** Typing indicators expire on the client 6 seconds after the last event. */
@@ -53,6 +57,16 @@ export function avalonSeenByMembers(
     };
   });
 }
+
+/** Someone else in the chat could see this person typing. */
+export const avalonOtherPersonHere = (
+  members: ReadonlyArray<AvalonChatMember> | null,
+  viewerPersonId: string | null,
+) =>
+  (members ?? []).some(
+    ({ leftAt, principal }) =>
+      leftAt === null && principal._tag === "person" && principal.personId !== viewerPersonId,
+  );
 
 /**
  * Display names of other people in the chat who have read through `seq`, in member order.

@@ -55,6 +55,7 @@ import { AvalonKeyboardRoom } from "./components/AvalonKeyboardRoom";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import { AvalonWorkToggleRow } from "./components/AvalonWorkToggleRow";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonClient } from "./state/avalonClient";
 import { avalonOneAtATime } from "./state/avalonOneAtATime";
@@ -149,6 +150,7 @@ function GroupForm(props: {
   // Who this form has put in the group, left out of the list even when it can't be read again.
   const [addedKeys, setAddedKeys] = useState<ReadonlyArray<string>>([]);
   const [query, setQuery] = useState("");
+  const [showEarlier, setShowEarlier] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const saved = useRef(false);
@@ -186,7 +188,7 @@ function GroupForm(props: {
   const found = avalonGroupChoicesFound(choices, query);
   const maker = people?.people.find((person) => me.has(person.personId))?.displayName ?? null;
   const autoName = avalonGroupAutoName(picked, maker);
-  const words = creating ? null : avalonGroupAddWords(group, resolve);
+  const words = creating ? null : avalonGroupAddWords(group, resolve, showEarlier);
   const off = !allowed || saving;
 
   useAvalonPreventRemove(name.trim() !== "" || picked.length > 0 || saving, ({ data }) => {
@@ -248,7 +250,7 @@ function GroupForm(props: {
         return;
       }
       const adds = await addToAvalonGroup(picked, ({ principal }) =>
-        add({ environmentId, input: { chatId, principal } }),
+        add({ environmentId, input: { chatId, principal, showEarlier } }),
       );
       if (adds.stopped !== null) {
         const joined = adds.joined.map((choice) => choice.key);
@@ -358,9 +360,21 @@ function GroupForm(props: {
                         </AvalonWorkFieldBox>
                       </ListSection>
                     ) : (
-                      <Text textRole="footnote" className="px-2 text-foreground-muted">
-                        {words?.line}
-                      </Text>
+                      <>
+                        {group?.canShowEarlier === true ? (
+                          <ListSection>
+                            <AvalonWorkToggleRow
+                              label={resolve(AVALON_GROUP_FORM.showEarlier)}
+                              value={showEarlier}
+                              disabled={off}
+                              onValueChange={setShowEarlier}
+                            />
+                          </ListSection>
+                        ) : null}
+                        <Text textRole="footnote" className="px-2 text-foreground-muted">
+                          {words?.line}
+                        </Text>
+                      </>
                     )}
                     <View className="flex-row">
                       <SearchField

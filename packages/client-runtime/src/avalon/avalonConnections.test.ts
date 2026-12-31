@@ -319,6 +319,13 @@ describe("avalonConnectionAddCheck", () => {
     expect(Redacted.isRedacted(keyed.input.key)).toBe(true);
     expect(Redacted.value(keyed.input.key!)).toBe("phx_invented");
     expect(JSON.stringify(keyed.input)).not.toContain("phx_invented");
+    const own = { ...custom, url: "https://mcp.example.com/mcp", header: " X-API-Key " };
+    expect(avalonConnectionAddCheck(orgId, own, services).ok).toBe(false);
+    expect(avalonConnectionAddCheck(orgId, { ...own, key: "k", header: "X: 1" }, services).ok).toBe(
+      false,
+    );
+    const headed = avalonConnectionAddCheck(orgId, { ...own, key: "k" }, services);
+    expect(headed.ok && headed.input.header).toBe("X-API-Key");
   });
 });
 

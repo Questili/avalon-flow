@@ -1,5 +1,5 @@
 import { useAtom, useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
-import type { AvalonAttachment, AvalonFileId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAttachment, AvalonFileId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonFileItem,
   AvalonFilePlanId,
@@ -221,13 +221,18 @@ export function makeAvalonFilesHooks<R, ER>(
         settle("trash", await run.trash({ environmentId, input: { orgId, ids } }), null),
       restore: async (ids: ReadonlyArray<AvalonFileId>) =>
         settle("restore", await run.restore({ environmentId, input: { orgId, ids } }), null),
-      /** `plan` answers the "who would see it" question an earlier Undo asked. */
-      undo: async (batchId: string, plan?: AvalonFilePlanId) =>
+      /** `plan` answers the "who would see it" question an earlier Undo asked; `widgetId`: its card. */
+      undo: async (batchId: string, plan?: AvalonFilePlanId, widgetId?: AvalonWidgetId) =>
         settle(
           "undo",
           await run.undo({
             environmentId,
-            input: { orgId, batchId, ...(plan === undefined ? {} : { plan }) },
+            input: {
+              orgId,
+              batchId,
+              ...(plan === undefined ? {} : { plan }),
+              ...(widgetId === undefined ? {} : { widgetId }),
+            },
           }),
           null,
         ),

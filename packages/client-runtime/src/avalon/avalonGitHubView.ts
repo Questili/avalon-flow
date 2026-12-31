@@ -1,4 +1,8 @@
-import type { AvalonGitHubRepo, AvalonGitHubStatus } from "@t3tools/contracts/avalonConnections";
+import type {
+  AvalonGitHubRepo,
+  AvalonGitHubRepoChoices,
+  AvalonGitHubStatus,
+} from "@t3tools/contracts/avalonConnections";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -40,6 +44,14 @@ export const AVALON_GITHUB_VIEW_COPY = {
     guard: msg("Main branch protected"),
     reply: msg("Replies to new issues"),
   },
+  change: (repo: string, resolve: M = mSource) =>
+    resolve(msg`Choose who handles ${{ repo }} and where its news goes`),
+  handledBy: msg("Handled by"),
+  newsGoes: msg("News goes to"),
+  changeHandler: (repo: string, name: string, resolve: M = mSource) =>
+    resolve(msg`${{ repo }}: handled by ${{ name }}. Change`),
+  changeNews: (repo: string, news: string, resolve: M = mSource) =>
+    resolve(msg`${{ repo }}: ${{ news }}. Change`),
 } as const;
 
 /** What starts an agent on a watched repo, each with an icon the client draws. */
@@ -146,6 +158,49 @@ export function avalonGitHubRepoMarks(repo: AvalonGitHubRepo): AvalonGitHubRepoM
             action: avalonGitHubGuardAction(repo.guard),
           },
     reply: repo.watched && repo.triage !== undefined ? { on: repo.triage } : null,
+  };
+}
+
+export interface AvalonGitHubRepoRoute {
+  /** Its agent's name, then where the news goes, in words. */
+  readonly name: string;
+  readonly newsLine: string;
+  readonly agents: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  readonly agent: string;
+  readonly news: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  readonly to: string;
+}
+
+/** Who handles a watched repo and where its news goes; null where the host doesn't say. */
+export function avalonGitHubRepoRoute(
+  repo: AvalonGitHubRepo,
+  choices: AvalonGitHubRepoChoices | undefined,
+  resolve: M = mSource,
+): AvalonGitHubRepoRoute | null {
+  const agent = choices?.agents.find((one) => one.agentId === repo.agentId);
+  if (!repo.watched || choices === undefined || agent === undefined) return null;
+  const chat = repo.notifyMode === "chat" ? (repo.notifyChatId ?? null) : null;
+  const title = choices.chats.find((one) => one.chatId === chat)?.title;
+  return {
+    name: agent.name,
+    newsLine:
+      repo.notifyMode === "check_in"
+        ? resolve(msg("News comes with check-ins"))
+        : chat === null
+          ? resolve(msg("News stays on GitHub"))
+          : title === undefined
+            ? resolve(msg("News goes to a chat you're not in"))
+            : resolve(msg`News goes to ${{ chat: title }}`),
+    agents: choices.agents.map((one) => ({ id: one.agentId, label: one.name })),
+    agent: agent.agentId,
+    news: [
+      { id: "github_only", label: resolve(msg("GitHub only")) },
+      { id: "check_in", label: resolve(msg("Its check-ins")) },
+      ...choices.chats
+        .filter((one) => one.agentIds.includes(agent.agentId))
+        .map((one) => ({ id: one.chatId, label: one.title })),
+    ],
+    to: chat ?? (repo.notifyMode === "check_in" ? "check_in" : "github_only"),
   };
 }
 

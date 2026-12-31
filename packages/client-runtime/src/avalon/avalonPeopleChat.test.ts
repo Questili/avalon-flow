@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
+import { AVALON_AGENT_CHAT_PRIVACY } from "./avalonLeadPresentation.ts";
 import {
   avalonDefaultPeoplePickerTab,
   avalonFilterAgents,
@@ -81,7 +82,7 @@ describe("avalonPeopleChat", () => {
       { agentId: "ops", name: "Ops", intro: null },
     ]);
     expect([list.peopleTitle, list.agentsTitle]).toEqual(["People", "Agents"]);
-    expect(list.agentsNote).toBe("Rhea runs this workspace and can see chats with agents.");
+    expect(list.agentsNote).toBe(AVALON_AGENT_CHAT_PRIVACY);
     // Alone, a kind gets no heading.
     const alone = avalonNewChatList(people.slice(1), arjun, leads);
     expect([alone.people, alone.peopleTitle, alone.agentsTitle]).toEqual([[], null, null]);

@@ -110,7 +110,7 @@ describe("New chat audiences", () => {
     const own = picker([], AsyncResult.success({ leads: [agent], messageable: [agent] }));
     expect(own).toContain("Chief of staff");
     expect(own).not.toMatch(/Only you and they|Rhea/);
-    expect(picker([], team)).toMatch(/Rhea.*can see chats.*Chief of staff/);
+    expect(picker([], team)).toMatch(/nobody else can open it.*Chief of staff/);
   });
 
   it("keeps teammates available without mistaking failed agent discovery for an empty team", () => {

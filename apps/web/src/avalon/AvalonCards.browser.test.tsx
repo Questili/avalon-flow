@@ -1639,7 +1639,7 @@ describe("an ask on Home", () => {
     await using screen = await render(
       <AppAtomRegistryProvider>
         <AvalonWaitingAsk
-          ask={avalonWaitingAskView(item, POSTED)!}
+          ask={avalonWaitingAskView(item)!}
           item={item}
           viewerPersonId={item.personId}
           environmentId={EnvironmentId.make("env-1")}
