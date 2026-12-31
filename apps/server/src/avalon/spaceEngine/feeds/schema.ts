@@ -32,6 +32,11 @@ export type StoredFeed = {
   readonly readTo: number | null;
   /** The oldest mail they asked to have read, when that was more than what comes from now on. */
   readonly backTo: number | null;
+  /**
+   * Mail from before this is read and held for a card its person was promised, and adds nothing.
+   * Set on a feed that isn't on yet, it is read all the same, for that card.
+   */
+  readonly aheadTo: number | null;
 };
 export type StoredItem = {
   readonly itemId: string;
@@ -101,6 +106,8 @@ const makeTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
     ["avalon_engine_feeds", "read_to", "INTEGER"],
     ["avalon_engine_feeds", "lost_at", "INTEGER"],
     ["avalon_engine_feeds", "back_to", "INTEGER"],
+    ["avalon_engine_feeds", "ahead_to", "INTEGER"],
+    ["avalon_engine_feeds", "ahead_was", "TEXT"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],
@@ -123,6 +130,15 @@ const makeTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
     person_id TEXT NOT NULL,
     shop TEXT NOT NULL,
     says TEXT NOT NULL CHECK (says IN ('yes', 'no')),
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, shop)
+  ) STRICT, WITHOUT ROWID`;
+  // Shops whose receipts are added without asking, but only for a subscription they are of.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_follows (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    name TEXT NOT NULL,
     said_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, shop)
   ) STRICT, WITHOUT ROWID`;

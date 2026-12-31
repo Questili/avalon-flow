@@ -11,6 +11,7 @@ import type {
   AvalonEngineFeed,
   AvalonEngineFeedDo,
   AvalonEngineFeedItem,
+  AvalonEngineOwnFollow,
 } from "@t3tools/contracts/avalonEngineFeeds";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
@@ -66,6 +67,8 @@ export function EngineMailFeeds(
     readonly refused?: string | undefined;
     /** Own statements: what they picked, null before the first. A host without them says nothing. */
     readonly statement?: AvalonEngineFeed | null | undefined;
+    /** Own mail: shops whose subscription receipts are added without asking. */
+    readonly follows?: ReadonlyArray<AvalonEngineOwnFollow> | undefined;
     readonly acts: AvalonMailActs;
     readonly refresh: () => void;
     readonly onRecord?: ((record: string) => void) | undefined;
@@ -73,7 +76,7 @@ export function EngineMailFeeds(
     readonly onTyped?: ((typed: boolean) => void) | undefined;
   },
 ) {
-  const { acts, online, space, refused, statement, mailbox = true } = props;
+  const { acts, online, space, refused, statement, follows = [], mailbox = true } = props;
   const m = useMessages();
   const [editing, setEditing] = useState<AvalonEngineFeed | "new" | "statement" | "mailbox" | null>(
     null,
@@ -168,6 +171,34 @@ export function EngineMailFeeds(
           {m(mailbox ? AVALON_ENGINE_MAIL_COPY.addASender : AVALON_ENGINE_MAIL_COPY.connectMailbox)}
         </Button>
       </section>
+      {follows.length === 0 ? null : (
+        <section className="flex flex-col gap-3">
+          <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.addedWithoutAsking)} />
+          <p className="text-sm text-muted-foreground">
+            {m(AVALON_ENGINE_MAIL_COPY.addedWithoutAskingHint)}
+          </p>
+          <SpaceSurface>
+            <ul className="flex flex-col divide-y divide-border/70" data-engine-mail-follows>
+              {follows.map(({ name, shop }) => (
+                <li key={shop} className="flex items-center gap-2 px-4 py-2">
+                  <span className="min-w-0 flex-1 text-sm text-foreground wrap-anywhere">
+                    {name}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={blocked}
+                    aria-label={m(AVALON_ENGINE_MAIL_COPY.stopShopName(name))}
+                    onClick={() => void acts.stopShop(shop)}
+                  >
+                    {m(AVALON_ENGINE_MAIL_COPY.stopShop)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </SpaceSurface>
+        </section>
+      )}
       {isStatementFirst ? null : statements}
     </>
   );

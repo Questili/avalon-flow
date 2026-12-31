@@ -1,5 +1,6 @@
 {
   "574cce558b68ac1a": "A subscription says who pays for it and whether they get it back. It renews when its payment is there, and asks once when nothing came.",
+  "74ff2f62d77beee1": "Payments for your subscriptions at these shops are added by themselves.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
   "86e2b95d33827ca8": "Voice settings",
   "fb3692e31c480e22": "Record audio",
@@ -11162,6 +11163,8 @@
   "757fa10c8e710a51": ["Reading mail since ", ["day"], ": ", ["done"], " of ", ["found"]],
   "3f55826587e71b14": ["Read since ", ["day"]],
   "4f3234d5efefaf69": "None of these",
+  "41abea3d5a127539": "Added without asking",
+  "f24ff2e39dbe7ff8": "Stop",
   "dde664e367b55dd8": "Pick from a statement",
   "fb318f7f4894e80d": "The company's AI reads the names in its lines, not the amounts. The file isn't kept, and nobody sees what you leave out.",
   "b7845f18747ca040": "PDF, Excel or CSV, as your bank gives it",

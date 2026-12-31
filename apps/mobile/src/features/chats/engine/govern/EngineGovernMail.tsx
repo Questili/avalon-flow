@@ -194,6 +194,29 @@ export function EngineGovernMail(props: {
                 />
               </ListSection>
             )}
+            {(feeds.value.follows ?? []).length === 0 ? null : (
+              <ListSection
+                title={m(AVALON_ENGINE_MAIL_COPY.addedWithoutAsking)}
+                footer={m(AVALON_ENGINE_MAIL_COPY.addedWithoutAskingHint)}
+              >
+                {feeds.value.follows?.map(({ name, shop }) => (
+                  <ListRowLayout
+                    key={shop}
+                    label={name}
+                    accessory={
+                      <Button
+                        tone="text"
+                        size="compact"
+                        label={m(AVALON_ENGINE_MAIL_COPY.stopShop)}
+                        accessibilityLabel={m(AVALON_ENGINE_MAIL_COPY.stopShopName(name))}
+                        disabled={blocked}
+                        onPress={() => void acts.stopShop(shop).then(saidBy(onProblem))}
+                      />
+                    }
+                  />
+                ))}
+              </ListSection>
+            )}
             {parts.length === 0 ? null : (
               <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.oneSpaceAtATime)}>
                 {parts.map((one) => (

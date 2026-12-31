@@ -9,6 +9,7 @@ import {
   type AvalonReactionEmoji,
   type AvalonSendCard,
   type AvalonWidget,
+  type AvalonChoicePicks,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonText, AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
@@ -87,6 +88,8 @@ export const LeadAskInput = Schema.Struct({
 export type AskInput = typeof AskInput.Type & {
   readonly image?: { readonly attachmentId: string; readonly mimeType: string };
   readonly spaceDraft?: string;
+  /** Lines the person can take off before their yes; `detail` says the same whole. */
+  readonly picks?: AvalonChoicePicks;
   readonly send?: AvalonSendCard;
   readonly addressedTo?: AvalonChoiceCardState["addressedTo"];
   /** Asked for someone else: the card's first line (`askedBy` in `openQuestions.ts`). */
@@ -172,6 +175,7 @@ export const choiceCardState = (input: AskInput): AvalonChoiceCardState => {
     ...(input.draft === undefined ? {} : { draft: input.draft }),
     ...(input.draftDoc === undefined ? {} : { draftDoc: input.draftDoc }),
     ...(input.spaceDraft === undefined ? {} : { spaceDraft: input.spaceDraft }),
+    ...(input.picks === undefined ? {} : { picks: input.picks }),
     ...(input.untilAnswered === true ? { untilAnswered: true as const } : {}),
     answer: null,
   };

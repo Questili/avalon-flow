@@ -219,6 +219,17 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   (`feeds/mailMayTell.ts`). Only senders they added are looked at: the rest of a mailbox stays unread.
 - **Old mail needs no saved place of its own.** Every mail found is a row before it is read, and each is
   finished in its own transaction, so a restart lists again (seconds) and reads only what still waits.
+- **One card can take all of a person's subscriptions** (`feeds/ownPlan.ts`). Their old mail is read first
+  (`ahead_to` on the feed) and held: nothing is added before the tap. The tap writes the subscriptions,
+  their old payments and the yes to each sender and shop in one transaction, or none of it. That yes is
+  for a shop's subscription receipts alone (`avalon_engine_own_follows`); anything else from the shop
+  asks once. Renewals with no receipt are worked out each time and never stored. Nobody else can read the
+  card, an owner neither.
+- **A card that is over takes back what was read for it** (`feeds/aheadOver.ts`). Once no open card names a
+  sender, after a No, a newer card without it, or a day with no card at all, one that was there before goes
+  back as it was (`ahead_was`) and its held mail asks about its shop again. One read only for the card is
+  forgotten. This is worked out from the cards each minute, so a restart misses nothing. Mail that came
+  after `ahead_to` is never the card's: it rings while the card still stands.
 - **A mail in words already read twice needs no model** (`feeds/mailShapes.ts`). What is kept is a hash
   of the mail's words without its links, numbers and months, and where the values stood. Any doubt, such
   as a value that reads two ways, goes to the model. Deleting the feed deletes them.

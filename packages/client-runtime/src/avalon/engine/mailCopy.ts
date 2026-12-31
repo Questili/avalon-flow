@@ -71,6 +71,13 @@ export const AVALON_ENGINE_MAIL_COPY = {
   noneOfThese: msg({
     context: "button, this payment is for none of the subscriptions listed",
   })`None of these`,
+  /** Shops whose subscription receipts are added without asking. */
+  addedWithoutAsking: msg("Added without asking"),
+  addedWithoutAskingHint: msg(
+    "Payments for your subscriptions at these shops are added by themselves.",
+  ),
+  stopShop: msg({ context: "button, this shop's receipts ask again from now on" })`Stop`,
+  stopShopName: (name: string) => msg`Stop ${{ name }}`,
   /** Picking from a person's own statement. */
   pickFromStatement: msg("Pick from a statement"),
   statementIntro: msg(

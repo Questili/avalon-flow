@@ -354,6 +354,16 @@ export const AvalonEngineOwnLinesAdded = Schema.Union([
 ]);
 export type AvalonEngineOwnLinesAdded = typeof AvalonEngineOwnLinesAdded.Type;
 
+/** A shop someone said yes to for their subscriptions there: each new receipt is added by itself. */
+export const AvalonEngineOwnFollow = Schema.Struct({ shop: Schema.String, name: Schema.String });
+export type AvalonEngineOwnFollow = typeof AvalonEngineOwnFollow.Type;
+/** From then on that shop's receipts ask again. What was added stays. */
+export const AvalonEngineOwnFollowStopInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  shop: Schema.String.check(Schema.isMaxLength(200)),
+});
+export type AvalonEngineOwnFollowStopInput = typeof AvalonEngineOwnFollowStopInput.Type;
+
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 
 export const AvalonEngineFeedRpcs = [
@@ -372,6 +382,8 @@ export const AvalonEngineFeedRpcs = [
       statement: Schema.optional(Schema.NullOr(AvalonEngineFeed)),
       /** Asked for `own`: why they can add none now. What they set up before stays theirs to remove. */
       refused: Schema.optional(Schema.String),
+      /** Asked for `own`: the shops whose subscription receipts are added without asking. */
+      follows: Schema.optional(Schema.Array(AvalonEngineOwnFollow)),
     }),
     error,
   }),
@@ -413,6 +425,11 @@ export const AvalonEngineFeedRpcs = [
     success: AvalonEngineOwnLinesAdded,
     error,
   }),
+  Rpc.make("avalon.engine.ownFollowStop", {
+    payload: AvalonEngineOwnFollowStopInput,
+    success: Schema.Struct({ follows: Schema.Array(AvalonEngineOwnFollow) }),
+    error,
+  }),
   Rpc.make("avalon.engine.statementTable", {
     payload: AvalonEngineStatementTableInput,
     success: AvalonEngineStatementTable,
@@ -429,5 +446,6 @@ export const AVALON_ENGINE_FEED_RPC_SCOPES = {
   "avalon.engine.feedItem": AuthAvalonChatScope,
   "avalon.engine.ownLines": AuthAvalonChatScope,
   "avalon.engine.ownLinesAdd": AuthAvalonChatScope,
+  "avalon.engine.ownFollowStop": AuthAvalonChatScope,
   "avalon.engine.statementTable": AuthAvalonChatScope,
 } as const;
