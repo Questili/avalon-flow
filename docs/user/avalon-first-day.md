@@ -96,9 +96,6 @@ publish card; see [Spaces](./avalon-spaces.md).
   again", "run it now"). The reply says what it paused, who set it up and when. Or open it under
   **Scheduled** and choose **Pause** or **Delete**. Change your own check-ins under **Settings →
   Notifications**.
-- **A workflow:** ask the Chief of staff to pause, resume or run it, or in its Space choose
-  **Pause**. Waiting runs hold until you resume. **Stop pending runs** ends them. **Remove** takes a
-  paused workflow away and keeps its history.
 - **A Space you want to pause or put away:** on the web, open the Space and choose **⋯ → Pause or
   archive** (**Status**), or ask your Chief of staff in your own chat from any device and confirm
   on the card it sends. Pausing stops changes while keeping the Space readable; archiving hides it
@@ -123,7 +120,7 @@ and the Trash. `README.txt` inside says what is in it; see
   needs attention and what to do about each item.
 - **AI accounts** (**Settings → AI accounts**) shows whether an AI account is still
   signed in. Sign in again there.
-- Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
+- Ask your Chief of staff what happened. It can explain a change it made.
 - **Support & diagnostics** (**Settings → Help & guides → Support & diagnostics** on the web and
   phone) shows who to contact if your company has set that up. **Copy details** copies a short
   description of your app and setup, with no names or company data, to send with your question.

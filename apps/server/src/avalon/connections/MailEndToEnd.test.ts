@@ -1552,7 +1552,7 @@ const digestEvents = Effect.gen(function* () {
 });
 const readingDigester = (given: Array<ReadonlyArray<DigestMail>>, fails = false) =>
   AvalonMailDigester.of({
-    digest: (_mailbox, mails) => {
+    digest: (_mailbox, mails, own) => {
       given.push(mails);
       return fails
         ? Effect.fail(new AvalonMailDigestUnavailable({}))
@@ -1565,6 +1565,9 @@ const readingDigester = (given: Array<ReadonlyArray<DigestMail>>, fails = false)
                   : `gist ${mail.mail}`,
               needs_person: mail.mail === 1,
               dates_and_amounts: mail.mail === 1 ? ["Friday"] : [],
+              ...(own === undefined
+                ? {}
+                : { about: "company" as const, urgent: false, told: false }),
             })),
           );
     },
@@ -2237,6 +2240,104 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("own mail wakes an agent only for the company, and not twice for one matter", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* ownDigestSetUp(fake, []);
+      const heard: Array<ReadonlyArray<string>> = [];
+      let down = false;
+      const deps = {
+        connections: yield* AvalonConnections,
+        // Sorts by the word a subject starts with, as the small model would by its meaning.
+        digester: AvalonMailDigester.of({
+          digest: (_mailbox, mails, own) => {
+            if (own === undefined || down) return Effect.fail(new AvalonMailDigestUnavailable({}));
+            heard.push(own.told);
+            return Effect.succeed(
+              mails.map((mail) => ({
+                mail: mail.mail,
+                gist: `about ${mail.subject}`,
+                needs_person: true,
+                dates_and_amounts: [],
+                about: mail.subject?.startsWith("Company")
+                  ? ("company" as const)
+                  : mail.subject?.startsWith("Private")
+                    ? ("private" as const)
+                    : ("unsure" as const),
+                urgent: mail.subject?.includes("security") === true,
+                told: own.told.some((line) => line.includes(mail.subject!.split(":")[1]!)),
+              })),
+            );
+          },
+        }),
+        budget: Option.none(),
+        chats: Option.some(yield* ChatService.AvalonChatService),
+        retryAt: new Map<string, number>(),
+      };
+      const hour = (...subjects: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 minutes");
+          const at = yield* Clock.currentTimeMillis;
+          for (const subject of subjects)
+            fake.deliver({
+              to: MEERA,
+              from: "Kite Pay <hi@kitepay.example>",
+              subject,
+              body: "x",
+              at,
+            });
+          yield* TestClock.adjust("1 hour");
+          yield* digestOwnMail(deps, yield* Clock.currentTimeMillis);
+          const events = yield* digestEvents;
+          return events.map((event) =>
+            event._tag === "pulse" ? event.outside?.map((line) => line.subject) : [],
+          );
+        });
+      const bell = sql<{ line: string; ring: number }>`SELECT line, ring FROM avalon_bell
+        WHERE org_id = ${orgId} AND person_id = ${member} AND replaced = 0`;
+
+      // Private mail wakes nobody and is said nowhere, however often it comes.
+      for (const left of ["7 days", "2 days", "today"])
+        assert.lengthOf(yield* hour(`Private:insurance ends ${left}`), 0);
+      assert.lengthOf(yield* bell, 0);
+
+      // Beside company mail it is left out of the wake; a doubtful security warning is not.
+      const first = [["Company:hosting renews", "Unsure:security warning"]];
+      assert.deepStrictEqual(
+        yield* hour("Private:school fees", "Company:hosting renews", "Unsure:security warning"),
+        first,
+      );
+      const [event] = yield* digestEvents;
+      assert.notInclude(JSON.stringify(event), "school fees");
+
+      // Once their agent has told them, the next mail about it is held against those words.
+      yield* wake({ eventId: event!.eventId });
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
+          kind, body, mentions_json, status, created_at, posting_wakeup_id)
+        SELECT 'told-hosting', ${orgId}, ${`cos-${member}`}, 9001, 'agent', ${lead}, ${owner},
+          'cos-thread', ${`cos-${member}-lead`}, 'member', 'text', 'Your hosting renews on Friday.',
+          '[]', 'posted', ${stamp}, wakeup_id FROM avalon_events WHERE event_id = ${event!.eventId}`;
+      assert.deepStrictEqual(yield* hour("Company:hosting renews"), first);
+      assert.deepStrictEqual(heard.at(-1), ["Your hosting renews on Friday."]);
+
+      // A doubtful mail waits in their bell without ringing.
+      assert.deepStrictEqual(yield* hour("Unsure:catch up"), first);
+      const [waiting, ...more] = yield* bell;
+      assert.lengthOf(more, 0);
+      assert.strictEqual(waiting?.ring, 0);
+      assert.include(waiting?.line ?? "", "Kite Pay");
+
+      // With no reader to sort it, nothing is said until it can be sorted.
+      down = true;
+      assert.deepStrictEqual(yield* hour("Private:car tax", "Company:new contract"), first);
+      down = false;
+      assert.deepStrictEqual(yield* hour(), [...first, ["Company:new contract"]]);
+    }),
+  ),
 );
 
 it.effect("a member hears once that their own mailbox signed out, and nobody else does", () =>
@@ -16308,7 +16409,7 @@ describe("large files, as each provider takes them", () => {
   );
 
   it.effect(
-    "a person's own Outlook mailbox without Mail.ReadWrite points to Your mailboxes, at Confirm and at the send",
+    "a person's own Outlook mailbox without Mail.ReadWrite points to Your own mail, at Confirm and at the send",
     () =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -16331,7 +16432,7 @@ describe("large files, as each provider takes them", () => {
           const held = yield* tap(card.widgetId, member).pipe(Effect.flip);
           assert.strictEqual(
             held.message,
-            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes. Nothing was sent; send it again once it's back.`,
+            `${MEERA} needs signing in again in Settings › Connections › Your own mail. Nothing was sent; send it again once it's back.`,
           );
           assert.strictEqual(yield* askState(card.widgetId), "open");
           // Lost between the tap and the send: nothing leaves, and the line says the same place.
@@ -16355,7 +16456,7 @@ describe("large files, as each provider takes them", () => {
           assert.strictEqual(outcome.state, "failed");
           assert.include(
             outcome.reason ?? "",
-            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes, so nothing was sent.`,
+            `${MEERA} needs signing in again in Settings › Connections › Your own mail, so nothing was sent.`,
           );
           assert.deepStrictEqual(asked, []);
           assert.lengthOf(fake.sent(), 0);

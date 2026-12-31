@@ -318,7 +318,7 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
                 <View className="gap-3">
                   {list.agentsNote === null ? null : (
                     <Text textRole="footnote" className="px-2 text-foreground-muted">
-                      {list.agentsNote}
+                      {m(list.agentsNote)}
                     </Text>
                   )}
                   <ListSection>

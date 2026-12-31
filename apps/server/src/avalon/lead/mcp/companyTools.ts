@@ -15,6 +15,9 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { ServerConfig } from "../../../config.ts";
+import { AvalonChatHub } from "../../chat/AvalonChatHub.ts";
+import { AvalonChatRepository } from "../../chat/AvalonChatRepository.ts";
+import { AvalonChatService } from "../../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import { handoverHandler, handoverTool } from "../../people/handoverTool.ts";
@@ -36,6 +39,7 @@ import { askCountryHere } from "../../work/countryAsk.ts";
 import * as Money from "../../work/leadMoney.ts";
 import { turnEventToolkit } from "../eventIds.ts";
 import { resolveLead } from "../LeadMemory.ts";
+import { AvalonEventQueue } from "../AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../LevelGate.ts";
 
 // tools/list runs this before handler services are provided; the Avalon MCP endpoint provides `AvalonIdentity`.
@@ -59,6 +63,10 @@ export const AvalonCompanyToolkit = turnEventToolkit(
     dependencies: [
       McpInvocationContext,
       ThreadManagementService,
+      AvalonChatHub,
+      AvalonChatRepository,
+      AvalonChatService,
+      AvalonEventQueue,
       AvalonIdentity,
       AvalonLevelGate,
       AvalonDocRenderer,

@@ -14,6 +14,7 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { releaseCapRetries } from "../scheduled/wait.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 
 /**
  * The company's clock. The morning brief, evening summary and owner check retired (K145): the
@@ -47,46 +48,46 @@ const clockWriter = (
   recompute: AvalonTriggerScheduler.AvalonTriggerScheduler["Service"]["recompute"],
 ) => ({
   setTimeZone: Effect.fn("AvalonRoutines.setTimeZone")((orgId: AvalonOrgId, zone: string) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const before = yield* ownerZone(orgId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          );
-          const { timeZone } = yield* decodeSettings({ ...NIGHTLY, orgId, timeZone: zone });
-          // The retired columns take no default, so a first save fills them; nothing reads them.
-          const [saved] = yield* sql<{ dream: string; fullRebuildWeekday: number }>`
+    changingCompany(
+      { orgId, by: null },
+      Effect.gen(function* () {
+        const before = yield* ownerZone(orgId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const { timeZone } = yield* decodeSettings({ ...NIGHTLY, orgId, timeZone: zone });
+        // The retired columns take no default, so a first save fills them; nothing reads them.
+        const [saved] = yield* sql<{ dream: string; fullRebuildWeekday: number }>`
             INSERT INTO avalon_trigger_settings (org_id, time_zone, dream, full_rebuild_weekday,
               morning_brief, evening_summary, owner_check_weekday, owner_check, quiet_hours_json)
             VALUES (${orgId}, ${timeZone}, ${NIGHTLY.dream}, ${NIGHTLY.fullRebuildWeekday},
               '08:30', '18:30', 1, '09:00', '{"from":"00:00","to":"00:00"}')
             ON CONFLICT (org_id) DO UPDATE SET time_zone = excluded.time_zone
             RETURNING dream, full_rebuild_weekday AS "fullRebuildWeekday"`;
-          yield* refresh.touch(orgId, "timeZone");
-          if (before !== timeZone) {
-            yield* refresh.touch(orgId, "pulse");
-            yield* refresh.touch(orgId, "moneyStatements");
-            const queue = yield* Effect.serviceOption(AvalonEventQueue);
-            if (Option.isSome(queue)) yield* queue.value.reconsiderBudget(orgId);
-            else
-              yield* sql`UPDATE avalon_events SET not_before = NULL, budget_deferred = 0
+        yield* refresh.touch(orgId, "timeZone");
+        if (before !== timeZone) {
+          yield* refresh.touch(orgId, "pulse");
+          yield* refresh.touch(orgId, "moneyStatements");
+          const queue = yield* Effect.serviceOption(AvalonEventQueue);
+          if (Option.isSome(queue)) yield* queue.value.reconsiderBudget(orgId);
+          else
+            yield* sql`UPDATE avalon_events SET not_before = NULL, budget_deferred = 0
                 WHERE org_id = ${orgId} AND state = 'queued' AND budget_deferred = 1`;
-            yield* releaseCapRetries(sql, orgId);
-          }
-          yield* recompute(yield* decodeSettings({ ...saved, orgId, timeZone }));
-        }),
-      )
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new AvalonRoutinesError({
-              orgId,
-              cause: SqlError.isSqlError(cause)
-                ? toPersistenceSqlError("AvalonRoutines.setTimeZone")(cause)
-                : cause,
-            }),
-        ),
+          yield* releaseCapRetries(sql, orgId);
+        }
+        yield* recompute(yield* decodeSettings({ ...saved, orgId, timeZone }));
+      }),
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(
+        (cause) =>
+          new AvalonRoutinesError({
+            orgId,
+            cause: SqlError.isSqlError(cause)
+              ? toPersistenceSqlError("AvalonRoutines.setTimeZone")(cause)
+              : cause,
+          }),
       ),
+    ),
   ),
 });
 

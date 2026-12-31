@@ -9,6 +9,7 @@ import {
   AvalonPersonId,
   AvalonChatId,
   AvalonWakeupId,
+  AvalonWidgetId,
 } from "@t3tools/contracts/avalonChat";
 import {
   AvalonCompanyBank,
@@ -32,20 +33,20 @@ import { fileReadThisTurn, outsideStamp, CHECK_IT } from "../lead/OutsideContent
 import { setUpAsked } from "../shell/setUp.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import {
-  agentProfile,
-  applyChange,
-  attachChangeCard,
-  changeLines,
-  changesInvoiceFacts,
-  patchOver,
-  proposeChange,
-  replaceOlderChanges,
-  notRegisteredFact,
-  waitingPatch,
-} from "./companyProfile.ts";
+  companyPlans,
+  linesSaid,
+  nameOf,
+  openCompanyAsks,
+  saveChanges,
+  toNow,
+  waitingIn,
+  wouldChange,
+} from "./companyChange.ts";
+import { changingCompany } from "./companyHistory.ts";
+import { agentProfile, notRegisteredFact, setProfile } from "./companyProfile.ts";
+import { sealPlans } from "../widgets/cardPlans.ts";
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
 import { ownerZone } from "./recordRows.ts";
 import { WEEK } from "../spaceEngine/workdays.ts";
@@ -290,61 +291,70 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       ...fields,
       ...(logoId === undefined ? {} : { logo: taken?.logo ?? null }),
     };
+    const { timeZone, ...details } = asked;
+    const { orgId, agentId } = lead;
+    const wants = yield* wouldChange(
+      orgId,
+      Effect.gen(function* () {
+        yield* setProfile(orgId, { _tag: "agent", agentId }, details, undefined);
+        if (timeZone !== undefined)
+          yield* saveChanges(orgId, agentId, [{ key: "zone", to: timeZone }]);
+      }),
+    );
     // Its newer card closes the older one, so what that one asked for comes along.
-    const waiting = yield* waitingPatch(lead.orgId, lead.agentId, before.rev);
-    const patch = waiting === undefined ? asked : patchOver(waiting, asked);
-    const rev = before.rev;
-    const lines = changeLines({ ...current, timeZone: yield* ownerZone(lead.orgId) }, patch);
-    const changeId = `pc_${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${rev}|${stableStringify(patch)}`)}`;
+    const earlier = yield* openCompanyAsks(orgId, agentId);
+    const wanted = new Set(wants.map(({ key }) => key));
+    const lines = [...wants, ...(earlier[0]?.lines ?? []).filter(({ key }) => !wanted.has(key))];
+    const says = yield* linesSaid(orgId, lines);
     const now = yield* Clock.currentTimeMillis;
-    const store = proposeChange({
-      orgId: lead.orgId,
-      changeId,
-      agentId: lead.agentId,
-      wakeupId: lead.wakeupId,
-      patch,
-      baseRev: rev,
-      now,
-    });
     const typist =
-      waiting === undefined && lines.length > 0 && !changesInvoiceFacts(current, patch)
+      earlier.length === 0 && lines.length > 0 && waitingIn(lines).length === 0
         ? yield* ownerTypedAsk(lead)
         : undefined;
     if (typist !== undefined) {
-      // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
-      changed = yield* (yield* SqlClient.SqlClient).withTransaction(
-        Effect.andThen(store, applyChange(lead.orgId, changeId, typist, now, setCompanyZone)),
-      );
-      yield* (yield* AvalonLevelGate).closeReplaced(
-        lead,
-        yield* replaceOlderChanges(lead.orgId, changeId, now),
-      );
-    } else if (lines.length > 0) {
+      // Saved as a tap saves it, as theirs: they asked, not the agent.
+      yield* changingCompany({ orgId, by: typist }, saveChanges(orgId, typist, toNow(lines)));
+      changed = says;
+    } else if (wants.length > 0) {
       // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
       const chat = yield* turnChat(lead);
       if (chat === undefined) return yield* invalid("There is no owner chat to confirm this in.");
-      yield* store;
       // Bank details and tax ids go on invoices: they change only by the owner's own Confirm.
       const stamp = yield* outsideStamp(lead);
       const read = stamp === undefined ? [] : [CHECK_IT];
-      yield* askOwner(
+      const plans = companyPlans(
+        { by: agentId, byName: yield* nameOf(orgId, agentId) },
+        lines,
+        true,
+      );
+      const asks = retryKey(
+        `${orgId}|${agentId}|${lead.wakeupId}|${before.rev}|${stableStringify(lines)}`,
+      );
+      const posted = yield* askOwner(
         lead,
         {
           chatId: chat.chatId,
-          clientMessageId: `${STORED_ID.profile}${changeId}`,
+          clientMessageId: `${STORED_ID.profile}pc_${asks}`,
           question: "Change the company profile?",
-          detail: [...lines, ...read].join("\n"),
+          detail: [...says, ...read].join("\n"),
           yes: "Change it",
           no: "Cancel",
           ...(taken === undefined ? {} : { image: taken.shown }),
         },
-        (widgetId) => attachChangeCard(lead.orgId, changeId, widgetId),
+        (widgetId) =>
+          sealPlans({
+            orgId,
+            chatId: AvalonChatId.make(chat.chatId),
+            widgetId: AvalonWidgetId.make(widgetId),
+            plans: plans.map((plan, i) => ({ optionId: `option-${i + 1}`, plan })),
+            now,
+          }),
       );
       yield* (yield* AvalonLevelGate).closeReplaced(
         lead,
-        yield* replaceOlderChanges(lead.orgId, changeId, now),
+        earlier.map(({ widgetId }) => widgetId).filter((one) => one !== posted),
       );
-      proposed = lines;
+      proposed = says;
     }
   }
   const after = changed === undefined ? undefined : yield* agentProfile(lead.orgId);

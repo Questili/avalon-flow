@@ -1,4 +1,4 @@
-import { repoRouting, setRepo } from "../github/githubWatchStore.ts";
+import { repoRouting, setRepo, withRepoChoices } from "../github/githubWatchStore.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -2065,6 +2065,18 @@ it.effect.each([false, true])(
           { reason: "not_allowed" },
         );
       }
+      // The person's screen says what happens, not only what was saved.
+      yield* sql`UPDATE avalon_chats SET title = 'Shipping' WHERE chat_id = ${target}`;
+      const stored = { ...prefs, watched: true, fork: false, mentions: false };
+      const seen = yield* withRepoChoices(orgId, owner.personId, [stored]);
+      assert.strictEqual(seen.repos[0]?.notifyMode, joined ? "check_in" : "chat");
+      assert.deepStrictEqual(
+        seen.choices.chats.map((chat) => chat.title),
+        joined ? [] : ["Shipping"],
+      );
+      assert.include(yield* Effect.flip(setRepo({ ...prefs, agentId: "nobody" }, 3)), {
+        reason: "not_found",
+      });
       yield* bridge.send({ orgId, wakeupId, text, level: "now" });
       assert.deepStrictEqual(
         yield* sql`SELECT chat_id FROM avalon_messages WHERE org_id = ${orgId} AND body = ${text}`,

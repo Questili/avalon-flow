@@ -1,5 +1,9 @@
 import { useMessages } from "gt-react";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_WAITS_FOR_OWNER,
+  avalonWaitsForOwner,
+} from "@t3tools/client-runtime/avalon/avalonWaitsForOwner";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import {
   squashAtomCommandFailure,
@@ -27,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { toastManager } from "../../components/ui/toast";
 import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 
 /**
@@ -97,7 +102,11 @@ export function useAvalonSettingsSave() {
     setProblem(null);
     const result = await sent();
     setBusy(null);
-    if (AsyncResult.isSuccess(result)) return true;
+    if (AsyncResult.isSuccess(result)) {
+      if (avalonWaitsForOwner(result.value))
+        toastManager.add({ type: "info", title: m(AVALON_WAITS_FOR_OWNER) });
+      return true;
+    }
     setProblem(avalonFailureText(squashAtomCommandFailure(result), failed, undefined, m));
     return false;
   };

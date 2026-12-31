@@ -26,6 +26,7 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import * as Operations from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 import { isOwnerLevelSql, ownerLevel } from "./AvalonAccess.ts";
 import { handoverRows, heldHandovers, isSwitch } from "./handoverRows.ts";
 export { holders, holds, holdsSql } from "./handoverRows.ts";
@@ -265,7 +266,8 @@ export const make = Effect.gen(function* () {
               thing: input.thing,
               ...(input.scope === undefined ? {} : { scope: input.scope }),
             },
-            execute: () => withServices(write),
+            execute: () =>
+              withServices(changingCompany({ orgId: input.orgId, by: actor.personId }, write)),
           },
         );
         return {

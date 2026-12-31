@@ -41,7 +41,7 @@ import {
 } from "../lead/OutsideContent.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
-import { holdFor, holdLine, validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { type AnsweredPlan, sealPlans, sealedOptions } from "../widgets/cardPlans.ts";
 import { holdOverAbout, refusalText } from "../pulse/holds.ts";
@@ -263,7 +263,7 @@ const aboutTold = Effect.fn("AvalonQuestions.aboutTold")(function* (
 const alreadyAsked = (open: QuestionRow, now: number, zone: string, outside?: string) =>
   `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: ${
     outside === undefined ? `“${open.question}”` : hiddenQuestionText(outside)
-  }. It waits for their answer. It is on their Home; don't ask it again.`;
+  }. It waits for their answer. It is in their Notifications; don't ask it again.`;
 
 /** Why a question's default waits for its person, including what its wording suggests. */
 export type Untaken = "none" | "money" | "leaves" | "action";
@@ -1958,11 +1958,6 @@ const postHeld = Effect.fn("AvalonQuestions.postHeld")(function* (
   let tried = 0;
   for (const { row, card } of held) {
     if (tried >= TELL_PER_PASS) break;
-    if (
-      (yield* holdFor({ orgId, personId: row.personId, chatId: row.chatId, unasked: true })) !==
-      undefined
-    )
-      continue;
     tried += 1;
     yield* sql.withTransaction(postHeldCard(orgId, row, card, now, chat)).pipe(
       Effect.catch((cause) =>
@@ -2099,20 +2094,7 @@ const askerSays = Effect.fn("AvalonQuestions.askerSays")(function* (
   },
   chat: Pick<AvalonChatService["Service"], "notice">,
 ) {
-  const { orgId, personId, chatId, messageId, body } = input;
-  const held = yield* holdFor({ orgId, personId, chatId });
-  if (held !== undefined)
-    return yield* holdLine({
-      orgId,
-      chatId,
-      personId,
-      key: messageId,
-      body,
-      audience: "chat",
-      at: held.at,
-      quiet: held.why,
-      agentId: input.agentId,
-    });
+  const { orgId, chatId, messageId, body } = input;
   yield* chat.notice({ orgId, chatId, messageId, audience: "chat", body, from: input.agentId });
 });
 

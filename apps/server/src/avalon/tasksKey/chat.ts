@@ -609,7 +609,10 @@ const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [profile] = yield* sql`SELECT 1 FROM avalon_profile_changes
-    WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}`;
+    WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}
+    UNION ALL SELECT 1 FROM avalon_card_plans
+    WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}
+      AND json_extract(plan_json, '$.kind') = 'company_change'`;
   if (profile !== undefined)
     return new AvalonChatError({
       reason: "not_allowed",

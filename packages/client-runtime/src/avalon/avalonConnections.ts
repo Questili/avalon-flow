@@ -89,6 +89,9 @@ export const AVALON_CONNECTIONS_COPY = {
   keyPlaceholder: msg("Paste the key"),
   keyHint: AVALON_KEY_KEPT,
   keyOptional: msg("Leave empty if the server needs no key."),
+  headerLabel: msg("Header name (optional)"),
+  headerPlaceholder: msg("For example, X-API-Key"),
+  headerHint: msg("Only if the server wants the key in a header of its own."),
   connect: msg("Connect"),
   connecting: msg("Connecting…"),
   soon: msg("Can't be added yet"),
@@ -569,6 +572,8 @@ export interface AvalonConnectionDraft {
   readonly label: string;
   readonly url: string;
   readonly key: string;
+  /** Your own server's: the header the key goes in, when it isn't the usual one. */
+  readonly header: string;
   readonly org: string;
   readonly secretUrl: string;
   /** This account's own client, where its service allows one (`accountClient`). */
@@ -583,6 +588,7 @@ export const avalonConnectionDraft = (
   label: "",
   url: "",
   key: "",
+  header: "",
   org: "",
   secretUrl: "",
   clientId: "",
@@ -595,6 +601,7 @@ export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolea
     draft.label,
     draft.url,
     draft.key,
+    draft.header,
     draft.org,
     draft.secretUrl,
     draft.clientId,
@@ -863,6 +870,8 @@ export const avalonAddableServices = (services: ReadonlyArray<AvalonConnectionSe
   [...services].sort((a, b) => Number(b.available) - Number(a.available));
 
 const makeKey = makeSecret;
+/** What `AvalonConnectionAddInput` takes as a header's name. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
 
 /** The Add input for a draft, or the one thing to fix first. */
 export function avalonConnectionAddCheck(
@@ -890,6 +899,7 @@ export function avalonConnectionAddCheck(
   const label = draft.label.trim();
   const key = draft.key.trim();
   const url = draft.url.trim();
+  const header = draft.service === "custom" ? draft.header.trim() : "";
   if (label.length > 80)
     return { ok: false, problem: resolve(msg("Keep the name under 80 characters.")) };
   if (key.length > 4096)
@@ -903,6 +913,13 @@ export function avalonConnectionAddCheck(
     if (url === "") return { ok: false, problem: resolve(msg("Enter the server's address.")) };
     if (!URL.canParse(url) || new URL(url).protocol !== "https:")
       return { ok: false, problem: resolve(msg("The address should start with https://.")) };
+    if (header !== "" && key === "")
+      return { ok: false, problem: resolve(msg("Paste the key that goes in that header.")) };
+    if (header !== "" && !HEADER_NAME.test(header))
+      return {
+        ok: false,
+        problem: resolve(msg("Enter only the header's name, such as X-API-Key.")),
+      };
   }
   return {
     ok: true,
@@ -911,6 +928,7 @@ export function avalonConnectionAddCheck(
       service: draft.service,
       ...(label === "" ? {} : { label }),
       ...(draft.service === "custom" ? { url, auth: key === "" ? "none" : "key" } : {}),
+      ...(header === "" ? {} : { header }),
       ...(key === "" ? {} : { key: makeKey(key) }),
     },
   };
@@ -1456,7 +1474,7 @@ export const avalonTakesMailbox = (kind: AvalonPersonAccess | null | undefined) 
 export const avalonMyMailboxes = (view: AvalonMyMailbox) =>
   view.mailboxes ?? (view.mailbox === null ? [] : [view.mailbox]);
 
-/** What Your mailboxes says: none yet, several, or the one, connected or needing a sign-in. */
+/** What Your own mail says: none yet, several, or the one, connected or needing a sign-in. */
 export const avalonMyMailboxLine = (view: AvalonMyMailbox, resolve: M = mSource) => {
   const all = avalonMyMailboxes(view);
   const mailbox = all[0];

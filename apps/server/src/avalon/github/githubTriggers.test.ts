@@ -93,6 +93,12 @@ const rows: ReadonlyArray<Row> = [
   ],
   ["body calls Avalon Flow as a writer", { body: "/avalon" }, {}, [call]],
   ["body calls Avalon Flow with /Avalon", { body: "  /Avalon: please help" }, {}, [call]],
+  [
+    "body only shows a call as code",
+    { body: "Type this:\n\n    /avalon go\n\n````md\n```\n/avalon go\n```\n````" },
+    {},
+    [initial],
+  ],
   ["body with /avalonflow is not a call", { body: "/avalonflow" }, {}, [initial]],
   ["body with /avalonx is not a call", { body: "/avalonx" }, {}, [initial]],
   ["body calls Avalon Flow as a stranger", { ...stranger, body: "/avalon" }, {}, [outside]],

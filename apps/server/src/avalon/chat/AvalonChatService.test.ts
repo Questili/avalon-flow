@@ -92,13 +92,7 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonStop from "../lead/AvalonStop.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
-import {
-  applyChange,
-  attachChangeCard,
-  proposeChange,
-  readProfile,
-} from "../work/companyProfile.ts";
+import { readProfile } from "../work/companyProfile.ts";
 
 const decodeAvalonOrgId = Schema.decodeSync(AvalonOrgId);
 const decodeAvalonPersonId = Schema.decodeSync(AvalonPersonId);
@@ -4530,130 +4524,36 @@ describe("AvalonChatService", () => {
         assert.strictEqual(yield* stamp, original);
       }).pipe(Effect.provide(layer)),
   );
-  it.effect(
-    "binds a profile card to its change in the card's own commit; only a tap confirms",
-    () =>
-      Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const gate = yield* LevelGate.AvalonLevelGate;
-        const changeId = "pc_race";
-        yield* proposeChange({
-          orgId: person.orgId,
-          changeId,
-          agentId,
-          wakeupId: "probe",
-          patch: { bank: { accountNumber: "9999999999" } },
-          baseRev: 0,
-          now: 0,
-        });
-        const ask = {
-          chatId: chat.chatId,
-          clientMessageId: `${STORED_ID.profile}${changeId}`,
-          question: "Change the company profile?",
-          detail: "Bank account number: none → 9999999999",
-          options: [
-            { label: "Confirm", kind: "yes" as const },
-            { label: "Cancel", kind: "no" as const },
-          ],
-        };
-        // A bind that fails takes its card with it: no card exists that its change doesn't know.
-        yield* gate
-          .ask(agent, ask, () =>
-            sql`INSERT INTO avalon_no_such_table VALUES (1)`.pipe(Effect.asVoid),
-          )
-          .pipe(Effect.flip);
-        const cards = sql`SELECT widget_id FROM avalon_widgets WHERE type = 'choice'`;
-        assert.deepStrictEqual(yield* cards, []);
-        const card = yield* gate.ask(agent, ask, (widget) =>
-          attachChangeCard(person.orgId, changeId, widget.widgetId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        );
-        const profile = () =>
-          readProfile(person.orgId).pipe(Effect.map((one) => one.bank.accountNumber));
-        // A 👍 on the card is not a Confirm.
-        assert.include(
-          yield* service
-            .react(person, { messageId: card.messageId, emoji: "👍", on: true })
-            .pipe(Effect.flip),
-          { reason: "not_allowed" },
-        );
-        assert.isNull(yield* profile());
-        const company = (yield* RefreshHub.AvalonRefreshHub).changes(person.orgId).pipe(
-          Stream.runHead,
-          Effect.map((now) => Option.getOrThrow(now).company),
-        );
-        assert.strictEqual(yield* company, 0);
-        // The owner's first possible tap already finds the change. A tap arrives on an RPC
-        // handler, whose context holds none of Avalon's services.
-        yield* service
-          .act(person, {
-            widgetId: card.widgetId,
-            revision: card.revision,
-            actionId: "choose",
-            value: "option-1",
-            clientActionId: "fast-confirm",
-          })
-          .pipe(
-            Effect.provideService(RefreshHub.AvalonRefreshObserver, { touch: () => Effect.void }),
-          );
-        assert.strictEqual(yield* profile(), "9999999999");
-        assert.strictEqual(yield* company, 1);
-        // Whoever no longer manages the company can still tap Cancel, and only that.
-        yield* proposeChange({
-          orgId: person.orgId,
-          changeId: "pc_late",
-          agentId,
-          wakeupId: "probe",
-          patch: { tradeName: "Acme" },
-          baseRev: 1,
-          now: 0,
-        });
-        const late = yield* gate.ask(agent, { ...ask, clientMessageId: "pc_late" }, (widget) =>
-          attachChangeCard(person.orgId, "pc_late", widget.widgetId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        );
-        yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${person.personId}`;
-        const answer = (value: string) =>
-          service.act(person, {
-            widgetId: late.widgetId,
-            revision: late.revision,
-            actionId: "choose",
-            value,
-            clientActionId: value,
-          });
-        assert.include(yield* Effect.flip(answer("option-1")), { reason: "not_allowed" });
-        yield* answer("option-2");
-        assert.lengthOf(
-          yield* sql`SELECT 1 FROM avalon_profile_changes WHERE change_id = 'pc_late'
-            AND declined_at IS NOT NULL`,
-          1,
-        );
-      }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
-  );
-
-  it.effect("a time zone asked of an agent moves the company's clock on Confirm, once", () =>
+  it.effect("a company card from before its changes were sealed can only be turned down", () =>
     Effect.gen(function* () {
-      const { person } = yield* seed();
+      const { service, person, agent, chat } = yield* seed();
       const sql = yield* SqlClient.SqlClient;
-      yield* proposeChange({
-        orgId: person.orgId,
-        changeId: "pc_zone",
-        agentId,
-        wakeupId: "probe",
-        patch: { timeZone: "America/Chicago", tradeName: "Acme" },
-        baseRev: 0,
-        now: 0,
+      const card = yield* (yield* LevelGate.AvalonLevelGate).ask(agent, {
+        chatId: chat.chatId,
+        clientMessageId: "pc_before",
+        question: "Change the company profile?",
+        detail: "Bank account number: none → 9999999999",
+        options: [
+          { label: "Confirm", kind: "yes" as const },
+          { label: "Cancel", kind: "no" as const },
+        ],
       });
-      const lines = yield* applyChange(person.orgId, "pc_zone", person.personId, 1, setCompanyZone);
-      assert.match(lines.join("\n"), /Trade name: none → Acme\nTime zone: .+ → America\/Chicago/);
-      assert.deepStrictEqual(
-        yield* sql`SELECT time_zone AS zone FROM avalon_trigger_settings WHERE org_id = ${person.orgId}`,
-        [{ zone: "America/Chicago" }],
-      );
-    }).pipe(Effect.provide(layer)),
+      yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id,
+          patch_json, base_rev, proposed_at, widget_id)
+        VALUES (${person.orgId}, 'pc_before', ${agentId}, 'probe',
+          '{"bank":{"accountNumber":"9999999999"}}', 0, 0, ${card.widgetId})`;
+      const answer = (value: string) =>
+        service.act(person, {
+          widgetId: card.widgetId,
+          revision: card.revision,
+          actionId: "choose",
+          value,
+          clientActionId: value,
+        });
+      assert.include(yield* Effect.flip(answer("option-1")), { reason: "widget_changed" });
+      yield* answer("option-2");
+      assert.isNull((yield* readProfile(person.orgId)).bank.accountNumber);
+    }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
   );
 
   it.effect(

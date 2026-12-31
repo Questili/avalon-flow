@@ -159,8 +159,7 @@ import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
-import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
+import { savedCompanyName } from "../work/companyProfile.ts";
 import { AvalonRefreshHub, AvalonRefreshObserver } from "./AvalonRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
@@ -233,7 +232,7 @@ import {
 } from "../people/AvalonAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
-import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
+import { relayWakeup } from "../triggers/quietHold.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
@@ -571,6 +570,13 @@ export type AvalonChatServiceShape = {
     readonly widgetId: AvalonWidgetId;
     readonly awaiting: ReadonlyArray<AvalonPersonId>;
   }) => Effect.Effect<boolean, ServiceError>;
+  /** Server-only: the Files changes a card's tap made were undone; the card says by whom. */
+  readonly noteFilesUndone: (input: {
+    readonly orgId: AvalonOrgId;
+    readonly widgetId: AvalonWidgetId;
+    readonly batchId: string;
+    readonly personId: AvalonPersonId;
+  }) => Effect.Effect<void, ServiceError>;
   readonly reopenAnswered: (input: {
     readonly orgId: AvalonOrgId;
     readonly widgetId: AvalonWidgetId;
@@ -2133,7 +2139,8 @@ const make = Effect.gen(function* () {
           (sealed.plan.kind === "space_publish" ||
             sealed.plan.kind === "space_act" ||
             sealed.plan.kind === "space_import" ||
-            sealed.plan.kind === "agent_create") &&
+            sealed.plan.kind === "agent_create" ||
+            sealed.plan.kind === "company_change") &&
           sealed.plan.more === true
         )) ||
       (choice !== null &&
@@ -2363,26 +2370,19 @@ const make = Effect.gen(function* () {
             now: yield* Clock.currentTimeMillis,
             emoji: reaction?.emoji ?? null,
           });
-    // A profile or shell change a lead asked for lands only here, from the owner's own answer on its card.
-    const asked =
-      choice === null
-        ? undefined
-        : {
-            orgId: identity.orgId,
-            widgetId: widget.widgetId,
-            personId: identity.personId,
-            confirmed: choice.option.kind === "yes",
-            via: reaction === null ? ("tap" as const) : ("reaction" as const),
-            now: yield* Clock.currentTimeMillis,
-          };
-    const changed =
-      asked === undefined
-        ? undefined
-        : yield* answerChange({ ...asked, setZone: setCompanyZone }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(AvalonRefreshObserver, refresh),
+    // One the company tool posted before it sealed its changes: saying yes can't save it any more.
+    const unsealed =
+      choice?.option.kind !== "yes"
+        ? []
+        : yield* sql`SELECT 1 FROM avalon_profile_changes WHERE org_id = ${identity.orgId}
+            AND widget_id = ${widget.widgetId} AND substr(change_id, 1, 3) = 'pc_'`.pipe(
             Effect.mapError(cardTapError),
           );
+    if (unsealed.length > 0)
+      return yield* new AvalonChatError({
+        reason: "widget_changed",
+        message: "This card is from before Avalon Flow was updated. Ask for the change again.",
+      });
     if (sealed !== undefined && onChoice === undefined)
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -2437,7 +2437,7 @@ const make = Effect.gen(function* () {
         personId: identity.personId,
         ...(yield* tapper((yield* requireRecord(repo.getPerson(identity))).displayName)),
       };
-      const outcome = changed ?? handled;
+      const outcome = handled;
       // Compare-and-set on the revision the tap saw: the first answer settles the card.
       const answered = yield* repo.updateWidget({
         ...widget,
@@ -2460,7 +2460,7 @@ const make = Effect.gen(function* () {
         hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: answered }),
       );
       // A refused tap chose nothing: the card it replaced reads only as replaced.
-      const settled = changed ?? handled;
+      const settled = handled;
       if (choice !== null && !(settled !== undefined && "refused" in settled && settled.refused))
         yield* tellReplaced(answered, { name: decidedBy.name, label: choice.option.label });
     }
@@ -3480,16 +3480,6 @@ const make = Effect.gen(function* () {
               : [],
           )
         : [input.askPersonId];
-    // A question to people all on hold now posts quiet for good: whenever its push goes, it is a
-    // badge, as a message to them now would be held (`holdFor`). Nothing rings for it later.
-    const held =
-      awaiting.length > 0 &&
-      (yield* Effect.forEach(awaiting, (personId) =>
-        holdFor({ orgId: identity.orgId, personId, chatId: input.chatId }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("AvalonChatService.postCard")),
-        ),
-      )).every((hold) => hold !== undefined);
     const message = yield* post(identity, member, {
       chatId: input.chatId,
       body: "",
@@ -3507,7 +3497,7 @@ const make = Effect.gen(function* () {
         ? { serverMailRule: yield* mailRuleAudience(identity.orgId, input.chatId) }
         : {}),
       ...(input.forChat === true ? { forChat: true } : {}),
-      silent: input.silent ?? (held ? true : undefined),
+      silent: input.silent,
     });
     if (authorization.runId === null && authorization.owed !== true)
       yield* floor.recordNotice(identity, message);
@@ -5846,6 +5836,36 @@ const make = Effect.gen(function* () {
       const { outcome: _outcome, ...asked } = card;
       yield* reopenChoice(existing.value, asked, input.awaiting);
       return true;
+    }, transaction),
+    noteFilesUndone: Effect.fn("AvalonChatService.noteFilesUndone")(function* (input) {
+      const existing = yield* repo.getWidget(input);
+      if (Option.isNone(existing) || existing.value.type !== "choice") return;
+      const card = yield* decodeChoiceCard(existing.value.state).pipe(
+        Effect.mapError(() => invalidState),
+      );
+      const { outcome } = card;
+      if (outcome?.files?.batchId !== input.batchId || outcome.undone !== undefined) return;
+      const [person] = yield* repo.listPeople({
+        orgId: input.orgId,
+        personIds: [input.personId],
+      });
+      const at = yield* now;
+      const widget = yield* repo.updateWidget({
+        ...existing.value,
+        // Only a name and a time are added.
+        audience: "chat",
+        state: {
+          ...card,
+          outcome: {
+            ...outcome,
+            text: "The files are back as they were.",
+            undone: { personId: input.personId, name: person?.displayName ?? "Someone", at },
+          },
+        },
+        expectedRevision: existing.value.revision,
+        updatedAt: at,
+      });
+      yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId: input.orgId, widget }));
     }, transaction),
     reopenAnswered: Effect.fn("AvalonChatService.reopenAnswered")(function* (input) {
       const existing = yield* repo.getWidget(input);

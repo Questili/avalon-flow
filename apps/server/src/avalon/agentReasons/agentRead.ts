@@ -14,6 +14,7 @@ import { HOUR_MS, WEEK_MS } from "../durations.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { secretAsker } from "../lead/secretAddressee.ts";
+import { plainMailReason } from "../spaceEngine/feeds/mailReasons.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { AvalonWhy } from "./AvalonWhy.ts";
 
@@ -64,7 +65,7 @@ export const WHY_READ_MEMBER =
 const KEPT_A_WEEK = "Most reasons are kept for 7 days, so older ones may be missing.";
 
 const SIGN_IN_COMPANY = "Sign in again in Settings › Connections.";
-const SIGN_IN_OWN = "Sign in again in Settings › Connections › Your mailboxes.";
+const SIGN_IN_OWN = "Sign in again in Settings › Connections › Your own mail.";
 const CONNECTION_WORDS = {
   needs_sign_in: "Its sign-in stopped working, so Avalon Flow can't read it.",
   error: "Avalon Flow couldn't reach it.",
@@ -75,16 +76,7 @@ const CONNECTION_FIX = {
   needs_review: "Look at what changed in Settings › Connections.",
   paused: "Resume it in Settings › Connections.",
 } as const;
-const BANK_WORDS: Readonly<Record<string, readonly [why: string, fix: string | null]>> = {
-  unverified: [
-    "The mail server did not confirm the sender, so it wasn't counted as the bank's alert.",
-    null,
-  ],
-  sender: ["It didn't come from an approved bank alert address.", null],
-  unparsed: ["It came from the bank but couldn't be read as one payment.", null],
-  duplicate: ["That payment was already recorded from another mail or statement.", null],
-  other_account: ["It is for an account Avalon Flow doesn't keep.", null],
-};
+const MAIL_RULES = "Look at it in its Space, under Manage › From mail.";
 const BILL_WORDS: Readonly<Record<string, string>> = {
   not_approved: "The sender isn't an approved biller.",
   gone: "The mail was no longer in the mailbox.",
@@ -175,6 +167,7 @@ export const whyFacts = Effect.fn("AvalonWhy.facts")(function* (
   const wants = (kind: Kind) =>
     (input.kind === undefined || input.kind === kind) && (own === null || OWN_KINDS.has(kind));
   const facts: Array<Fact> = [];
+  const named = new Set<Fact>();
   let more = false;
   const needle = input.about?.trim().toLowerCase();
   const take = needle === undefined || needle === "" ? WHY_READ_CAP : WHY_SEARCH_CAP;
@@ -235,28 +228,52 @@ export const whyFacts = Effect.fn("AvalonWhy.facts")(function* (
     }
   }
 
+  // Mail that becomes a Space's records, a bank's alerts among them. A rule on a person's own
+  // mailbox is unknown to everyone else, owners too, so only the company's are read.
   if (wants("bank_alert")) {
+    const from = needle === undefined || needle === "" ? null : needle;
     const rows = yield* sql<{
       at: number;
-      outcome: string;
-      bank: string | null;
-      label: string;
-      account: string | null;
-    }>`SELECT a.seen_at AS at, a.outcome, a.bank, c.label, c.account_label AS account
-      FROM avalon_bank_alerts a JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
-      WHERE a.org_id = ${orgId} AND a.outcome <> 'recorded' AND a.seen_at >= ${since}
-        AND c.person_id IS NULL
-      ORDER BY a.seen_at DESC, a.alert_id DESC LIMIT ${take + 1}`;
+      state: "waiting" | "held" | "skipped" | "paused";
+      why: string | null;
+      kind: string;
+      named: number;
+      mailbox: string | null;
+    }>`SELECT * FROM (
+        SELECT COALESCE(i.done_at, i.received_at) AS at, i.state, i.why, i.item_id AS id,
+          json_extract(f.plan_json, '$.kind') AS kind, COALESCE(c.account_label, c.label) AS mailbox,
+          instr(lower(f.address), ${from ?? ""}) > 0 AS named
+        FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+        LEFT JOIN avalon_connections c ON c.org_id = i.org_id AND c.connection_id = i.connection_id
+          AND c.person_id IS NULL
+        WHERE i.org_id = ${orgId} AND f.person_id IS NULL AND f.state <> 'removed'
+          AND i.state <> 'made'
+        UNION ALL
+        SELECT f.updated_at, f.state, NULL, f.feed_id, json_extract(f.plan_json, '$.kind'), NULL,
+          instr(lower(f.address), ${from ?? ""}) > 0
+        FROM avalon_engine_feeds f
+        WHERE f.org_id = ${orgId} AND f.person_id IS NULL AND f.state = 'paused')
+      WHERE at >= ${since} OR state = 'paused' OR state = 'waiting'
+      ORDER BY at DESC, id DESC LIMIT ${take + 1}`;
     more ||= rows.length > take;
     for (const row of rows.slice(0, take)) {
-      const [why, fix] = BANK_WORDS[row.outcome] ?? [whyOf("unknown"), null];
-      facts.push({
+      const made = row.kind.replaceAll("_", " ");
+      const fact: Fact = {
         at: isoAt(row.at),
         kind: "bank_alert",
-        about: `${row.bank === null ? "A bank alert mail" : `A ${row.bank} alert mail`} on ${row.account ?? row.label}`,
-        why,
-        fix,
-      });
+        about:
+          row.state === "paused"
+            ? `The mail rule for ${made}`
+            : `A mail for ${made}${row.mailbox === null ? "" : ` on ${row.mailbox}`}`,
+        why:
+          row.state === "paused"
+            ? "The rule is stopped, so its mail doesn't become records."
+            : plainMailReason(row.state, row.why),
+        fix: row.state === "waiting" ? null : MAIL_RULES,
+      };
+      facts.push(fact);
+      // Found by its sender's address too, which is not said: it is from outside.
+      if (from !== null && row.named === 1) named.add(fact);
     }
   }
 
@@ -355,7 +372,7 @@ export const whyFacts = Effect.fn("AvalonWhy.facts")(function* (
   const matched = (
     needle === undefined || needle === ""
       ? facts
-      : facts.filter((fact) => fact.about.toLowerCase().includes(needle))
+      : facts.filter((fact) => named.has(fact) || fact.about.toLowerCase().includes(needle))
   ).toSorted((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return {
     facts: matched.slice(0, WHY_READ_CAP),

@@ -24,7 +24,13 @@ import { AvalonServer } from "../AvalonServer.ts";
 import { AvalonConnections } from "./ConnectionsService.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { setGuards } from "../github/branchGuard.ts";
-import { repoList, setRepo, watchSummary, withGuards } from "../github/githubWatchStore.ts";
+import {
+  repoList,
+  setRepo,
+  watchSummary,
+  withGuards,
+  withRepoChoices,
+} from "../github/githubWatchStore.ts";
 import { setAppRepos, withAgentsAs } from "../github/appRepos.ts";
 import { AvalonGitHubAppSetup } from "../github/appSetup.ts";
 import { AvalonGitHubHook } from "../github/appHook.ts";
@@ -103,11 +109,15 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
   /** What Avalon watches on GitHub: after the owner check `status` makes, read from Avalon's own rows. */
   const watching = Effect.fn("AvalonGitHubWatch.rpc")(function* <A>(
     orgId: AvalonOrgId,
-    run: Effect.Effect<A, SqlError.SqlError | AvalonChatError, SqlClient.SqlClient>,
+    run: (
+      people: ReadonlyArray<PersonIdentity>,
+    ) => Effect.Effect<A, SqlError.SqlError | AvalonChatError, SqlClient.SqlClient>,
   ) {
-    yield* github((g, people) => g.status(people, { orgId }));
+    const people = yield* github((g, people) =>
+      g.status(people, { orgId }).pipe(Effect.as(people)),
+    );
     if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;
-    return yield* run.pipe(
+    return yield* run(people).pipe(
       Effect.provideService(
         SqlClient.SqlClient,
         Context.get(avalon.value.services.value, SqlClient.SqlClient),
@@ -207,12 +217,14 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
     "avalon.github.repos": (input) =>
       watching(
         input.orgId,
-        Effect.gen(function* () {
-          const repos = yield* withGuards(input.orgId, yield* repoList(input.orgId));
+        Effect.fnUntraced(function* (people) {
+          const read = yield* withGuards(input.orgId, yield* repoList(input.orgId));
           const app = appOf();
-          return {
-            repos: Option.isNone(app) ? repos : withAgentsAs(repos, yield* app.value.state()),
-          };
+          const repos = Option.isNone(app) ? read : withAgentsAs(read, yield* app.value.state());
+          const person = people.find((one) => one.orgId === input.orgId);
+          return person === undefined
+            ? { repos }
+            : yield* withRepoChoices(input.orgId, person.personId, repos);
         }),
       ),
     "avalon.github.app.create": Effect.fn("AvalonGitHubAppSetup.start.rpc")(function* (input) {
@@ -314,8 +326,7 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
       );
     }),
     "avalon.github.repos.set": (input) =>
-      watching(
-        input.orgId,
+      watching(input.orgId, () =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) => setRepo(input, now)),
           // The status's "Watching: N repos" line moved too, on every open screen.

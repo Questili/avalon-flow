@@ -13,7 +13,7 @@ import {
   avalonAgentArea,
   avalonAgentInHand,
   avalonLeadContactAbout,
-  avalonLeadOwnerSeesLine,
+  AVALON_AGENT_CHAT_PRIVACY,
   avalonLeadTrackingDetail,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import {
@@ -453,6 +453,7 @@ function AvalonLeadClearChat(props: {
 
 /** A lead someone else set up, as a person let message it sees it. */
 function AvalonLeadContactView({ contact }: { readonly contact: AvalonLeadContact }) {
+  const m = useMessages();
   return (
     <>
       <View className="items-center gap-3 pt-2">
@@ -461,7 +462,7 @@ function AvalonLeadContactView({ contact }: { readonly contact: AvalonLeadContac
           {contact.name}
         </Text>
       </View>
-      <ListSection title="About" footer={avalonLeadOwnerSeesLine(contact.ownerName)}>
+      <ListSection title="About" footer={m(AVALON_AGENT_CHAT_PRIVACY)}>
         <View className="px-4 py-3">
           <Text textRole="body" selectable className="text-foreground">
             {avalonLeadContactAbout(contact)}

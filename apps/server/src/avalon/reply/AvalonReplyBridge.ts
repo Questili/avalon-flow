@@ -125,7 +125,7 @@ import { secretAddressee } from "../lead/SharedTools.ts";
 import { secretAsker } from "../lead/secretAddressee.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
-import { holdLine, personQuiet } from "../triggers/quietHold.ts";
+import { holdLine, personZone } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
 import { accessSql, ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { activityAt, waitAsking } from "../lead/runSilence.ts";
@@ -3369,8 +3369,7 @@ const make = Effect.gen(function* () {
           const zone =
             personId === null
               ? yield* ownerZone(orgId).pipe(provide)
-              : (yield* personQuiet(orgId, personId, yield* Clock.currentTimeMillis).pipe(provide))
-                  .zone;
+              : yield* personZone(orgId, personId).pipe(provide);
           const part = (style: "time" | "day") =>
             formatAvalonWhen(row.startedAt, style, { zone, locale }).replace(/,/g, "");
           const at = `${part("time")} (${part("day")})`;

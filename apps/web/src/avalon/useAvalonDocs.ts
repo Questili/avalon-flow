@@ -83,11 +83,12 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
   useEffect(() => {
     search?.setText(text);
   }, [search, text]);
-  const { hits, messages } =
+  const { hits, messages, memoryMissed } =
     search === null || state.answered !== text.trim() ? AVALON_SEARCH_INITIAL : state;
   return {
     hits: hits ?? [],
     messages,
+    memoryMissed: memoryMissed === true,
     moreMessages:
       state.messageCursor !== undefined && !state.loading && state.answered === text.trim()
         ? search?.moreMessages
