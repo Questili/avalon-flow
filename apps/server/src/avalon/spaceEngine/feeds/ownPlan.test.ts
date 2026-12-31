@@ -220,7 +220,12 @@ describe("all of a person's subscriptions on one card", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("pays back what the card was charged, and counts a receipt and its alert once", () =>
+  const INDIA: AskedLine = { ...PRO, what: "Figma India", minor: 240000, currency: "INR" };
+  it.effect.each([
+    { name: "alone", lines: [PRO] },
+    { name: "before a plan in rupees", lines: [PRO, INDIA] },
+    { name: "after a plan in rupees", lines: [INDIA, PRO] },
+  ])("pays back what the card was charged, and counts a receipt and its alert once: $name", (one) =>
     Effect.gen(function* () {
       const { sql, receipt, mail, plan, tap, expenses } = yield* setUpMail;
       for (const [currency, per] of [
@@ -234,7 +239,7 @@ describe("all of a person's subscriptions on one card", () => {
         ["2026-11-05", "INR 1,370.00"],
         ["2026-12-05", "INR 1,385.50"],
       ] as const) {
-        receipt(rhea, day, "$15.00");
+        receipt(rhea, day, "USD 15.00");
         mail(
           "box-rhea",
           CARD,
@@ -248,7 +253,9 @@ describe("all of a person's subscriptions on one card", () => {
           day,
         );
       }
-      const shown = yield* plan(rhea, { lines: [{ ...PRO, from: [RECEIPTS, CARD] }] });
+      const shown = yield* plan(rhea, {
+        lines: one.lines.map((line) => ({ ...line, from: [RECEIPTS, CARD] })),
+      });
       assert.include(shown.detail, "₹2,755.50 owed to you");
       yield* tap(rhea, shown);
       assert.deepStrictEqual(
@@ -257,6 +264,12 @@ describe("all of a person's subscriptions on one card", () => {
       );
       const [first] = yield* expenses;
       const rows = yield* everyRow(orgId, systemWho(), { kind: "expenses" });
+      const plans = yield* everyRow(orgId, systemWho(), { kind: "subscriptions" });
+      const pro = plans.find(({ cells }) => cells.what === PRO.what)!.id;
+      assert.deepStrictEqual(
+        rows.map(({ cells }) => cells.subscription),
+        [pro, pro],
+      );
       assert.include(rows.find(({ id }) => id === first!.id)!.cells, { notes: "Receipt: $15.00." });
     }).pipe(Effect.provide(layer)),
   );

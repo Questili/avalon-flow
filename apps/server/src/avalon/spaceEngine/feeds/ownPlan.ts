@@ -83,6 +83,9 @@ export type HeldItem = {
   readonly currency: string | null;
   readonly day: string | null;
 };
+/** What it tells of a payment, whole. */
+type HeldCharge = Pick<Payment, "shop" | "minor" | "currency" | "day"> &
+  Pick<HeldItem, "feedId" | "itemId">;
 type Fails = SqlError.SqlError | AvalonChatError | Schema.SchemaError;
 type Deps = {
   readonly readAhead: (
@@ -397,12 +400,26 @@ export const makeOwnPlan = (deps: Deps) => {
       row === undefined ? Effect.succeed([]) : mine.receiptsOf(row.id),
     );
     const isWorth = makeWorth();
-    const priceAt = (shop: string) =>
-      input.lines.find((line) => isOneShop(shop, line.shop))?.currency;
+    /** Which of a pair in two currencies the shop billed: the one a plan's price says, never their order. */
+    const billedOf = (pair: ReadonlyArray<HeldCharge>) => {
+      const saysSo = (isPrice: (line: AskedLine, one: HeldCharge) => boolean) => {
+        const some = pair.filter((one) =>
+          input.lines.some(
+            (line) =>
+              isOneShop(one.shop, line.shop) &&
+              line.currency === one.currency &&
+              isPrice(line, one),
+          ),
+        );
+        return some.length === 1 ? some[0] : undefined;
+      };
+      return saysSo((line, one) => line.minor === one.minor) ?? saysSo(() => true);
+    };
 
     // A receipt and the card's alert are one payment, and what the card was charged is what they get back.
     type Paid = Payment & { readonly record: string | null };
     const paid: Array<Paid> = [];
+    const asks: Array<AheadItem> = [];
     const there = [...new Set(told.flatMap((one) => one.record ?? one.same))];
     const records = yield* Effect.forEach(there, (id) =>
       asker.store.record(asker.org, asker.who, id),
@@ -466,13 +483,15 @@ export const makeOwnPlan = (deps: Deps) => {
         break;
       }
       if (twin !== undefined) used.add(twin.itemId);
-      const price = priceAt(one.shop);
-      const [receipt, charge] =
-        twin === undefined || twin.currency === one.currency
-          ? [undefined, one]
-          : one.currency === price
-            ? [one, twin]
-            : [twin, one];
+      let [receipt, charge]: [HeldCharge | undefined, HeldCharge] = [undefined, one];
+      if (twin !== undefined && twin.currency !== one.currency) {
+        receipt = billedOf([one, twin]);
+        if (receipt === undefined) {
+          asks.push(...[one, twin].map(({ feedId, itemId }) => ({ feedId, itemId })));
+          continue;
+        }
+        charge = receipt === one ? twin : one;
+      }
       paid.push({
         items: [one, ...(twin === undefined ? [] : [twin])].map(({ feedId, itemId }) => ({
           feedId,
@@ -490,7 +509,6 @@ export const makeOwnPlan = (deps: Deps) => {
     }
 
     const under = input.lines.map((): Array<Paid> => []);
-    const asks: Array<AheadItem> = [];
     let others = items.filter((one) => one.isAhead && one.minor !== null && one.minor <= 0).length;
     for (const one of paid) {
       const priced = one.receipt ?? one;
