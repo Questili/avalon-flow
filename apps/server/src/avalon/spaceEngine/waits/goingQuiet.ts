@@ -70,9 +70,10 @@ export const quietWith = Effect.fn("SpaceWaits.quietWith")(function* (
     const quiet = counted(open);
     return quiet && { ...quiet, ...onward(company) };
   }
-  // Paused, what goes on from Promises and dates isn't quiet.
+  // Paused, what went on from Promises and dates can still be let go as it is put away.
   const kept = new Set((yield* readKeptEntries(orgId, moment)).map((one) => one.record));
-  return counted(open.filter((item) => !kept.has(item.id)));
+  const goingOn = counted(open.filter((item) => kept.has(item.id)));
+  return goingOn ? { ...goingOn, ...onward(company) } : counted(open);
 }, orUnsaid);
 
 /**

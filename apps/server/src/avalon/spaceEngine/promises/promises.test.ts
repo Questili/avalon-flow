@@ -20,6 +20,7 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { commandsOf } from "../build/records.ts";
 import { starterSources } from "../starters/starters.ts";
 import type { Source } from "../types.ts";
+import { quietWith } from "../waits/goingQuiet.ts";
 import { readMySpaceWaits } from "../waits/query.ts";
 import { companyFile } from "../../work/companyFile.ts";
 import { sweepOrg } from "../waits/sweep.ts";
@@ -243,7 +244,7 @@ it.effect("two agents that heard the same message keep it once", () =>
 
 it.effect("pausing a Space goes on reminding of what is still due there, once", () =>
   Effect.gen(function* () {
-    const { engine, done, waitingOn, toldOf, entries, addSpace, loans } = yield* started;
+    const { store, engine, done, waitingOn, toldOf, entries, addSpace, loans } = yield* started;
     const [lens] = yield* loans;
     assert.deepEqual(yield* waitingOn(zoya), ["Camera kit: Lens"]);
 
@@ -281,7 +282,7 @@ it.effect("pausing a Space goes on reminding of what is still due there, once", 
     // What waits with no day of its own is asked for in one place too.
     const lending = LOANS.replaceAll("loans", "orders").replace("by: back, say", "say");
     yield* addSpace({ space: "orders", version: 1, body: lending });
-    const [order] = yield* done(rhea, {
+    yield* done(rhea, {
       do: "add",
       kind: "orders",
       with: { what: "Batteries", who: rhea },
@@ -293,8 +294,23 @@ it.effect("pausing a Space goes on reminding of what is still due there, once", 
       (yield* waitingOn(rhea)).filter((one) => one.includes("Batteries")),
       ["Camera kit: Batteries"],
     );
-    yield* done(rhea, { do: "move", id: order!, by: "return" });
-    yield* sweepOrg(orgId, NOON);
+
+    // Archiving it while it is paused still offers to let go of what the pause kept.
+    yield* engine.pause(as(rhea), { orgId, space: "orders", paused: true });
+    assert.deepEqual(yield* quietWith(orgId, "orders"), {
+      count: 1,
+      first: ["Batteries"],
+      goesOn: true,
+    });
+    const { sources, definition } = yield* store.company(orgId);
+    yield* store.publish(orgId, {
+      sources: sources.filter((one) => one.space !== "orders"),
+      over: definition,
+      checkId: "archive",
+      by: rhea,
+      letGo: true,
+    });
+    assert.notInclude(yield* waitingOn(rhea), "Promises and dates: Batteries");
 
     // An owner may let them go instead, with what was kept from before.
     yield* lend("Flash");

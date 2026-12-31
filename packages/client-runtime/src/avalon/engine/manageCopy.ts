@@ -130,7 +130,7 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   ),
 };
 
-/** What is open in a Space nobody is reminded of: once it is paused or archived, or now. Null when nothing is. */
+/** What is open in a Space once it is paused or archived, or now, and whether anyone is reminded of it. Null when nothing is. */
 export function avalonQuietSays(
   quiet: AvalonEnginePeople["quiet"],
   when: "asking" | "paused",
@@ -145,7 +145,7 @@ export function avalonQuietSays(
     locale,
     m,
   );
-  if (when === "asking" && quiet.goesOn === true)
+  if (quiet.goesOn === true)
     return m(
       msg`${plural(
         { count },
