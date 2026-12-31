@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AvalonChatError, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonConnectionId,
   AvalonReadyServiceId,
@@ -43,6 +43,7 @@ import {
   avalonToolHoldCopy,
   avalonToolModeOptionLabel,
   avalonToolAudienceOptionLabel,
+  avalonTeammatesSwitch,
   avalonToolOwnerOnlyCopy,
   avalonToolRows,
   avalonToolMark,
@@ -822,6 +823,28 @@ describe("the teammate switch's words", () => {
     expect(detail).not.toContain("teammates' agents");
     expect(detail).toContain("through the company's agents");
     expect(detail).toContain("waits for an owner to confirm");
+  });
+
+  it("says who uses a service that waits for an owner, and who can take the request back", () => {
+    const asha = { personId: AvalonPersonId.make("person-asha"), name: "Asha" };
+    const waiting = { teammatesAllowed: false, openTo: asha, openAskedBy: asha };
+    expect(avalonTeammatesSwitch(waiting, { personId: "person-asha", ownerLevel: false })).toEqual({
+      detail: "Waiting for an owner to say yes. Only you and the owners can use it now.",
+      control: "takeBack",
+    });
+    expect(avalonTeammatesSwitch(waiting, { personId: "person-ben", ownerLevel: false })).toEqual({
+      detail: "Asha asked for everyone to use it. Only Asha and the owners can use it now.",
+      control: "waits",
+    });
+    expect(avalonTeammatesSwitch(waiting, { personId: "person-owner", ownerLevel: true })).toEqual({
+      detail: "Asha asked for everyone to use it. Only Asha and the owners can use it now.",
+      control: "switch",
+    });
+    const closed = { teammatesAllowed: false };
+    expect(avalonTeammatesSwitch(closed, { personId: "person-ben", ownerLevel: false })).toEqual({
+      detail: "An owner approves before everyone can use it. Only owners can use it now.",
+      control: "switch",
+    });
   });
 });
 

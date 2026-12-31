@@ -1,4 +1,4 @@
-import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
+import { avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
   AVALON_OFFLINE_PAGE,
   avalonFailureText,
@@ -17,6 +17,7 @@ import {
   AVALON_MAIL_COPY as MAIL,
   AVALON_TOOL_AUDIENCES,
   avalonTakesMailbox,
+  avalonTeammatesSwitch,
   AVALON_MAIL_PERMISSIONS,
   avalonAcceptAll,
   avalonCallRow,
@@ -69,6 +70,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonCanReplaceConnectionKey } from "../avalonGuideRoutes";
+import { avalonOwnerLevelAtom } from "../state/avalonChatOnly";
 import { avalonClient } from "../state/avalonClient";
 import { avalonReadDisplay } from "../state/avalonFormLatch";
 import { useAvalonHostAt } from "../state/useAvalonHost";
@@ -147,9 +149,9 @@ function ConnectionRecord(props: {
   const actions = useAvalonConnectionActions(environmentId, orgId, reload);
   const move = useAtomCommand(avalonClient.mailboxMove, { reportFailure: false });
   const canMove = useAtomValue(avalonClient.mailboxMove.permissionAtom(environmentId));
-  const takes = avalonTakesMailbox(
-    useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId)),
-  );
+  const me = useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId));
+  const takes = avalonTakesMailbox(me?.access);
+  const ownerLevel = useAtomValue(avalonOwnerLevelAtom(environmentId));
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [toolsOpen, setToolsOpen] = useState<boolean | null>(null);
@@ -199,6 +201,15 @@ function ConnectionRecord(props: {
   const { connection } = detail;
   const status = avalonConnectionStatus(connection, m);
   const mail = avalonIsMailConnection(connection);
+  const opening = avalonTeammatesSwitch(connection, { personId: me?.personId, ownerLevel }, m);
+  const openToTeammates = (teammatesAllowed: boolean) =>
+    void run("teammates", "change that", () =>
+      setTeammatesAllowed({ environmentId, input: { ...ref, teammatesAllowed } }).then((sent) => {
+        if (AsyncResult.isSuccess(sent) && avalonWaitsForOwner(sent.value))
+          Dialog.alert(m(AVALON_WAITS_FOR_OWNER));
+        return sent;
+      }),
+    );
   // A stopped sign-in says what it stopped and that the account's settings and rules are kept.
   const stopped = mail && connection.state === "needs_sign_in" && !connection.paused;
   const allRows = avalonToolRows(detail.tools);
@@ -538,24 +549,21 @@ function ConnectionRecord(props: {
           ) : null}
 
           {!mail && connection.teammatesAllowed !== undefined && canSetTeammates ? (
-            <ListSection footer={m(COPY.teammatesDetail)}>
+            <ListSection footer={opening.detail}>
               <AvalonWorkToggleRow
                 label={m(COPY.teammatesTitle)}
                 value={connection.teammatesAllowed}
-                disabled={busy !== null}
-                onValueChange={(allowed) =>
-                  void run("teammates", "change that", () =>
-                    setTeammatesAllowed({
-                      environmentId,
-                      input: { ...ref, teammatesAllowed: allowed },
-                    }).then((sent) => {
-                      if (AsyncResult.isSuccess(sent) && avalonWaitsForOwner(sent.value))
-                        Dialog.alert(m(AVALON_WAITS_FOR_OWNER));
-                      return sent;
-                    }),
-                  )
-                }
+                disabled={busy !== null || opening.control !== "switch"}
+                onValueChange={openToTeammates}
               />
+              {opening.control === "takeBack" ? (
+                <ListActionRow
+                  tone="accent"
+                  label={m(COPY.openTakeBack)}
+                  disabled={busy !== null}
+                  onPress={() => openToTeammates(false)}
+                />
+              ) : null}
             </ListSection>
           ) : null}
 
