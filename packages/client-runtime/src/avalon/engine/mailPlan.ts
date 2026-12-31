@@ -12,7 +12,9 @@ import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineT
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { avalonBillSenderToday } from "../avalonBillSenders.ts";
 import type { makeAvalonEngineGovernHooks } from "./governHooks.ts";
+import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 import { avalonOwnDay } from "./ownStatement.ts";
 
 type Feeds = ReturnType<ReturnType<typeof makeAvalonEngineGovernHooks>["useAvalonEngineFeeds"]>;
@@ -226,9 +228,9 @@ export function useAvalonMailPlan(input: {
       setTried({ plan: JSON.stringify(tries), kind, result });
       return true;
     },
-    /** Turned on now, it can read what came since the month began too. */
-    offersMonth: own && feed?.onBy == null,
-    keep: async (on: boolean, month = false) => {
+    /** Turned on now, it can read what came since a day too. */
+    offersOlder: own && feed?.onBy == null,
+    keep: async (on: boolean, since?: string) => {
       if (shown === null) return false;
       const saved = await acts.save(plan, feed?.feedId);
       if (saved === null) return false;
@@ -237,7 +239,7 @@ export function useAvalonMailPlan(input: {
           feedId: saved.feedId,
           to: "on",
           mark: shown.mark,
-          ...(month ? { month } : {}),
+          ...(since === undefined ? {} : avalonMailSince(since)),
         });
         if (turned === null) return false;
       }
@@ -248,6 +250,23 @@ export function useAvalonMailPlan(input: {
 }
 
 export type AvalonMailPlan = ReturnType<typeof useAvalonMailPlan>;
+
+/** The day a look back starts on: the first of this month. */
+export const avalonMailSinceDay = (now: number) => `${avalonBillSenderToday(now).slice(0, 7)}-01`;
+/** Reads one's own mail since a day. A host from before it could reads this month's. */
+export const avalonMailSince = (from: string) => ({ from, month: true as const });
+
+/** How far the older mail is, in one line, or null when none was asked for. */
+export const avalonMailBack = ({ back }: AvalonEngineFeed, locale: string | undefined) => {
+  if (back === undefined) return null;
+  const { from, found, done, listing } = back;
+  const day = avalonOwnDay(from, locale);
+  return listing === true
+    ? AVALON_ENGINE_MAIL_COPY.lookingBack(found, day)
+    : done < found
+      ? AVALON_ENGINE_MAIL_COPY.readingBack(done, found, day)
+      : AVALON_ENGINE_MAIL_COPY.readBack(day);
+};
 
 /** What an owner can do about one mail. A host from before it said so offers these. */
 export const avalonMailCan = ({ can, state, same }: AvalonEngineFeedItem) =>
@@ -342,8 +361,17 @@ export function useAvalonFeedMail(
                 was === null ? null : { items: [...was.items, ...next.items], next: next.next },
               );
             }),
-    decide: async (item: AvalonEngineFeedItem, what: AvalonEngineFeedItemInput["do"]) => {
-      const done = await acts.item({ feedId, itemId: item.itemId, do: what });
+    decide: async (
+      item: AvalonEngineFeedItem,
+      what: AvalonEngineFeedItemInput["do"],
+      subscription?: string,
+    ) => {
+      const done = await acts.item({
+        feedId,
+        itemId: item.itemId,
+        do: what,
+        ...(subscription === undefined ? {} : { subscription }),
+      });
       if (done === null) return false;
       setPage((was) =>
         was === null

@@ -55,8 +55,29 @@ export const AVALON_ENGINE_MAIL_COPY = {
   connectMailbox: msg("Connect your mailbox"),
   connectMailboxDetail: msg("Receipts and payment alerts from senders you pick are read from it."),
   onlyYouSeeSpace: (space: string) => msg`${{ space }}. Only you see this.`,
-  alsoThisMonth: msg("Also read this month's mail"),
-  alsoThisMonthHint: msg("Mail from this sender since the 1st is read too."),
+  alsoOlder: msg("Also read older mail"),
+  alsoOlderHint: msg("What this sender sent since a day you choose is read too."),
+  olderSince: msg({ context: "label of a day, mail that came from then on is read" })`Since`,
+  readOlder: msg("Read older mail"),
+  readOlderFrom: (address: string) => msg`Read older mail from ${{ address }}`,
+  readOlderDetail: msg(
+    "It is read in the background. A payment that is already there isn't added again.",
+  ),
+  lookingBack: (found: number, day: string) =>
+    msg`Looking for mail since ${{ day }}. Found so far: ${{ found }}`,
+  readingBack: (done: number, found: number, day: string) =>
+    msg`Reading mail since ${{ day }}: ${{ done }} of ${{ found }}`,
+  readBack: (day: string) => msg`Read since ${{ day }}`,
+  noneOfThese: msg({
+    context: "button, this payment is for none of the subscriptions listed",
+  })`None of these`,
+  /** Shops whose subscription receipts are added without asking. */
+  addedWithoutAsking: msg("Added without asking"),
+  addedWithoutAskingHint: msg(
+    "Payments for your subscriptions at these shops are added by themselves.",
+  ),
+  stopShop: msg({ context: "button, this shop's receipts ask again from now on" })`Stop`,
+  stopShopName: (name: string) => msg`Stop ${{ name }}`,
   /** Picking from a person's own statement. */
   pickFromStatement: msg("Pick from a statement"),
   statementIntro: msg(

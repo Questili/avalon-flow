@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSenderService.ts";
+import { ensureFeedTables } from "../feeds/schema.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
 import { settledAs } from "../settled.ts";
@@ -36,6 +37,8 @@ const make = Effect.gen(function* () {
   const push = yield* Effect.serviceOption(AvalonPushSender);
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
   const gate = yield* Semaphore.make(1);
+  // A sweep looks at what a person's own mail still holds, before or without that layer.
+  yield* ensureFeedTables();
 
   const runWithEnv = <A, E>(
     effect: Effect.Effect<A, E, SqlClient.SqlClient>,

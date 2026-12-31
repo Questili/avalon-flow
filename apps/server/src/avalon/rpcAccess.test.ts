@@ -146,6 +146,8 @@ const MEMBER = [
   "avalon.engine.notes.list",
   "avalon.engine.notes.remove",
   "avalon.engine.notes.talk",
+  // A shop they said yes to for their own subscriptions.
+  "avalon.engine.ownFollowStop",
   // Their own statement, and what they picked from it: the Space says who may add what they paid.
   "avalon.engine.ownLines",
   "avalon.engine.ownLinesAdd",

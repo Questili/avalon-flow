@@ -1,8 +1,10 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonMailBack,
   avalonMailCan,
   avalonMailIsSame,
+  avalonMailSince,
   avalonMailTakesOut,
   avalonPickedRow,
   useAvalonFeedMail,
@@ -43,6 +45,7 @@ import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
 import { useAvalonEngineFeeds } from "./useAvalonEngineGovern";
+import { EngineReadOlder } from "./EngineReadOlder";
 
 /** Mail that becomes records of this Space: whose, how it is read, and what waits for a look. */
 export function EngineGovernMail(props: {
@@ -189,6 +192,29 @@ export function EngineGovernMail(props: {
                     else props.onEdit("new");
                   }}
                 />
+              </ListSection>
+            )}
+            {(feeds.value.follows ?? []).length === 0 ? null : (
+              <ListSection
+                title={m(AVALON_ENGINE_MAIL_COPY.addedWithoutAsking)}
+                footer={m(AVALON_ENGINE_MAIL_COPY.addedWithoutAskingHint)}
+              >
+                {feeds.value.follows?.map(({ name, shop }) => (
+                  <ListRowLayout
+                    key={shop}
+                    label={name}
+                    accessory={
+                      <Button
+                        tone="text"
+                        size="compact"
+                        label={m(AVALON_ENGINE_MAIL_COPY.stopShop)}
+                        accessibilityLabel={m(AVALON_ENGINE_MAIL_COPY.stopShopName(name))}
+                        disabled={blocked}
+                        onPress={() => void acts.stopShop(shop).then(saidBy(onProblem))}
+                      />
+                    }
+                  />
+                ))}
               </ListSection>
             )}
             {parts.length === 0 ? null : (
@@ -433,6 +459,8 @@ function Sender(props: {
   const gt = useGT();
   const m = useMessages();
   const mail = useAvalonFeedMail(feed, acts);
+  const [isReadingOlder, setReadingOlder] = useState(false);
+  const back = avalonMailBack(feed, engineLocale(useLocale()));
   const { address, subject } = feed.plan;
   const states = {
     on: gt({ context: "state, mail from this sender becomes records" })`On`,
@@ -489,6 +517,16 @@ function Sender(props: {
           },
         ]
       : []),
+    ...(acts.own && feed.state === "on"
+      ? [
+          {
+            id: "older",
+            title: m(AVALON_ENGINE_MAIL_COPY.readOlder),
+            image: AVALON_ACTION_ICONS.history,
+            attributes: { disabled: blocked },
+          },
+        ]
+      : []),
     {
       id: "remove",
       title: m(AVALON_ENGINE_MAIL_COPY.removeSender),
@@ -512,6 +550,7 @@ function Sender(props: {
           ...(feed.onBy === null || feed.state !== "on" || acts.own
             ? []
             : [gt`Made with the rights of ${{ name: feed.onBy.name }}.`]),
+          ...(back === null ? [] : [m(back)]),
           ...(feed.why === null ? [] : [feed.why]),
         ].join("\n")}
         accessory={
@@ -522,7 +561,13 @@ function Sender(props: {
               accessibilityLabel={gt`More for ${{ name: address }}`}
               actions={actions}
               onPressAction={({ nativeEvent: { event } }) =>
-                event === "edit" ? props.onEdit() : event === "mail" ? toggleMail() : askRemove()
+                event === "edit"
+                  ? props.onEdit()
+                  : event === "mail"
+                    ? toggleMail()
+                    : event === "older"
+                      ? setReadingOlder(true)
+                      : askRemove()
               }
             >
               <View className="size-11 items-center justify-center android:size-12">
@@ -586,7 +631,7 @@ function Sender(props: {
           item={item}
           own={acts.own}
           blocked={blocked}
-          onDecide={(what) => void mail.decide(item, what).then(said)}
+          onDecide={(what, subscription) => void mail.decide(item, what, subscription).then(said)}
         />
       ))}
       {mail.older === null ? null : (
@@ -597,6 +642,17 @@ function Sender(props: {
           onPress={mail.older}
         />
       )}
+      {isReadingOlder ? (
+        <EngineReadOlder
+          address={address}
+          onClose={() => setReadingOlder(false)}
+          onRead={(day) =>
+            void acts
+              .turn({ feedId: feed.feedId, to: "on", mark: feed.mark, ...avalonMailSince(day) })
+              .then(said)
+          }
+        />
+      ) : null}
     </ListSection>
   );
 }
@@ -606,7 +662,7 @@ function Mail(props: {
   readonly item: AvalonEngineFeedItem;
   readonly own: boolean;
   readonly blocked: boolean;
-  readonly onDecide: (what: AvalonEngineFeedDo) => void;
+  readonly onDecide: (what: AvalonEngineFeedDo, subscription?: string) => void;
 }) {
   const { item, own, blocked, onDecide } = props;
   const decide = useTakeOut(item, onDecide);
@@ -644,6 +700,16 @@ function Mail(props: {
       meta={
         can.length === 0 ? undefined : (
           <View className="flex-row flex-wrap gap-2 pt-2">
+            {item.which?.map(({ id, title }) => (
+              <Button
+                key={id}
+                size="compact"
+                tone="outline"
+                label={title}
+                disabled={blocked}
+                onPress={() => onDecide("add", id)}
+              />
+            ))}
             {can.map((what) => (
               <Button
                 key={what}
@@ -652,7 +718,9 @@ function Mail(props: {
                 label={
                   avalonMailIsSame(item, what, own)
                     ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
-                    : does[what]
+                    : what === "add" && item.which !== undefined
+                      ? m(AVALON_ENGINE_MAIL_COPY.noneOfThese)
+                      : does[what]
                 }
                 disabled={blocked}
                 onPress={() => decide(what)}

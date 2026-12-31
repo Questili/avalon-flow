@@ -24,6 +24,8 @@ import type {
   AvalonEngineFeedTurnInput,
   AvalonEngineStatementTable,
   AvalonEngineStatementTableInput,
+  AvalonEngineOwnFollow,
+  AvalonEngineOwnFollowStopInput,
 } from "@t3tools/contracts/avalonEngineFeeds";
 import { avalonDayName, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import * as Cause from "effect/Cause";
@@ -41,6 +43,7 @@ import type * as Statement from "effect/sql/Statement";
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { mailKeyOf } from "../../arrivals/ArrivalStore.ts";
 import { tell, tellOwners, type News } from "../../bell/bell.ts";
+import { subscribedFields } from "../../bills/spaceTarget.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
@@ -62,7 +65,7 @@ import { capText, cutLine, cutText } from "../../text.ts";
 import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { timeIn } from "../../work/money.ts";
+import { currencyDigits, timeIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { OlderRates, readyFor } from "../../work/referenceRates.ts";
 import { awakeSources } from "../asleep.ts";
@@ -81,17 +84,20 @@ import {
   makeQuietMailboxes,
   makeSenderSearch,
 } from "./collectMail.ts";
+import { makeMailShapes } from "./mailShapes.ts";
 import { type FeedMail, type Found, readField } from "./readMail.ts";
+import { AHEAD, type AheadFeed, aheadOver, decodeWas, encodeWas, putBack } from "./aheadOver.ts";
 import { amountIn, amountsPrinted, saysRefund } from "./amounts.ts";
 import {
   AI_FULL,
   ATTACHED,
   CRASHED,
-  DAY_FULL,
+  dayFull,
   DOUBTS,
   MAIL_GONE,
   MAILBOX_UNREAD,
   NO_READER,
+  OWN_READS_A_DAY,
   PASSED_OVER,
   READS_A_DAY,
   SAME_MAIL,
@@ -100,31 +106,45 @@ import {
   UNSURE,
 } from "./mailReasons.ts";
 import {
+  type Charge,
   CHECK_WITH_OWNER,
   forgetPairs,
   isStatementFeed,
   NOT_HERE,
   openTo,
   OWN_RECORD,
+  doubtOfPaid,
   ownAsk,
   ownMeant,
   ownPlan,
   ownProblem,
+  type OwnTarget,
+  ownReply,
   ownTargetIn,
+  paidUnsaid,
   pairWith,
   sameCharge,
   sayShop,
   shopKey,
   shopSaid,
+  shopsFollowed,
   shopsSaid,
   syncOwnFeedItems,
   TAKEN_OUT,
   tookOut,
+  unfollowShop,
   OWN_ROAD,
   OWN_STAMP,
   VOIDED,
   withPayer,
 } from "./ownCharges.ts";
+import {
+  makeOwnPlan,
+  type OwnPlanAsked,
+  type OwnPlanTap,
+  type PlanProposal,
+  type PlanTaken,
+} from "./ownPlan.ts";
 import { makeOwnStatement } from "./ownStatement.ts";
 import { makeLineReader } from "./readLines.ts";
 import {
@@ -146,6 +166,11 @@ import {
   type StoredItem,
 } from "./schema.ts";
 import { readStatementTable } from "./statementTable.ts";
+import {
+  DAYS as SUBSCRIPTION_DAYS,
+  makeSubscriptionOf,
+  type Subscribed,
+} from "./subscriptionOf.ts";
 import { otherNumber, recordsCalled, recordsThatFit, typedFacts } from "./which.ts";
 import { isChatError, settledAs } from "../settled.ts";
 
@@ -161,6 +186,10 @@ const SAMPLES = 3;
 /** Mail read in one pass; the rest is taken on the next, seconds later. By meaning each takes a model. */
 const PASS = 20;
 const MEANT_PASS = 5;
+/** One's own mail is a few hundred at once when they ask for old ones: so many together, for so long. */
+const OWN_PASS = 20;
+const AT_ONCE = 4;
+const OWN_PASS_MS = 20_000;
 /** The newest mails an agent's plan is tried on before anyone is asked about it. */
 const PROPOSED = 6;
 
@@ -176,6 +205,14 @@ const unavailable = new AvalonChatError({
 });
 const NO_MAILBOXES = { billSearch: () => Effect.fail(unavailable) };
 const settled = settledAs("Space feed failed");
+const mostReads = ({ person }: Pick<Feed, "person">) =>
+  person === null ? READS_A_DAY : OWN_READS_A_DAY;
+const FULL = [AI_FULL, dayFull(READS_A_DAY), dayFull(OWN_READS_A_DAY)];
+/** Several subscriptions at one shop, or a new price: its person says which. */
+const WHICH = "Which subscription is this for?";
+const ALREADY_PAID = "It is already there, as a payment of this subscription.";
+const NO_AMOUNT = "It gives no amount.";
+const unsaidOf = (title: string) => `${NO_AMOUNT} Your subscription “${capText(title, 60)}”`;
 const dayOf = (at: number) => Math.floor(at / DAY_MS);
 /** Companies whose mail is read at once, so one that waits on a model holds up no other. */
 const COMPANIES = 8;
@@ -190,6 +227,8 @@ const ASK_AGAIN = {
   void: "It looks like one that was voided. Add it again?",
 } as const;
 const isAskAgain = (why: string | null) => why === ASK_AGAIN.out || why === ASK_AGAIN.void;
+/** An agent asks again every few seconds while it reads. Past this the mail is listed afresh. */
+const AHEAD_LASTS_MS = 30 * MINUTE_MS;
 const hasBillFile = ({ c }: Company, kind: string, { body, subject }: MailMessage) =>
   c.kinds[kind]?.d.takes?.bills &&
   body?.attachments.some(({ name, type, inline, link, bytes }) => {
@@ -270,6 +309,8 @@ export class SpaceFeeds extends Context.Service<
     ) => Answer<{
       readonly feeds: ReadonlyArray<AvalonEngineFeed>;
       readonly senders: ReadonlyArray<string>;
+      /** Asked for one person: the shops they said yes to for their subscriptions. */
+      readonly follows?: ReadonlyArray<AvalonEngineOwnFollow>;
       readonly mailbox?: boolean;
       readonly statement?: AvalonEngineFeed | null;
       readonly refused?: string;
@@ -300,6 +341,21 @@ export class SpaceFeeds extends Context.Service<
       people: People,
       input: { readonly orgId: AvalonOrgId } & SealedFeed,
     ) => Answer<AvalonEngineFeed>;
+    /** Every subscription a person pays for as one card, once their old mail was read for it. */
+    readonly proposePlan: (
+      people: People,
+      input: { readonly orgId: AvalonOrgId } & OwnPlanAsked,
+    ) => Answer<PlanProposal>;
+    /** Their tap on it: the lines they kept, all or nothing. */
+    readonly takePlan: (
+      people: People,
+      input: { readonly orgId: AvalonOrgId } & OwnPlanTap,
+    ) => Answer<PlanTaken>;
+    /** Takes back a person's yes to one shop's subscription receipts. */
+    readonly ownFollowStop: (
+      people: People,
+      input: AvalonEngineOwnFollowStopInput,
+    ) => Answer<{ readonly follows: ReadonlyArray<AvalonEngineOwnFollow> }>;
     readonly statementTable: (
       people: People,
       input: AvalonEngineStatementTableInput,
@@ -337,6 +393,7 @@ const make = Effect.gen(function* () {
   const collectGaps = yield* makeGapCollector(mailboxes, quiet);
   const budget = yield* Effect.serviceOption(AvalonBudget);
   yield* ensureFeedTables();
+  const shapes = yield* makeMailShapes;
   // An older build knows only an owner's rules, and stops a teammate's own with their reason.
   yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL
     WHERE person_id IS NOT NULL AND state = 'paused' AND why = ${NOT_OWNER}`;
@@ -351,6 +408,10 @@ const make = Effect.gen(function* () {
     return asker;
   });
 
+  /** Feeds whose mail is read: those that are on, and those read ahead for a card. */
+  const isRead = sql.literal(
+    "(f.state = 'on' OR (f.state = 'proposed' AND f.ahead_to IS NOT NULL))",
+  );
   const load = Effect.fn("SpaceFeeds.load")(function* (
     orgId: AvalonOrgId,
     which:
@@ -360,12 +421,13 @@ const make = Effect.gen(function* () {
   ) {
     const rows = yield* sql<StoredFeed>`SELECT f.feed_id AS "feedId", f.plan_json AS "planJson",
         f.state, f.why, f.on_by AS "onBy", p.display_name AS "onByName", f.since,
-        f.updated_at AS "updatedAt", f.person_id AS person, f.read_to AS "readTo"
+        f.updated_at AS "updatedAt", f.person_id AS person, f.read_to AS "readTo",
+        f.back_to AS "backTo", f.ahead_to AS "aheadTo"
       FROM avalon_engine_feeds f
       LEFT JOIN avalon_people p ON p.org_id = f.org_id AND p.person_id = f.on_by
       WHERE f.org_id = ${orgId} AND ${
         which === "live"
-          ? sql`f.state = 'on'`
+          ? isRead
           : "feedId" in which
             ? sql`f.feed_id = ${which.feedId}`
             : sql`f.space = ${kept(which.space, which.person)} AND f.person_id IS ${which.person}
@@ -404,6 +466,28 @@ const make = Effect.gen(function* () {
       open: all.filter((row) => row.state === "active" && row.pausedAt === null),
     };
   });
+  /** Whether the old mail they asked for was all found: a mailbox read past that day was. */
+  const isListed = ({ backTo, readTo }: Pick<Feed, "backTo" | "readTo">) =>
+    backTo === null || (readTo !== null && readTo > backTo + OWN_OVERLAP_MS);
+  /** How far the old mail they asked for is. */
+  const readBack = Effect.fn("SpaceFeeds.readBack")(function* (
+    orgId: AvalonOrgId,
+    { feedId, backTo, readTo }: Feed,
+  ) {
+    if (backTo === null) return {};
+    const [row] = yield* sql<{ all: number; left: number }>`SELECT COUNT(*) AS "all",
+        COALESCE(SUM(state = 'waiting'), 0) AS "left" FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feedId} AND received_at >= ${backTo}`;
+    const { all, left } = row ?? { all: 0, left: 0 };
+    return {
+      back: {
+        from: timeIn(backTo, yield* ownerZone(orgId)).slice(0, 10),
+        found: all,
+        done: all - left,
+        ...(isListed({ backTo, readTo }) ? {} : { listing: true as const }),
+      },
+    };
+  });
   const wire = Effect.fn("SpaceFeeds.wire")(function* (orgId: AvalonOrgId, feed: Feed) {
     const counts = new Map(
       (yield* sql<{ state: string; n: number }>`SELECT state, COUNT(*) AS n
@@ -425,6 +509,7 @@ const make = Effect.gen(function* () {
       made: counts.get("made") ?? 0,
       updatedAt: feed.updatedAt,
       ...(feed.person === null ? {} : { own: true as const }),
+      ...(yield* readBack(orgId, feed)),
     } satisfies AvalonEngineFeed;
   });
 
@@ -980,6 +1065,7 @@ const make = Effect.gen(function* () {
           feeds: feeds.filter((feed) => !isStatementFeed(feed.feedId)),
           senders: [],
           mailbox: (yield* ownBoxes(input.orgId, person)).any,
+          follows: yield* shopsFollowed(input.orgId, person),
           statement: yield* withItems(
             input.orgId,
             feeds.find((feed) => isStatementFeed(feed.feedId)),
@@ -1152,6 +1238,7 @@ const make = Effect.gen(function* () {
           ask === undefined
             ? undefined
             : yield* readMeaning(ask).pipe(
+                Effect.map((said) => (isOwn ? ownReply(said) : said)),
                 Effect.catchTags({
                   MailReaderUnavailable: () => Effect.succeed("nobody" as const),
                 }),
@@ -1205,6 +1292,8 @@ const make = Effect.gen(function* () {
       if (reply?.kind === "unsure") return says("unsure", `${UNSURE} It would wait for you.`);
       const meant = yield* meantBy(asker, company, dated, parts, reply, isOwn);
       const read = yield* weigh(asker, runs(company, dated, person), parts, meant, false);
+      const doubt = isOwn ? doubtOfPaid(meant) : undefined;
+      if (doubt !== undefined) return says("held", doubt, read);
       if (passed !== undefined) return says(fate, passed, read);
       const charge = isOwn ? chargeIn(company, read.commands) : undefined;
       const matches =
@@ -1316,7 +1405,7 @@ const make = Effect.gen(function* () {
         return yield* invalid("Update the app to change this. It reads some fields by meaning.");
       if (feed.mark !== markOf(json))
         yield* sql`UPDATE avalon_engine_feeds SET plan_json = ${json}, state = 'proposed', why = NULL,
-            updated_at = ${now}
+            ahead_to = NULL, ahead_was = NULL, updated_at = ${now}
           WHERE org_id = ${input.orgId} AND feed_id = ${feed.feedId}`;
       return yield* wire(input.orgId, yield* loadOne(input.orgId, feed.feedId));
     },
@@ -1349,23 +1438,31 @@ const make = Effect.gen(function* () {
         return yield* invalid(noMailbox);
       // As if it had been on since the month began, so what came since is read too, once.
       const zone = yield* ownerZone(input.orgId);
-      const month = startOfDay(`${timeIn(now, zone).slice(0, 7)}-01`, zone) + OWN_OVERLAP_MS;
+      const today = timeIn(now, zone).slice(0, 10);
+      const fromDay = input.from ?? (input.month === true ? `${today.slice(0, 7)}-01` : undefined);
+      if (fromDay !== undefined && fromDay > today)
+        return yield* invalid("Choose a day that isn't after today.");
+      const back = fromDay === undefined ? undefined : startOfDay(fromDay, zone);
       const readFrom =
-        input.month === true
-          ? sql`MIN(COALESCE(read_to, ${month}), ${month})`
-          : sql`COALESCE(read_to, ${now})`;
+        back === undefined
+          ? sql`COALESCE(read_to, ${now})`
+          : sql`MIN(COALESCE(read_to, ${back + OWN_OVERLAP_MS}), ${back + OWN_OVERLAP_MS})`;
       ownNext.delete(feed.feedId);
-      if (input.month === true) {
+      if (back !== undefined) {
         ownRead.delete(feed.feedId);
         search.forget(feed.feedId);
       }
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
-              on_by = ${asker.person.personId}, updated_at = ${now}, ${
+          yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL, ahead_to = NULL,
+              ahead_was = NULL, on_by = ${asker.person.personId}, updated_at = ${now}, ${
                 feed.person === null
                   ? sql`since = COALESCE(since, ${now})`
-                  : sql`read_to = ${readFrom}`
+                  : sql`read_to = ${readFrom}, back_to = ${
+                      back === undefined
+                        ? sql`back_to`
+                        : sql`MIN(COALESCE(back_to, ${back}), ${back})`
+                    }`
               }
             WHERE ${at}`;
           // A pass may have gone over mail of this moment before this rule was on.
@@ -1374,7 +1471,8 @@ const make = Effect.gen(function* () {
               AND from_address = ${feed.plan.address} AND noticed_at >= ${now}`;
           // What the last plan couldn't read is read again by this one; look-alikes stay a person's call.
           yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, next_at = ${now}
-            WHERE ${at} AND state = 'held' AND same_json = '[]' AND shop IS NULL`;
+            WHERE ${at} AND state = 'held' AND ((same_json = '[]' AND shop IS NULL)
+              OR why = ${AHEAD})`;
         }),
       );
       return yield* wire(input.orgId, yield* loadOne(input.orgId, feed.feedId));
@@ -1405,13 +1503,15 @@ const make = Effect.gen(function* () {
         const others = yield* shopsOf(sql`i.feed_id <> ${feedId}`);
         for (const shop of theirs)
           if (!others.has(shop))
-            yield* sql`DELETE FROM avalon_engine_own_shops WHERE org_id = ${orgId}
-              AND person_id = ${person} AND shop = ${shop}`;
+            for (const table of ["avalon_engine_own_shops", "avalon_engine_own_follows"])
+              yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId}
+                AND person_id = ${person} AND shop = ${shop}`;
         yield* sql`DELETE FROM avalon_engine_own_same WHERE org_id = ${orgId}
           AND (feed_id = ${feedId} OR other_feed = ${feedId})`;
         for (const table of [
           "avalon_engine_feed_items",
           "avalon_engine_feed_reads",
+          "avalon_engine_feed_shapes",
           "avalon_engine_feeds",
         ])
           yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId} AND feed_id = ${feedId}`;
@@ -1419,6 +1519,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** When mail that waited for a card was asked about again, until the bell says so. */
+  const askedAgain = new Map<string, number>();
+  const letGo = Effect.fn("SpaceFeeds.letGoAhead")(function* (feed: AheadFeed) {
+    const { orgId, feedId, person } = feed;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const did = yield* putBack(feed);
+        if (did === "new") yield* forget(orgId, person, feed);
+        if (did !== "back") return;
+        askedAgain.set(feedId, yield* Clock.currentTimeMillis);
+        ownNext.delete(feedId);
+        ownRead.delete(feedId);
+        search.forget(feedId);
+      }),
+    );
+  });
   /** The feed that already makes records of this kind out of this sender's mail. */
   const feedLike = Effect.fn("SpaceFeeds.feedLike")(function* (
     orgId: AvalonOrgId,
@@ -1606,7 +1722,8 @@ const make = Effect.gen(function* () {
     if (!(yield* hasRoom(orgId))) return AI_FULL;
     const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
-    return (today?.n ?? 0) < READS_A_DAY ? undefined : DAY_FULL;
+    const most = mostReads(feed);
+    return (today?.n ?? 0) < most ? undefined : dayFull(most);
   });
   const isHeldUp = Effect.fn("SpaceFeeds.isHeldUp")(function* (orgId: AvalonOrgId, feed: Feed) {
     return (
@@ -1633,6 +1750,7 @@ const make = Effect.gen(function* () {
     if (why === TAKEN_OUT || why === VOIDED) return answers;
     if (state === "held" && isAskAgain(why)) return ["once", "skip"];
     if (isOwn && why === CHECK_WITH_OWNER && state === "held") return ["add", "skip"];
+    if (why === WHICH && state === "held") return ["add", "skip", "never"];
     if (isOwn && sameJson !== "[]" && state !== "waiting")
       return state === "held" ? ["add", "skip"] : ["add"];
     if (shop !== null && state === "held") return ["always", "once", "never"];
@@ -1652,6 +1770,113 @@ const make = Effect.gen(function* () {
       : { paid: { shop, minor, currency, day } };
   const answersOf = (orgId: AvalonOrgId, { person }: Feed) =>
     person === null ? Effect.succeed(NO_ANSWERS) : shopsSaid(orgId, person);
+  /** The person's subscriptions a charge may be for. */
+  const subscriptionsOf = Effect.fn("SpaceFeeds.subscriptionsOf")(function* (asker: SpaceAsker) {
+    const company = yield* asker.store.company(asker.org);
+    const target = ownTargetIn(company);
+    return target && (yield* makeSubscriptionOf(asker.orgId, asker.who, company, target));
+  });
+  /**
+   * A shop that only says a subscription renewed: its price stands for what was paid, and is called
+   * that wherever the payment is shown.
+   */
+  const priceUnsaid = Effect.fn("SpaceFeeds.priceUnsaid")(function* (
+    asker: SpaceAsker,
+    person: string,
+    company: Company,
+    meant: Map<string, Found>,
+  ) {
+    const target = ownTargetIn(company);
+    const said = target && paidUnsaid(target, meant);
+    const mine = said && (yield* subscriptionsOf(asker));
+    const found = said && mine && (yield* mine.renewed({ ...said, payer: person }));
+    if (target === undefined || found === undefined) return undefined;
+    const { title, minor, currency } = found;
+    const digits = currencyDigits(currency);
+    meant.set(target.amountField, {
+      value: `${currency} ${(minor / 10 ** digits).toFixed(digits)}`,
+    });
+    if (target.titleField !== undefined)
+      meant.set(target.titleField, { value: `${title} (price from the subscription)` });
+    const price = formatAvalonMoney(minor, currency);
+    return { isThere: found.isThere, why: `${unsaidOf(title)} is ${price}: add it at that price?` };
+  });
+  /** Whichever came first, the payment answers a mail that gave no amount for that renewal. */
+  const settleUnsaid = Effect.fn("SpaceFeeds.settleUnsaid")(function* (
+    orgId: AvalonOrgId,
+    person: string,
+    { title }: Subscribed,
+    day: string,
+  ) {
+    const at = Date.parse(`${day}T00:00:00.000Z`);
+    const near = (SUBSCRIPTION_DAYS + 1) * DAY_MS;
+    yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', why = ${ALREADY_PAID},
+        done_at = ${yield* Clock.currentTimeMillis}
+      WHERE org_id = ${orgId} AND state = 'held' AND instr(why, ${unsaidOf(title)}) = 1
+        AND received_at BETWEEN ${at - near} AND ${at + near}
+        AND feed_id IN (SELECT feed_id FROM avalon_engine_feeds
+          WHERE org_id = ${orgId} AND person_id = ${person})`;
+  });
+  const whichOf = Effect.fn("SpaceFeeds.whichOf")(function* (
+    asker: SpaceAsker,
+    { person }: Feed,
+    { shop, minor, currency, day }: StoredItem,
+  ) {
+    if (shop === null || minor === null || currency === null || day === null) return [];
+    const mine = yield* subscriptionsOf(asker);
+    const found = yield* (
+      mine?.find({ shop, minor, currency, day, payer: person }) ?? Effect.undefined
+    );
+    const among = found === undefined ? [] : found._tag === "one" ? [found.one] : found.among;
+    return among.map(({ id, title }) => ({ id, title }));
+  });
+  /**
+   * The payment was already there, written down by hand, say. It is that subscription's receipt all the
+   * same, unless it says another or its person may no longer change it.
+   */
+  const linkAlready = Effect.fn("SpaceFeeds.linkAlready")(function* (
+    asker: SpaceAsker,
+    record: string,
+    subscription: Subscribed,
+    paid: Pick<Charge, "minor" | "currency">,
+  ) {
+    const target = ownTargetIn(yield* asker.store.company(asker.org));
+    const rec = yield* asker.store.record(asker.org, asker.who, record);
+    const link = target?.subscription?.link;
+    if (target === undefined || link === undefined || rec === undefined) return;
+    const was = rec.cells[target.amountField];
+    // Their receipt made it, in the shop's currency, and this mail says what their card was charged.
+    const [ours] = yield* sql`SELECT 1 FROM avalon_engine_feed_items
+      WHERE org_id = ${asker.orgId} AND record_id = ${record} AND state = 'made'`;
+    const isCharge =
+      ours !== undefined &&
+      target.cur === "@" &&
+      typeof was === "number" &&
+      rec.currency !== null &&
+      rec.currency !== paid.currency &&
+      rec.currency === subscription.currency;
+    const change = {
+      ...((rec.cells[link] ?? null) === null ? { [link]: subscription.id } : {}),
+      ...(isCharge
+        ? {
+            currency: paid.currency,
+            [target.amountField]: { minor: paid.minor, currency: paid.currency },
+            ...(target.notesField === undefined || (rec.cells[target.notesField] ?? null) !== null
+              ? {}
+              : {
+                  [target.notesField]: `Receipt: ${formatAvalonMoney(was, rec.currency!, { cents: "always" })}.`,
+                }),
+          }
+        : {}),
+    };
+    if (Object.keys(change).length === 0) return;
+    // One paid back or closed by now refuses it, and stays as it is.
+    yield* asker.store.act(asker.org, asker.who, {
+      requestId: `feed-link:${record}:${rec.rev}`,
+      via: OWN_ROAD,
+      commands: [{ do: "edit", id: record, with: change }],
+    });
+  });
   const wireItem = Effect.fn("SpaceFeeds.wireItem")(function* (
     asker: SpaceAsker,
     feed: Feed,
@@ -1662,6 +1887,7 @@ const make = Effect.gen(function* () {
     const isOwn = feed.person !== null;
     const same = Option.getOrElse(decodeSame(row.sameJson), () => []);
     const titles = yield* asker.store.titles(asker.org, asker.who, same);
+    const which = row.state === "held" && row.why === WHICH ? yield* whichOf(asker, feed, row) : [];
     return {
       itemId: row.itemId,
       subject: row.subject ?? "",
@@ -1674,8 +1900,16 @@ const make = Effect.gen(function* () {
         const title = titles.get(id) ?? (isOwn ? undefined : "A record");
         return title === undefined ? [] : [{ id, title }];
       }),
-      can: canDo(row, isOwn, isFull, row.shop === null ? undefined : says.get(shopKey(row.shop))),
-      ...(row.shop === null || row.state !== "held" || same.length > 0 || isAskAgain(row.why)
+      can:
+        feed.state === "proposed" && feed.aheadTo !== null
+          ? []
+          : canDo(row, isOwn, isFull, row.shop === null ? undefined : says.get(shopKey(row.shop))),
+      ...(which.length === 0 ? {} : { which }),
+      ...(row.shop === null ||
+      row.state !== "held" ||
+      same.length > 0 ||
+      isAskAgain(row.why) ||
+      row.why === WHICH
         ? {}
         : { shop: row.shop }),
       ...paidOf(feed, row),
@@ -1799,7 +2033,7 @@ const make = Effect.gen(function* () {
     const [still] = yield* sql<{ planJson: string }>`SELECT f.plan_json AS "planJson"
       FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
       WHERE i.org_id = ${orgId} AND i.feed_id = ${feed.feedId} AND i.item_id = ${itemId}
-        AND i.state = ${state} AND f.state = 'on'`;
+        AND i.state = ${state} AND ${isRead}`;
     return still !== undefined && markOf(still.planJson) === feed.mark;
   });
 
@@ -1827,6 +2061,10 @@ const make = Effect.gen(function* () {
     itemId: string,
     commands: ReadonlyArray<Cmd>,
     said: "once" | "always" | undefined,
+    /** Records that are already a receipt of the subscription this one is for, for as much. */
+    receipts: ReadonlyArray<string>,
+    /** It is for a subscription, and they said yes to that of this shop. */
+    isFollowed: boolean,
   ): Effect.fn.Return<End | undefined, SqlError.SqlError, SqlClient.SqlClient> {
     const { orgId } = asker;
     const person = feed.person!;
@@ -1862,6 +2100,15 @@ const make = Effect.gen(function* () {
         shop,
         money: charge,
       };
+    const [only, ...others] = found.like;
+    if (only !== undefined && others.length === 0 && receipts.includes(only))
+      return {
+        state: "skipped",
+        why: ALREADY_PAID,
+        same: [only],
+        shop,
+        money: charge,
+      };
     if (found.like.length > 0)
       return {
         state: "held",
@@ -1875,7 +2122,7 @@ const make = Effect.gen(function* () {
         ? yield* tookOut(orgId, { ...charge, person, feedId: feed.feedId, itemId })
         : undefined;
     if (prior) return { state: "held", why: ASK_AGAIN[prior], shop };
-    if (says === undefined) {
+    if (says === undefined && !isFollowed) {
       const money = formatAvalonMoney(charge.minor, charge.currency);
       const year = formatAvalonWhen(yield* Clock.currentTimeMillis, "year", { zone: "UTC" });
       const style = charge.day.startsWith(year) ? "date" : "dateYear";
@@ -1898,6 +2145,8 @@ const make = Effect.gen(function* () {
     anyway: string | null,
     /** Their word on whom they paid, just given: for this one, or for every one after it too. */
     said?: "once" | "always",
+    /** The subscription they chose for it. */
+    chosen?: string,
   ) {
     const { orgId } = asker;
     const { plan } = feed;
@@ -1953,13 +2202,12 @@ const make = Effect.gen(function* () {
     if (key !== null) {
       const [twin] = yield* sql`SELECT 1 FROM avalon_engine_feed_items WHERE org_id = ${orgId}
         AND feed_id = ${feed.feedId} AND mail_key = ${key} AND item_id <> ${row.itemId}`;
-      if (twin !== undefined)
-        return yield* finish({
-          state: "skipped",
-          why: SAME_MAIL,
-        });
-      yield* sql`UPDATE avalon_engine_feed_items SET mail_key = ${key}
-        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
+      if (twin !== undefined) return yield* finish({ state: "skipped", why: SAME_MAIL });
+      // The other copy may be read right beside this one.
+      const kept = yield* sql`UPDATE OR IGNORE avalon_engine_feed_items SET mail_key = ${key}
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}
+        RETURNING item_id`;
+      if (kept.length === 0) return yield* finish({ state: "skipped", why: SAME_MAIL });
     }
     const mail = partsOf(message, row.receivedAt, yield* ownerZone(orgId));
     // One's own keeps the mark of a stranger's words, and not that a mail brought them.
@@ -1970,21 +2218,36 @@ const make = Effect.gen(function* () {
         ]);
     const company = yield* asker.store.company(asker.org);
     const ask = meaningAsk(asker, company, plan, mail, isOwn);
-    if (ask !== undefined)
+    // One like those a model read before needs none: only its figures are others.
+    const known =
+      ask === undefined || anyway !== null
+        ? undefined
+        : yield* shapes.known(orgId, feed.feedId, ask, plan.dateFormat);
+    const quick =
+      known?.kind === "record"
+        ? yield* meantBy(asker, company, plan, mail, known, isOwn)
+        : NOTHING_MEANT;
+    const isKnown =
+      known !== undefined &&
+      (known.kind === "other" || [...quick.values()].every((one) => "value" in one));
+    if (ask !== undefined && !isKnown)
       yield* sql`INSERT INTO avalon_engine_feed_reads (org_id, feed_id, day, n)
         VALUES (${orgId}, ${feed.feedId}, ${dayOf(yield* Clock.currentTimeMillis)}, 1)
         ON CONFLICT DO UPDATE SET n = n + 1`;
     const reply =
       ask === undefined
         ? undefined
-        : yield* readMeaning(ask).pipe(
-            Effect.catchTags({
-              MailReaderUnavailable: ({ isMissing }) =>
-                Effect.succeed(
-                  isMissing === undefined ? ("nobody" as const) : ("no model" as const),
-                ),
-            }),
-          );
+        : isKnown
+          ? known
+          : yield* readMeaning(ask).pipe(
+              Effect.map((said) => (isOwn ? ownReply(said) : said)),
+              Effect.catchTags({
+                MailReaderUnavailable: ({ isMissing }) =>
+                  Effect.succeed(
+                    isMissing === undefined ? ("nobody" as const) : ("no model" as const),
+                  ),
+              }),
+            );
     if (!(yield* stands(orgId, feed, row))) return;
     if (reply === "nobody" || reply === "no model") {
       // One miss is often only a slow answer.
@@ -1996,6 +2259,8 @@ const make = Effect.gen(function* () {
     if (reply !== undefined)
       yield* sql`UPDATE avalon_engine_feeds SET why = NULL
         WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND instr(why, ${MAIL_WAITS}) = 1`;
+    if (reply?.kind === "other" && ask !== undefined && !isKnown)
+      yield* shapes.learn(orgId, feed.feedId, ask, reply);
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",
@@ -2006,7 +2271,20 @@ const make = Effect.gen(function* () {
             : noneIn(company, plan),
       });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });
-    const meant = yield* meantBy(asker, company, plan, mail, reply, isOwn);
+    const meant = new Map(yield* meantBy(asker, company, plan, mail, reply, isOwn));
+    if (ask !== undefined && reply !== undefined && !isKnown)
+      if ([...meant.values()].every((one) => "value" in one))
+        yield* shapes.learn(orgId, feed.feedId, ask, reply);
+    // Only a look settles these two: their tap on "add" says it was paid, and for how much.
+    if (isOwn && reply?.kind === "record") {
+      const unsaid = yield* priceUnsaid(asker, person, company, meant);
+      // Said once: tapped again after that, it is another payment.
+      if (unsaid?.isThere === true && row.why !== ALREADY_PAID)
+        return yield* finish({ state: "skipped", why: ALREADY_PAID });
+      const doubt = doubtOfPaid(meant) ?? unsaid?.why;
+      if (doubt !== undefined && anyway === null)
+        return yield* finish({ state: "held", why: doubt });
+    }
     const weighed: Weighed = yield* weigh(
       asker,
       runs(company, plan, person),
@@ -2045,15 +2323,81 @@ const make = Effect.gen(function* () {
     yield* sql.withTransaction(
       Effect.gen(function* () {
         if (!(yield* stands(orgId, feed, row))) return;
+        const paid = isOwn ? chargeIn(company, weighed.commands) : undefined;
+        const mine = paid && (yield* subscriptionsOf(asker));
+        // "None of these" is an answer too: such a mail isn't looked up again.
+        const found =
+          paid === undefined || mine === undefined || (anyway !== null && row.why === WHICH)
+            ? undefined
+            : yield* mine.find({ ...paid, payer: person });
+        const isAsked = found?._tag === "ask" && anyway === null;
+        const one = chosen === undefined ? undefined : mine?.named(chosen);
+        if (chosen !== undefined && one === undefined)
+          return yield* finish({ state: "held", why: WHICH, shop: paid?.shop, money: paid });
+        const subscription = one ?? (found?._tag === "one" ? found.one : undefined);
+        const settle = (its: Subscribed | undefined, day: string | undefined) =>
+          its === undefined || day === undefined || person === null
+            ? Effect.void
+            : settleUnsaid(orgId, person, its, day);
         // Looked at here and not before: another mail of the same charge may just have made it.
         if (isOwn && anyway === null) {
-          const stopped = yield* ownStop(asker, company, feed, row.itemId, weighed.commands, said);
-          if (stopped !== undefined) return yield* finish(stopped);
+          const receipts =
+            subscription === undefined || mine === undefined || paid === undefined
+              ? []
+              : (yield* mine.receiptsOf(subscription.id)).flatMap((each) =>
+                  each.minor === paid.minor && each.currency === paid.currency ? [each.id] : [],
+                );
+          // The card may have closed while this was read.
+          const isAhead =
+            said === undefined &&
+            feed.aheadTo !== null &&
+            row.receivedAt < feed.aheadTo &&
+            (yield* loadOne(orgId, feed.feedId)).aheadTo !== null;
+          const followed =
+            found === undefined || paid === undefined || person === null
+              ? []
+              : yield* shopsFollowed(orgId, person);
+          const stopped = yield* ownStop(
+            asker,
+            company,
+            feed,
+            row.itemId,
+            weighed.commands,
+            isAhead ? "once" : said,
+            receipts,
+            paid !== undefined && followed.some(({ shop }) => shop === shopKey(paid.shop)),
+          );
+          if (isAhead && stopped === undefined && paid !== undefined && person !== null) {
+            const prior = yield* tookOut(orgId, {
+              ...paid,
+              person,
+              feedId: feed.feedId,
+              itemId: row.itemId,
+            });
+            const why = prior === undefined ? AHEAD : ASK_AGAIN[prior];
+            return yield* finish({ state: "held", why, shop: paid.shop, money: paid });
+          }
+          if (stopped !== undefined) {
+            const [already, ...more] = stopped.state === "skipped" ? (stopped.same ?? []) : [];
+            if (
+              already !== undefined &&
+              more.length === 0 &&
+              subscription !== undefined &&
+              paid !== undefined &&
+              !isAhead
+            )
+              yield* linkAlready(asker, already, subscription, paid);
+            if (stopped.state === "skipped" && !isAhead) yield* settle(subscription, paid?.day);
+            return yield* finish(stopped);
+          }
+          if (isAsked)
+            return yield* finish({ state: "held", why: WHICH, shop: paid?.shop, money: paid });
         }
+        const linked = paid === undefined ? {} : subscribedFields(paid.target, subscription, true);
         const charge = isOwn && anyway !== null ? chargeIn(company, weighed.commands) : undefined;
+        const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
         if (charge !== undefined && person !== null) {
           // What they looked at may be old: this very payment can have been added by another mail since.
-          const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
           const matches = yield* sameCharge(
             orgId,
             charge.target,
@@ -2093,18 +2437,26 @@ const make = Effect.gen(function* () {
             via: isOwn ? OWN_ROAD : `feed:${feed.feedId}`,
             outside,
             commands: weighed.commands.map((command) =>
-              command.do === "add" && notSameAs.length > 0 ? { ...command, notSameAs } : command,
+              command.do === "add"
+                ? {
+                    ...command,
+                    with: { ...command.with, ...linked },
+                    ...(notSameAs.length > 0 ? { notSameAs } : {}),
+                  }
+                : command,
             ),
           });
         const first = yield* act([]);
-        const outcome = "ask" in first && anyway !== null ? yield* act(first.ask) : first;
+        // Their yes is for what they were shown: one the Space finds alike since is asked about first.
+        const isSeen = "ask" in first && first.ask.every((id) => shown.includes(id));
+        const outcome = "ask" in first && isSeen && anyway !== null ? yield* act(first.ask) : first;
         if ("ask" in outcome)
           return yield* finish({ state: "held", why: SAME_RECORD, same: outcome.ask });
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
         const made = outcome.wrote.find((written) => written.kind === plan.kind);
         if (made === undefined) return yield* Effect.die("A feed's record was not written");
-        const paid = isOwn ? chargeIn(company, weighed.commands) : undefined;
         yield* finish({ state: "made", record: made.id, shop: paid?.shop, money: paid });
+        yield* settle(subscription, paid?.day);
       }),
     );
   });
@@ -2204,13 +2556,37 @@ const make = Effect.gen(function* () {
         i.feed_id AS "feedId", i.item_id AS "itemId", i.shop
       FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
       WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.state = 'held'
-        AND i.shop IS NOT NULL AND i.same_json = '[]'`;
+        AND i.shop IS NOT NULL AND i.same_json = '[]' AND i.why NOT IN (${WHICH}, ${AHEAD})`;
     for (const one of held)
       if (says.get(shopKey(one.shop)) === "yes")
         yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, shop = NULL,
             next_at = ${now}
           WHERE org_id = ${orgId} AND feed_id = ${one.feedId} AND item_id = ${one.itemId}
             AND state = 'held'`;
+  });
+  /** They said which subscription a price is for: what waits and can be told by that is read again. */
+  const wakeSamePrice = Effect.fn("SpaceFeeds.wakeSamePrice")(function* (
+    asker: SpaceAsker,
+    person: string,
+  ) {
+    const { orgId } = asker;
+    const now = yield* Clock.currentTimeMillis;
+    const mine = yield* subscriptionsOf(asker);
+    const held = yield* sql<
+      StoredItem & { feedId: string }
+    >`SELECT ${itemColumns}, feed_id AS "feedId"
+      FROM avalon_engine_feed_items WHERE org_id = ${orgId} AND state = 'held' AND why = ${WHICH}
+        AND feed_id IN (SELECT feed_id FROM avalon_engine_feeds
+          WHERE org_id = ${orgId} AND person_id = ${person})`;
+    for (const { feedId, itemId, shop, minor, currency, day } of held) {
+      if (shop === null || minor === null || currency === null || day === null) continue;
+      const found = yield* (
+        mine?.find({ shop, minor, currency, day, payer: person }) ?? Effect.undefined
+      );
+      if (found?._tag === "one")
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, next_at = ${now}
+          WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId} AND state = 'held'`;
+    }
   });
   /** A yes for good. */
   const againFor = Effect.fn("SpaceFeeds.againFor")(function* (
@@ -2248,15 +2624,24 @@ const make = Effect.gen(function* () {
 
   /** The payment this mail tells of is the one already there. */
   const sayOne = Effect.fn("SpaceFeeds.sayOne")(function* (
-    orgId: AvalonOrgId,
+    asker: SpaceAsker,
     feed: Feed,
     row: StoredItem,
     person: string,
     same: ReadonlyArray<string>,
   ) {
+    const { orgId } = asker;
     const [only] = same;
+    const { shop, minor, currency, day } = row;
+    const isTold = shop !== null && minor !== null && currency !== null && day !== null;
+    const mine = isTold ? yield* subscriptionsOf(asker) : undefined;
+    const found = isTold
+      ? yield* mine?.find({ shop, minor, currency, day, payer: person }) ?? Effect.undefined
+      : undefined;
     yield* sql.withTransaction(
       Effect.gen(function* () {
+        if (only !== undefined && same.length === 1 && found?._tag === "one")
+          yield* linkAlready(asker, only, found.one, { minor: minor!, currency: currency! });
         const isKept =
           only !== undefined &&
           same.length === 1 &&
@@ -2299,7 +2684,7 @@ const make = Effect.gen(function* () {
         row.why !== CHECK_WITH_OWNER &&
         same.length > 0
       )
-        yield* sayOne(orgId, feed, row, feed.person, same);
+        yield* sayOne(asker, feed, row, feed.person, same);
       else if (input.do === "skip")
         yield* end(
           input.orgId,
@@ -2328,8 +2713,11 @@ const make = Effect.gen(function* () {
         if (feed.person !== null && row.state === "skipped" && same.length > 0 && row.shop !== null)
           yield* forgetPairs(orgId, feed.person, feed.feedId, row.shop);
         const word = input.do === "always" || input.do === "once" ? input.do : undefined;
-        yield* work(asker, feed, row, input.do === "add" ? asker.person.personId : null, word);
+        const anyway = input.do === "add" ? asker.person.personId : null;
+        yield* work(asker, feed, row, anyway, word, input.subscription);
         if (word === "always" && row.shop !== null) yield* againFor(input.orgId, feed, row.shop);
+        if (input.subscription !== undefined && feed.person !== null)
+          yield* wakeSamePrice(asker, feed.person);
       }
       return yield* wireItem(
         asker,
@@ -2381,6 +2769,8 @@ const make = Effect.gen(function* () {
   ) {
     const { feedId, readTo } = feed;
     if (feed.person === null || readTo === null || Option.isNone(connections)) return;
+    // Not on yet: the old mail was all that was asked for.
+    if (feed.state === "proposed" && isListed(feed)) return;
     if (now < (ownNext.get(feedId) ?? 0)) return;
     ownNext.set(feedId, now + ASK_AGAIN_MS);
     if ((yield* ready(orgId, feed)) === undefined) return;
@@ -2423,7 +2813,8 @@ const make = Effect.gen(function* () {
     // Unless its person said meanwhile from when it reads.
     if (why !== feed.why || behind !== readTo)
       yield* sql`UPDATE avalon_engine_feeds SET why = ${why}, read_to = ${behind}
-        WHERE org_id = ${orgId} AND feed_id = ${feedId} AND state = 'on' AND read_to = ${readTo}`;
+        WHERE org_id = ${orgId} AND feed_id = ${feedId} AND read_to = ${readTo}
+          AND state IN ('on', 'proposed')`;
   });
   /** Nothing of someone's own mail is kept once they leave the company. */
   const forgetGone = Effect.fn("SpaceFeeds.forgetGone")(function* () {
@@ -2440,9 +2831,14 @@ const make = Effect.gen(function* () {
             FROM avalon_engine_feeds WHERE org_id = ${orgId} AND person_id = ${person})`;
           yield* sql`DELETE FROM avalon_engine_feed_items WHERE ${theirs}`;
           yield* sql`DELETE FROM avalon_engine_feed_reads WHERE ${theirs}`;
+          yield* sql`DELETE FROM avalon_engine_feed_shapes WHERE ${theirs}`;
           yield* sql`DELETE FROM avalon_engine_feeds WHERE org_id = ${orgId}
             AND person_id = ${person}`;
-          for (const table of ["avalon_engine_own_shops", "avalon_engine_own_same"])
+          for (const table of [
+            "avalon_engine_own_shops",
+            "avalon_engine_own_same",
+            "avalon_engine_own_follows",
+          ])
             yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId}
               AND person_id = ${person}`;
         }),
@@ -2488,59 +2884,94 @@ const make = Effect.gen(function* () {
     feed: Feed,
     now: number,
   ) {
-    const due = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+    const isOwn = feed.person !== null;
+    const most = isOwn ? OWN_PASS : feed.plan.meant === undefined ? PASS : MEANT_PASS;
+    const dueAt = (at: number) => sql<StoredItem>`SELECT ${itemColumns}
+      FROM avalon_engine_feed_items
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting' AND next_at <= ${now}
-        AND connection_id NOT IN (SELECT value FROM json_each(${encodeSame(quiet.all(now))}))
-      ORDER BY tries, received_at, item_id LIMIT ${feed.plan.meant === undefined ? PASS : MEANT_PASS}`;
-    if (due.length === 0) return;
+        AND connection_id NOT IN (SELECT value FROM json_each(${encodeSame(quiet.all(at))}))
+      ORDER BY tries, received_at, item_id LIMIT ${most}`;
+    let due = yield* dueAt(now);
+    const [first] = due;
+    if (first === undefined) return;
     const can = yield* ready(orgId, feed);
     if (can === undefined || can.company.paused.has(feed.plan.space)) return;
-    if (feed.plan.meant !== undefined) {
-      const full = yield* readsFull(orgId, feed, now);
-      if (full !== undefined)
-        // Why a mail already waits says more than that all of them do.
-        return yield* sql`UPDATE avalon_engine_feed_items SET next_at = ${now + HOUR_MS},
-            why = CASE WHEN why IS NULL OR why IN (${AI_FULL}, ${DAY_FULL}) THEN ${full} ELSE why END
-          WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting'`;
-    }
-    const heldNow = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_feed_items
-      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'held'`.pipe(
-      Effect.map(([row]) => row?.n ?? 0),
+    /** Holds all of them for an hour when no model may read more for now. */
+    const isFull = Effect.fnUntraced(function* () {
+      if (feed.plan.meant === undefined) return false;
+      const full = yield* readsFull(orgId, feed, yield* Clock.currentTimeMillis);
+      if (full === undefined) return false;
+      // Why a mail already waits says more than that all of them do.
+      yield* sql`UPDATE avalon_engine_feed_items SET next_at = ${now + HOUR_MS},
+          why = CASE WHEN why IS NULL OR why IN ${sql.in(FULL)} THEN ${full} ELSE why END
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting'`;
+      return true;
+    });
+    const heldNow = sql<{ n: number; which: number; unsaid: number }>`SELECT COUNT(*) AS n,
+        COALESCE(SUM(why = ${WHICH}), 0) AS which,
+        COALESCE(SUM(instr(why, ${NO_AMOUNT}) = 1), 0) AS unsaid FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'held'
+        AND received_at >= ${feed.aheadTo ?? 0}`.pipe(
+      Effect.map(([row]) => row ?? { n: 0, which: 0, unsaid: 0 }),
     );
-    const before = yield* heldNow;
+    const { n: before } = yield* heldNow;
     let asked = 0;
-    for (const row of due) {
-      if (yield* isOrgPaused(orgId)) break;
-      if (quiet.isQuiet(row.connectionId, now) || !(yield* stands(orgId, feed, row))) continue;
+    let isOver = false;
+    const readOne = Effect.fnUntraced(function* (row: StoredItem) {
+      if (isOver) return;
+      if (yield* isOrgPaused(orgId)) {
+        isOver = true;
+        return;
+      }
+      if (quiet.isQuiet(row.connectionId, yield* Clock.currentTimeMillis)) return;
+      if (!(yield* stands(orgId, feed, row))) return;
       const did = yield* work(can.asker, feed, row, null);
       if (did === "asked") asked += 1;
       // The next mail would find no model either, so all of them wait as long.
       if (typeof did === "object") {
         yield* sql`UPDATE avalon_engine_feed_items SET next_at = MAX(next_at, ${did.again})
           WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting'`;
-        break;
+        isOver = true;
       }
+    });
+    // What is done is written mail by mail, so a restart goes on with the ones that still wait.
+    const seen = new Set<string>();
+    while (due.length > 0 && !isOver && !(yield* isFull())) {
+      for (const row of due) seen.add(row.itemId);
+      yield* Effect.forEach(due, readOne, { concurrency: isOwn ? AT_ONCE : 1, discard: true });
+      const at = yield* Clock.currentTimeMillis;
+      if (!isOwn || at - now > OWN_PASS_MS) break;
+      due = (yield* dueAt(at)).filter((row) => !seen.has(row.itemId));
     }
+    const { n: after, which, unsaid } = yield* heldNow;
     // Said when there was nothing to look at and now there is, not once a mail, nor beside a question.
-    if (before === 0 && (yield* heldNow) > asked) {
+    // Mail read for a card is on that card, so only what came since counts until the card is over.
+    if (before === 0 && after > asked && feed.state === "on") {
+      const again = askedAgain.get(feed.feedId);
+      askedAgain.delete(feed.feedId);
       const outline = outlinesFor(can.company).find((space) => space.space === feed.plan.space);
       const def = can.company.c.kinds[feed.plan.kind]!.d as { words?: unknown };
       yield* say(
         orgId,
         feed,
-        `held:${due[0]!.itemId}`,
+        `held:${first.itemId}${again === undefined ? "" : `:${again}`}`,
         feed.person === null
           ? `Couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`
-          : `Was it for the company? Say so in ${outline?.name ?? "the Space"} under What I paid.`,
+          : `${after === which ? WHICH : after === unsaid ? "Did it renew at its usual price?" : "Was it for the company?"} Say so in ${outline?.name ?? "the Space"} under What I paid.`,
       );
     }
   });
 
+  let aheadNext = 0;
   const tick = Effect.fn("SpaceFeeds.tick")(
     function* () {
       const now = yield* Clock.currentTimeMillis;
       yield* forgetGone();
       yield* forgetLost(now);
+      if (now >= aheadNext) {
+        aheadNext = now + MINUTE_MS;
+        for (const feed of yield* aheadOver()) yield* letGo(feed);
+      }
       const orgs = yield* sql<{ orgId: string }>`SELECT DISTINCT org_id AS "orgId"
         FROM avalon_engine_feeds WHERE (since IS NOT NULL OR read_to IS NOT NULL)
           AND state <> 'removed' ORDER BY org_id`;
@@ -2606,6 +3037,234 @@ const make = Effect.gen(function* () {
 
   const ownStatement = makeOwnStatement({ engine, readLines, hasRoom });
 
+  /** Reads what these senders sent this person since a day, and holds it all for one card. */
+  const readAhead = Effect.fn("SpaceFeeds.readAhead")(function* (
+    asker: SpaceAsker,
+    { space, kind }: OwnTarget,
+    senders: ReadonlyArray<{ readonly address: string; readonly currency: string }>,
+    since: string,
+  ) {
+    const { orgId } = asker;
+    const person = asker.person.personId;
+    const people = [{ _tag: "person" as const, orgId, personId: person }];
+    if (senders.length > 0 && !(yield* ownBoxes(orgId, person)).any)
+      return yield* invalid(noMailbox);
+    const back = startOfDay(since, yield* ownerZone(orgId));
+    // An older card may just have closed, and its end is not this one's.
+    for (const feed of yield* aheadOver(orgId)) yield* letGo(feed);
+    return yield* Effect.forEach(
+      senders,
+      Effect.fnUntraced(function* ({ address, currency }) {
+        const now = yield* Clock.currentTimeMillis;
+        const plan = { space, kind, address, fields: [], meant: [], currency };
+        const had = yield* feedLike(orgId, plan, person);
+        const feedId =
+          had?.feedId ?? (yield* save(people, { orgId, plan, own: true as const })).feedId;
+        const at = sql`org_id = ${orgId} AND feed_id = ${feedId}`;
+        const isAsked =
+          had !== undefined &&
+          had.aheadTo !== null &&
+          had.backTo !== null &&
+          had.backTo <= back &&
+          now - had.aheadTo < AHEAD_LASTS_MS;
+        if (!isAsked) {
+          ownNext.delete(feedId);
+          ownRead.delete(feedId);
+          search.forget(feedId);
+          if (had !== undefined && had.aheadTo === null) {
+            const [first] = yield* sql<{ at: number | null }>`SELECT MIN(received_at) AS at
+              FROM avalon_engine_feed_items WHERE ${at}`;
+            const { state, why, backTo, readTo } = had;
+            const from = [backTo, first?.at, readTo === null ? null : readTo - OWN_OVERLAP_MS];
+            const was = encodeWas({
+              state,
+              why,
+              backTo,
+              readTo,
+              from: Math.min(now, ...from.filter((one) => typeof one === "number")),
+            });
+            yield* sql`UPDATE avalon_engine_feeds SET ahead_was = ${was} WHERE ${at}`;
+          }
+          yield* sql`UPDATE avalon_engine_feeds SET ahead_to = ${now}, on_by = ${person},
+              back_to = MIN(COALESCE(back_to, ${back}), ${back}), read_to = ${back + OWN_OVERLAP_MS},
+              state = CASE WHEN state = 'on' THEN 'on' ELSE 'proposed' END, why = NULL
+            WHERE ${at}`;
+          // What waited for their word on its shop goes on the card too.
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND same_json = '[]' AND received_at >= ${back}
+              AND why IS NOT ${AHEAD}`;
+        }
+        const feed = yield* loadOne(orgId, feedId);
+        const { back: far } = yield* readBack(orgId, feed);
+        const [stuck] = yield* sql<{ why: string }>`SELECT why FROM avalon_engine_feed_items
+          WHERE ${at} AND state = 'waiting' AND why IS NOT NULL AND next_at > ${now} LIMIT 1`;
+        return {
+          feedId,
+          address: feed.plan.address,
+          mark: feed.mark,
+          isNew: feed.state !== "on",
+          found: far?.found ?? 0,
+          done: far?.done ?? 0,
+          isListing: far?.listing === true,
+          stuck: stuck?.why ?? feed.why,
+        };
+      }),
+    );
+  });
+  /** Records a held payment may be by now: some can have come since its mail was read. */
+  const alikeNow = Effect.fn("SpaceFeeds.alikeNow")(function* (
+    asker: SpaceAsker,
+    target: OwnTarget,
+    { feedId, shop, minor, currency, day }: StoredItem & { readonly feedId: string },
+  ) {
+    if (shop === null || minor === null || currency === null || day === null) return undefined;
+    const charge = { person: asker.person.personId, feedId, shop, minor, currency, day };
+    const found = yield* sameCharge(asker.orgId, target, charge, openTo(asker), false);
+    if (found.like.length === 0) return undefined;
+    return {
+      why: "held" in found ? CHECK_WITH_OWNER : SAME_RECORD,
+      same: found.twin === undefined ? found.like : [found.twin],
+    };
+  });
+  const ownPlans = makeOwnPlan({
+    readAhead,
+    itemsOf: Effect.fn("SpaceFeeds.aheadItems")(function* (asker, target, feeds, since) {
+      const {
+        orgId,
+        person: { personId: person },
+      } = asker;
+      if (feeds.length === 0) return [];
+      const back = startOfDay(since, yield* ownerZone(orgId));
+      const read = yield* sql<StoredItem & { feedId: string }>`SELECT ${itemColumns},
+          feed_id AS "feedId" FROM avalon_engine_feed_items
+        WHERE org_id = ${orgId} AND feed_id IN ${sql.in(feeds)} AND received_at >= ${back}
+        ORDER BY received_at, item_id`;
+      const rows = yield* Effect.forEach(
+        read,
+        Effect.fnUntraced(function* (row) {
+          const now =
+            row.state === "held" && row.why === AHEAD
+              ? yield* alikeNow(asker, target, row)
+              : undefined;
+          if (now === undefined) return row;
+          const sameJson = encodeSame(now.same);
+          yield* sql`UPDATE avalon_engine_feed_items SET why = ${now.why}, same_json = ${sameJson}
+            WHERE org_id = ${orgId} AND feed_id = ${row.feedId} AND item_id = ${row.itemId}
+              AND state = 'held' AND why = ${AHEAD}`;
+          return { ...row, why: now.why, sameJson };
+        }),
+      );
+      const from = new Map<string, string>();
+      for (const feedId of feeds) from.set(feedId, (yield* loadOne(orgId, feedId)).plan.address);
+      return rows.map(({ why, recordId, sameJson, ...row }) => ({
+        ...row,
+        outside: outsideSource(row.connectionId, [
+          { k: "mail", id: row.connectionId, from: from.get(row.feedId)!, own: person },
+        ]),
+        isAhead: row.state === "held" && why === AHEAD,
+        isUnread: row.state === "held" && (row.shop === null || row.minor === null),
+        same: row.state === "made" ? [] : Option.getOrElse(decodeSame(sameJson), () => []),
+        record: row.state === "made" ? recordId : null,
+      }));
+    }),
+    isStillNew: Effect.fn("SpaceFeeds.isStillNew")(function* (asker, target, items) {
+      for (const { feedId, itemId } of items) {
+        const [row] = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+          WHERE org_id = ${asker.orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+            AND state = 'held' AND why = ${AHEAD}`;
+        if (row === undefined) return false;
+        if ((yield* alikeNow(asker, target, { ...row, feedId })) !== undefined) return false;
+      }
+      return true;
+    }),
+    settle: Effect.fn("SpaceFeeds.settleAhead")(function* (asker, plan, kept, made, lines) {
+      const { orgId } = asker;
+      const person = asker.person.personId;
+      const people = [{ _tag: "person" as const, orgId, personId: person }];
+      const now = yield* Clock.currentTimeMillis;
+      for (const { payment, record } of made)
+        for (const [n, { feedId, itemId }] of payment.items.entries())
+          yield* sql`UPDATE avalon_engine_feed_items SET done_at = ${now}, done_by = ${person}, ${
+            n === 0
+              ? sql`state = 'made', why = NULL, record_id = ${record}`
+              : sql`state = 'skipped', same_json = ${encodeSame([record])},
+                  why = 'Another mail told of the same payment, and it is recorded.'`
+          } WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}`;
+      for (const { items, record } of lines.flatMap((line) => line.there))
+        for (const { feedId, itemId } of items)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', done_at = ${now},
+              done_by = ${person}, same_json = ${encodeSame([record])},
+              why = 'It was already there when you said yes to the plan.'
+            WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+              AND state = 'held'`;
+      for (const { items, same } of lines.flatMap((line) => line.maybe))
+        for (const { feedId, itemId } of items)
+          yield* sql`UPDATE avalon_engine_feed_items SET why = ${SAME_RECORD},
+              same_json = ${encodeSame(same)}
+            WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+              AND state = 'held'`;
+      for (const { feedId, mark, isNew } of plan.feeds) {
+        const feed = yield* loadOne(orgId, feedId);
+        if (feed.mark !== mark) return yield* invalid("How this mail is read changed. Ask again.");
+        const { aheadTo } = feed;
+        // Its only subscription was taken off the card, so nothing of that is kept.
+        if (isNew && !kept.has(feedId)) {
+          if (aheadTo !== null) yield* letGo({ orgId, feedId, person, aheadTo });
+          continue;
+        }
+        const at = sql`org_id = ${orgId} AND feed_id = ${feedId}`;
+        const [row] = yield* sql<{ was: string | null }>`SELECT ahead_was AS was
+          FROM avalon_engine_feeds WHERE ${at}`;
+        const was = Option.getOrUndefined(decodeWas(row?.was));
+        yield* sql`UPDATE avalon_engine_feeds SET ahead_to = NULL, ahead_was = NULL WHERE ${at}`;
+        // What came while the card stood there is looked at again: they said yes to its shop now.
+        if (aheadTo !== null)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND same_json = '[]' AND shop IS NOT NULL
+              AND received_at >= ${aheadTo}`;
+        const asked = plan.asks.flatMap((one) => (one.feedId === feedId ? [one.itemId] : []));
+        if (asked.length > 0)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND why = ${AHEAD} AND item_id IN ${sql.in(asked)}`;
+        // The card only borrowed what this sender already asked them about, so it asks again.
+        if (was !== undefined)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND why = ${AHEAD} AND received_at >= ${was.from}`;
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', done_at = ${now},
+            done_by = ${person}, why = 'It was left out of the plan you said yes to.'
+          WHERE ${at} AND state = 'held' AND why = ${AHEAD}`;
+        if (feed.state !== "on") yield* turn(people, { orgId, feedId, to: "on", mark });
+      }
+    }),
+  });
+  const ownFollowStop = Effect.fn("SpaceFeeds.ownFollowStop")(
+    function* (people: People, { orgId, shop }: AvalonEngineOwnFollowStopInput) {
+      const { person } = yield* engine.asker(people, orgId);
+      yield* sql.withTransaction(unfollowShop(orgId, person.personId, shop));
+      return { follows: yield* shopsFollowed(orgId, person.personId) };
+    },
+    settled,
+    withSql,
+  );
+  const proposePlan = Effect.fn("SpaceFeeds.proposePlan")(
+    function* (people: People, input: { readonly orgId: AvalonOrgId } & OwnPlanAsked) {
+      return yield* ownPlans.propose(yield* engine.asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+  const takePlan = Effect.fn("SpaceFeeds.takePlan")(
+    function* (people: People, input: { readonly orgId: AvalonOrgId } & OwnPlanTap) {
+      return yield* ownPlans.take(yield* engine.asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+
   if (Option.isSome(scheduler)) yield* scheduler.value.register("avalon-engine-feeds", tick());
   return SpaceFeeds.of({
     list,
@@ -2614,10 +3273,13 @@ const make = Effect.gen(function* () {
     turn,
     propose,
     take,
+    proposePlan,
+    takePlan,
     items,
     item,
     statementTable,
     ownLines: Effect.fn("SpaceFeeds.statementRead")(ownStatement.read, settled, withSql),
+    ownFollowStop,
     ownLinesAdd: Effect.fn("SpaceFeeds.statementAdd")(ownStatement.add, settled, withSql),
     tick,
   });

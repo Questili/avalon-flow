@@ -30,6 +30,13 @@ export type StoredFeed = {
   readonly person: string | null;
   /** Their mailbox was read up to here. */
   readonly readTo: number | null;
+  /** The oldest mail they asked to have read, when that was more than what comes from now on. */
+  readonly backTo: number | null;
+  /**
+   * Mail from before this is read and held for a card its person was promised, and adds nothing.
+   * Set on a feed that isn't on yet, it is read all the same, for that card.
+   */
+  readonly aheadTo: number | null;
 };
 export type StoredItem = {
   readonly itemId: string;
@@ -50,9 +57,15 @@ export type StoredItem = {
   readonly day: string | null;
 };
 
-/** Made here, not in a numbered migration, so branches adding their own don't collide. */
+/**
+ * Made here, not in a numbered migration, so branches adding their own don't collide. In one
+ * transaction, as several layers ask for it while the host starts: the next then finds it all there.
+ */
 export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(makeTables(sql));
+});
+const makeTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feeds (
     org_id TEXT NOT NULL,
     feed_id TEXT NOT NULL,
@@ -92,6 +105,9 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     ["avalon_engine_feeds", "person_id", "TEXT"],
     ["avalon_engine_feeds", "read_to", "INTEGER"],
     ["avalon_engine_feeds", "lost_at", "INTEGER"],
+    ["avalon_engine_feeds", "back_to", "INTEGER"],
+    ["avalon_engine_feeds", "ahead_to", "INTEGER"],
+    ["avalon_engine_feeds", "ahead_was", "TEXT"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],
@@ -114,6 +130,15 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     person_id TEXT NOT NULL,
     shop TEXT NOT NULL,
     says TEXT NOT NULL CHECK (says IN ('yes', 'no')),
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, shop)
+  ) STRICT, WITHOUT ROWID`;
+  // Shops whose receipts are added without asking, but only for a subscription they are of.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_follows (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    name TEXT NOT NULL,
     said_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, shop)
   ) STRICT, WITHOUT ROWID`;
@@ -140,6 +165,16 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     day INTEGER NOT NULL,
     n INTEGER NOT NULL,
     PRIMARY KEY (org_id, feed_id, day),
+    FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
+  ) STRICT, WITHOUT ROWID`;
+  // Where the values stood in a mail a model read, by a hash of its words: nothing of the mail itself.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_shapes (
+    org_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    shape TEXT NOT NULL,
+    reads_json TEXT NOT NULL,
+    seen INTEGER NOT NULL,
+    PRIMARY KEY (org_id, feed_id, shape),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
   ) STRICT, WITHOUT ROWID`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS avalon_engine_feed_items_mail

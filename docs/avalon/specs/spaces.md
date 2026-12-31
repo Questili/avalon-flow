@@ -207,6 +207,32 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   cut out of it: every bank writes its numbers in its own way. Nothing with a digit in it goes, in any
   script, nor what counts by one. People's names do, which the guide says. Without a model the lines still
   show, in the bank's words, and a shop's standing yes counts only when nothing else is in the line.
+- **A receipt finds its subscription by payer, shop and amount** (`feeds/subscriptionOf.ts`), and which
+  kind and fields those are is the Space's `takes.subscriptions`. Any price it had before counts as its
+  price. Two that fit are told apart by which renews about then, else the person is asked. A subscription
+  that is the company's or somebody else's is never named to them.
+- **Only what was paid is a payment.** The reader says which mails are, and two things don't rest on it:
+  a day still to come, and a missing amount, wait for the person. The subscription's own price is used
+  only when they tap, and the record's title says so (`feeds/ownCharges.ts`).
+- **Their mail answers before they are asked.** A question with `ask_on` waits until the person's own
+  senders are read up to its day and nothing of theirs about it is open, four days at most
+  (`feeds/mailMayTell.ts`). Only senders they added are looked at: the rest of a mailbox stays unread.
+- **Old mail needs no saved place of its own.** Every mail found is a row before it is read, and each is
+  finished in its own transaction, so a restart lists again (seconds) and reads only what still waits.
+- **One card can take all of a person's subscriptions** (`feeds/ownPlan.ts`). Their old mail is read first
+  (`ahead_to` on the feed) and held: nothing is added before the tap. The tap writes the subscriptions,
+  their old payments and the yes to each sender and shop in one transaction, or none of it. That yes is
+  for a shop's subscription receipts alone (`avalon_engine_own_follows`); anything else from the shop
+  asks once. Renewals with no receipt are worked out each time and never stored. Nobody else can read the
+  card, an owner neither.
+- **A card that is over takes back what was read for it** (`feeds/aheadOver.ts`). Once no open card names a
+  sender, after a No, a newer card without it, or a day with no card at all, one that was there before goes
+  back as it was (`ahead_was`) and its held mail asks about its shop again. One read only for the card is
+  forgotten. This is worked out from the cards each minute, so a restart misses nothing. Mail that came
+  after `ahead_to` is never the card's: it rings while the card still stands.
+- **A mail in words already read twice needs no model** (`feeds/mailShapes.ts`). What is kept is a hash
+  of the mail's words without its links, numbers and months, and where the values stood. Any doubt, such
+  as a value that reads two ways, goes to the model. Deleting the feed deletes them.
 - **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
   reached its last page. A page that fails ends the listing and the next begins at the first page, or
   what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long

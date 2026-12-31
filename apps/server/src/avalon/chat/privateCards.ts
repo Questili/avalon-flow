@@ -22,7 +22,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { holders, holds } from "../people/handoverRows.ts";
-import { CardPlan, cardHandover, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
+import {
+  CardPlan,
+  cardHandover,
+  isMailAskPlan,
+  isMoneyAskPlan,
+  ownPlanPerson,
+} from "../widgets/cardPlans.ts";
 import { ownAmounts } from "../spaceEngine/service/ownAmounts.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
@@ -166,6 +172,8 @@ const NOT_THEIRS = "it isn't for them";
 export const cardHiddenFrom = Effect.fn("AvalonPrivateCards.hiddenFrom")(function* (
   input: CardRead,
 ) {
+  const mailOf = ownPlanPerson(input.plans);
+  if (mailOf !== undefined) return mailOf === input.personId ? undefined : NOT_THEIRS;
   if (input.isOwner) return undefined;
   // The asker's own request in the agent's words, sums and all: it is theirs to read and send.
   if (

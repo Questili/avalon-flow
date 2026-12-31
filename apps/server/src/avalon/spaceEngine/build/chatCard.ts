@@ -5,6 +5,7 @@ import {
   AvalonChatId,
   AvalonWakeupId,
   AvalonWidgetId,
+  type AvalonChoicePicks,
 } from "@t3tools/contracts/avalonChat";
 import type { AvalonEnginePublishCard } from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
@@ -124,7 +125,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   orgId: AvalonOrgId,
   space: string,
   change: Extract<CardPlan, { readonly kind: "space_manage" }>["change"],
-  shown: Proposed,
+  shown: Proposed & { readonly picks?: AvalonChoicePicks },
 ) {
   const chat = yield* turnChat(lead);
   if (chat === undefined)
@@ -151,10 +152,19 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
       : "plan" in change
         ? shortHash(toJson(change), 12)
         : "";
-  yield* gate.ask(
+  // One plan of a person's subscriptions stands at a time: the newest.
+  const older =
+    change.do === "take_subscriptions"
+      ? (yield* sql<{ id: string }>`SELECT DISTINCT p.widget_id AS id
+          FROM avalon_card_plans p JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
+          WHERE p.org_id = ${orgId} AND p.chat_id = ${chatId} AND w.closed_at IS NULL
+            AND json_extract(p.plan_json, '$.change.do') = ${change.do}`).map((row) => row.id)
+      : [];
+  const posted = yield* gate.ask(
     { ...lead, wakeupId: AvalonWakeupId.make(lead.wakeupId) },
     {
       chatId,
+      ...(shown.picks === undefined ? {} : { picks: shown.picks }),
       clientMessageId: `space-manage:${lead.wakeupId}:${space}:${change.do}:${which}`,
       question,
       detail,
@@ -179,6 +189,8 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );
+  const replaced = older.filter((id) => id !== posted.widgetId);
+  if (replaced.length) yield* gate.closeReplaced(lead, replaced, posted.widgetId);
 });
 
 type CardChat = Pick<AvalonChatService["Service"], "closeReplaced" | "reviseChoice">;

@@ -31,7 +31,7 @@ import { readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, Who } from "../types.ts";
 import { parseDayCell } from "../transfer/csvFile.ts";
 import type { FeedMail, Found } from "./readMail.ts";
-import { DAY_ORDER, figuresIn, type MeantField } from "./readMeaning.ts";
+import { DAY_ORDER, figuresIn, type MailMeaningReply, type MeantField } from "./readMeaning.ts";
 import { decodeSame, encodeSame } from "./schema.ts";
 
 /**
@@ -114,28 +114,39 @@ export const withPayer = (
 
 /** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
 export const OWN_RECORD =
-  "purchase from a shop or service, or refund of one (paying off a card or loan is neither)";
+  "payment made to a shop or service, as told by a receipt, a paid invoice, a card alert or word that a subscription has renewed (paid, even when no amount is given), or refund of one (paying off a card or loan is neither)";
 /** Asked beside a Space's own fields, whose names are all in small letters. */
 const WAY = "WAY";
 const REFUNDED = "Refunded";
+const NOT_YET = "Not paid yet";
 const wayField: MeantField = {
   name: WAY,
-  label: "Whether the shop was paid or gave money back",
+  label: "Whether the shop was paid, gave money back, or is still to be paid",
   kind: "choice",
   choices: [
     { id: "paid", label: "Paid" },
     { id: "refunded", label: REFUNDED },
+    { id: "not_yet", label: NOT_YET },
   ],
   need: true,
   hasStart: false,
 };
+/** What is still to be paid is no payment, however much of one the mail tells. */
+export const ownReply = (reply: MailMeaningReply): MailMeaningReply =>
+  reply.kind === "record" &&
+  reply.fields.some((one) => one.field === WAY && fold(one.means ?? "") === fold(NOT_YET))
+    ? { kind: "other" }
+    : reply;
 
-/** What is asked of the mail. A card alert names no thing bought: the shop then stands for it. */
+/**
+ * What is asked of the mail. A card alert names no thing bought: the shop then stands for it. An
+ * amount isn't asked as needed, or a mail that only says a plan renewed is taken for no payment.
+ */
 export const ownAsk = (
-  { amountField, fromField }: OwnTarget,
+  { fromField }: OwnTarget,
   fields: ReadonlyArray<MeantField>,
 ): ReadonlyArray<MeantField> => [
-  ...fields.map((one) => ({ ...one, need: one.name === amountField || one.name === fromField })),
+  ...fields.map((one) => ({ ...one, need: one.name === fromField })),
   wayField,
 ];
 
@@ -147,6 +158,23 @@ const dayNear = (mail: FeedMail) => {
     .filter((day) => daysFrom(day, received) >= -1 && daysFrom(day, received) <= 7);
   const [one, ...others] = new Set(days);
   return others.length === 0 ? one : undefined;
+};
+
+/** Whom the mail says they paid, where it doesn't say how much. */
+export const paidUnsaid = (
+  { amountField, dayField, fromField }: OwnTarget,
+  meant: ReadonlyMap<string, Found>,
+) => {
+  const [shop, day] = [meant.get(fromField), meant.get(dayField)];
+  return !meant.has(amountField) && shop && "value" in shop && day && "value" in day
+    ? { shop: shop.value, day: day.value }
+    : undefined;
+};
+const STILL_TO_COME = "The day it gives is still to come, so this may not be paid yet.";
+/** What makes it doubtful that anything was paid, which only their own look settles. */
+export const doubtOfPaid = (meant: ReadonlyMap<string, Found>) => {
+  const way = meant.get(WAY);
+  return way !== undefined && "say" in way ? way.say : undefined;
 };
 
 /** What the mail says of a charge, with a refund below zero whatever sign the mail prints. */
@@ -179,6 +207,11 @@ export const ownMeant = (
     if (near !== undefined) out.set(dayField, { value: near });
   } else if (day === undefined || "say" in day)
     out.set(dayField, { value: mail.received.slice(0, 10) });
+  else if (daysFrom(mail.received.slice(0, 10), day.value.slice(0, 10)) > 1) {
+    // No mail tells of a payment before it is made, whatever the reader took it for.
+    out.set(dayField, { value: mail.received.slice(0, 10) });
+    out.set(WAY, { say: STILL_TO_COME });
+  }
   return out;
 };
 
@@ -198,7 +231,7 @@ const shopWords = (name: string) => {
   return named.length > 0 ? named : words;
 };
 /** "FIGMA* MONTHLY" is Figma. "Google Ads" and "Google One" share a word and are two. */
-const isOneShop = (one: string, other: string) => {
+export const isOneShop = (one: string, other: string) => {
   const [a, b] = [shopWords(one), shopWords(other)];
   return a.every((word) => b.includes(word)) || b.every((word) => a.includes(word));
 };
@@ -246,6 +279,40 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
   yield* sql`INSERT INTO avalon_engine_own_shops (org_id, person_id, shop, says, said_at)
     VALUES (${orgId}, ${person}, ${shopKey(shop)}, ${says}, ${yield* Clock.currentTimeMillis})
     ON CONFLICT DO UPDATE SET says = excluded.says, said_at = excluded.said_at`;
+});
+
+/**
+ * Shops whose receipts are added without asking, but only onto a subscription they are for: a yes given
+ * on the card for a whole plan. Whatever else is bought there still asks.
+ */
+export const shopsFollowed = Effect.fn("SpaceFeeds.shopsFollowed")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ shop: string; name: string }>`SELECT shop, name
+    FROM avalon_engine_own_follows WHERE org_id = ${orgId} AND person_id = ${person} ORDER BY name`;
+});
+export const followShop = Effect.fn("SpaceFeeds.followShop")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  name: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_engine_own_follows (org_id, person_id, shop, name, said_at)
+    VALUES (${orgId}, ${person}, ${shopKey(name)}, ${name}, ${yield* Clock.currentTimeMillis})
+    ON CONFLICT DO NOTHING`;
+});
+export const unfollowShop = Effect.fn("SpaceFeeds.unfollowShop")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  shop: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const theirs = sql`org_id = ${orgId} AND person_id = ${person} AND shop = ${shop}`;
+  yield* sql`DELETE FROM avalon_engine_own_follows WHERE ${theirs}`;
+  // A yes to all of that shop would go on adding what they just stopped.
+  yield* sql`DELETE FROM avalon_engine_own_shops WHERE ${theirs} AND says = 'yes'`;
 });
 
 /** What one sender told of a charge, as its mail printed it. */
@@ -326,7 +393,7 @@ export const matchingStatementBills = Effect.fn("SpaceFeeds.matchingStatementBil
 
 /** How far an amount may be from a last one, each currency by itself: rates and plans move a bit. */
 const NEAR_PERCENT = 15;
-const isNear = (now: Told, last: { readonly minor: number; readonly currency: string }) =>
+export const isNearAmount = (now: Money, last: Money) =>
   now.currency === last.currency &&
   Math.abs(now.minor - last.minor) * 100 <= Math.abs(last.minor) * NEAR_PERCENT;
 /** Amounts kept of a pair, the newest: a shop can bill two plans, and give one back. */
@@ -352,7 +419,8 @@ const pairBefore = Effect.fn("SpaceFeeds.pairBefore")(function* (
     FROM avalon_engine_own_same WHERE ${pair} ORDER BY said_at DESC`;
   const near = rows.filter(
     (last) =>
-      isNear(a, last) && isNear(b, { minor: last.otherMinor, currency: last.otherCurrency }),
+      isNearAmount(a, last) &&
+      isNearAmount(b, { minor: last.otherMinor, currency: last.otherCurrency }),
   );
   return { a, b, pair, rows, near };
 });
@@ -563,8 +631,17 @@ type Edge = {
 const KIND = 10;
 /** A card adds its own few percent to the day's rate. */
 const RATE_PERCENT = 10;
+/** An amount in another currency's units, at its day's rate, where the host holds one. */
+export const makeInHome = (home: string) =>
+  Effect.fn("SpaceFeeds.inHome")(function* ({ minor, currency }: Money, day: string) {
+    if (currency === home) return minor;
+    const [from, to] = [yield* perEuroOn(currency, day), yield* perEuroOn(home, day)];
+    return from === undefined || to === undefined
+      ? undefined
+      : (minor / 10 ** currencyDigits(currency) / from) * to * 10 ** currencyDigits(home);
+  });
 /** Whether two amounts in two currencies are about the same on a day, where the host holds rates. */
-const makeWorth = () => {
+export const makeWorth = () => {
   const held = new Map<string, number | undefined>();
   const inEuros = Effect.fn("SpaceFeeds.inEuros")(function* (
     { minor, currency }: Pick<Near, "minor" | "currency">,
