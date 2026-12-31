@@ -86,6 +86,7 @@ import {
 } from "./collectMail.ts";
 import { makeMailShapes } from "./mailShapes.ts";
 import { type FeedMail, type Found, readField } from "./readMail.ts";
+import { AHEAD, type AheadFeed, aheadOver, encodeWas, putBack } from "./aheadOver.ts";
 import { amountIn, amountsPrinted } from "./amounts.ts";
 import {
   type Charge,
@@ -209,8 +210,6 @@ const ASK_AGAIN = {
   void: "It looks like one that was voided. Add it again?",
 } as const;
 const isAskAgain = (why: string | null) => why === ASK_AGAIN.out || why === ASK_AGAIN.void;
-/** Read for a card they were promised, which adds it or leaves it out. */
-const AHEAD = "It waits for the card in your chat.";
 /** An agent asks again every few seconds while it reads. Past this the mail is listed afresh. */
 const AHEAD_LASTS_MS = 30 * MINUTE_MS;
 const ELSEWHERE = "The same mail came to another mailbox too.";
@@ -1378,7 +1377,7 @@ const make = Effect.gen(function* () {
         return yield* invalid("Update the app to change this. It reads some fields by meaning.");
       if (feed.mark !== markOf(json))
         yield* sql`UPDATE avalon_engine_feeds SET plan_json = ${json}, state = 'proposed', why = NULL,
-            updated_at = ${now}
+            ahead_to = NULL, ahead_was = NULL, updated_at = ${now}
           WHERE org_id = ${input.orgId} AND feed_id = ${feed.feedId}`;
       return yield* wire(input.orgId, yield* loadOne(input.orgId, feed.feedId));
     },
@@ -1428,7 +1427,7 @@ const make = Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL, ahead_to = NULL,
-              on_by = ${asker.person.personId}, updated_at = ${now}, ${
+              ahead_was = NULL, on_by = ${asker.person.personId}, updated_at = ${now}, ${
                 feed.person === null
                   ? sql`since = COALESCE(since, ${now})`
                   : sql`read_to = ${readFrom}, back_to = ${
@@ -1492,6 +1491,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** When mail that waited for a card was asked about again, until the bell says so. */
+  const askedAgain = new Map<string, number>();
+  const letGo = Effect.fn("SpaceFeeds.letGoAhead")(function* (feed: AheadFeed) {
+    const { orgId, feedId, person } = feed;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const did = yield* putBack(feed);
+        if (did === "new") yield* forget(orgId, person, feed);
+        if (did !== "back") return;
+        askedAgain.set(feedId, yield* Clock.currentTimeMillis);
+        ownNext.delete(feedId);
+        ownRead.delete(feedId);
+        search.forget(feedId);
+      }),
+    );
+  });
   /** The feed that already makes records of this kind out of this sender's mail. */
   const feedLike = Effect.fn("SpaceFeeds.feedLike")(function* (
     orgId: AvalonOrgId,
@@ -2250,8 +2265,12 @@ const make = Effect.gen(function* () {
               : (yield* mine.receiptsOf(subscription.id)).flatMap((each) =>
                   each.minor === paid.minor && each.currency === paid.currency ? [each.id] : [],
                 );
+          // The card may have closed while this was read.
           const isAhead =
-            said === undefined && feed.aheadTo !== null && row.receivedAt < feed.aheadTo;
+            said === undefined &&
+            feed.aheadTo !== null &&
+            row.receivedAt < feed.aheadTo &&
+            (yield* loadOne(orgId, feed.feedId)).aheadTo !== null;
           const followed =
             found === undefined || paid === undefined || person === null
               ? []
@@ -2804,7 +2823,8 @@ const make = Effect.gen(function* () {
     });
     const heldNow = sql<{ n: number; which: number }>`SELECT COUNT(*) AS n,
         COALESCE(SUM(why = ${WHICH}), 0) AS which FROM avalon_engine_feed_items
-      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'held'`.pipe(
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'held'
+        AND received_at >= ${feed.aheadTo ?? 0}`.pipe(
       Effect.map(([row]) => row ?? { n: 0, which: 0 }),
     );
     const { n: before } = yield* heldNow;
@@ -2838,13 +2858,16 @@ const make = Effect.gen(function* () {
     }
     const { n: after, which } = yield* heldNow;
     // Said when there was nothing to look at and now there is, not once a mail, nor beside a question.
-    if (before === 0 && after > asked && feed.aheadTo === null) {
+    // Mail read for a card is on that card, so only what came since counts until the card is over.
+    if (before === 0 && after > asked && feed.state === "on") {
+      const again = askedAgain.get(feed.feedId);
+      askedAgain.delete(feed.feedId);
       const outline = outlinesFor(can.company).find((space) => space.space === feed.plan.space);
       const def = can.company.c.kinds[feed.plan.kind]!.d as { words?: unknown };
       yield* say(
         orgId,
         feed,
-        `held:${first.itemId}`,
+        `held:${first.itemId}${again === undefined ? "" : `:${again}`}`,
         feed.person === null
           ? `Couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`
           : `${after === which ? WHICH : "Was it for the company?"} Say so in ${outline?.name ?? "the Space"} under What I paid.`,
@@ -2852,11 +2875,16 @@ const make = Effect.gen(function* () {
     }
   });
 
+  let aheadNext = 0;
   const tick = Effect.fn("SpaceFeeds.tick")(
     function* () {
       const now = yield* Clock.currentTimeMillis;
       yield* forgetGone();
       yield* forgetLost(now);
+      if (now >= aheadNext) {
+        aheadNext = now + MINUTE_MS;
+        for (const feed of yield* aheadOver()) yield* letGo(feed);
+      }
       const orgs = yield* sql<{ orgId: string }>`SELECT DISTINCT org_id AS "orgId"
         FROM avalon_engine_feeds WHERE (since IS NOT NULL OR read_to IS NOT NULL)
           AND state <> 'removed' ORDER BY org_id`;
@@ -2935,6 +2963,8 @@ const make = Effect.gen(function* () {
     if (senders.length > 0 && !(yield* ownBoxes(orgId, person)).any)
       return yield* invalid(noMailbox);
     const back = startOfDay(since, yield* ownerZone(orgId));
+    // An older card may just have closed, and its end is not this one's.
+    for (const feed of yield* aheadOver(orgId)) yield* letGo(feed);
     return yield* Effect.forEach(
       senders,
       Effect.fnUntraced(function* ({ address, currency }) {
@@ -2954,6 +2984,20 @@ const make = Effect.gen(function* () {
           ownNext.delete(feedId);
           ownRead.delete(feedId);
           search.forget(feedId);
+          if (had !== undefined && had.aheadTo === null) {
+            const [first] = yield* sql<{ at: number | null }>`SELECT MIN(received_at) AS at
+              FROM avalon_engine_feed_items WHERE ${at}`;
+            const { state, why, backTo, readTo } = had;
+            const from = [backTo, first?.at, readTo === null ? null : readTo - OWN_OVERLAP_MS];
+            const was = encodeWas({
+              state,
+              why,
+              backTo,
+              readTo,
+              from: Math.min(now, ...from.filter((one) => typeof one === "number")),
+            });
+            yield* sql`UPDATE avalon_engine_feeds SET ahead_was = ${was} WHERE ${at}`;
+          }
           yield* sql`UPDATE avalon_engine_feeds SET ahead_to = ${now}, on_by = ${person},
               back_to = MIN(COALESCE(back_to, ${back}), ${back}), read_to = ${back + OWN_OVERLAP_MS},
               state = CASE WHEN state = 'on' THEN 'on' ELSE 'proposed' END, why = NULL
@@ -3031,13 +3075,20 @@ const make = Effect.gen(function* () {
       for (const { feedId, mark, isNew } of plan.feeds) {
         const feed = yield* loadOne(orgId, feedId);
         if (feed.mark !== mark) return yield* invalid("How this mail is read changed. Ask again.");
-        // Its only subscription was taken off the card, so nothing of it is kept.
+        const { aheadTo } = feed;
+        // Its only subscription was taken off the card, so nothing of that is kept.
         if (isNew && !kept.has(feedId)) {
-          yield* forget(orgId, person, feed);
+          if (aheadTo !== null) yield* letGo({ orgId, feedId, person, aheadTo });
           continue;
         }
         const at = sql`org_id = ${orgId} AND feed_id = ${feedId}`;
-        yield* sql`UPDATE avalon_engine_feeds SET ahead_to = NULL WHERE ${at}`;
+        yield* sql`UPDATE avalon_engine_feeds SET ahead_to = NULL, ahead_was = NULL WHERE ${at}`;
+        // What came while the card stood there is looked at again: they said yes to its shop now.
+        if (aheadTo !== null)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND same_json = '[]' AND shop IS NOT NULL
+              AND received_at >= ${aheadTo}`;
         const asked = plan.asks.flatMap((one) => (one.feedId === feedId ? [one.itemId] : []));
         if (asked.length > 0)
           yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,

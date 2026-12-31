@@ -101,6 +101,7 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     ["avalon_engine_feeds", "lost_at", "INTEGER"],
     ["avalon_engine_feeds", "back_to", "INTEGER"],
     ["avalon_engine_feeds", "ahead_to", "INTEGER"],
+    ["avalon_engine_feeds", "ahead_was", "TEXT"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],

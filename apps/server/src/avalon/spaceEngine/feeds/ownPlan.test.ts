@@ -1,17 +1,21 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/AvalonChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
-import type { AvalonChatError } from "@t3tools/contracts/avalonChat";
+import type { AvalonChatError, AvalonWidget } from "@t3tools/contracts/avalonChat";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { allTold, lastTold } from "../../bell/bell.testkit.ts";
+import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { cardHiddenFrom } from "../../chat/privateCards.ts";
+import { sealPlans } from "../../widgets/cardPlans.ts";
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
 import { everyRow, systemWho } from "../service/chatRefs.ts";
 import { writeAs } from "../tasks.testkit.ts";
 import { CARD, layer, paid, type Person, RECEIPTS, setUp } from "./ownCharges.testkit.ts";
 import type { AskedLine, OwnPlanAsked, PlanProposal } from "./ownPlan.ts";
 
-const { orgId, rhea, zoya } = Asks;
+const { agentId, orgId, rhea, threadId, zoya } = Asks;
 const PRO: AskedLine = {
   what: "Figma Professional",
   shop: "Figma",
@@ -71,10 +75,60 @@ const setUpMail = Effect.gen(function* () {
       off,
       requestId: `tap-${sealed.own}-${off.join()}`,
     });
+  const chat = yield* AvalonChatService;
+  let posted = 0;
+  /** The card in their chat with the agent, as posting it leaves it. */
+  const post = Effect.fnUntraced(function* ({
+    question,
+    detail,
+    sealed,
+    version,
+  }: Extract<PlanProposal, { _tag: "ask" }>) {
+    const { chatId } = yield* chat.createDirect(rhea, { orgId, agentId });
+    const card = yield* chat.ask(
+      { _tag: "agent", hostPosted: true, orgId, agentId, threadId, ownerPersonId: rhea.personId },
+      {
+        chatId,
+        clientMessageId: `card-${(posted += 1)}`,
+        question,
+        detail,
+        options: [
+          { label: "Add them", kind: "yes" },
+          { label: "Not now", kind: "no" },
+        ],
+        untilAnswered: true,
+        forChat: true,
+      },
+    );
+    const change = { do: "take_subscriptions" as const, plan: sealed };
+    yield* sealPlans({
+      orgId,
+      chatId,
+      widgetId: card.widgetId,
+      now: yield* Clock.currentTimeMillis,
+      plans: [
+        {
+          optionId: "option-1",
+          plan: { kind: "space_manage", space: "spending", version, change },
+        },
+      ],
+    });
+    return card;
+  });
+  const replace = ({ widgetId }: AvalonWidget) =>
+    chat.closeReplaced({ orgId, widgetId, outcome: { title: "Replaced", text: "A newer one." } });
+  const decline = ({ widgetId, revision }: AvalonWidget) =>
+    chat.act(rhea, {
+      widgetId,
+      revision,
+      actionId: "choose",
+      value: "option-2",
+      clientActionId: `no-${widgetId}`,
+    });
   const spent = Effect.map(rig.expenses, (all) =>
     all.map((one) => `${one.bought} ${one.currency} ${one.amount} ${one.subscription ?? "-"}`),
   );
-  return { ...rig, receipt, ask, plan, tap, spent };
+  return { ...rig, receipt, ask, plan, tap, post, replace, decline, spent };
 });
 const said = <A>(effect: Effect.Effect<A, AvalonChatError>) =>
   Effect.map(Effect.flip(effect), ({ message }) => message);
@@ -324,6 +378,85 @@ describe("all of a person's subscriptions on one card", () => {
       assert.isDefined(yield* hidden(rhea, true));
       yield* tap(zoya, shown);
       assert.lengthOf(yield* spent, 4);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  /** A receipt from any sender and shop, on a day or now. */
+  const setUpShops = Effect.gen(function* () {
+    const rig = yield* setUpMail;
+    const { feeds, mail } = rig;
+    return {
+      ...rig,
+      at: (address: string, shop: string, day?: string) => {
+        const subject = `${shop} ${day ?? "now"}`;
+        const fields = { vendor: shop, amount: "$15.00", WAY: paid("Amount paid") };
+        mail("box-rhea", address, subject, `${shop}. Amount paid $15.00.`, fields, day);
+        return subject;
+      },
+      list: Effect.map(
+        feeds.list([rhea], { orgId, space: "spending", own: true }),
+        (all) => new Map(all.feeds.map((one) => [one.plan.address, one])),
+      ),
+    };
+  });
+
+  it.effect("rings for new mail after a No, and asks once more about what the card held", () =>
+    Effect.gen(function* () {
+      const { on, at, choose, list, plan, post, decline, later, item } = yield* setUpShops;
+      const { feedId } = yield* on(rhea, RECEIPTS, "USD");
+      const waits = at(RECEIPTS, "Figma");
+      yield* later();
+      assert.lengthOf(yield* allTold, 1);
+      const old = at(RECEIPTS, "Figma", "2026-09-05");
+      const card = yield* post(yield* plan(rhea, { lines: [PRO] }));
+      assert.include((yield* item(rhea, feedId, waits)).why, "the card in your chat");
+
+      yield* decline(card);
+      yield* later();
+      assert.include((yield* list).get(RECEIPTS), { state: "on", waiting: 0, held: 1 });
+      assert.include((yield* item(rhea, feedId, waits)).why, "Owners would see");
+      assert.isUndefined(yield* item(rhea, feedId, old));
+      yield* later();
+      assert.lengthOf(yield* allTold, 2);
+      yield* choose(rhea, feedId, waits, "never");
+      const next = at(RECEIPTS, "Linear");
+      yield* later();
+      assert.include(yield* item(rhea, feedId, next), { state: "held", shop: "Linear" });
+      assert.lengthOf(yield* allTold, 3);
+      assert.lengthOf(yield* lastTold, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps what the newer card needs, puts the rest back, and rings beside a card", () =>
+    Effect.gen(function* () {
+      const { on, at, list, plan, post, replace, decline, later, feeds, item, itemsOf } =
+        yield* setUpShops;
+      const [NEW, STOPPED] = ["bills@new.example", "bills@stopped.example"];
+      const { feedId } = yield* on(rhea, RECEIPTS, "USD");
+      const stopped = yield* on(rhea, STOPPED, "USD");
+      const { mark } = stopped;
+      yield* feeds.turn([rhea], { orgId, feedId: stopped.feedId, to: "paused", mark });
+      const old = at(RECEIPTS, "Figma", "2026-09-05");
+      at(NEW, "Loom", "2026-09-06");
+      at(STOPPED, "Miro", "2026-09-07");
+      const older = yield* post(
+        yield* plan(rhea, { lines: [{ ...PRO, from: [RECEIPTS, NEW, STOPPED] }] }),
+      );
+      const card = yield* post(yield* plan(rhea, { lines: [{ ...PRO, from: [RECEIPTS, NEW] }] }));
+      yield* replace(older);
+      yield* later();
+      assert.include((yield* item(rhea, feedId, old)).why, "the card in your chat");
+      assert.include((yield* list).get(NEW), { state: "proposed", held: 1 });
+      assert.include((yield* list).get(STOPPED), { state: "paused", why: null });
+      assert.lengthOf(yield* itemsOf(rhea, stopped.feedId), 0);
+
+      const during = at(RECEIPTS, "Notion");
+      yield* later();
+      assert.include(yield* item(rhea, feedId, during), { state: "held", shop: "Notion" });
+      assert.lengthOf(yield* allTold, 1);
+      yield* decline(card);
+      yield* later();
+      assert.sameMembers([...(yield* list).keys()], [RECEIPTS, STOPPED]);
     }).pipe(Effect.provide(layer)),
   );
 });
