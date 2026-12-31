@@ -8,7 +8,11 @@ import * as Layer from "effect/Layer";
 
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
 import * as RoutineModel from "../../reader/routineAsk.ts";
+import { allTold } from "../../bell/bell.testkit.ts";
+import { everyRow, systemWho } from "../service/chatRefs.ts";
 import { writeAs } from "../tasks.testkit.ts";
+import { sweepOrg } from "../waits/sweep.ts";
+import { sayShop } from "./ownCharges.ts";
 import { layer, paid, type Person, RECEIPTS, seen, setUp, world } from "./ownCharges.testkit.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 
@@ -196,6 +200,157 @@ describe("a receipt from someone's own mail and the subscription it is for", () 
       const tried = yield* Effect.exit(choose(zoya, feedId, subject, "always", hers));
       assert.notInclude(JSON.stringify(tried), "Rhea's own");
       assert.deepStrictEqual(yield* filed(hers), []);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+/** Shops that never send a receipt: what each sends, and what the model says of it, right or wrong. */
+const SILENT = [
+  {
+    shop: "Notely",
+    is: "paid",
+    text: "Invoice N-204. Notely Team, December. USD 15.00 was charged to your Visa. Status: settled.",
+    fields: { vendor: "Notely", amount: "USD 15.00", WAY: paid("Status: settled") },
+  },
+  {
+    shop: "Papierhaus",
+    is: "paid",
+    text: "Papierhaus Rechnung 88. Der Betrag von 15,00 USD wurde Ihrer Karte am 12. Dezember 2026 belastet.",
+    fields: {
+      vendor: "Papierhaus",
+      amount: "15,00 USD",
+      bought: ["12. Dezember 2026", "2026-12-12"],
+      WAY: paid("belastet"),
+    },
+  },
+  {
+    shop: "Pixelry",
+    is: "paid",
+    text: "Your Pixelry subscription renewed on December 12, 2026 for $15.00. See you next month.",
+    fields: {
+      vendor: "Pixelry",
+      amount: "$15.00",
+      bought: ["December 12, 2026", "2026-12-12"],
+      WAY: paid("renewed"),
+    },
+  },
+  {
+    shop: "Orivelle",
+    is: "paid",
+    text: "Tu suscripción a Orivelle se ha renovado por 15,00 USD.",
+    fields: { vendor: "Orivelle", amount: "15,00 USD", WAY: paid("se ha renovado") },
+  },
+  {
+    shop: "Cloudloft",
+    is: "no price",
+    text: "Good news: your Cloudloft plan has renewed for another month.",
+    fields: { vendor: "Cloudloft", WAY: paid("has renewed") },
+  },
+  {
+    shop: "Librairie",
+    is: "no price",
+    text: "Votre abonnement Librairie a été renouvelé.",
+    fields: { vendor: "Librairie", WAY: paid("a été renouvelé") },
+  },
+  {
+    shop: "Heron",
+    is: "not paid",
+    text: "Heron invoice 31. Amount due: $15.00. Please pay by December 28, 2026.",
+    // The day it is due, taken for the day it was paid.
+    fields: {
+      vendor: "Heron",
+      amount: "$15.00",
+      bought: ["December 28, 2026", "2026-12-28"],
+      WAY: paid("Please pay"),
+    },
+  },
+  {
+    shop: "Lindwurm",
+    is: "not paid",
+    text: "Lindwurm Rechnung 7. Offener Betrag 15,00 USD. Bitte bis 28. Dezember 2026 überweisen.",
+    fields: undefined,
+  },
+  {
+    shop: "Brisk",
+    is: "not paid",
+    text: "Your Brisk plan renews on January 12, 2027. We will charge $15.00 to your card.",
+    fields: {
+      vendor: "Brisk",
+      amount: "$15.00",
+      bought: ["January 12, 2027", "2027-01-12"],
+      WAY: paid("renews"),
+    },
+  },
+  {
+    shop: "Rioja",
+    is: "not paid",
+    text: "Tu suscripción a Rioja se renovará el 12 de enero de 2027 por 15,00 USD.",
+    fields: undefined,
+  },
+] as const;
+
+describe("a shop that never sends a receipt", () => {
+  it.effect("counts what says it was paid, once, and asks once about the rest", () =>
+    Effect.gen(function* () {
+      const { on, later, itemsOf, item, choose, mail, subscription, expenses } = yield* setUpPlans;
+      const plans = new Map<string, string>();
+      for (const { shop } of SILENT) {
+        const more = { vendor: shop, renews: "2026-12-12" };
+        plans.set(shop, yield* subscription(rhea, `${shop} plan`, 1500, more));
+        yield* sayShop(orgId, rhea.personId, shop, "yes");
+      }
+      const { feedId } = yield* on(rhea, RECEIPTS, "USD", "2026-12-01");
+      for (const { shop, text, fields } of SILENT)
+        mail("box-rhea", RECEIPTS, `${shop} mail`, text, fields, "2026-12-12");
+      // The receipt of what an invoice already told of.
+      mail(
+        "box-rhea",
+        RECEIPTS,
+        "Notely again",
+        "Notely payment received: USD 15.00, thank you.",
+        { vendor: "Notely", amount: "USD 15.00", WAY: paid("payment received") },
+        "2026-12-14",
+      );
+      yield* later();
+      const shops = (is: string) => SILENT.flatMap((one) => (one.is === is ? [one.shop] : []));
+      const recorded = Effect.map(expenses, (all) => all.map((one) => one.vendor).toSorted());
+      assert.deepStrictEqual(yield* recorded, shops("paid").toSorted());
+      assert.include(yield* item(rhea, feedId, "Notely again"), { state: "skipped" });
+
+      // Told once what nothing came for. What waits for a look is asked about there, and not twice.
+      yield* sweepOrg(orgId, Date.parse("2026-12-15T10:00:00.000Z"));
+      const asked = (yield* allTold).filter((line) => line.includes("Did it renew?"));
+      const waiting = (yield* itemsOf(rhea, feedId)).flatMap((one) =>
+        one.state === "held" ? [one.subject.split(" ")[0]!] : [],
+      );
+      assert.sameMembers(waiting, [...shops("no price"), "Heron", "Brisk"]);
+      assert.deepStrictEqual(
+        asked,
+        ["Lindwurm", "Rioja"].map(
+          (shop) =>
+            `rhea: ${shop} plan · ${shop} plan (Spending): Nothing came for its last renewal. Did it renew?`,
+        ),
+      );
+      const renewals = Effect.map(everyRow(orgId, systemWho(), { kind: "subscriptions" }), (rows) =>
+        rows.flatMap((row) => (row.cells.renews === "2027-01-12" ? [row.cells.vendor] : [])),
+      );
+      assert.sameMembers([...(yield* renewals)], shops("paid"));
+
+      // No amount in the mail: the subscription's own, when they say so, and called that.
+      const cloud = yield* item(rhea, feedId, "Cloudloft mail");
+      assert.strictEqual(
+        cloud.why,
+        "It gives no amount. Your subscription “Cloudloft plan” is $15: add it at that price?",
+      );
+      yield* choose(rhea, feedId, "Cloudloft mail", "add");
+      const [added] = (yield* everyRow(orgId, systemWho(), { kind: "expenses" })).filter(
+        (row) => row.cells.vendor === "Cloudloft",
+      );
+      assert.deepInclude(added!.cells, {
+        what: "Cloudloft plan (price from the subscription)",
+        amount: 1500,
+        subscription: plans.get("Cloudloft"),
+      });
     }).pipe(Effect.provide(layer)),
   );
 });
