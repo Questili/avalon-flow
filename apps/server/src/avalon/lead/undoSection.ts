@@ -56,7 +56,8 @@ const setupChanges = Effect.fn("AvalonLeadPrompt.setupChanges")(function* (turn:
     title: string;
     id: string;
     created: number;
-  }>`SELECT w.wakeup_id AS "wakeupId", s.updated_at AS at, n.title, s.schedule_id AS id,
+  }>`SELECT w.wakeup_id AS "wakeupId", s.updated_at AS at,
+      COALESCE(json_extract(s.own_mail_json, '$.title'), n.title) AS title, s.schedule_id AS id,
       EXISTS (SELECT 1 FROM avalon_lead_tool_calls setup WHERE setup.org_id = w.org_id
         AND setup.wakeup_id = w.wakeup_id AND setup.call_key = 'setup:' || s.schedule_id
         AND setup.request_hash = 'schedule') AS created

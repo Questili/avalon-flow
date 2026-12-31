@@ -15,6 +15,7 @@ import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persisten
 import { historyFloor } from "../chat/sharing.ts";
 import { inOwnerTime } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { wishOf } from "../triggers/mailWish.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 const TrackedRow = Schema.Struct({
@@ -168,6 +169,23 @@ export const setInChat = Effect.fn("AvalonTracked.setInChat")(function* (
     }
     return [];
   });
+});
+
+/** What `personId` asked this agent to tell them of from their own mail, in their own chat. */
+export const mailWishesInDirect = Effect.fn("AvalonTracked.mailWishesInDirect")(function* (
+  orgId: AvalonOrgId,
+  chatId: string,
+  personId: string,
+  agentId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (!(yield* privateDirectChat(sql, orgId, chatId, personId, agentId))) return [];
+  const rows = yield* sql<{ id: string; ownMail: string }>`SELECT schedule_id AS id,
+      own_mail_json AS "ownMail" FROM avalon_schedules
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND chat_id = ${chatId}
+      AND said_by = ${personId} AND own_mail_json IS NOT NULL AND deleted_at IS NULL
+    ORDER BY created_at, schedule_id`.pipe(NodeSqliteClient.readOnly);
+  return rows.map(({ id, ownMail }) => encoded([id, wishOf({ ownMail })?.words ?? ""]));
 });
 
 // Direct chats have no shared card index. Read the same personal rows as Scheduled, even when off.

@@ -63,8 +63,8 @@ import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as RoutineModel from "../reader/routineAsk.ts";
+import type { DigestMail } from "../arrivals/helperMail.ts";
 import {
-  type DigestMail,
   digestHeldMail,
   digestText,
   AvalonMailDigester,
@@ -107,6 +107,21 @@ import { webPage } from "../sales/read.ts";
 import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { AvalonWebPages } from "../sales/webPage.ts";
 import * as Memory from "../memory/Memory.ts";
+import * as MemoryCache from "../memory/MemoryCache.ts";
+import * as Budget from "../lead/AvalonBudget.ts";
+import * as LeadDelivery from "../lead/LeadDelivery.ts";
+import * as Handler from "../handler/AvalonHandler.ts";
+import { retireOwnDigests } from "../arrivals/ownMailboxes.ts";
+import { OwnMailSorter, OwnMailSorterUnavailable } from "../arrivals/ownMailWatch.ts";
+import * as AvalonScheduled from "../scheduled/AvalonScheduled.ts";
+import { recordPersonalSetup } from "../scheduled/personal.ts";
+import { PRIVATE_SCHEDULE_TITLE, scheduledId } from "../scheduled/rows.ts";
+import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { nativeScheduler } from "../triggers/avalonSchedules.testkit.ts";
+import * as TriggerService from "../triggers/AvalonTriggerService.ts";
+import * as DeferralFlow from "../triggers/deferralFlow.ts";
+import { makeNativeTap } from "../triggers/nativeTap.ts";
+import { fixture } from "../triggers/routines.testkit.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
@@ -2158,6 +2173,218 @@ it.effect(
     );
   },
 );
+
+/**
+ * T3's scheduler, its handler and the Scheduled screen beside this harness's mailboxes. The small
+ * model takes mail from whoever the words name, and can be down.
+ */
+const scheduling = (
+  sql: SqlClient.SqlClient,
+  workers: Map<string, Effect.Effect<void>>,
+  sorter: { readonly asked: Array<string>; down: boolean },
+) =>
+  Layer.mergeAll(AvalonScheduled.layer, Handler.layer, TriggerService.layer).pipe(
+    Layer.provideMerge(DeferralFlow.layer),
+    Layer.provideMerge(LeadDelivery.layer),
+    Layer.provideMerge(Budget.layer.pipe(Layer.provide(MemoryCache.layer))),
+    Layer.provideMerge(
+      AvalonSchedules.layer.pipe(
+        Layer.provideMerge(nativeScheduler(orgId, lead, { launches: [], sends: [] }, workers)),
+      ),
+    ),
+    Layer.provideMerge(fixture([], { sqlite: Layer.succeed(SqlClient.SqlClient, sql) })),
+    Layer.provideMerge(
+      Layer.succeed(AvalonDevFakes, {
+        ...avalonDevFakes({}),
+        ownMailSorter: OwnMailSorter.of({
+          fitting: Effect.fnUntraced(function* ({ asked, mails }) {
+            sorter.asked.push(asked);
+            if (sorter.down) return yield* new OwnMailSorterUnavailable({});
+            return mails.filter(({ from }) => asked.includes(from ?? "?")).map(({ mail }) => mail);
+          }),
+        }),
+      }),
+    ),
+  );
+
+it.effect("new own mail wakes the agent only as its person asked, from when they asked", () => {
+  const reads: Array<string> = [];
+  return setUp(
+    (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const workers = new Map<string, Effect.Effect<void>>();
+        const sorter = { asked: [] as Array<string>, down: false };
+        yield* Effect.gen(function* () {
+          const scheduled = yield* AvalonScheduled.AvalonScheduled;
+          const native = yield* AvalonSchedules.AvalonSchedules;
+          yield* scheduled.attach(native);
+          const handler = yield* Handler.AvalonHandler;
+          const tap = yield* makeNativeTap();
+          const NISHA = "nisha@kaveri.example";
+          const SHOP = "shop@offers.example";
+          const words = `Tell me when ${NISHA} answers about the lease.`;
+          const chatId = AvalonChatId.make(`cos-${member}`);
+          const arrive = Effect.fnUntraced(function* (from: string) {
+            yield* TestClock.adjust("1 minute");
+            const at = yield* Clock.currentTimeMillis;
+            fake.deliver({ to: MEERA, from, subject: `From ${from}`, body: "Hello.", at });
+          });
+          const check = Effect.gen(function* () {
+            yield* native.applyTaps(orgId);
+            yield* tap(orgId);
+            yield* workers.get("scheduled-tasks")!;
+            yield* handler.drainNative(orgId);
+          });
+          const hour = TestClock.adjust("1 hour").pipe(Effect.andThen(check));
+          const wakes = sql<{ json: string }>`SELECT json FROM avalon_events
+            WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY received_at, event_id`.pipe(
+            Effect.flatMap(Effect.forEach(({ json }) => decodeStoredEvent(json))),
+            Effect.map((events) =>
+              events.map((event) =>
+                event._tag === "deferral.due" ? event.mail?.map(({ who }) => who) : undefined,
+              ),
+            ),
+          );
+          const told = sql`UPDATE avalon_lead_deliveries SET status = 'delivered'`;
+
+          yield* sql`UPDATE avalon_leads
+            SET models_json = '{"instanceId":"claude","model":"fixture-model"}'`;
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA);
+          yield* arrive(NISHA);
+          reads.length = 0;
+          yield* hour;
+          assert.deepStrictEqual(reads, []);
+
+          yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids,
+              model, status, started_at)
+            VALUES (${orgId}, 'asked', ${lead}, 'asked-thread', '[]', 'fixture', 'completed', 1)`;
+          const wish = Effect.fnUntraced(function* (
+            id: string,
+            prompt: string,
+            when?: { days: Array<number>; start: string; end: string },
+          ) {
+            const scheduleId = AvalonMemoryItemId.make(id);
+            const turn = { orgId, wakeupId: "asked" };
+            yield* recordPersonalSetup(sql, turn, id, "schedule", "asked-event", member);
+            yield* native.save({
+              orgId,
+              agentId: lead,
+              scheduleId,
+              existing: false,
+              chatId,
+              sourceEvent: "asked-event",
+              saidBy: member,
+              title: "Nisha about the lease",
+              prompt,
+              every: { onMail: true, ...(when === undefined ? {} : { when }) },
+              privateTo: member,
+              now: yield* Clock.currentTimeMillis,
+            });
+            yield* check;
+            return { orgId, id: scheduledId("native", scheduleId) };
+          });
+          const item = yield* wish("sch-wish", words);
+          assert.isAbove(reads.length, 0);
+
+          // Mail from before stays untold; of the new, only what they named wakes the agent.
+          yield* arrive(SHOP);
+          yield* hour;
+          assert.deepStrictEqual(sorter.asked, [words]);
+          assert.deepStrictEqual((yield* scheduled.get(people(member)[0]!, item)).runs, []);
+          assert.deepStrictEqual(yield* wakes, []);
+          // A model that is down keeps the mail for the next hour.
+          yield* arrive(NISHA);
+          yield* arrive(SHOP);
+          sorter.down = true;
+          yield* hour;
+          assert.deepStrictEqual(yield* wakes, []);
+          sorter.down = false;
+          yield* hour;
+          assert.deepStrictEqual(yield* wakes, [[NISHA]]);
+
+          // The clean-up a restart does leaves the wake, and it is this person's alone.
+          yield* retireOwnDigests();
+          assert.deepStrictEqual(
+            yield* sql`SELECT e.state, json_extract(e.json, '$.chatId') AS chat, p.person_id AS person
+              FROM avalon_events e JOIN avalon_private_events p
+                ON p.org_id = e.org_id AND p.event_id = e.event_id
+              WHERE e.org_id = ${orgId} AND e.tag = 'deferral.due'`,
+            [{ state: "queued", chat: chatId, person: member }],
+          );
+          const mine = yield* scheduled.get(people(member)[0]!, item);
+          assert.strictEqual(mine.item.title, "Nisha about the lease");
+          assert.deepStrictEqual(mine.item.onMail, {});
+          assert.strictEqual(mine.words, words);
+          for (const reader of [owner, coOwner]) {
+            const seen = yield* scheduled.get(people(reader)[0]!, item);
+            assert.strictEqual(seen.item.title, PRIVATE_SCHEDULE_TITLE);
+            assert.notProperty(seen.item, "onMail");
+            assert.strictEqual(seen.words, "");
+          }
+          assert.deepStrictEqual(yield* sql`SELECT title, prompt FROM scheduled_tasks`, [
+            { title: PRIVATE_SCHEDULE_TITLE, prompt: PRIVATE_SCHEDULE_TITLE },
+          ]);
+
+          // Off, the mailbox is left alone, and what came meanwhile is never told.
+          yield* told;
+          yield* scheduled.pause(people(member)[0]!, item);
+          reads.length = 0;
+          yield* arrive(NISHA);
+          yield* hour;
+          assert.deepStrictEqual(reads, []);
+          yield* scheduled.resume(people(member)[0]!, item);
+          yield* check;
+          yield* hour;
+          assert.lengthOf(yield* wakes, 1);
+
+          // New words count from the next check. Signed out, the mail waits.
+          const edit = { ...item, title: "Shop", words: `Anything from ${SHOP}` };
+          yield* scheduled.edit(people(member)[0]!, edit);
+          yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in' WHERE connection_id = ${own}`;
+          yield* arrive(SHOP);
+          yield* arrive(NISHA);
+          reads.length = 0;
+          yield* hour;
+          assert.deepStrictEqual(reads, []);
+          yield* sql`UPDATE avalon_connections SET state = 'active' WHERE connection_id = ${own}`;
+          yield* hour;
+          assert.deepStrictEqual((yield* wakes)[1], [SHOP]);
+          assert.strictEqual(sorter.asked.at(-1), edit.words);
+
+          // Only on Wednesdays: it starts from the asking, on a Monday, and its mail waits.
+          yield* native.cancel(orgId, AvalonMemoryItemId.make("sch-wish"));
+          yield* wish("sch-days", words, { days: [3], start: "00:00", end: "23:59" });
+          yield* arrive(NISHA);
+          reads.length = 0;
+          yield* hour;
+          assert.deepStrictEqual(reads, []);
+          yield* TestClock.adjust("2 days");
+          yield* check;
+          assert.deepStrictEqual((yield* wakes)[2], [NISHA]);
+
+          // Disconnected, it ends.
+          yield* told;
+          yield* sql`UPDATE avalon_connections SET removed_at = 1 WHERE connection_id = ${own}`;
+          reads.length = 0;
+          yield* hour;
+          yield* hour;
+          assert.deepStrictEqual(reads, []);
+          assert.deepStrictEqual(
+            (yield* scheduled.list(people(member)[0]!, { orgId, scope: "mine" })).items,
+            [],
+          );
+        }).pipe(Effect.provide(scheduling(sql, workers, sorter)));
+      }),
+    {
+      mailRequest: (url) => {
+        reads.push(url.href);
+        return undefined;
+      },
+    },
+  );
+});
 
 it.effect("a member hears once that their own mailbox signed out, and nobody else does", () =>
   setUp((fake) =>
