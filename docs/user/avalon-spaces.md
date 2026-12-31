@@ -239,7 +239,8 @@ expense, choose the **Subscription** it is a receipt for: who paid and the repay
 - **It renews when its receipt comes.** The renewal date moves on once an expense for that renewal is
   there, even one from a few days before. Until then it stays where it is and says **No receipt yet**.
 - **Nothing came:** add the receipt, tap **It renewed with no receipt**, or **Mark cancelled**. If an
-  earlier month was skipped, the subscription still counts it under **Renewals with no receipt**.
+  earlier month was skipped, the subscription still counts it under **Renewals with no receipt**. When
+  you know why, choose **Edit** and count it in **Renewals known to have no receipt**.
 - **No date or no billing period:** Avalon Flow doesn't guess one. With no renewal date it never waits
   for a receipt. With no billing period the date never moves by itself.
 - **If you already use Spending:** nothing changes until an owner taps its update. Your subscriptions
