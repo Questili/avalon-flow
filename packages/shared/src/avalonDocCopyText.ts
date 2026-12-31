@@ -32,11 +32,12 @@ const endOfLast = (text: string, close: string) => {
  */
 const withoutTags = (html: string, mail: Mail | undefined) => {
   const tags = endOfLast(html, ">");
-  if (mail === undefined) return html.slice(0, tags).replace(/<[^>]*>/g, "") + html.slice(tags);
-  const comments = endOfLast(html, "-->");
+  const comments = mail === undefined ? 0 : endOfLast(html, "-->");
   const strip = (part: string, markup: RegExp) =>
     part.replace(markup, (tag, name: string | undefined) =>
-      tag.startsWith("<!--") || (name !== undefined && HTML_TAGS.has(name.toLowerCase()))
+      mail === undefined ||
+      tag.startsWith("<!--") ||
+      (name !== undefined && HTML_TAGS.has(name.toLowerCase()))
         ? ""
         : tag,
     );
