@@ -133,6 +133,7 @@ import {
   privateDirectChat,
   recordPersonalSetup,
 } from "../scheduled/personal.ts";
+import { ownMailSorter } from "../arrivals/ownMailWatch.ts";
 import { personConnections } from "../connections/ConnectionRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { wantedText, wishOf } from "../triggers/mailWish.ts";
@@ -286,6 +287,9 @@ const ON_MAIL_NONE =
 /** @public The eval cases answer with it too. */
 export const ON_MAIL_SET =
   "Set, private to them, for mail that comes from now on, checked about once an hour. Say in one line what you set and offer to undo it.";
+/** @public The eval cases answer with it too. */
+export const ON_MAIL_NO_MODEL =
+  "No AI account that can sort their mail is signed in right now, so nothing can be told yet. Don't promise it: say it is set, and that their mail waits until an owner signs one in under Settings › AI accounts.";
 const ON_MAIL_WAITS = "Their mailbox is signed out or paused, so it waits: say so.";
 export const CancelInput = Schema.Struct({
   itemId: AvalonMemoryItemId,
@@ -620,6 +624,7 @@ export const resolveLead = Effect.fn("LeadMemory.resolveLead")(function* (
 });
 
 const make = Effect.gen(function* () {
+  const sorter = yield* ownMailSorter;
   const digest = yield* Digest.Digest;
   const hash = Effect.fn("LeadMemory.hash")((value: unknown) =>
     digest
@@ -2325,13 +2330,18 @@ const make = Effect.gen(function* () {
               return yield* invalid(ON_MAIL_PLACE);
             if (mailboxes.length === 0) return yield* invalid(ON_MAIL_NONE);
           }
+          const canSort = !onMail || Option.isNone(sorter) || (yield* sorter.value.ready);
           const set = (itemId: AvalonMemoryItemId) => ({
             itemId,
             ...(onMail
               ? {
-                  note: mailboxes.some((row) => row.state === "active" && row.pausedAt === null)
-                    ? ON_MAIL_SET
-                    : `${ON_MAIL_SET} ${ON_MAIL_WAITS}`,
+                  note: [
+                    ON_MAIL_SET,
+                    ...(mailboxes.some((row) => row.state === "active" && row.pausedAt === null)
+                      ? []
+                      : [ON_MAIL_WAITS]),
+                    ...(canSort ? [] : [ON_MAIL_NO_MODEL]),
+                  ].join(" "),
                 }
               : {}),
           });

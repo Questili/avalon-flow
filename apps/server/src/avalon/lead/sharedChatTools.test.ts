@@ -438,6 +438,8 @@ it.effect(
             'closed', 'active', 0, 0, ${teammate.personId})`;
         const wished = yield* wish(bills, "Any bill", { title: "Bills", itemId: "sch-bills" });
         assert.include(wished.text, "offer to undo it");
+        // This server has no AI account, so the agent hears not to promise it.
+        assert.include(wished.text, "No AI account that can sort their mail is signed in");
         const wishes = sql<{ id: string; mine: string; who: string }>`SELECT schedule_id AS id,
             own_mail_json AS mine, private_to AS who FROM avalon_schedules
           WHERE own_mail_json IS NOT NULL AND deleted_at IS NULL`;

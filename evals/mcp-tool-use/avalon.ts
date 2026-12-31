@@ -188,7 +188,7 @@ import {
 } from "../../apps/server/src/avalon/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Tool from "effect/ai/Tool";
-import { ON_MAIL_SET } from "../../apps/server/src/avalon/lead/LeadMemory.ts";
+import { ON_MAIL_NO_MODEL, ON_MAIL_SET } from "../../apps/server/src/avalon/lead/LeadMemory.ts";
 import {
   MAIL_WISH_RUN,
   mailWishesLine,
@@ -1346,6 +1346,7 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     )
     .replaceAll("{{MAIL_WISH_RUN}}", MAIL_WISH_RUN)
     .replaceAll("{{MAIL_WISH_SET}}", ON_MAIL_SET)
+    .replaceAll("{{MAIL_WISH_NO_MODEL}}", ON_MAIL_NO_MODEL)
     // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
     .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>
       ownMailboxLine(
