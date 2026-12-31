@@ -14,7 +14,6 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { queuePersonPush } from "../push/personPost.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import * as Reach from "./Reach.ts";
 import { cutText } from "../text.ts";
@@ -288,7 +287,7 @@ const send = Effect.fn("AvalonRelayCard.send")(function* (orgId: AvalonOrgId, pl
   }
   // As a relay held through quiet hours arrives: the agent's message, its pictures decided by
   // the turn that wrote it.
-  const sent = yield* chat.notice({
+  yield* chat.notice({
     orgId,
     chatId: AvalonChatId.make(plan.chatId),
     audience: "chat",
@@ -299,19 +298,4 @@ const send = Effect.fn("AvalonRelayCard.send")(function* (orgId: AvalonOrgId, pl
     composedIn: { agentId: AvalonAgentId.make(plan.agentId), wakeupId: plan.wakeupId },
     ...(plan.waits === true ? { waitingFor: AvalonPersonId.make(plan.to.personId) } : {}),
   });
-  const sender = plan.relay.personId ?? plan.asker;
-  if (sender !== null && sender !== plan.to.personId)
-    yield* queuePersonPush(
-      {
-        orgId,
-        personId: AvalonPersonId.make(plan.to.personId),
-        chatId: AvalonChatId.make(plan.chatId),
-        senderId: AvalonPersonId.make(sender),
-        messageId: sent.message.messageId,
-        ...(plan.sourceChatId === undefined
-          ? {}
-          : { sourceChatId: AvalonChatId.make(plan.sourceChatId) }),
-      },
-      chat,
-    );
 });

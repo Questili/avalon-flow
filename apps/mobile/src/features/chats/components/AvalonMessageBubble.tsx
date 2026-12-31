@@ -38,6 +38,7 @@ import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../../lib/copyText
 import { type NativeMarkdownTextStyle } from "../../../native/SelectableMarkdownText";
 import {
   avalonChangedAfterReading,
+  avalonLapsedQuestionLine,
   avalonChangedMark,
   avalonIsRawDiagnosticNoise,
   avalonFoldedWords,
@@ -482,6 +483,8 @@ function AvalonMessageBubbleRow(props: {
     deleted || message.afterReading === undefined
       ? null
       : m(avalonChangedAfterReading(message.afterReading));
+  const lapsedLine = avalonLapsedQuestionLine(message);
+  const lapsed = lapsedLine === null ? null : m(lapsedLine);
   const viaCodingAgent = avalonViaCodingAgentBadge(row);
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
@@ -656,6 +659,11 @@ function AvalonMessageBubbleRow(props: {
           {afterReading}
         </Text>
       )}
+      {lapsed === null ? null : (
+        <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+          {lapsed}
+        </Text>
+      )}
       {askStatus === null ? null : (
         <Text textRole="caption" className="font-t3-medium text-foreground-muted">
           {askStatus}
@@ -675,6 +683,7 @@ function AvalonMessageBubbleRow(props: {
           viaCodingAgent ?? `${row.authorLabel}, ${row.authorKind}`,
           formatTime(message.createdAt),
           askStatus,
+          lapsed,
         ])}
         {...(openAsk === undefined ? {} : { accessibilityHint: AVALON_ASK_PHONE_COPY.openHint })}
         accessibilityActions={[...actions, ...(openFigured === null ? [] : [{ name: "activate" }])]}
@@ -701,6 +710,7 @@ function AvalonMessageBubbleRow(props: {
           avalonMessageLabel(row, formatTime(message.createdAt), whole),
           askStatus,
           afterReading,
+          lapsed,
         ]
           .filter((part) => part !== null)
           .join(" ")}

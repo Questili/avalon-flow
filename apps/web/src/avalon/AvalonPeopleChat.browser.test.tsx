@@ -91,7 +91,11 @@ describe("Message someone", () => {
       .toHaveTextContent("Chief of staffKeeps track of who has what.");
     await expect.element(dialog.getByRole("button", { name: "Message Finance" })).toBeVisible();
     await expect
-      .element(dialog.getByText("Rhea Kapoor runs this workspace and can see chats with agents."))
+      .element(
+        dialog.getByText(
+          /^Your chat with an agent is your own: nobody else can open it, not even an owner\./,
+        ),
+      )
       .toBeVisible();
 
     await userEvent.click(dialog.getByRole("button", { name: "Message Finance" }));

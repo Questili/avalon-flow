@@ -1,18 +1,15 @@
-// oxlint-disable effecttsgo/global-date -- Pure view helpers read the device's clock for React render, outside an Effect runtime.
 import {
   AVALON_CHOICE_DISMISS_ACTION,
   type AvalonWaitingItem,
   type AvalonWidgetId,
 } from "@t3tools/contracts/avalonChat";
-import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 
 import { avalonChoiceActInput, avalonChoiceDismissInput } from "./avalonChoicePresentation.ts";
-import { avalonDaysBetween } from "./avalonDays.ts";
 
 export interface AvalonWaitingAskView {
   /** What a tap names: the card it answers, as `avalonChoiceActInput` takes it. */
   readonly target: { readonly widgetId: AvalonWidgetId; readonly revision: number };
-  /** "Finance goes with “Draft it” on Wednesday unless you say otherwise." */
+  /** "Finance won't act on this without you." */
   readonly line: string;
   readonly options: ReadonlyArray<{
     readonly optionId: string;
@@ -22,35 +19,15 @@ export interface AvalonWaitingAskView {
   readonly status: string | null;
 }
 
-/** "today", "tomorrow", "on Wednesday", "on Wed 3 Dec", on the device's clock. */
-function avalonAskDay(atMs: number, nowMs: number): string {
-  const days = avalonDaysBetween(new Date(nowMs), new Date(atMs));
-  if (days <= 0) return "today";
-  if (days === 1) return "tomorrow";
-  const at = new Date(atMs);
-  return days <= 6
-    ? `on ${formatAvalonWhen(at, "weekday")}`
-    : `on ${formatAvalonWhen(at, "day").replace(/,/g, "")}`;
-}
-
 /**
- * An agent's open question on Home: what it does on which day unless answered, and its
- * answers to tap in place. Null for any other waiting item, or one from a host without it.
+ * An agent's open question on Home: that it waits for this person, and its answers to tap in place. Null for any other waiting item, or one from a host without it.
  */
-export function avalonWaitingAskView(
-  item: AvalonWaitingItem,
-  nowMs: number,
-): AvalonWaitingAskView | null {
+export function avalonWaitingAskView(item: AvalonWaitingItem): AvalonWaitingAskView | null {
   const ask = item.ask;
   if (ask === undefined || item.widgetId === null) return null;
-  const by = Date.parse(ask.by);
-  const line =
-    ask.default === null
-      ? `${ask.agent} won't act on this without you.`
-      : `${ask.agent} goes with “${ask.default}” ${avalonAskDay(by, nowMs)} unless you say otherwise.`;
   return {
     target: { widgetId: item.widgetId, revision: ask.revision },
-    line,
+    line: `${ask.agent} won't act on this without you.`,
     options: ask.options,
     status: item.status ?? null,
   };

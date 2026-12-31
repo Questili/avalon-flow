@@ -2,6 +2,7 @@ import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenC
 import { avalonMarkedParts } from "@t3tools/shared/avalonShownText";
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
+import { AvalonFilingUndo } from "./AvalonFilingUndo";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
@@ -38,6 +39,7 @@ import {
   AVALON_SEND_EDIT_ROW,
   avalonSendEditDirty,
   avalonChoicePhase,
+  avalonChoiceFilesUndo,
   avalonChoiceUndoneLine,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
@@ -1258,6 +1260,8 @@ function AvalonChoiceCard(props: {
     if (id === wordsOnTap?.button.id) return setWordsOpen(!wordsOpen);
     void tapAsk(blocks, button);
   };
+  const filesBatch = avalonChoiceFilesUndo(choice, props.viewerPersonId, props.ownerLevel);
+  const [filesProblem, setFilesProblem] = useState<string | null>(null);
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1270,7 +1274,14 @@ function AvalonChoiceCard(props: {
       >
         {AVALON_CHOICE_DISMISS_COPY.undo}
       </Button>
-    ) : null;
+    ) : filesBatch === null ? null : (
+      <AvalonFilingUndo
+        environmentId={environmentId}
+        choice={choice}
+        batchId={filesBatch}
+        onProblem={setFilesProblem}
+      />
+    );
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1301,7 +1312,15 @@ function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={phase === "open" ? null : <CardNotice notice={status?.notice} />}
+        notice={
+          phase === "open" ? null : (
+            <CardNotice
+              notice={
+                filesProblem === null ? status?.notice : { kind: "error", text: filesProblem }
+              }
+            />
+          )
+        }
       >
         <CardFrame
           borderless

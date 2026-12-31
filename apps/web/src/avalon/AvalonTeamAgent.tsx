@@ -104,7 +104,7 @@ export function AvalonTalkToSection(props: {
         <AvalonSettingsRow
           title={AVALON_COMPANY_CHAT_COPY.label}
           wrap
-          detail={AVALON_TEAM_PAGE.companyChatDetail}
+          detail={AVALON_COMPANY_CHAT_COPY.detail}
           control={
             <AvalonSettingsChoice
               label={AVALON_COMPANY_CHAT_COPY.label}

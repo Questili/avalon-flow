@@ -12,7 +12,7 @@ import {
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
-import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
+import { avalonPairLine } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import {
   useAvalonAccessEnded,
@@ -133,6 +133,7 @@ import { askForAvalonNotifications } from "./notifications/installAvalonNotifica
 import { avalonStackWithoutChat } from "./state/avalonChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { avalonHaptics } from "./avalonHaptics";
+import { AvalonSeenByLine, AvalonTypingLine } from "./components/AvalonGroupLive";
 import { AvalonEditScrim } from "./components/AvalonEditScrim";
 import { AvalonMessageSheet } from "./components/AvalonMessageSheet";
 import { useAvalonOpenTarget } from "./components/AvalonMessageText";
@@ -253,6 +254,12 @@ import {
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatSession";
 import { useAvalonChatStops } from "@t3tools/client-runtime/avalon/react/useAvalonChatStops";
 import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
+import type { AvalonGroupLive } from "@t3tools/client-runtime/avalon/react/avalonGroupLiveHooks";
+import {
+  avalonLatestOwnMessage,
+  avalonOtherPersonHere,
+  avalonSeenByMembers,
+} from "@t3tools/client-runtime/avalon/avalonSeenBy";
 import { makeAvalonChatReactionHooks } from "@t3tools/client-runtime/avalon/react/useAvalonChatReactions";
 import {
   useAvalonChatWorkTrail,
@@ -441,8 +448,7 @@ function AvalonLiveChat(props: {
           environmentId === null || summary === undefined || pairWith === null
             ? null
             : {
-                privacy:
-                  away === null ? AVALON_PEOPLE_CHAT.privacy : AVALON_CHAT_COPY.awayHolds(away),
+                privacy: avalonPairLine(away),
                 open: () =>
                   navigation.navigate("AvalonProfile", {
                     environmentId,
@@ -478,6 +484,15 @@ function AvalonLiveChat(props: {
             : { ...viewer, resolve: feedWords, memberNames: session.memberNames }
         }
         members={groupMembers ?? summary?.members ?? []}
+        groupLive={
+          groupMembers === null
+            ? null
+            : {
+                peers: quiet.peers,
+                members: avalonSeenByMembers(groupMembers, session.handles),
+                viewerMemberId: avalonViewerMemberId(groupMembers, viewer.personId),
+              }
+        }
         mentionable={group ? session.mentionable : undefined}
         mentionNames={session.mentionNames}
         onlyWhenNamed={
@@ -714,6 +729,8 @@ function AvalonChatPage(props: {
   readonly readHistory: ReadHistory | null;
   /** The chat's members from the inbox, for reactions; empty until it loads. */
   readonly members?: ReadonlyArray<AvalonChatMember>;
+  /** Who types and who has read, in a chat with other people; null elsewhere. */
+  readonly groupLive?: AvalonGroupLive | null;
   readonly direct?: boolean;
   /** A direct chat's agent, which messages can wait on; null until the chat is known. */
   readonly waitingChat?: AvalonWaitingChat;
@@ -830,6 +847,7 @@ function AvalonChatPage(props: {
             stopAll={props.stopAll ?? null}
             stopsRefused={props.stopsRefused ?? false}
             members={props.members ?? []}
+            groupLive={state.connected ? (props.groupLive ?? null) : null}
             direct={props.direct}
             waitingChat={props.waitingChat ?? null}
             waiting={props.waiting ?? null}
@@ -1101,6 +1119,8 @@ function AvalonChatFeed(props: {
   readonly stopAll: StopAll | null;
   readonly stopsRefused: boolean;
   readonly members: ReadonlyArray<AvalonChatMember>;
+  /** Null while offline too, when neither is known. */
+  readonly groupLive: AvalonGroupLive | null;
   /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
   readonly direct: boolean | undefined;
   readonly waitingChat: AvalonWaitingChat;
@@ -1301,6 +1321,9 @@ function AvalonChatFeed(props: {
       ? String(params.message)
       : null;
   const viewerMemberId = avalonViewerMemberId(props.members, props.viewer.personId);
+  const { groupLive } = props;
+  const ownLatest =
+    groupLive === null ? null : avalonLatestOwnMessage(live.messages, props.viewer.personId);
   const waitingKey =
     props.viewer.personId === null
       ? null
@@ -1937,6 +1960,9 @@ function AvalonChatFeed(props: {
                 },
               })}
         />
+        {groupLive !== null && ownLatest?.messageId === message.messageId ? (
+          <AvalonSeenByLine live={groupLive} seq={ownLatest.seq} />
+        ) : null}
       </>
     );
   };
@@ -2122,6 +2148,7 @@ function AvalonChatFeed(props: {
         environmentId={props.environmentId}
         recipient={props.direct && props.agentName === null ? null : props.title}
         connected={props.connected}
+        seenTyping={props.connected && avalonOtherPersonHere(props.members, props.viewer.personId)}
         bottomInset={composerInset}
         onSend={jumpToEnd}
         onSending={markSent}
@@ -2355,6 +2382,8 @@ function AvalonChatFeed(props: {
         extraData={[
           queueHead,
           props.connected,
+          groupLive,
+          ownLatest?.messageId,
           feed.composer,
           marked,
           streamed.widgets,
@@ -2429,6 +2458,7 @@ function AvalonChatFeed(props: {
               showName={props.direct === false}
               agentNames={props.viewer.agentNames}
               stops={stops}
+              typing={groupLive === null ? null : <AvalonTypingLine live={groupLive} />}
             />
           </View>
         }

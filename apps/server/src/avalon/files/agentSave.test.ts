@@ -17,6 +17,7 @@ import {
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
+  type AvalonChoiceCardState,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
@@ -1934,6 +1935,20 @@ test("after outside text, files_trash and files_restore join the Files Apply car
       assert.isDefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
       assert.isUndefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
       assert.isEmpty(yield* asks.waiting(person(rhea)));
+      const outcomeNow = Effect.map(
+        chat.readAsk([person(rhea)], askId),
+        (read) => (read.widget.state as AvalonChoiceCardState).outcome,
+      );
+      const batchId = (yield* outcomeNow)!.files!.batchId;
+      yield* files.undo(orgId, owner, batchId);
+      assert.isUndefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
+      assert.isDefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
+      const undone = { orgId, widgetId: widget.widgetId, personId: rhea };
+      yield* chat.noteFilesUndone({ ...undone, batchId: "another-batch" });
+      assert.isUndefined((yield* outcomeNow)!.undone);
+      yield* chat.noteFilesUndone({ ...undone, batchId });
+      assert.strictEqual((yield* outcomeNow)!.undone?.personId, rhea);
+      yield* files.restore(orgId, owner, [restoreLater]);
 
       // When an asker who holds Files calls after outside text, keep the shorter self-apply text.
       yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;

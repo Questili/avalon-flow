@@ -82,7 +82,6 @@ const UNREADABLE_FOR_THEM = {
 type PostToInput = PostInput & {
   /** Why it should alert through quiet hours: logged, and its push rings now. */
   readonly urgent?: string | undefined;
-  readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`avalon_relay`), drawn as sent by them. */
   readonly relay?: AvalonMessageRelay | undefined;
   /**
@@ -91,18 +90,6 @@ type PostToInput = PostInput & {
    */
   readonly sharedBy?: ReadonlyArray<AvalonPersonId> | undefined;
 };
-/**
- * A message for a person that waits, stored, for their quiet hours to end or their working
- * hours to start (`why`), and is delivered by `deliverHeld`.
- */
-export type HeldPost = {
-  readonly _tag: "held";
-  readonly at: number;
-  readonly zone: string;
-  readonly why: "quiet" | "off" | "away";
-};
-export const isHeld = (posted: AvalonMessage | HeldPost): posted is HeldPost =>
-  "_tag" in posted && posted._tag === "held";
 type WidgetInput = Parameters<AvalonChatService["Service"]["upsertWidget"]>[1];
 type AskInput = Parameters<AvalonChatService["Service"]["ask"]>[1];
 type AskToInput = AskInput & {
@@ -152,10 +139,7 @@ export class AvalonLevelGate extends Context.Service<
       personId: AvalonPersonId,
       input: PostToInput,
       bind?: (message: AvalonMessage) => Effect.Effect<void, SqlError.SqlError>,
-    ) => Effect.Effect<
-      (AvalonMessage & { readonly replaced?: number }) | HeldPost,
-      AvalonChatError
-    >;
+    ) => Effect.Effect<AvalonMessage & { readonly replaced?: number }, AvalonChatError>;
     /** Adds to an existing message under the same gate as a post. */
     readonly extend: (
       agent: AgentIdentity,
@@ -599,16 +583,7 @@ const make = Effect.gen(function* () {
         const widget = yield* chat.ask({ ...agent, hostPosted: true }, { ...input, forChat: true });
         yield* bind(widget);
         if (input.requestedBy !== undefined && input.requestedBy.personId !== personId)
-          yield* queuePersonPush(
-            {
-              ...widget,
-              personId,
-              senderId: input.requestedBy.personId,
-              sourceChatId: input.requestedBy.chatId,
-              urgent: input.urgent === true,
-            },
-            chat,
-          );
+          yield* queuePersonPush({ ...widget, personId, urgent: input.urgent === true });
         return widget;
       }
       yield* input.recheck ?? Effect.void;
@@ -746,19 +721,12 @@ const make = Effect.gen(function* () {
               : { preStoredAttachments: input.preStoredAttachments }),
           });
           if (bind !== undefined) yield* bind(sent);
-          if (senderId !== null && senderId !== personId) {
-            const source = turn === undefined ? undefined : yield* turnChat(turn);
-            yield* queuePersonPush(
-              {
-                ...where,
-                senderId,
-                messageId: sent.messageId,
-                urgent: input.urgent !== undefined,
-                ...(source === undefined ? {} : { sourceChatId: AvalonChatId.make(source.chatId) }),
-              },
-              chat,
-            );
-          }
+          if (senderId !== null && senderId !== personId)
+            yield* queuePersonPush({
+              ...where,
+              messageId: sent.messageId,
+              urgent: input.urgent !== undefined,
+            });
           return replaced === 0 ? sent : { ...sent, replaced };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         {

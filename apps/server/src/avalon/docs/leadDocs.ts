@@ -697,7 +697,7 @@ const raiseRedraft = (redrafting: Redrafting, text: string, written?: Docs.Writt
           version: written.version.version,
           text: written.version.body,
         },
-  ).pipe(Effect.map((asked) => redoRaised(redrafting.of, asked.off)));
+  ).pipe(Effect.as(redoRaised(redrafting.of)));
 
 /** A redraft the ask refused: what the turn is told, and it is filed as any doc. */
 const refusedBy = (of: Redraft) => (error: AvalonChatError) =>

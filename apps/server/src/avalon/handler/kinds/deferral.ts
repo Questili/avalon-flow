@@ -32,7 +32,7 @@ import {
 } from "../../triggers/deferrals.ts";
 import { textLocale, type TextClock } from "../../work/companyProfile.ts";
 import { LOST_SETUP, personalSetter, privateDirectChat } from "../../scheduled/personal.ts";
-import { personQuiet } from "../../triggers/quietHold.ts";
+import { personZone } from "../../triggers/quietHold.ts";
 import { makeDeferralReads } from "./reminder.ts";
 
 // The lead runtime supplies the sweep without pulling its watchdog dependencies into the handler.
@@ -322,9 +322,9 @@ export const makeDeferral = Effect.fn("AvalonHandler.makeDeferral")(function* ()
       const dueAt = run.dueAt ?? Date.parse(fire.dueAt);
       const clock = yield* clockFor(orgId);
       if (recipient !== undefined)
-        clock.zone = (yield* personQuiet(orgId, recipient.personId, now).pipe(
+        clock.zone = yield* personZone(orgId, recipient.personId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
-        )).zone;
+        );
       const name = snapshot === undefined ? itemId : (title ?? itemId);
       yield* chat.notice({
         orgId,
