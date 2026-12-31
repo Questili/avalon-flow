@@ -47,7 +47,7 @@ says "nis$RUN" "Nisha says yes to the lease. ($RUN)"
 WISH="[kv:nis$RUN] Tell me when Nisha answers."
 set="$(kv tool chief avalon_schedule "{\"what\":\"$WISH\",\"title\":\"Nisha answers $RUN\",\"onMail\":true,\"chatId\":\"\$chat\"}" --as-turn-of zoya --raw 2>&1)"
 expect_in "$set" "offer to undo it" "the agent isn't told what it set"
-ID="$(q "select schedule_id from avalon_schedules where own_mail_json like '%nis$RUN%' and deleted_at is null")"
+ID="$(q "select schedule_id from avalon_schedules where private_words_json like '%nis$RUN%' and deleted_at is null")"
 [[ -n "$ID" ]] || fail "nothing was set"
 looked() { [[ "$(q "select json_extract(own_mail_json, '\$.read') from avalon_schedules where schedule_id = '$ID'")" != "{}" ]]; }
 eventually --for 60 looked || fail "her mailbox was never looked at"
