@@ -211,6 +211,12 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   kind and fields those are is the Space's `takes.subscriptions`. Any price it had before counts as its
   price. Two that fit are told apart by which renews about then, else the person is asked. A subscription
   that is the company's or somebody else's is never named to them.
+- **Only what was paid is a payment.** The reader says which mails are, and two things don't rest on it:
+  a day still to come, and a missing amount, wait for the person. The subscription's own price is used
+  only when they tap, and the record's title says so (`feeds/ownCharges.ts`).
+- **Their mail answers before they are asked.** A question with `ask_on` waits until the person's own
+  senders are read up to its day and nothing of theirs about it is open, four days at most
+  (`feeds/mailMayTell.ts`). Only senders they added are looked at: the rest of a mailbox stays unread.
 - **Old mail needs no saved place of its own.** Every mail found is a row before it is read, and each is
   finished in its own transaction, so a restart lists again (seconds) and reads only what still waits.
 - **A mail in words already read twice needs no model** (`feeds/mailShapes.ts`). What is kept is a hash

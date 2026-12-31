@@ -276,6 +276,12 @@ own chat ("add what I pay to Figma to Spending"), and tap its card.
 - **Subscriptions:** a receipt goes under the subscription it is for. The amount decides between two
   plans at one shop. If the price is new or two plans cost the same, you are asked which one, and your
   answer settles every other receipt with that price. **None of these** adds it on its own.
+- **Shops that send no receipt:** a paid invoice or a mail saying your subscription has renewed counts
+  just as well. If it gives no amount, it waits for you: tap **Add it anyway** to record it at the
+  subscription's price, and the expense says where that price came from. An invoice still to be paid, or a
+  notice that something renews soon, never counts as a payment.
+- **Nothing came for a renewal:** the mail you had read here is looked at first, and only then are you
+  asked whether it renewed. A sender you haven't added isn't looked at.
 - **Older mail:** a new sender is read from now on. To read what came before, switch on **Also read
   older mail** and choose the day, or later choose **Read older mail** in the sender's menu. It runs in
   the background, carries on after a restart, and shows how many mails are done. A payment that is
