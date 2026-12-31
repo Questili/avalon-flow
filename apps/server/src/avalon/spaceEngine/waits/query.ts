@@ -58,6 +58,8 @@ export interface SpaceWaitItem {
   /** Set for a moment when its reader's own clock shows another one then. */
   readonly elsewhere?: AvalonDueElsewhere;
   readonly say: string | undefined;
+  /** The day a question of its own words was first to be asked. */
+  readonly asked?: string;
   /** What it waits for in money, when `readSpaceWaits` was asked and its reader may know. */
   readonly amount?: AvalonSignedMoney;
   /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
@@ -254,7 +256,7 @@ const waitingOver = (
     moment,
     kind,
     [kind.done, wait.who, wait.while, heldBy],
-    [wait.until, ...told],
+    [wait.until, wait.asked, ...told],
     ids,
     { holds: asked ? [heldBy] : [wait.while, heldBy], over: kind.done },
   );
@@ -344,6 +346,7 @@ type WaitRow = {
   readonly id: string;
   readonly holders: ReadonlyArray<string>;
   readonly due: string | null;
+  readonly asked: string | null;
   readonly title: string | number | null;
   readonly about: ReadonlyArray<string | null>;
   readonly amount: AvalonSignedMoney | undefined;
@@ -420,7 +423,7 @@ export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     }
   >(
     src.select(
-      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${src.words(stage)} AS stage, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about, ${src.words(input.amount)} AS amount, ${coin} AS coin`,
+      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${src.words(stage)} AS stage, ${by} AS due, ${src.maybe(wait.asked)} AS asked, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about, ${src.words(input.amount)} AS amount, ${coin} AS coin`,
       [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
@@ -572,6 +575,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly on?: string | undefined;
   /** Only what is due by the end of this day, so nothing without a date. */
   readonly dueBy?: string | undefined;
+  /** Beside those, the questions that are asked by now. */
+  readonly withAsked?: boolean | undefined;
   readonly ids?: ReadonlyArray<string> | undefined;
   readonly kinds?: ReadonlySet<string> | undefined;
   /** Also says what each is for: an invoice's client, a step's task, how much. */
@@ -602,7 +607,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
         if (asked !== undefined && !asked.has(kind.name)) continue;
         for (const wait of kind.waits) {
-          if (input.dueBy !== undefined && wait.until === undefined) continue;
+          const isDated = wait.until !== undefined;
+          if (dueBy !== undefined && !isDated && !(input.withAsked && wait.asked)) continue;
           const nodeOf = (field: string) =>
             new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
               kind.name,
@@ -615,15 +621,16 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
             about,
             amount: input.withAbout ? amountOf(kind, wait) : undefined,
             on: input.on,
-            dueBy: upTo,
+            dueBy: isDated ? upTo : undefined,
             ids: input.ids,
           });
-          for (const { due, ...row } of rows) {
+          for (const { due, asked: from, ...row } of rows) {
             const elsewhere =
               due === null || clock === undefined
                 ? undefined
                 : avalonDueElsewhere(due, clock.company, clock.reader, clock.at, clock.locale);
-            if (dueBy !== undefined && (elsewhere?.day ?? due!.slice(0, 10)) > dueBy) continue;
+            if (dueBy !== undefined && isDated && (elsewhere?.day ?? due!.slice(0, 10)) > dueBy)
+              continue;
             found.push({
               space: kind.space,
               spaceName,
@@ -636,6 +643,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               by: due,
               ...(elsewhere === undefined ? {} : { elsewhere }),
               say: wait.say,
+              ...(from === null ? {} : { asked: from }),
               ...(row.amount === undefined ? {} : { amount: row.amount }),
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
@@ -841,14 +849,14 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   } satisfies AvalonEngineWaitsResult;
 });
 
-/** What has a date and truly waits on someone. */
+/** What has a date, or asks a question, and truly waits on someone. */
 export type Waiting = {
   readonly kinds: Set<string>;
   readonly ids: Set<string>;
   /** Each record with the name of what it waits for: `tasks:4\0due`. */
   readonly waits: Set<string>;
 };
-/** What has a date and waits on each person, in the company's own truth. */
+/** What has a date, or asks a question, and waits on each person, in the company's own truth. */
 export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   orgId: string,
   moment: string,
@@ -860,7 +868,7 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
       const holders = new Map<string, Waiting>();
       for (const { kind } of waitingKinds(room.company, room.catalog))
         for (const wait of kind.waits) {
-          if (wait.until === undefined) continue;
+          if (wait.until === undefined && wait.asked === undefined) continue;
           const add = (holder: string, id: string) => {
             const theirs = holders.get(holder) ?? {
               kinds: new Set(),

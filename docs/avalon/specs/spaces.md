@@ -258,7 +258,10 @@ changes records.
   done by the owner who published the Space. Of old ones brought in together only the last goes on,
   and one somebody added already counts as the next. With `roll` its own date moves on instead, one
   round at a time and only in that sweep, so `when` can hold it at a round until another record
-  comes, as a subscription waits for its receipt.
+  comes, as a subscription waits for its payment.
+- **A question is asked once.** A wait with `ask_on` starts on that day and is told once, in the words of
+  its `say`, by the same reminders. It is never due or late, so nothing repeats it: moving the day, as
+  "look again later" does, is what asks again.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
   (`triggers/limits.ts`). Agents may pass work on to one another; it stops where it comes back to

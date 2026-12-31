@@ -60,6 +60,7 @@ export const formatWaitLine = (
     return `${place}, due today${time}${note}.`;
   if ((item.state === "today" || item.state === "coming") && by !== null)
     return `${place}, due ${formatDay(by, locale)}${time}${note}.`;
+  if (item.say?.endsWith("?")) return `${place}: ${item.say}`;
   return item.say ? `${place}: ${item.say}.` : `${place}, waiting on you.`;
 };
 
