@@ -34,7 +34,6 @@ import {
   turnAsker,
   turnPeople,
 } from "../lead/Audience.ts";
-import { holdFor } from "../triggers/quietHold.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import type { AvalonLevelGate } from "../lead/LevelGate.ts";
@@ -179,7 +178,7 @@ export const askPerson = Effect.fn("AvalonQuestions.askPerson")(function* (
         );
   if (of !== undefined)
     return yield* redo(lead, of, input.detail ?? "", deps).pipe(
-      Effect.map((asked) => ({ ...asked, note: `This is ${redoRaised(of, asked.off)}` })),
+      Effect.map((asked) => ({ ...asked, note: `This is ${redoRaised(of)}` })),
       Effect.catchTags({
         AvalonChatError: (error) =>
           Effect.fail(
@@ -245,14 +244,10 @@ const sentBack = Effect.fn("AvalonQuestions.sentBack")(function* (
 const backFrom = (of: Redraft) =>
   `${of.draft.names.asker}'s ${DRAFT_WORDS[of.draft.kind]} back from ${of.draft.names.owner}'s Changes first`;
 /** What the agent is told of its redraft that went back up (`redo`). */
-export const redoRaised = (of: Redraft, off: OffAtPost) => {
+export const redoRaised = (of: Redraft) => {
   const { owner, asker } = of.draft.names;
-  return `${backFrom(of)}, so Avalon Flow put it to ${owner} again with Approve and Changes first and told ${asker}.${off === undefined ? "" : ` ${didntRing(off)}`} Say in one line that it is back with ${owner} to approve; don't repeat the draft.`;
+  return `${backFrom(of)}, so Avalon Flow put it to ${owner} again with Approve and Changes first and told ${asker}. Say in one line that it is back with ${owner} to approve; don't repeat the draft.`;
 };
-/** Why a card to someone off posted quiet (`holdFor`, as `AvalonChatService` posts it): no time. */
-type OffAtPost = "quiet" | "off" | "away" | undefined;
-const didntRing = (off: NonNullable<OffAtPost>) =>
-  `It didn't ring, as they are ${off === "away" ? "away" : off === "quiet" ? "in quiet hours" : "outside their working hours"}.`;
 /** What the agent is told when its redraft couldn't go back up, and why. */
 export const redoRefused = (of: Redraft, error: AvalonChatError) =>
   `This is ${backFrom(of)}, but Avalon Flow couldn't put it to ${of.draft.names.owner} again: ${error.message}`;
@@ -725,7 +720,6 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
           questionId,
           to: target.name,
           state: "posted" as const,
-          off: undefined,
           dueAt: seen.dueAt,
           retry: true,
           note: `Already asked: it waits on ${target.name}. Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.`,
@@ -846,7 +840,6 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
             ${here.chatId}, ${asker},
             ${widgetId === null ? heldCard : null}, ${draft})
           ON CONFLICT (question_id) DO NOTHING`.pipe(Effect.asVoid);
-      const off = (yield* holdFor({ orgId, personId: target.id, chatId: direct.chatId }))?.why;
       const read = yield* cardForReaders(orgId, [target.id], card);
       yield* askTo(
         lead,
@@ -918,13 +911,12 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
         questionId,
         to: target.name,
         state: "posted" as const,
-        off,
         dueAt,
         retry: false,
         signedIn: joined,
         note: `${
           joined
-            ? `Posted in ${target.name}'s chat with you, waiting on them.${off === undefined ? "" : ` ${didntRing(off)}`} Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.`
+            ? `Posted in ${target.name}'s chat with you, waiting on them. Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.`
             : notSignedIn(target.name)
         }${showed}`,
       };

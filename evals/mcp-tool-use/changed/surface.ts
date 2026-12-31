@@ -70,7 +70,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "cab8add2c27c551a";
+export const REVIEWED_RUNNER = "bd86847d91b34dfb";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */

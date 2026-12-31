@@ -122,7 +122,7 @@ it.effect(
         refusedAt: { "invented-wren-4": Date.UTC(2026, 10, 23, 9) },
       });
       assert.deepStrictEqual(yield* allTold, [
-        "kin-default-owner: Invented Wren 4 is off · Invented Claude on this server doesn't offer it. If that changes, turn it back on in Settings › Providers.",
+        "kin-default-owner: Invented Wren 4 is off · Invented Claude on this server doesn't offer it. If that changes, turn it back on in Settings › AI accounts.",
       ]);
       // The next ask is refused before anything starts, and capabilities no longer list it.
       assert.include(
@@ -135,7 +135,7 @@ it.effect(
       );
       assert.lengthOf(yield* allTold, 1);
 
-      // The owner turns it back on in Settings › Providers: the record goes with the hide.
+      // The owner turns it back on in Settings › AI accounts: the record goes with the hide.
       yield* settings.updateSettings({
         setModelsHidden: [{ provider: claude, model: "invented-wren-4", hidden: false }],
       });

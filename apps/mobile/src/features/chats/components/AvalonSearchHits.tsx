@@ -65,9 +65,20 @@ export function AvalonSearchHits(props: {
     props.onOpenMessage === undefined
       ? []
       : state.messages.map((hit) => avalonSearchMessageRow(hit, m));
+  const missed =
+    state.memoryMissed === true ? (
+      <Text textRole="footnote" className="px-5 text-foreground-muted">
+        {m(AVALON_SEARCH.memoryMissed)}
+      </Text>
+    ) : null;
   if (state.hits.length === 0 && messages.length === 0)
-    return props.quietWhenNone ? null : (
-      <EmptyState variant="plain" {...avalonSearchNothing(state.answered, props.scope)} />
+    return (
+      <>
+        {missed}
+        {props.quietWhenNone ? null : (
+          <EmptyState variant="plain" {...avalonSearchNothing(state.answered, props.scope)} />
+        )}
+      </>
     );
   const hits = state.hits.map((hit) => avalonSearchHit(hit, state.answered));
   const groups = avalonSearchCategoryGroups(hits, messages, m);
@@ -134,6 +145,7 @@ export function AvalonSearchHits(props: {
           />
         </View>
       ) : null}
+      {missed}
       {showChips ? (
         <ScrollView
           horizontal

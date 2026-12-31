@@ -91,7 +91,7 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
     chatId: AvalonChatId,
     clientMessageId: string,
     personId: AvalonPersonId,
-  ) => Effect.Effect<{ readonly at: number; readonly zone: string } | undefined, AvalonChatError>;
+  ) => Effect.Effect<void, AvalonChatError>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, at } = input;
@@ -185,11 +185,11 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
   );
   if (claimed.length === 0)
     return yield* refuse(`${person.name} was already nudged today. One nudge a day: leave it.`);
-  const held = yield* input.post(chatId, `${NUDGE_PREFIX}${personId}:${day}`, personId).pipe(
+  yield* input.post(chatId, `${NUDGE_PREFIX}${personId}:${day}`, personId).pipe(
     Effect.tapError(() =>
       sql`DELETE FROM avalon_pulse_nudges
           WHERE org_id = ${orgId} AND person_id = ${personId} AND day = ${day}`.pipe(Effect.ignore),
     ),
   );
-  return { person: person.name, chatId, day, held };
+  return { person: person.name, chatId, day };
 });

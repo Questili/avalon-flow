@@ -3021,7 +3021,7 @@ export function build(
       if (Option.isNone(yield* lock.withPermitsIfAvailable(1)(run(draft.steps))))
         return yield* invalid("Files is busy. Tap Apply again.");
     }
-    return { detail, seal };
+    return { detail, seal, batchId: batch };
   });
 
   /**

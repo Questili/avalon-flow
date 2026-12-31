@@ -12,11 +12,16 @@ import {
   avalonGitHubFindRepos,
   avalonGitHubGuardAsk,
   avalonGitHubRepoMarks,
+  avalonGitHubRepoRoute,
+  type AvalonGitHubRepoRoute,
   type AvalonGitHubTrigger,
 } from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import { makeAvalonGitHubHooks } from "@t3tools/client-runtime/avalon/react/avalonGitHubHooks";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonGitHubRepo } from "@t3tools/contracts/avalonConnections";
+import type {
+  AvalonGitHubRepo,
+  AvalonGitHubRepoChoices,
+} from "@t3tools/contracts/avalonConnections";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -31,6 +36,7 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldQuestionIcon,
+  SlidersHorizontalIcon,
   TagIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -41,6 +47,15 @@ import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -135,7 +150,8 @@ export function AvalonGitHubRepoList(props: Target) {
     refresh: reload,
   });
   const canChange = useAtomValue(avalonClient.githubReposSet.permissionAtom(environmentId));
-  const repos = Option.getOrNull(AsyncResult.value(result))?.repos ?? null;
+  const read = Option.getOrNull(AsyncResult.value(result));
+  const repos = read?.repos ?? null;
   if (repos === null)
     return (
       <AvalonSettingsPage top={<AvalonGitHubTriggers />}>
@@ -206,6 +222,7 @@ export function AvalonGitHubRepoList(props: Target) {
             environmentId={environmentId}
             orgId={orgId}
             repo={repo}
+            choices={read?.choices}
             canChange={canChange}
             actions={actions}
           />
@@ -219,6 +236,7 @@ export function AvalonGitHubRepoList(props: Target) {
 function RepoRow(
   props: Target & {
     readonly repo: AvalonGitHubRepo;
+    readonly choices: AvalonGitHubRepoChoices | undefined;
     readonly canChange: boolean;
     readonly actions: ReturnType<typeof createAvalonGitHubRepoActions>;
   },
@@ -227,10 +245,14 @@ function RepoRow(
   const m = useMessages();
   const guard = useAvalonGitHubGuard({ environmentId, orgId });
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState<"watch" | "reply" | null>(null);
+  const [busy, setBusy] = useState<"watch" | "reply" | "route" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const marks = avalonGitHubRepoMarks(repo);
-  const change = async (what: "watch" | "reply", sent: ReturnType<typeof actions.watch>) => {
+  const route = avalonGitHubRepoRoute(repo, props.choices, m);
+  const change = async (
+    what: "watch" | "reply" | "route",
+    sent: ReturnType<typeof actions.watch>,
+  ) => {
     setBusy(what);
     setProblem(null);
     const outcome = await sent;
@@ -238,6 +260,7 @@ function RepoRow(
     setProblem(outcome.ok ? null : outcome.problem);
   };
   const note = [
+    ...(route === null ? [] : [route.name, route.newsLine]),
     repo.agentsAs === undefined ? null : repo.agentsAs === "app" ? WATCH.asApp : WATCH.asYou,
     repo.fork ? WATCH.fork : null,
     repo.mentions ? WATCH.mentions : null,
@@ -253,6 +276,15 @@ function RepoRow(
         detail={note === "" ? undefined : note}
         control={
           <span className="flex items-center gap-0.5">
+            {route === null || !props.canChange ? null : (
+              <RepoRouteMenu
+                label={VIEW.change(repo.repo, m)}
+                route={route}
+                busy={busy !== null}
+                onAgent={(id) => void change("route", actions.handler(repo, id))}
+                onNews={(id) => void change("route", actions.news(repo, id))}
+              />
+            )}
             {marks.reply === null ? null : (
               <RepoMark
                 icon={marks.reply.on ? MessageSquareIcon : MessageSquareOffIcon}
@@ -301,6 +333,56 @@ function RepoRow(
         onClose={() => setAsking(false)}
       />
     </div>
+  );
+}
+
+function RepoRouteMenu(props: {
+  readonly label: string;
+  readonly route: AvalonGitHubRepoRoute;
+  readonly busy: boolean;
+  readonly onAgent: (id: string) => void;
+  readonly onNews: (id: string) => void;
+}) {
+  const m = useMessages();
+  const { route } = props;
+  const groups = [
+    [VIEW.handledBy, route.agents, route.agent, props.onAgent],
+    [VIEW.newsGoes, route.news, route.to, props.onNews],
+  ] as const;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={props.label}
+            aria-disabled={props.busy}
+          />
+        }
+      >
+        <SlidersHorizontalIcon aria-hidden />
+      </MenuTrigger>
+      <MenuPopup align="end" side="bottom">
+        {groups.map(([title, choices, current, pick]) => (
+          <MenuGroup key={m(title)}>
+            <MenuGroupLabel>{m(title)}</MenuGroupLabel>
+            <MenuRadioGroup
+              value={current}
+              onValueChange={(value) => {
+                if (!props.busy && value !== current) pick(String(value));
+              }}
+            >
+              {choices.map((one) => (
+                <MenuRadioItem key={one.id} value={one.id} closeOnClick>
+                  {one.label}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
 

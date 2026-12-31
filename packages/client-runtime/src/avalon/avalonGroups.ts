@@ -435,6 +435,10 @@ export const AVALON_GROUP_FORM = {
   loading: msg("Loading people and agents"),
   loadFailed: msg("Couldn't load everyone"),
   historyFromJoin: msg("They see only messages sent after they join."),
+  showEarlier: msg("Show earlier messages"),
+  historyEarlier: msg(
+    "They also see earlier messages, agents' answers and files, except from when only owners were here.",
+  ),
   readers: msg("Who can read new messages"),
   addMembers: "Add agents or people",
   inviteReaders: msg("Invite invoice readers"),
@@ -568,10 +572,14 @@ export function avalonGroupChoicesFound(
   return choices.filter((choice) => typed.every((word) => choice.words.includes(word)));
 }
 
-/** What the form says over the group it adds to: its title, one consequence, and nobody left. */
+/**
+ * What the form says over the group it adds to: its title, one consequence, and nobody left.
+ * `earlier` is whether the host has earlier messages to show, and the form's switch for them.
+ */
 export function avalonGroupAddWords(
-  group: Pick<AvalonChatMembersResult, "chat" | "invoiceReaders"> | null,
+  group: Pick<AvalonChatMembersResult, "chat" | "invoiceReaders" | "canShowEarlier"> | null,
   resolve: M = mSource,
+  earlier = false,
 ) {
   const invoice = group?.invoiceReaders !== undefined;
   const task = group?.chat.task;
@@ -580,7 +588,11 @@ export function avalonGroupAddWords(
     // The host puts whoever joins a task's chat on the task too, so that is the one to know.
     line:
       task === undefined
-        ? resolve(AVALON_GROUP_FORM.historyFromJoin)
+        ? resolve(
+            earlier && group?.canShowEarlier === true
+              ? AVALON_GROUP_FORM.historyEarlier
+              : AVALON_GROUP_FORM.historyFromJoin,
+          )
         : avalonTaskChatAddsText(task.title, resolve),
     empty: resolve(invoice ? AVALON_GROUP_FORM.invoiceFull : AVALON_GROUP_FORM.everyoneHere),
   };

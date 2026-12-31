@@ -2590,6 +2590,69 @@ it.effect("no group of a teammate's puts together a pair the owner kept apart", 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "earlier messages never cross a pair kept apart, and are not offered where only owners were",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, priya, sam, say, sql } = yield* seed;
+      const add = (by: typeof sam, chatId: AvalonChatId, showEarlier: boolean) =>
+        groups.addMember([by], {
+          chatId,
+          principal: { _tag: "person", personId: priya.personId },
+          showEarlier,
+        });
+      const canShow = (by: typeof sam, chatId: AvalonChatId) =>
+        Effect.map(groups.members([by], { chatId }), (group) => group.canShowEarlier === true);
+      // Only owners so far: nothing earlier to show, so no form offers it.
+      const alone = yield* groups.create([owner], {
+        orgId,
+        title: "Owners",
+        agentIds: [tech],
+        personIds: [],
+      });
+      yield* say(owner, alone.chatId, "Only owners were here");
+      assert.isFalse(yield* canShow(owner, alone.chatId));
+
+      // Sam's group: Lee wrote here and left, and the owner keeps Lee and Priya apart.
+      const lee = AvalonPersonId.make("lee");
+      yield* sql`INSERT INTO avalon_people ${sql.insert({
+        ...(yield* sql`SELECT * FROM avalon_people WHERE org_id = ${orgId}
+        AND person_id = ${priya.personId}`)[0],
+        person_id: lee,
+        handle: "lee",
+        display_name: "Lee",
+      })}`;
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Loading bay",
+        agentIds: [],
+        personIds: [lee],
+      });
+      yield* say({ ...sam, personId: lee }, chatId, "Lee's note before leaving");
+      assert.isTrue(yield* canShow(sam, chatId));
+      const { members } = yield* groups.members([sam], { chatId });
+      yield* groups.removeMember([sam], {
+        chatId,
+        memberId: members.find((row) => row.displayName === "Lee")!.memberId,
+      });
+      yield* Reach.setLimit({
+        orgId,
+        by: owner.personId,
+        a: Reach.person(priya.personId),
+        b: Reach.person(lee),
+        restricted: true,
+      });
+      assert.deepInclude(yield* Effect.flip(add(sam, chatId, true)), {
+        reason: "not_allowed",
+        message:
+          "Someone who was in this group can't message them here, so add them without earlier messages.",
+      });
+      yield* add(sam, chatId, false);
+      const history = yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 });
+      assert.deepStrictEqual(history.messages, []);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("owner-level group management keeps membership and private-chat boundaries", () =>
   Effect.gen(function* () {
     const { groups, chats, owner, orgId, sql, tech, growth, priya, sam } = yield* seed;

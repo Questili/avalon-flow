@@ -64,6 +64,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { AvalonStopSheet } from "./AvalonStopSheet";
 import { useAvalonSendHoldNow } from "@t3tools/client-runtime/avalon/react/avalonSendHold";
 import type { ComposerEditorHandle } from "../../../native/T3ComposerEditor.types";
+import { makeAvalonTypingSenderHook } from "@t3tools/client-runtime/avalon/react/avalonGroupLiveHooks";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import {
   ComposerDictationButton,
@@ -125,6 +126,7 @@ import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalo
 const lengthFormat = new Intl.NumberFormat();
 const NO_MENTIONS: ReadonlyArray<AvalonMentionTarget> = [];
 const { useAvalonComposerState } = makeAvalonComposerHooks(avalonHookApp, avalonOutbox);
+const { useAvalonTypingSender } = makeAvalonTypingSenderHook(avalonHookApp);
 // This composer sends through its own path (uploads, the Android field's leftovers); the shared
 // state gives it the reply, the context bar, Stop's targets, `@` names and the queue.
 const NOT_SENT_HERE = async () => false;
@@ -202,6 +204,8 @@ export function AvalonComposer({
   readonly recipient: string | null;
   /** The host is reachable: uploads need it, though text alone can wait in the outbox. */
   readonly connected: boolean;
+  /** Another person is in the chat and the host can be reached, so typing is told to them. */
+  readonly seenTyping: boolean;
   /** Space under the Send row: the bottom safe area, at least `AVALON_COMPOSER_GUTTER`. */
   readonly bottomInset: number;
   /** Called once the message is in the outbox, so the feed can show the end. */
@@ -248,6 +252,11 @@ export function AvalonComposer({
   const draft = useComposerDraft(draftKey);
   useAvalonDraftFilesBesideText(draftKey, draft);
   const { editorRef } = props;
+  const typing = useAvalonTypingSender({
+    environmentId: props.environmentId,
+    chatId: props.chatId,
+    enabled: props.seenTyping,
+  });
   const full = useAtomValue(avalonOutbox.fullAtom(props.environmentId));
   const pendingAtom = avalonPendingRefAtom(avalonPendingRefKey(props.environmentId, props.chatId));
   const pending = useAtomValue(pendingAtom);
@@ -747,6 +756,7 @@ export function AvalonComposer({
     avalonHaptics.selection();
     if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
     shared.clearReplyToIf(reply);
+    typing.stopped();
     props.onSend();
     await deliverAvalonOutbox();
   };
@@ -960,9 +970,13 @@ export function AvalonComposer({
                   );
                   sentPrefix.current = change.sent;
                   setComposerDraftText(draftKey, change.text);
+                  typing.typed(change.text);
                 }}
                 onFocus={() => props.onFocusChange?.(true)}
-                onBlur={() => props.onFocusChange?.(false)}
+                onBlur={() => {
+                  typing.stopped();
+                  props.onFocusChange?.(false);
+                }}
                 {...editorSize}
               />
             </View>
