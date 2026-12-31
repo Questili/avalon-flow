@@ -236,17 +236,20 @@ In Spending, each subscription says what it costs, how often it bills and when i
 pays it, choose them under **Paid personally by** and say whether the company pays them back. On an
 expense, choose the **Subscription** it is a receipt for: who paid and the repayment fill in from there.
 
-- **It renews when its receipt comes.** The renewal date moves on once an expense for that renewal is
-  there, even one from a few days before. Until then it stays where it is and says **No receipt yet**.
-- **Nothing came:** add the receipt, tap **It renewed with no receipt**, or **Mark cancelled**. If an
-  earlier month was skipped, the subscription still counts it under **Renewals with no receipt**. When
-  you know why, choose **Edit** and count it in **Renewals known to have no receipt**.
+- **It renews when its payment is there.** The renewal date moves on once an expense for that renewal is
+  added, even one from a few days before. Until then it stays where it is and says **Nothing yet**.
+- **Nothing came:** three days after the renewal, whoever pays for it is asked once whether it renewed.
+  Add the payment, or tap **It renewed**, **Mark cancelled** or **Look again later**, which asks once
+  more on the day you choose. **It renewed** only moves the date on: it records no payment.
+- **An earlier month was skipped:** it is counted under **Renewals with no payment recorded**. When you
+  know why, choose **Edit** and count it in **Renewals known to have none recorded**.
 - **No date or no billing period:** Avalon Flow doesn't guess one. With no renewal date it never waits
-  for a receipt. With no billing period the date never moves by itself.
+  for a payment. With no billing period the date never moves by itself.
 - **If you already use Spending:** nothing changes until an owner taps its update. Your subscriptions
-  keep their dates. One whose day has passed then says **No receipt yet** until you add its receipt or
-  tap **It renewed with no receipt**.
+  keep their dates. One whose day has passed then says **Nothing yet** until you add its payment or
+  tap **It renewed**.
 - **Who sees it:** a teammate with the **Team** role sees and keeps only the subscriptions they pay.
+  They can put a payment of their own that is already there under one, and change nothing else of it.
 
 ### What you paid yourself
 
@@ -278,6 +281,12 @@ own chat ("add what I pay to Figma to Spending"), and tap its card.
   subscription, its old payments, the months with no receipt, and the senders and shops it will follow.
   Untick what you don't want, or say what to change for a new card. One tap adds all that is ticked.
   Afterwards **Added without asking**, under **What I paid**, lists the shops, each with **Stop**.
+- **Shops that send no receipt:** a paid invoice or a mail saying your subscription has renewed counts
+  just as well. If it gives no amount, it waits for you: tap **Add it anyway** to record it at the
+  subscription's price, and the expense says where that price came from. An invoice still to be paid, or a
+  notice that something renews soon, never counts as a payment.
+- **Nothing came for a renewal:** the mail you had read here is looked at first, and only then are you
+  asked whether it renewed. A sender you haven't added isn't looked at.
 - **Older mail:** a new sender is read from now on. To read what came before, switch on **Also read
   older mail** and choose the day, or later choose **Read older mail** in the sender's menu. It runs in
   the background, carries on after a restart, and shows how many mails are done. A payment that is

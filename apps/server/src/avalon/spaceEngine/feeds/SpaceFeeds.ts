@@ -65,7 +65,7 @@ import { capText, cutLine, cutText } from "../../text.ts";
 import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { timeIn } from "../../work/money.ts";
+import { currencyDigits, timeIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { OlderRates, readyFor } from "../../work/referenceRates.ts";
 import { awakeSources } from "../asleep.ts";
@@ -96,12 +96,15 @@ import {
   NOT_HERE,
   openTo,
   OWN_RECORD,
+  doubtOfPaid,
   ownAsk,
   ownMeant,
   ownPlan,
   ownProblem,
   type OwnTarget,
+  ownReply,
   ownTargetIn,
+  paidUnsaid,
   pairWith,
   sameCharge,
   sayShop,
@@ -1227,6 +1230,7 @@ const make = Effect.gen(function* () {
           ask === undefined
             ? undefined
             : yield* readMeaning(ask).pipe(
+                Effect.map((said) => (isOwn ? ownReply(said) : said)),
                 Effect.catchTags({
                   MailReaderUnavailable: () => Effect.succeed("nobody" as const),
                 }),
@@ -1280,6 +1284,8 @@ const make = Effect.gen(function* () {
       if (reply?.kind === "unsure") return says("unsure", `${UNSURE} It would wait for you.`);
       const meant = yield* meantBy(asker, company, dated, parts, reply, isOwn);
       const read = yield* weigh(asker, runs(company, dated, person), parts, meant, false);
+      const doubt = isOwn ? doubtOfPaid(meant) : undefined;
+      if (doubt !== undefined) return says("held", doubt, read);
       if (passed !== undefined) return says(fate, passed, read);
       const charge = isOwn ? chargeIn(company, read.commands) : undefined;
       const matches =
@@ -1762,6 +1768,30 @@ const make = Effect.gen(function* () {
     const target = ownTargetIn(company);
     return target && (yield* makeSubscriptionOf(asker.orgId, asker.who, company, target));
   });
+  /**
+   * A shop that only says a subscription renewed: its price stands for what was paid, and is called
+   * that wherever the payment is shown.
+   */
+  const priceUnsaid = Effect.fn("SpaceFeeds.priceUnsaid")(function* (
+    asker: SpaceAsker,
+    person: string,
+    company: Company,
+    meant: Map<string, Found>,
+  ) {
+    const target = ownTargetIn(company);
+    const said = target && paidUnsaid(target, meant);
+    const found = said && (yield* subscriptionsOf(asker))?.renewed({ ...said, payer: person });
+    if (target === undefined || said === undefined || found === undefined) return undefined;
+    const { title, minor, currency } = found;
+    const digits = currencyDigits(currency);
+    meant.set(target.amountField, {
+      value: `${currency} ${(minor / 10 ** digits).toFixed(digits)}`,
+    });
+    if (target.titleField !== undefined)
+      meant.set(target.titleField, { value: `${title} (price from the subscription)` });
+    const price = formatAvalonMoney(minor, currency);
+    return `It gives no amount. Your subscription “${capText(title, 60)}” is ${price}: add it at that price?`;
+  });
   const whichOf = Effect.fn("SpaceFeeds.whichOf")(function* (
     asker: SpaceAsker,
     { person }: Feed,
@@ -2186,6 +2216,7 @@ const make = Effect.gen(function* () {
         : isKnown
           ? known
           : yield* readMeaning(ask).pipe(
+              Effect.map((said) => (isOwn ? ownReply(said) : said)),
               Effect.catchTags({
                 MailReaderUnavailable: ({ isMissing }) =>
                   Effect.succeed(
@@ -2216,10 +2247,16 @@ const make = Effect.gen(function* () {
             : noneIn(company, plan),
       });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });
-    const meant = yield* meantBy(asker, company, plan, mail, reply, isOwn);
+    const meant = new Map(yield* meantBy(asker, company, plan, mail, reply, isOwn));
     if (ask !== undefined && reply !== undefined && !isKnown)
       if ([...meant.values()].every((one) => "value" in one))
         yield* shapes.learn(orgId, feed.feedId, ask, reply);
+    // Only a look settles these two: their tap on "add" says it was paid, and for how much.
+    if (isOwn && reply?.kind === "record") {
+      const doubt = doubtOfPaid(meant) ?? (yield* priceUnsaid(asker, person, company, meant));
+      if (doubt !== undefined && anyway === null)
+        return yield* finish({ state: "held", why: doubt });
+    }
     const weighed: Weighed = yield* weigh(
       asker,
       runs(company, plan, person),

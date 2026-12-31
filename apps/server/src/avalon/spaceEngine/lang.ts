@@ -107,7 +107,14 @@ export type ClosesDef = {
   /** Values of its own that may go on changing. */
   live?: string[];
 };
-export type WaitDef = { on: string; by?: string; while?: string; say?: string };
+export type WaitDef = {
+  on: string;
+  by?: string;
+  /** From this day it is asked, and told of once in the words of `say`. It is a question: never due, never late. */
+  ask_on?: string;
+  while?: string;
+  say?: string;
+};
 export type FieldDef = {
   type: string;
   words?: Words;
@@ -422,6 +429,8 @@ export type Wait = {
   /** The person a record names. Without one, `on` is a role: everyone who holds it, else the owners. `owners` nobody holds. */
   who?: Node;
   until?: Node;
+  /** The day of a question. `while` holds it to that day already. */
+  asked?: Node;
   while?: Node;
   say?: string;
 };
@@ -2186,12 +2195,17 @@ function build(
           const who = isRole ? undefined : formula(w.on, p, k);
           if (who && who.ty.t !== "person")
             throw new Problem(p, "`on` must be one person, or a role of this Space.");
+          if (w.ask_on && (w.by || !w.say))
+            throw new Problem(p, "`ask_on` goes with a question in `say`, and without `by`.");
+          const isAsked = w.ask_on && `(${w.ask_on}) <= today`;
+          const holds = w.while && isAsked ? `(${w.while}) and ${isAsked}` : (isAsked ?? w.while);
           ck.waits.push({
             name,
             on: w.on,
             ...(who ? { who } : {}),
             ...(w.by ? { by: w.by, until: want(formula(w.by, p, k), "date", s, "`by`") } : {}),
-            ...(w.while ? { while: want(formula(w.while, p, k), "bool", s, "`while`") } : {}),
+            ...(w.ask_on ? { asked: want(formula(w.ask_on, p, k), "date", s, "`ask_on`") } : {}),
+            ...(holds ? { while: want(formula(holds, p, k), "bool", s, "`while`") } : {}),
             ...(w.say ? { say: w.say } : {}),
           });
         });

@@ -246,14 +246,16 @@ kinds:
         }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
-      no_receipt_for: { words: Renewed with no receipt, type: date, auto: true }
-      explained: { words: Renewals known to have no receipt, type: number, places: 0, start: "0" }
-      explained_from: { words: First renewal with no receipt, type: date, auto: true }
+      no_receipt_for: { words: Renewed with none recorded, type: date, auto: true }
+      explained:
+        { words: Renewals known to have none recorded, type: number, places: 0, start: "0" }
+      explained_from: { words: First renewal with none recorded, type: date, auto: true }
+      look_again: { words: Look again on, type: date, auto: true }
     stages: { active: { words: Active }, cancelled: { words: Cancelled } }
     moves:
       renewed:
         {
-          words: It renewed with no receipt,
+          words: It renewed,
           from: [active],
           to: active,
           sets:
@@ -262,7 +264,20 @@ kinds:
               explained: "if(blank(explained), 0, explained) + 1",
               explained_from: "if(blank(explained_from), renews, explained_from)",
             },
-          only_if: { say: "It isn't waiting for a receipt.", is: "receipts = 'no receipt yet'" },
+          clears: [look_again],
+          only_if: { say: "Its last renewal is settled.", is: "receipts = 'nothing yet'" },
+        }
+      later:
+        {
+          words: Look again later,
+          from: [active],
+          to: active,
+          asks: [look_again],
+          only_if:
+            {
+              waiting: { say: "Its last renewal is settled.", is: "receipts = 'nothing yet'" },
+              ahead: { say: "Choose a day after today.", is: "look_again > today" },
+            },
         }
       cancel: { words: Mark cancelled, from: [active], to: cancelled }
       not_cancelled: { words: Not cancelled, from: [cancelled], to: active }
@@ -273,7 +288,7 @@ kinds:
       a_month: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / (12 * days_a_week)), 0)"
       next_charge: "if(stage = 'active', amount, 0)"
       renewing: "if(stage = 'active' and not blank(renews) and renews <= today + 30, 'yes', 'no')"
-      last_receipt: { words: Last receipt, is: "latest(expenses.bought where is_receipt = 'yes')" }
+      last_receipt: { words: Last payment, is: "latest(expenses.bought where is_receipt = 'yes')" }
       owed_back: { words: To pay back, is: "sum(expenses.owed_back)" }
       # A receipt is for the renewal it is nearest to: one can come a little before its day.
       came: "if(blank(renews), 'no', if(not blank(no_receipt_for) and no_receipt_for = renews, 'yes', if(blank(last_receipt), 'no', if(last_receipt >= renews or (not blank(cycle) and days(last_receipt, renews) * times_a_year * 2 <= 365 * days_a_week), 'yes', 'no'))))"
@@ -284,15 +299,16 @@ kinds:
       renewals: "if(blank(counts_from) or blank(renews) or blank(cycle), 0, round(days(counts_from, renews) * times_a_year / (365 * days_a_week)))"
       missed:
         {
-          words: Renewals with no receipt,
+          words: Renewals with no payment recorded,
           is: "if(renewals > count(expenses where is_receipt = 'yes') + if(blank(explained), 0, explained), renewals - count(expenses where is_receipt = 'yes') - if(blank(explained), 0, explained), 0)",
           late: true,
         }
+      # Many shops send an invoice or a word that it renewed, and never a receipt.
       receipts:
         {
-          words: Receipts,
-          is: "if(stage = 'active' and not blank(renews) and renews < today and came = 'no', 'no receipt yet', if(missed > 0, 'some missing', if(blank(last_receipt), 'none so far', 'up to date')))",
-          late: [no receipt yet, some missing],
+          words: Payments,
+          is: "if(stage = 'active' and not blank(renews) and renews < today and came = 'no', 'nothing yet', if(missed > 0, 'some missing', if(blank(last_receipt), 'none so far', 'up to date')))",
+          late: [nothing yet, some missing],
         }
     rules:
       partner_both:
@@ -322,11 +338,13 @@ kinds:
           while: "not blank(renews) and renews >= today",
           say: "Subscription renewing",
         }
+      # A question, asked once. Mail about a renewal can come a few days late.
       receipt:
         {
-          on: "if(blank(funded_by), if(blank(used_by), added_by, used_by), funded_by)",
-          while: "receipts = 'no receipt yet'",
-          say: "No receipt yet. Cancelled, or paid another way?",
+          on: "if(blank(funded_by), added_by, funded_by)",
+          ask_on: "if(not blank(look_again) and look_again > renews + 3, look_again, renews + 3)",
+          while: "receipts = 'nothing yet'",
+          say: "Nothing came for its last renewal. Did it renew?",
         }
 figures:
   spent: "sum(money_out.amount on paid_on)"
@@ -357,13 +375,13 @@ roles:
       {
         see: "private = 'no' and (blank(project) or project.hidden = 'no')",
         fixed: [private],
-        do: [add, edit, renewed, cancel, not_cancelled],
+        do: [add, edit, renewed, later, cancel, not_cancelled],
       }
   team:
-    expenses: {
-        # What they paid themselves, and no other: they may add only what they could open.
-        see: "funded_by = me and hidden = 'no'",
-        do: [add],
+    expenses:
+      # What they paid themselves, and no other: they may add only what they could open.
+      - see: "funded_by = me and hidden = 'no'"
+        do: [add]
         show:
           [
             what,
@@ -380,10 +398,14 @@ roles:
             payback,
             owed_back,
             subscription,
-          ],
-        fixed: [repeat_every],
-        in_full: [owed_back, status],
-      }
+          ]
+        fixed: [repeat_every]
+        in_full: [owed_back, status]
+      # Of one already there they change one thing: the subscription it goes under.
+      - see: "funded_by = me and hidden = 'no'"
+        do: [edit]
+        show: [funded_by, subscription, due, repeat_every, stage]
+        fixed: [funded_by, due, repeat_every]
     # What they pay for themselves each month, and no other.
     subscriptions:
       {
@@ -396,6 +418,7 @@ roles:
             amount,
             cycle,
             renews,
+            added_by,
             funded_by,
             payback,
             stage,
@@ -405,10 +428,11 @@ roles:
             explained,
             explained_from,
             no_receipt_for,
+            look_again,
             owed_back,
           ],
         in_full: [receipts],
-        do: [add, edit, renewed, cancel, not_cancelled],
+        do: [add, edit, renewed, later, cancel, not_cancelled],
       }
   project_lead:
     expenses:
@@ -565,7 +589,7 @@ screens:
           ],
         lead: [amount, receipts],
       }
-    do: { buttons: [renewed, cancel, not_cancelled] }
+    do: { buttons: [renewed, cancel, later, not_cancelled] }
 examples:
   - say: The company paid 120 for paint, so it can't turn into something Meera paid until that is taken back. Once she is paid back, it can't turn into the company's either. It counts once all along.
     today: 2026-12-22
@@ -1093,7 +1117,7 @@ examples:
         }
       - { add: subscriptions, as: free, with: { what: Two, amount: 2 } }
       - { add: subscriptions, as: ended, with: { what: Trial, amount: 1, renews: 2026-12-21 } }
-      - { expect: { ended.renewing: "yes", ended.receipts: no receipt yet } }
+      - { expect: { ended.renewing: "yes", ended.receipts: nothing yet } }
       - { move: ended, by: cancel }
       - {
           add: subscriptions,
@@ -1111,7 +1135,7 @@ examples:
             {
               past.renews: 2026-12-21,
               past.renewing: "yes",
-              past.receipts: no receipt yet,
+              past.receipts: nothing yet,
               free.renewing: "no",
               free.receipts: none so far,
               gone.receipts: none so far,
@@ -1381,7 +1405,7 @@ examples:
           expect:
             {
               figma.renews: 2027-03-05,
-              figma.receipts: no receipt yet,
+              figma.receipts: nothing yet,
               figma.missed: 0,
               figma.renewing: "yes",
               figma.owed_back: 30,
@@ -1433,7 +1457,7 @@ examples:
           with: { what: Domain, amount: 10, cycle: monthly, renews: 2027-01-05 },
         }
       - { day: 2027-03-06 }
-      - { expect: { domain.renews: 2027-01-05, domain.receipts: no receipt yet, domain.missed: 0 } }
+      - { expect: { domain.renews: 2027-01-05, domain.receipts: nothing yet, domain.missed: 0 } }
       - {
           add: expenses,
           as: mar,
@@ -1465,7 +1489,7 @@ examples:
       - { move: domain, by: cancel }
       - { day: 2027-06-01 }
       - { expect: { domain.renews: 2027-05-05, domain.receipts: some missing, domain.done: true } }
-  - say: Meera pays 20 a month for an editor herself and asks to be paid back. She keeps that subscription, adds its receipt, says when it renewed with none, and cancels it.
+  - say: Meera pays 20 a month for an editor herself and asks to be paid back. She keeps that subscription, adds its payment, puts one she entered earlier under it, asks to look again later, says it renewed, and cancels it.
     today: 2027-01-10
     me: meera
     people: { rhea: owner, meera: team }
@@ -1497,8 +1521,19 @@ examples:
             },
         }
       - { edit: editor, with: { used_for: Writing the site } }
-      - { expect: { editor.owed_back: 20, editor.receipts: up to date } }
-      - { day: 2027-02-11 }
+      - {
+          add: expenses,
+          as: dec,
+          with: { what: Editor, amount: 20, bought: 2026-12-10, funded_by: meera, payback: owed },
+        }
+      - { edit: dec, with: { subscription: editor } }
+      - { expect: { editor.owed_back: 40, editor.first_receipt: 2026-12-10 } }
+      - { expect: { editor.owed_back: 40, editor.receipts: up to date } }
+      - { refuse: { move: editor, by: later, with: { look_again: 2027-01-20 } }, because: waiting }
+      - { day: 2027-02-13 }
+      - { refuse: { move: editor, by: later, with: { look_again: 2027-02-13 } }, because: ahead }
+      - { move: editor, by: later, with: { look_again: 2027-02-20 } }
+      - { expect: { editor.receipts: nothing yet, editor.look_again: 2027-02-20 } }
       - { move: editor, by: renewed }
       - { expect: { editor.explained: 1, editor.explained_from: 2027-02-10, editor.missed: 0 } }
       - { move: editor, by: cancel }
@@ -1549,7 +1584,7 @@ examples:
     steps:
       - { add: subscriptions, as: fonts, with: { what: Fonts, amount: 9, renews: 2027-01-05 } }
       - { day: 2027-01-06 }
-      - { expect: { fonts.came: "no", fonts.receipts: no receipt yet } }
+      - { expect: { fonts.came: "no", fonts.receipts: nothing yet } }
       - {
           add: expenses,
           as: bill,

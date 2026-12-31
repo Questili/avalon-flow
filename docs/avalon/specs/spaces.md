@@ -211,6 +211,12 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   kind and fields those are is the Space's `takes.subscriptions`. Any price it had before counts as its
   price. Two that fit are told apart by which renews about then, else the person is asked. A subscription
   that is the company's or somebody else's is never named to them.
+- **Only what was paid is a payment.** The reader says which mails are, and two things don't rest on it:
+  a day still to come, and a missing amount, wait for the person. The subscription's own price is used
+  only when they tap, and the record's title says so (`feeds/ownCharges.ts`).
+- **Their mail answers before they are asked.** A question with `ask_on` waits until the person's own
+  senders are read up to its day and nothing of theirs about it is open, four days at most
+  (`feeds/mailMayTell.ts`). Only senders they added are looked at: the rest of a mailbox stays unread.
 - **Old mail needs no saved place of its own.** Every mail found is a row before it is read, and each is
   finished in its own transaction, so a restart lists again (seconds) and reads only what still waits.
 - **One card can take all of a person's subscriptions** (`feeds/ownPlan.ts`). Their old mail is read first
@@ -269,7 +275,10 @@ changes records.
   done by the owner who published the Space. Of old ones brought in together only the last goes on,
   and one somebody added already counts as the next. With `roll` its own date moves on instead, one
   round at a time and only in that sweep, so `when` can hold it at a round until another record
-  comes, as a subscription waits for its receipt.
+  comes, as a subscription waits for its payment.
+- **A question is asked once.** A wait with `ask_on` starts on that day and is told once, in the words of
+  its `say`, by the same reminders. It is never due or late, so nothing repeats it: moving the day, as
+  "look again later" does, is what asks again.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
   (`triggers/limits.ts`). Agents may pass work on to one another; it stops where it comes back to

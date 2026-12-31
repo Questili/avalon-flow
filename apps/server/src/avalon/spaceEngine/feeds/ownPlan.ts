@@ -607,17 +607,17 @@ export const makeOwnPlan = (deps: Deps) => {
                 ]),
             ...(gaps.length === 0
               ? []
-              : [`No receipt was found in your mail for ${monthsSaid(line.every, gaps, locale)}.`]),
+              : [`No payment was found in your mail for ${monthsSaid(line.every, gaps, locale)}.`]),
             addresses.length === 0
-              ? "No mail to follow: its receipts have to be added by hand or from a statement."
-              : `From now on: receipts from ${andAll(addresses)} for ${andAll(line.shops)}.`,
+              ? "No mail to follow: its payments have to be added by hand or from a statement."
+              : `From now on: payments in mail from ${andAll(addresses)}, for ${andAll(line.shops)}.`,
             ...(line.renews === null
               ? ["No renewal date is known."]
               : line.renews >= today
                 ? [`Renews ${day(line.renews)}.`]
                 : gaps.includes(line.renews)
                   ? []
-                  : [`No receipt yet for ${day(line.renews)}.`]),
+                  : [`Nothing yet for ${day(line.renews)}.`]),
           ],
           isShort: gaps.length > 0 || (news.length === 0 && there + unsure === 0),
         };
@@ -634,7 +634,7 @@ export const makeOwnPlan = (deps: Deps) => {
           ]),
     ].join(" ");
     const after = [
-      "From then on a receipt from these senders goes under its subscription and is owed to you, without asking. Anything else you buy from these shops asks you once.",
+      "From then on a payment these senders tell of goes under its subscription and is owed to you, without asking. Anything else you buy from these shops asks you once.",
       ...(asks.length === 0
         ? []
         : [

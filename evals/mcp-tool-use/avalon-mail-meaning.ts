@@ -18,6 +18,7 @@ import {
   ownAsk,
   ownMeant,
   ownPlan,
+  ownReply,
   ownTargetIn,
 } from "../../apps/server/src/avalon/spaceEngine/feeds/ownCharges.ts";
 import {
@@ -113,8 +114,9 @@ const askOf = ({ subject, text, received, own }: Case) => ({
 });
 
 /** What is wrong with this answer, or undefined when it does. */
-const missed = (one: Case, reply: MailMeaningReply | null): string | undefined => {
-  if (reply === null) return "no answer";
+const missed = (one: Case, said: MailMeaningReply | null): string | undefined => {
+  if (said === null) return "no answer";
+  const reply = one.own === true ? ownReply(said) : said;
   const { expect } = one;
   if (expect.kind === "other") return reply.kind === "other" ? undefined : `said ${reply.kind}`;
   if (reply.kind !== "record") return expect.kind === "record" ? `said ${reply.kind}` : undefined;

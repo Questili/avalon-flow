@@ -45,7 +45,7 @@ const CLOSES: Shape = {
   need: ["of", "say"],
 };
 const WAIT: Shape = {
-  keys: { on: "text", by: "text", while: "formula", say: "text" },
+  keys: { on: "text", by: "text", ask_on: "formula", while: "formula", say: "text" },
   need: ["on"],
 };
 const FIELD: Shape = {

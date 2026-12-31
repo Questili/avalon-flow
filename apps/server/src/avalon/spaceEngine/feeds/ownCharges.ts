@@ -31,7 +31,7 @@ import { readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, Who } from "../types.ts";
 import { parseDayCell } from "../transfer/csvFile.ts";
 import type { FeedMail, Found } from "./readMail.ts";
-import { DAY_ORDER, figuresIn, type MeantField } from "./readMeaning.ts";
+import { DAY_ORDER, figuresIn, type MailMeaningReply, type MeantField } from "./readMeaning.ts";
 import { decodeSame, encodeSame } from "./schema.ts";
 
 /**
@@ -114,21 +114,29 @@ export const withPayer = (
 
 /** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
 export const OWN_RECORD =
-  "purchase from a shop or service, or refund of one (paying off a card or loan is neither)";
+  "payment made to a shop or service, as told by a receipt, a paid invoice, a card alert or word that a subscription has renewed, or refund of one (paying off a card or loan is neither)";
 /** Asked beside a Space's own fields, whose names are all in small letters. */
 const WAY = "WAY";
 const REFUNDED = "Refunded";
+const NOT_YET = "Not paid yet";
 const wayField: MeantField = {
   name: WAY,
-  label: "Whether the shop was paid or gave money back",
+  label: "Whether the shop was paid, gave money back, or is still to be paid",
   kind: "choice",
   choices: [
     { id: "paid", label: "Paid" },
     { id: "refunded", label: REFUNDED },
+    { id: "not_yet", label: NOT_YET },
   ],
   need: true,
   hasStart: false,
 };
+/** What is still to be paid is no payment, however much of one the mail tells. */
+export const ownReply = (reply: MailMeaningReply): MailMeaningReply =>
+  reply.kind === "record" &&
+  reply.fields.some((one) => one.field === WAY && fold(one.means ?? "") === fold(NOT_YET))
+    ? { kind: "other" }
+    : reply;
 
 /** What is asked of the mail. A card alert names no thing bought: the shop then stands for it. */
 export const ownAsk = (
@@ -147,6 +155,23 @@ const dayNear = (mail: FeedMail) => {
     .filter((day) => daysFrom(day, received) >= -1 && daysFrom(day, received) <= 7);
   const [one, ...others] = new Set(days);
   return others.length === 0 ? one : undefined;
+};
+
+/** Whom the mail says they paid, where it doesn't say how much. */
+export const paidUnsaid = (
+  { amountField, dayField, fromField }: OwnTarget,
+  meant: ReadonlyMap<string, Found>,
+) => {
+  const [shop, day] = [meant.get(fromField), meant.get(dayField)];
+  return !meant.has(amountField) && shop && "value" in shop && day && "value" in day
+    ? { shop: shop.value, day: day.value }
+    : undefined;
+};
+const STILL_TO_COME = "The day it gives is still to come, so this may not be paid yet.";
+/** What makes it doubtful that anything was paid, which only their own look settles. */
+export const doubtOfPaid = (meant: ReadonlyMap<string, Found>) => {
+  const way = meant.get(WAY);
+  return way !== undefined && "say" in way ? way.say : undefined;
 };
 
 /** What the mail says of a charge, with a refund below zero whatever sign the mail prints. */
@@ -179,6 +204,11 @@ export const ownMeant = (
     if (near !== undefined) out.set(dayField, { value: near });
   } else if (day === undefined || "say" in day)
     out.set(dayField, { value: mail.received.slice(0, 10) });
+  else if (daysFrom(mail.received.slice(0, 10), day.value.slice(0, 10)) > 1) {
+    // No mail tells of a payment before it is made, whatever the reader took it for.
+    out.set(dayField, { value: mail.received.slice(0, 10) });
+    out.set(WAY, { say: STILL_TO_COME });
+  }
   return out;
 };
 
