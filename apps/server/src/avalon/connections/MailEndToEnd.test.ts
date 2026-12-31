@@ -66,7 +66,6 @@ import * as RoutineModel from "../reader/routineAsk.ts";
 import {
   type DigestMail,
   digestHeldMail,
-  digestOwnMail,
   digestText,
   AvalonMailDigester,
   AvalonMailDigestUnavailable,
@@ -79,6 +78,7 @@ import * as Chat from "../chat/AvalonChatRepository.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as Floor from "../floor/AvalonFloor.ts";
+import { tell } from "../bell/bell.ts";
 import * as BillFiles from "../chat/AvalonAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
@@ -111,7 +111,6 @@ import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { inStudio, joinStudio, openStudio, studioRecord, studioRows } from "./studio.testkit.ts";
-import { outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
@@ -190,6 +189,7 @@ const MEERA = "meera@invented-co.example";
 const ARJUN_OWN = "arjun@invented-co.example";
 const ASHA_OWN = "asha@invented-co.example";
 const decodeStoredEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(AvalonEvent));
+const decodeEvent = Schema.decodeEffect(AvalonEvent);
 const people = (personId: AvalonPersonId) => [{ _tag: "person" as const, orgId, personId }];
 
 const scope: McpInvocationScope = {
@@ -1552,7 +1552,7 @@ const digestEvents = Effect.gen(function* () {
 });
 const readingDigester = (given: Array<ReadonlyArray<DigestMail>>, fails = false) =>
   AvalonMailDigester.of({
-    digest: (_mailbox, mails, own) => {
+    digest: (_mailbox, mails) => {
       given.push(mails);
       return fails
         ? Effect.fail(new AvalonMailDigestUnavailable({}))
@@ -1565,9 +1565,6 @@ const readingDigester = (given: Array<ReadonlyArray<DigestMail>>, fails = false)
                   : `gist ${mail.mail}`,
               needs_person: mail.mail === 1,
               dates_and_amounts: mail.mail === 1 ? ["Friday"] : [],
-              ...(own === undefined
-                ? {}
-                : { about: "company" as const, urgent: false, told: false }),
             })),
           );
     },
@@ -1729,9 +1726,6 @@ it.effect(
         });
         yield* readMail(hello);
 
-        const ownGiven: Array<ReadonlyArray<DigestMail>> = [];
-        const { pass: ownPass } = yield* ownDigestSetUp(fake, ownGiven);
-        deliverOwn(fake, start + 5_000, ["Priya"]);
         yield* TestClock.adjust("70 minutes");
         const dueAt = yield* Clock.currentTimeMillis;
 
@@ -1758,12 +1752,10 @@ it.effect(
           ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${dueAt}, paused_by = ${owner}`;
 
         yield* digestHeldMail(companyDeps, dueAt);
-        yield* ownPass;
         yield* checkHeld(orgId, dueAt).pipe(Effect.provide(fakeCandidate));
         yield* readBillMail(orgId, dueAt);
 
         assert.lengthOf(companyGiven, 0);
-        assert.lengthOf(ownGiven, 0);
         assert.strictEqual(billCandidateCalls, 0);
         assert.lengthOf(yield* digestEvents, 0);
         const looking = yield* sql<{ state: string }>`SELECT state FROM avalon_arrivals
@@ -1779,12 +1771,10 @@ it.effect(
         yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
           WHERE org_id = ${orgId}`;
         yield* digestHeldMail(companyDeps, dueAt + 1_000);
-        yield* ownPass;
         yield* checkHeld(orgId, dueAt + 1_000).pipe(Effect.provide(fakeCandidate));
         yield* readBillMail(orgId, dueAt + 1_000);
 
         assert.isAbove(companyGiven.length, 0);
-        assert.isAbove(ownGiven.length, 0);
         assert.strictEqual(billCandidateCalls, 1);
         const candidateAfter = yield* sql<{ verdict: string | null }>`SELECT verdict
           FROM avalon_bill_sender_mail WHERE org_id = ${orgId} AND address = ${billingFrom}`;
@@ -1797,7 +1787,7 @@ it.effect(
 );
 
 it.effect(
-  "stops company and personal mail digests before the next AI chunk when Stop lands mid-digest (file SQLite)",
+  "stops company mail digests before the next AI chunk when Stop lands mid-digest (file SQLite)",
   () =>
     setUp(
       (fake) =>
@@ -1819,11 +1809,6 @@ it.effect(
             });
           yield* readMail(hello);
 
-          // 45 personal mails -> two 40+5 helper chunks.
-          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
-          const own = yield* connectOwn(fake, member, MEERA);
-          const ownChunks: Array<number> = [];
-          const ownRetry = new Map<string, number>();
           const makePausingDigester = (chunks: Array<number>) =>
             AvalonMailDigester.of({
               digest: (_mailbox, mails) =>
@@ -1842,28 +1827,6 @@ it.effect(
                   }));
                 }),
             });
-          const ownDepsBase = {
-            connections: yield* AvalonConnections,
-            budget: Option.none(),
-            chats: Option.some(yield* ChatService.AvalonChatService),
-            retryAt: ownRetry,
-          };
-          // Seed initial own mailbox cursor.
-          yield* digestOwnMail(
-            { ...ownDepsBase, digester: readingDigester([]) },
-            yield* Clock.currentTimeMillis,
-          );
-          const [cursorBefore] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
-            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
-          for (let i = 1; i <= 45; i++)
-            fake.deliver({
-              to: MEERA,
-              from: `Friend ${i} <friend${i}@meera-friends.example>`,
-              subject: `Personal item ${i}`,
-              body: `Hi ${i}`,
-              at: start + 100_000 + i * 1_000,
-            });
-
           yield* TestClock.adjust("70 minutes");
           const dueAt = yield* Clock.currentTimeMillis;
 
@@ -1884,23 +1847,10 @@ it.effect(
           assert.strictEqual(stillLooking?.n, 45);
           assert.lengthOf(yield* digestEvents, 0);
 
-          // 2. Unpause, then personal digest pauses inside chunk 1 (40 mails): chunk 2 (5 mails)
-          // must not run, cursor must not advance, no retryAt backoff, no wake queued.
-          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
-            WHERE org_id = ${orgId}`;
-          yield* digestOwnMail({ ...ownDepsBase, digester: makePausingDigester(ownChunks) }, dueAt);
-          assert.deepStrictEqual(ownChunks, [40]);
-          const [cursorAfter] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
-            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
-          assert.strictEqual(cursorAfter?.cursor, cursorBefore?.cursor);
-          assert.strictEqual(ownRetry.size, 0);
-          assert.lengthOf(yield* digestEvents, 0);
-
-          // 3. Resume: both company and personal digests finish all 45 messages cleanly.
+          // 2. Resume: the digest finishes all 45 messages cleanly.
           yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
             WHERE org_id = ${orgId}`;
           const companyAfter: Array<ReadonlyArray<DigestMail>> = [];
-          const ownAfter: Array<ReadonlyArray<DigestMail>> = [];
           yield* digestHeldMail(
             {
               connections: yield* AvalonConnections,
@@ -1909,19 +1859,11 @@ it.effect(
             },
             dueAt + 1_000,
           );
-          yield* digestOwnMail(
-            { ...ownDepsBase, digester: readingDigester(ownAfter) },
-            dueAt + 1_000,
-          );
           assert.deepStrictEqual(
             companyAfter.map((batch) => batch.length),
             [40, 5],
           );
-          assert.deepStrictEqual(
-            ownAfter.map((batch) => batch.length),
-            [40, 5],
-          );
-          assert.lengthOf(yield* digestEvents, 2);
+          assert.lengthOf(yield* digestEvents, 1);
         }),
       {},
       "file",
@@ -2101,250 +2043,129 @@ it.effect("an over-long digest is cut to fit and queues once", () =>
   ),
 );
 
-/** Meera's own mailbox, connected by her; the digest's helper records what it was given. */
-const ownDigestSetUp = (fake: FakeMail, given: Array<ReadonlyArray<DigestMail>>) =>
-  Effect.gen(function* () {
-    fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
-    const own = yield* connectOwn(fake, member, MEERA);
-    const deps = {
-      connections: yield* AvalonConnections,
-      digester: readingDigester(given),
-      budget: Option.none(),
-      chats: Option.some(yield* ChatService.AvalonChatService),
-      retryAt: new Map<string, number>(),
-    };
-    const pass = Effect.gen(function* () {
-      yield* digestOwnMail(deps, yield* Clock.currentTimeMillis);
-    });
-    // The first pass only marks where her mailbox's change record stands.
-    yield* pass;
-    return { own, pass };
-  });
-const deliverOwn = (fake: FakeMail, at: number, names: ReadonlyArray<string>) =>
-  names.map((name) =>
-    fake.deliver({
-      to: MEERA,
-      from: `${name} <${name.toLowerCase()}@meera-friends.example>`,
-      subject: `Dinner plans with ${name}`,
-      body: "Are you free on Friday?",
-      at,
-    }),
-  );
-
 it.effect(
-  "mail in a member's own mailbox wakes only her own direct chat, privately, once an hour",
-  () =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const connections = yield* AvalonConnections;
-        const given: Array<ReadonlyArray<DigestMail>> = [];
-        const { own, pass } = yield* ownDigestSetUp(fake, given);
-        yield* TestClock.adjust("2 minutes");
-        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara", "Ishaan"]);
-        yield* pass;
-        assert.lengthOf(yield* digestEvents, 0);
-
-        yield* TestClock.adjust("58 minutes");
-        yield* pass;
-        yield* pass;
-        const [event, ...others] = yield* digestEvents;
-        assert.lengthOf(others, 0);
-        assert.isTrue(event?._tag === "pulse");
-        if (event?._tag !== "pulse") return;
-        assert.strictEqual(event.agentId, lead);
-        assert.strictEqual(event.chatId, `cos-${member}`);
-        assert.deepStrictEqual(event.origin, {
-          agentId: lead,
-          chatId: AvalonChatId.make(`cos-${member}`),
-          personId: member,
-        });
-        assert.lengthOf(event.outside ?? [], 2);
-        assert.isTrue((event.outside ?? []).every((line) => line.account === MEERA));
-        assert.deepStrictEqual(
-          given.map((mails) => mails.map((mail) => mail.subject)),
-          [["Dinner plans with Tara", "Dinner plans with Ishaan"]],
-        );
-        assert.match(event.mailDigest ?? "", /^1\. Tara .*gist 1 Needs someone\./);
-        assert.match(outsideText(event), /this person's own mailbox/);
-        assert.notMatch(outsideText(event), /send the owner/);
-        // Nothing is kept a mail: no arrival record, so no rule, bill or company digest sees it.
-        assert.lengthOf(
-          yield* sql`SELECT 1 FROM avalon_arrivals WHERE org_id = ${orgId}
-            AND connection_id = ${own}`,
-          0,
-        );
-        // Asked for one sender in her name it gives that sender's mail, and to anyone else none.
-        const tara = "tara@meera-friends.example";
-        const search = (person?: AvalonPersonId) =>
-          connections.billSearch(orgId, own, tara, 0, undefined, undefined, person);
-        const found = yield* search(member);
-        const named = "messages" in found ? found.messages : [];
-        assert.lengthOf(named, 1);
-        const { messageId } = named[0]!;
-        const opened = yield* connections.billMessage(orgId, own, messageId, member);
-        assert.strictEqual(opened?.subject, "Dinner plans with Tara");
-        for (const other of [undefined, AvalonPersonId.make("rhea")]) {
-          assert.strictEqual((yield* Effect.flip(search(other))).reason, "not_found");
-          const read = connections.billMessage(orgId, own, messageId, other);
-          assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
-        }
-
-        // The turn it wakes is hers alone: private, in her chat, reading her own mailbox.
-        yield* wake({ eventId: event.eventId });
-        const [running] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-          FROM avalon_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
-        const turn = { orgId, agentId: lead, wakeupId: AvalonWakeupId.make(running!.wakeupId) };
-        yield* Effect.flatMap(AvalonLeadPrompt, (leadPrompt) =>
-          leadPrompt.build({
-            ...turn,
-            events: [event],
-            lane: { chatId: AvalonChatId.make(`cos-${member}`), mode: "notice" },
-            memoryHead: "fixture",
-          }),
-        ).pipe(Effect.provide(leadPromptLayer));
-        assert.strictEqual(yield* privateTo(turn), member);
-        // Its source names the mail to her alone; the owner reads only that it was a mail.
-        const mark = (yield* outsideStamp(turn))!;
-        assert.strictEqual(stampReads(mark)[0]?.own, member);
-        assert.include(renderSource(mark, true, member), "Tara");
-        assert.notInclude(renderSource(mark, true, owner), "Tara");
-        assert.deepStrictEqual(
-          (yield* connections.tools(scope, {})).connections?.map((one) => one.account),
-          [MEERA],
-        );
-        // Nothing from it reaches the owner's chat or a group: it posts in her chat alone.
-        assert.strictEqual(
-          yield* privateRefusal(turn, "avalon_chat_post", { chatId: `cos-${owner}` }),
-          PRIVATE_WRITE("Meera"),
-        );
-        assert.strictEqual(
-          yield* privateRefusal(turn, "avalon_journal", {}),
-          PRIVATE_NOTES("Meera"),
-        );
-        assert.isUndefined(yield* privateRefusal(turn, "avalon_send", {}));
-
-        // The next hour's mail comes in the next hour's digest; the one sent isn't repeated.
-        yield* TestClock.adjust("10 minutes");
-        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kabir"]);
-        yield* TestClock.adjust("40 minutes");
-        yield* pass;
-        assert.lengthOf(yield* digestEvents, 1);
-        yield* TestClock.adjust("10 minutes");
-        yield* pass;
-        const after = yield* digestEvents;
-        assert.lengthOf(after, 2);
-        assert.deepStrictEqual(
-          after[1]?._tag === "pulse" ? after[1].outside?.map((line) => line.subject) : [],
-          ["Dinner plans with Kabir"],
-        );
-      }),
-    ),
-);
-
-it.effect("own mail wakes an agent only for the company, and not twice for one matter", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* ownDigestSetUp(fake, []);
-      const heard: Array<ReadonlyArray<string>> = [];
-      let down = false;
-      const deps = {
-        connections: yield* AvalonConnections,
-        // Sorts by the word a subject starts with, as the small model would by its meaning.
-        digester: AvalonMailDigester.of({
-          digest: (_mailbox, mails, own) => {
-            if (own === undefined || down) return Effect.fail(new AvalonMailDigestUnavailable({}));
-            heard.push(own.told);
-            return Effect.succeed(
-              mails.map((mail) => ({
-                mail: mail.mail,
-                gist: `about ${mail.subject}`,
-                needs_person: true,
-                dates_and_amounts: [],
-                about: mail.subject?.startsWith("Company")
-                  ? ("company" as const)
-                  : mail.subject?.startsWith("Private")
-                    ? ("private" as const)
-                    : ("unsure" as const),
-                urgent: mail.subject?.includes("security") === true,
-                told: own.told.some((line) => line.includes(mail.subject!.split(":")[1]!)),
-              })),
-            );
-          },
-        }),
-        budget: Option.none(),
-        chats: Option.some(yield* ChatService.AvalonChatService),
-        retryAt: new Map<string, number>(),
-      };
-      const hour = (...subjects: ReadonlyArray<string>) =>
+  "mail in a person's own mailbox is read when they ask, and raised by nothing else",
+  () => {
+    const reads: Array<string> = [];
+    return setUp(
+      (fake) =>
         Effect.gen(function* () {
-          yield* TestClock.adjust("2 minutes");
-          const at = yield* Clock.currentTimeMillis;
-          for (const subject of subjects)
-            fake.deliver({
-              to: MEERA,
-              from: "Kite Pay <hi@kitepay.example>",
-              subject,
-              body: "x",
-              at,
-            });
-          yield* TestClock.adjust("1 hour");
-          yield* digestOwnMail(deps, yield* Clock.currentTimeMillis);
-          const events = yield* digestEvents;
-          return events.map((event) =>
-            event._tag === "pulse" ? event.outside?.map((line) => line.subject) : [],
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* AvalonConnections;
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA);
+          yield* connect(fake, "microsoft", HELLO);
+          // What a build that read own mailboxes hourly left: a doubtful mail's row, and a wake
+          // quiet hours still hold.
+          yield* tell({
+            orgId,
+            personId: member,
+            news: [
+              {
+                id: "own-mail-unsure:1",
+                about: `own-mail-unsure:${own}`,
+                title: "A mail may be for the company",
+                line: "In Meera's mailbox, from Tara.",
+                loud: "silent",
+              },
+            ],
+          });
+          const chatId = AvalonChatId.make(`cos-${member}`);
+          yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(
+            yield* decodeEvent({
+              _tag: "pulse",
+              orgId,
+              eventId: "pulse-own-digest",
+              agentId: lead,
+              receivedAt: stamp,
+              dedupeKey: "mail-digest:own",
+              provenance: { _tag: "system" },
+              factKeys: [],
+              mailDigest: "1. Tara: Dinner plans.",
+              chatId,
+              origin: { agentId: lead, chatId, personId: member },
+            }),
+            { notBefore: Number.MAX_SAFE_INTEGER },
           );
-        });
-      const bell = sql<{ line: string; ring: number }>`SELECT line, ring FROM avalon_bell
-        WHERE org_id = ${orgId} AND person_id = ${member} AND replaced = 0`;
+          const waiting = sql<{ json: string }>`SELECT json FROM avalon_events
+          WHERE org_id = ${orgId} AND state IN ('queued', 'claimed')`;
+          const bell = sql`SELECT 1 FROM avalon_bell WHERE org_id = ${orgId} AND replaced = 0`;
+          assert.lengthOf(yield* waiting, 1);
+          assert.lengthOf(yield* bell, 1);
 
-      // Private mail wakes nobody and is said nowhere, however often it comes.
-      for (const left of ["7 days", "2 days", "today"])
-        assert.lengthOf(yield* hour(`Private:insurance ends ${left}`), 0);
-      assert.lengthOf(yield* bell, 0);
+          const tick = yield* arrivalTick();
+          yield* tick;
+          assert.lengthOf(yield* waiting, 0);
+          assert.lengthOf(yield* bell, 0);
 
-      // Beside company mail it is left out of the wake; a doubtful security warning is not.
-      const first = [["Company:hosting renews", "Unsure:security warning"]];
-      assert.deepStrictEqual(
-        yield* hour("Private:school fees", "Company:hosting renews", "Unsure:security warning"),
-        first,
-      );
-      const [event] = yield* digestEvents;
-      assert.notInclude(JSON.stringify(event), "school fees");
+          // Private, the company's or urgent, and after a stop longer than a change record lasts.
+          reads.length = 0;
+          const senders = [
+            "tara@friends.example",
+            "billing@cloudpeak.example",
+            "security@bank.example",
+          ];
+          for (const wait of ["1 hour", "1 hour", "10 days", "1 hour"] as const) {
+            yield* TestClock.adjust("2 minutes");
+            const at = yield* Clock.currentTimeMillis;
+            for (const from of senders)
+              fake.deliver({ to: MEERA, from, subject: `From ${from}`, body: "Act today.", at });
+            yield* TestClock.adjust(wait);
+            yield* tick;
+          }
+          assert.deepStrictEqual(
+            reads.filter((url) => url.includes("gmail.googleapis.com")),
+            [],
+          );
+          assert.lengthOf(yield* waiting, 0);
+          assert.lengthOf(yield* bell, 0);
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}`,
+            0,
+          );
 
-      // Once their agent has told them, the next mail about it is held against those words.
-      yield* wake({ eventId: event!.eventId });
-      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
-          author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
-          kind, body, mentions_json, status, created_at, posting_wakeup_id)
-        SELECT 'told-hosting', ${orgId}, ${`cos-${member}`}, 9001, 'agent', ${lead}, ${owner},
-          'cos-thread', ${`cos-${member}-lead`}, 'member', 'text', 'Your hosting renews on Friday.',
-          '[]', 'posted', ${stamp}, wakeup_id FROM avalon_events WHERE event_id = ${event!.eventId}`;
-      assert.deepStrictEqual(yield* hour("Company:hosting renews"), first);
-      assert.deepStrictEqual(heard.at(-1), ["Your hosting renews on Friday."]);
+          // The company's mailbox still wakes its agent, each mail alone as this fake has no helper.
+          yield* TestClock.adjust("2 minutes");
+          deliverHour(fake, yield* Clock.currentTimeMillis);
+          yield* tick;
+          yield* TestClock.adjust("1 hour");
+          yield* tick;
+          const company = yield* waiting;
+          assert.lengthOf(company, 3);
+          assert.isTrue(company.every(({ json }) => json.includes("A question from")));
 
-      // A doubtful mail waits in their bell without ringing.
-      assert.deepStrictEqual(yield* hour("Unsure:catch up"), first);
-      const [waiting, ...more] = yield* bell;
-      assert.lengthOf(more, 0);
-      assert.strictEqual(waiting?.ring, 0);
-      assert.include(waiting?.line ?? "", "Kite Pay");
-
-      // With no reader to sort it, nothing is said until it can be sorted.
-      down = true;
-      assert.deepStrictEqual(yield* hour("Private:car tax", "Company:new contract"), first);
-      down = false;
-      assert.deepStrictEqual(yield* hour(), [...first, ["Company:new contract"]]);
-    }),
-  ),
+          // Asked for one sender in her name it gives that sender's mail, and to anyone else none.
+          const search = (person?: AvalonPersonId) =>
+            connections.billSearch(orgId, own, senders[1]!, 0, undefined, undefined, person);
+          const found = yield* search(member);
+          const named = "messages" in found ? found.messages : [];
+          assert.isAbove(named.length, 0);
+          const { messageId } = named[0]!;
+          const opened = yield* connections.billMessage(orgId, own, messageId, member);
+          assert.strictEqual(opened?.subject, `From ${senders[1]!}`);
+          for (const other of [undefined, owner]) {
+            assert.strictEqual((yield* Effect.flip(search(other))).reason, "not_found");
+            const read = connections.billMessage(orgId, own, messageId, other);
+            assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
+          }
+        }),
+      {
+        mailRequest: (url) => {
+          reads.push(url.href);
+          return undefined;
+        },
+      },
+    );
+  },
 );
 
 it.effect("a member hears once that their own mailbox signed out, and nobody else does", () =>
   setUp((fake) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { own, pass } = yield* ownDigestSetUp(fake, []);
+      fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+      const own = yield* connectOwn(fake, member, MEERA);
+      const pass = yield* arrivalTick();
       const told = sql<{
         who: string;
         title: string;
@@ -2369,363 +2190,6 @@ it.effect("a member hears once that their own mailbox signed out, and nobody els
       assert.deepStrictEqual(yield* told, [notice]);
     }),
   ),
-);
-
-it.effect("an owner's turn and the company's digest never see a member's own mail", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const connections = yield* AvalonConnections;
-      const hello = yield* connect(fake, "microsoft", HELLO);
-      yield* readMail(hello);
-      const given: Array<ReadonlyArray<DigestMail>> = [];
-      yield* ownDigestSetUp(fake, given);
-      yield* TestClock.adjust("2 minutes");
-      const start = yield* Clock.currentTimeMillis;
-      deliverHour(fake, start);
-      deliverOwn(fake, start, ["Tara"]);
-      assert.lengthOf((yield* readMail(hello)).recorded, 3);
-      yield* TestClock.adjust("1 hour");
-      yield* digestHeldMail(
-        { connections, digester: readingDigester(given), budget: Option.none() },
-        yield* Clock.currentTimeMillis,
-      );
-      yield* digestOwnMail(
-        {
-          connections,
-          digester: readingDigester(given),
-          budget: Option.none(),
-          chats: Option.some(yield* ChatService.AvalonChatService),
-          retryAt: new Map(),
-        },
-        yield* Clock.currentTimeMillis,
-      );
-      const events = yield* digestEvents;
-      assert.lengthOf(events, 2);
-      const company = events.find((event) => event._tag === "pulse" && event.origin === undefined);
-      const hers = events.find((event) => event._tag === "pulse" && event.origin !== undefined);
-      assert.isTrue(company?._tag === "pulse" && hers?._tag === "pulse");
-      if (company?._tag !== "pulse" || hers?._tag !== "pulse") return;
-      // The company's digest lists the company's mail, none of hers, and answers in no chat of hers.
-      assert.lengthOf(company.outside ?? [], 3);
-      assert.notInclude(JSON.stringify(company), "Tara");
-      assert.isUndefined(company.chatId);
-      assert.include(JSON.stringify(hers), "Dinner plans with Tara");
-      assert.notInclude(JSON.stringify(hers), "A question from");
-      // Her mail is in her wake alone, never in another event or any chat's messages.
-      const holding = yield* sql<{
-        eventId: string;
-      }>`SELECT event_id AS "eventId" FROM avalon_events
-        WHERE org_id = ${orgId} AND json LIKE '%Dinner plans%' ORDER BY event_id`;
-      assert.deepStrictEqual(
-        holding.map((row) => row.eventId),
-        [hers.eventId],
-      );
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${orgId} AND body LIKE '%Dinner%'`,
-        0,
-      );
-      assert.deepStrictEqual(
-        (yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM avalon_private_events
-          WHERE org_id = ${orgId} AND event_id = ${hers.eventId}`).map((row) => row.personId),
-        [member],
-      );
-      // The owner's own turn doesn't reach her mailbox.
-      yield* wake({ person: owner });
-      assert.notInclude(
-        (yield* connections.tools(scope, {})).connections?.map((one) => one.account) ?? [],
-        MEERA,
-      );
-    }),
-  ),
-);
-
-it.effect("a failed later page of a member's own mail loses none of the earlier pages", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const connections = yield* AvalonConnections;
-      const given: Array<ReadonlyArray<DigestMail>> = [];
-      const { own, pass } = yield* ownDigestSetUp(fake, given);
-      yield* TestClock.adjust("2 minutes");
-      deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
-      yield* TestClock.adjust("1 hour");
-      const readAt = sql<{ at: number }>`SELECT updated_at AS at FROM avalon_connection_cursors
-        WHERE org_id = ${orgId} AND connection_id = ${own}`;
-      const before = yield* readAt;
-      // Page one names Tara's mail and says more follows; page two fails.
-      let pages = 0;
-      yield* digestOwnMail(
-        {
-          connections: {
-            readThread: connections.readThread,
-            arrivals: connections.arrivals,
-            changesSeen: connections.changesSeen,
-            changes: (org, connectionId, person, from) =>
-              ++pages === 1
-                ? connections
-                    .changes(org, connectionId, person, from)
-                    .pipe(
-                      Effect.map((found) =>
-                        found._tag === "read" ? { ...found, more: true } : found,
-                      ),
-                    )
-                : Effect.fail(new AvalonChatError({ reason: "not_found", message: "Page two." })),
-          },
-          digester: readingDigester(given),
-          budget: Option.none(),
-          chats: Option.some(yield* ChatService.AvalonChatService),
-          retryAt: new Map(),
-        },
-        yield* Clock.currentTimeMillis,
-      );
-      assert.strictEqual(pages, 2);
-      assert.lengthOf(yield* digestEvents, 0);
-      assert.deepStrictEqual(yield* readAt, before);
-
-      yield* pass;
-      const events = yield* digestEvents;
-      assert.lengthOf(events, 1);
-      assert.deepStrictEqual(
-        events[0]?._tag === "pulse" ? events[0].outside?.map((line) => line.subject) : [],
-        ["Dinner plans with Tara"],
-      );
-    }),
-  ),
-);
-
-it.effect("own mail not read or handed on comes once in a later hour; gone mail is let go", () => {
-  const reads: Array<URL> = [];
-  return setUp(
-    (fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const given: Array<ReadonlyArray<DigestMail>> = [];
-        const { own, pass } = yield* ownDigestSetUp(fake, given);
-        const subjects = Effect.map(digestEvents, (events) =>
-          events.map((event) =>
-            event._tag === "pulse" ? event.outside?.map((line) => line.subject) : [],
-          ),
-        );
-        const owed = sql<{ owed: string | null }>`SELECT json_extract(mail_cursor, '$.owed')
-          AS owed FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        const hour = Effect.andThen(TestClock.adjust("1 hour"), pass);
-        // A clean hour reads each new mail's headers and its thread, and nothing more.
-        yield* TestClock.adjust("2 minutes");
-        const [kabir] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kabir"]);
-        reads.length = 0;
-        yield* hour;
-        assert.deepStrictEqual(
-          reads.map((url) => url.pathname.replace(/^.*\/(messages|threads)\//, "$1/")),
-          [`messages/${kabir!.id}`, `threads/${kabir!.threadId}`],
-        );
-
-        yield* TestClock.adjust("2 minutes");
-        const [tara, , zed] = deliverOwn(fake, yield* Clock.currentTimeMillis, [
-          "Tara",
-          "Ira",
-          "Zed",
-        ]);
-        fake.failRead(tara!.id, 500);
-        fake.failRead(zed!.id, 404);
-        yield* hour;
-        fake.failRead(tara!.id, null);
-        yield* hour;
-        yield* hour;
-        assert.deepStrictEqual(yield* subjects, [
-          ["Dinner plans with Kabir"],
-          ["Dinner plans with Ira"],
-          ["Dinner plans with Tara"],
-        ]);
-        assert.deepStrictEqual(yield* owed, [{ owed: null }]);
-
-        // Read, but her chat couldn't be opened just then: the next hour brings it.
-        yield* TestClock.adjust("2 minutes");
-        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Asha"]);
-        const cos = `cos-${member}`;
-        yield* sql`UPDATE avalon_chats SET archived_at = 1 WHERE org_id = ${orgId} AND chat_id = ${cos}`;
-        const chats = yield* ChatService.AvalonChatService;
-        yield* TestClock.adjust("1 hour");
-        yield* digestOwnMail(
-          {
-            connections: yield* AvalonConnections,
-            digester: readingDigester(given),
-            budget: Option.none(),
-            chats: Option.some({
-              ...chats,
-              createDirect: () =>
-                Effect.fail(new AvalonChatError({ reason: "not_found", message: "Down." })),
-            }),
-            retryAt: new Map(),
-          },
-          yield* Clock.currentTimeMillis,
-        );
-        yield* sql`UPDATE avalon_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${cos}`;
-        assert.lengthOf(yield* digestEvents, 3);
-        yield* hour;
-        assert.deepStrictEqual((yield* subjects).at(-1), ["Dinner plans with Asha"]);
-
-        // One that keeps failing is read again each hour for a day, then let go.
-        yield* TestClock.adjust("2 minutes");
-        const [noor] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Noor"]);
-        fake.failRead(noor!.id, 500);
-        reads.length = 0;
-        for (let at = 0; at < 26; at++) yield* hour;
-        assert.lengthOf(
-          reads.filter((url) => url.pathname.endsWith(`/messages/${noor!.id}`)),
-          24,
-        );
-        assert.deepStrictEqual(yield* owed, [{ owed: null }]);
-        assert.lengthOf(yield* digestEvents, 4);
-      }),
-    {
-      mailRead: (url) => {
-        reads.push(url);
-      },
-    },
-  );
-});
-
-it.effect(
-  "a person's own mailbox coming back after more than a week posts one private gap line, and goes on without it if it can't",
-  () =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const given: Array<ReadonlyArray<DigestMail>> = [];
-        const { own, pass } = yield* ownDigestSetUp(fake, given);
-        const cursorOf = Effect.gen(function* () {
-          const [row] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
-            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
-          return row?.cursor ?? null;
-        });
-        const noticesOf = sql<{ chatId: string; body: string; kind: string }>`SELECT
-            chat_id AS "chatId", body, kind
-          FROM avalon_messages
-          WHERE org_id = ${orgId} AND kind = 'system' AND body LIKE '%Couldn''t read%'
-          ORDER BY seq`;
-        const beforeCursor = yield* cursorOf;
-        // 10 days offline -> gap on next read.
-        yield* TestClock.adjust("10 days");
-
-        // With no private chat to say it in, reading goes on.
-        const cos = `cos-${member}`;
-        const chats = yield* ChatService.AvalonChatService;
-        yield* sql`UPDATE avalon_chats SET archived_at = 1 WHERE org_id = ${orgId} AND chat_id = ${cos}`;
-        yield* digestOwnMail(
-          {
-            connections: yield* AvalonConnections,
-            digester: readingDigester(given),
-            budget: Option.none(),
-            chats: Option.some({
-              ...chats,
-              createDirect: () =>
-                Effect.fail(new AvalonChatError({ reason: "not_found", message: "Down." })),
-            }),
-            retryAt: new Map(),
-          },
-          yield* Clock.currentTimeMillis,
-        );
-        const wentOn = yield* cursorOf;
-        assert.notStrictEqual(wentOn, beforeCursor);
-        assert.lengthOf(yield* noticesOf, 0);
-
-        // With the chat there, the next long gap posts one private line.
-        yield* TestClock.adjust("10 days");
-        yield* sql`UPDATE avalon_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${cos}`;
-        yield* pass;
-        const posted = yield* noticesOf;
-        assert.lengthOf(posted, 1);
-        assert.strictEqual(posted[0]!.chatId, cos);
-        assert.include(posted[0]!.body, MEERA);
-        assert.notStrictEqual(yield* cursorOf, wentOn);
-        // No personal arrival row is written.
-        assert.lengthOf(
-          yield* sql`SELECT 1 FROM avalon_arrivals WHERE org_id = ${orgId} AND connection_id = ${own}`,
-          0,
-        );
-        // Running again posts nothing more.
-        yield* TestClock.adjust("1 hour");
-        yield* pass;
-        assert.lengthOf(yield* noticesOf, 1);
-
-        // An owed mail waiting alongside a later gap (expired history position) still wakes the agent as well as posting the gap line.
-        yield* TestClock.adjust("2 minutes");
-        const [owedMsg] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kiran"]);
-        fake.failRead(owedMsg!.id, 500);
-        yield* TestClock.adjust("1 hour");
-        yield* pass;
-        fake.failRead(owedMsg!.id, null);
-        // Backdate the cursor's timestamp past 7 days while keeping the owed mail fresh (< 24h).
-        const staleAt = (yield* Clock.currentTimeMillis) - 8 * 86_400_000;
-        yield* sql`UPDATE avalon_connection_cursors
-          SET mail_cursor = json_set(mail_cursor, '$.at', ${staleAt})
-          WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        yield* TestClock.adjust("1 hour");
-        yield* pass;
-        assert.lengthOf(yield* noticesOf, 2);
-        const wakes = yield* digestEvents;
-        assert.isTrue(
-          wakes.some(
-            (ev) =>
-              ev._tag === "pulse" &&
-              (ev.outside ?? []).some((line) => line.subject === "Dinner plans with Kiran"),
-          ),
-        );
-      }),
-    ),
-);
-
-it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
-  "a member's own mail isn't read with the mailbox %s",
-  (how) =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const given: Array<ReadonlyArray<DigestMail>> = [];
-        const { own, pass } = yield* ownDigestSetUp(fake, given);
-        yield* TestClock.adjust("2 minutes");
-        const [tara] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
-        const now = yield* Clock.currentTimeMillis;
-        const thread = Effect.gen(function* () {
-          return yield* (yield* AvalonConnections).readThread(orgId, own, tara!.threadId, member);
-        });
-        assert.lengthOf(yield* thread, 1);
-        if (how === "signed out") {
-          yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in'
-            WHERE org_id = ${orgId} AND connection_id = ${own}`;
-          assert.lengthOf(yield* thread, 0);
-        }
-        if (how === "paused")
-          yield* sql`UPDATE avalon_connections SET paused_at = ${now}
-            WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        if (how === "removed")
-          yield* sql`UPDATE avalon_connections SET removed_at = ${now}
-            WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        if (how === "her leaving")
-          yield* sql`UPDATE avalon_people SET removed_at = ${stamp}
-            WHERE org_id = ${orgId} AND person_id = ${member}`;
-        const readAt = sql<{ at: number }>`SELECT updated_at AS at FROM avalon_connection_cursors
-          WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        const before = yield* readAt;
-        yield* TestClock.adjust("2 hours");
-        yield* pass;
-        assert.lengthOf(given, 0);
-        assert.lengthOf(yield* digestEvents, 0);
-        // Not read at all: its change record stays where it was.
-        assert.deepStrictEqual(yield* readAt, before);
-        if (how !== "signed out" && how !== "paused") return;
-
-        // Back, it goes on from where it was: the mail that came meanwhile is digested once.
-        yield* sql`UPDATE avalon_connections SET state = 'active', paused_at = NULL
-          WHERE org_id = ${orgId} AND connection_id = ${own}`;
-        yield* pass;
-        yield* pass;
-        const events = yield* digestEvents;
-        assert.lengthOf(events, 1);
-        assert.isTrue(events[0]?._tag === "pulse" && events[0].origin?.personId === member);
-      }),
-    ),
 );
 
 it.effect.each([true, false])(

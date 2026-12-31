@@ -99,17 +99,10 @@ const encodeSensed = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(Schema.Struct(sensedFields))),
 );
 
-/**
- * The owner level sees all facts. People see Space waits every one of them may open and, when
- * reading alone, their own personal mailbox system facts.
- */
+/** The owner level sees all facts. People see the Space waits every one of them may open. */
 export type Viewer =
   | { readonly _tag: "owner" }
-  | {
-      readonly _tag: "people";
-      readonly people: ReadonlyArray<AvalonPersonId>;
-      readonly excludeOwnMail?: boolean;
-    };
+  | { readonly _tag: "people"; readonly people: ReadonlyArray<AvalonPersonId> };
 
 export const context = Effect.fn("AvalonPulse.context")(function* (orgId: AvalonOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
@@ -195,42 +188,23 @@ const withStored = (
   };
 };
 
-/** Only what this viewer may see: for people, Space waits every one of them may open plus own mail. */
+/** Only what this viewer may see: for people, Space waits every one of them may open. */
 const visibleTo = Effect.fn("AvalonPulse.visibleTo")(function* (
   orgId: AvalonOrgId,
   viewer: Viewer,
   sensed: ReadonlyArray<SensedFact>,
   at: number,
   zone: string,
-  readerPersonId?: string,
 ) {
-  if (viewer._tag === "owner") {
-    return sensed.filter(
-      (fact) =>
-        !(
-          fact.sense === "mail_sender_checks" &&
-          fact.actor._tag === "person" &&
-          fact.actor.personId !== readerPersonId
-        ),
-    );
-  }
-  const ownMail =
-    viewer.excludeOwnMail || viewer.people.length !== 1
-      ? []
-      : sensed.filter(
-          (fact) =>
-            (fact.sense === "mail_gap" || fact.sense === "mail_sender_checks") &&
-            fact.actor._tag === "person" &&
-            fact.actor.personId === viewer.people[0],
-        );
-  if (viewer.people.length === 0) return ownMail;
+  if (viewer._tag === "owner") return sensed;
+  if (viewer.people.length === 0) return [];
   const among = new Set(
     sensed.filter((fact) => isWaitFact(fact.key)).map((fact) => waitOfFact(fact.key)),
   );
   const countRest = sensed.some((fact) => fact.key === WAITS_OVERFLOW);
-  if (among.size === 0 && !countRest) return ownMail;
+  if (among.size === 0 && !countRest) return [];
   // Re-evaluated strictly through every reader's own Space sight so no hidden title or record leaks.
-  const spaceWaits = yield* visibleSpaceWaitFacts({
+  return yield* visibleSpaceWaitFacts({
     orgId,
     people: viewer.people,
     at,
@@ -238,7 +212,6 @@ const visibleTo = Effect.fn("AvalonPulse.visibleTo")(function* (
     among,
     countRest,
   });
-  return [...spaceWaits, ...ownMail];
 });
 
 /** The facts that need attention as of `at`, for one viewer, filtered by scope. */
@@ -287,7 +260,7 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
       return hold.forPersonId === null ? [{ ...hold, title: PRIVATE }] : [];
     });
   }
-  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone, personId);
+  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone);
   const asides = new Map(
     visible.flatMap((fact) => {
       const hold = asideOf(fact, holds, holdReader);
@@ -655,14 +628,7 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
   const { orgId, at } = input;
   const zone = yield* ownerZone(orgId);
   const sensed = yield* sense(orgId, at);
-  const visible = yield* visibleTo(
-    orgId,
-    input.viewer,
-    sensed,
-    at,
-    zone,
-    input.by._tag === "person" ? input.by.personId : undefined,
-  );
+  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone);
   const fact = visible.find((candidate) => candidate.key === input.factKey);
   if (fact === undefined)
     return yield* new AvalonChatError({

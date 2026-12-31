@@ -24,7 +24,6 @@ const isUnreadableStamp = (senderCheck: string, reason: string | null) =>
 
 export type UnreadableSenderCheckMailbox = {
   readonly connectionId: string;
-  readonly personId: string | null;
   readonly mailbox: string;
   readonly unreadable: number;
   readonly total: number;
@@ -41,31 +40,20 @@ const mailboxName = (label: string, accountLabel: string | null) => {
 };
 
 export const senderCheckHealthLine = (row: UnreadableSenderCheckMailbox) =>
-  row.personId === null
-    ? `${row.mailbox}: Avalon Flow couldn't read the mail server's sender check on ${row.unreadable} of ${row.total} mails this week. Bank mail and bills from it wait for you to confirm them.`
-    : `${row.mailbox}: Avalon Flow couldn't read the mail server's sender check on ${row.unreadable} of ${row.total} mails this week.`;
+  `${row.mailbox}: Avalon Flow couldn't read the mail server's sender check on ${row.unreadable} of ${row.total} mails this week. Bank mail and bills from it wait for you to confirm them.`;
 
 export const unreadableSenderCheckMailboxes = Effect.fn("AvalonArrivals.unreadableSenderChecks")(
-  function* (
-    orgId: AvalonOrgId,
-    now: number,
-    options?: { readonly until?: number; readonly includePersonal?: boolean },
-  ) {
+  function* (orgId: AvalonOrgId, now: number) {
     const sql = yield* SqlClient.SqlClient;
     const since = now - SENDER_CHECK_HEALTH_WINDOW_MS;
-    const upper = options?.until === undefined ? sql`` : sql`AND a.noticed_at <= ${options.until}`;
-    const recentUpper =
-      options?.until === undefined ? sql`` : sql`AND noticed_at <= ${options.until}`;
-    const scope = options?.includePersonal === true ? sql`` : sql`AND c.person_id IS NULL`;
     const candidates = yield* sql<{
       connectionId: string;
-      personId: string | null;
       label: string;
       accountLabel: string | null;
       total: number;
       unreadable: number;
       since: number;
-    }>`SELECT c.connection_id AS "connectionId", c.person_id AS "personId", c.label,
+    }>`SELECT c.connection_id AS "connectionId", c.label,
         c.account_label AS "accountLabel",
         COUNT(*) AS total,
         SUM(CASE WHEN a.sender_check = 'not checked'
@@ -75,13 +63,13 @@ export const unreadableSenderCheckMailboxes = Effect.fn("AvalonArrivals.unreadab
       FROM avalon_connections c
       JOIN avalon_arrivals a ON a.org_id = c.org_id AND a.connection_id = c.connection_id
       WHERE c.org_id = ${orgId} AND c.preset IN ${sql.in(MAIL_PRESETS)}
-        AND c.removed_at IS NULL ${scope}
-        AND a.noticed_at > ${since} ${upper}
+        AND c.removed_at IS NULL AND c.person_id IS NULL
+        AND a.noticed_at > ${since} AND a.noticed_at <= ${now}
         AND a.state != 'parked' AND a.class NOT IN ('gap', 'own')
         AND a.sender_check IS NOT NULL
         AND NOT (a.sender_check = 'not checked' AND a.sender_check_reason IS NULL)
         AND (a.sender_check_reason IS NULL OR a.sender_check_reason != 'draft')
-      GROUP BY c.connection_id, c.person_id, c.label, c.account_label
+      GROUP BY c.connection_id, c.label, c.account_label
       HAVING COUNT(*) >= ${SENDER_CHECK_HEALTH_MIN_MAILS}
         AND SUM(CASE WHEN a.sender_check = 'not checked'
           AND a.sender_check_reason IN ${sql.in(UNREADABLE_STAMP_REASONS)} THEN 1 ELSE 0 END) * 100
@@ -94,7 +82,7 @@ export const unreadableSenderCheckMailboxes = Effect.fn("AvalonArrivals.unreadab
           sender_check AS "senderCheck", sender_check_reason AS reason
         FROM avalon_arrivals
         WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
-          AND noticed_at > ${since} ${recentUpper}
+          AND noticed_at > ${since} AND noticed_at <= ${now}
           AND state != 'parked' AND class NOT IN ('gap', 'own')
           AND sender_check IS NOT NULL
           AND NOT (sender_check = 'not checked' AND sender_check_reason IS NULL)
@@ -107,7 +95,6 @@ export const unreadableSenderCheckMailboxes = Effect.fn("AvalonArrivals.unreadab
         continue;
       failing.push({
         connectionId: row.connectionId,
-        personId: row.personId,
         mailbox: mailboxName(row.label, row.accountLabel),
         unreadable: row.unreadable,
         total: row.total,

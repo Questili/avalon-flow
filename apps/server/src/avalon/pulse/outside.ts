@@ -19,7 +19,6 @@ import type {
   AvalonConnectionActivity,
   AvalonConnections,
 } from "../connections/ConnectionsService.ts";
-import { markEventPrivate } from "../connections/privateCarry.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
@@ -193,8 +192,6 @@ interface PlaybookMatch {
     readonly text: string;
     readonly more: ReadonlyArray<AvalonPulseOutsideLine>;
     readonly notListed: number;
-    /** A person's own mailbox's digest: their direct chat with the agent, their turn alone. */
-    readonly own?: { readonly personId: AvalonPersonId; readonly chatId: AvalonChatId };
   };
 }
 
@@ -384,14 +381,10 @@ export const wakeMatches = Effect.fn("AvalonPulseOutside.wakeMatches")(function*
     const digest = "digest" in match ? match.digest : undefined;
     const key = "rule" in match ? match.rule.key : (digest?.key ?? outsideKey(line));
     const eventId = AvalonEventId.make(`pulse-${shortHash(`${orgId}\0${key}`, 32)}`);
-    const own = digest?.own;
     const notBefore =
       "rule" in match
         ? yield* personQuietUntil(orgId, match.rule.saidBy, at)
-        : own !== undefined
-          ? yield* personQuietUntil(orgId, own.personId, at)
-          : yield* agentQuietUntil(orgId, agentId, at);
-    if (own !== undefined) yield* markEventPrivate(orgId, eventId, own.personId);
+        : yield* agentQuietUntil(orgId, agentId, at);
     const queued = yield* queue
       .enqueue(
         yield* decodeEvent({
@@ -410,12 +403,6 @@ export const wakeMatches = Effect.fn("AvalonPulseOutside.wakeMatches")(function*
             : {
                 mailDigest: digest.text,
                 ...(digest.notListed > 0 ? { outsideNotListed: digest.notListed } : {}),
-              }),
-          ...(own === undefined
-            ? {}
-            : {
-                chatId: own.chatId,
-                origin: { agentId, chatId: own.chatId, personId: own.personId },
               }),
           ...("rule" in match
             ? {

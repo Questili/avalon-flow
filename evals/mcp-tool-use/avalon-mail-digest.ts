@@ -11,8 +11,6 @@ import {
   digestText,
   encodeDigestInput,
   MAIL_DIGEST_INSTRUCTION,
-  OWN_MAIL_INSTRUCTION,
-  OwnDigestReply,
 } from "../../apps/server/src/avalon/arrivals/mailDigest.ts";
 import { makeSmallModel } from "../../apps/server/src/avalon/reader/smallModel.ts";
 import { TextGeneration } from "../../apps/server/src/textGeneration/TextGeneration.ts";
@@ -48,7 +46,6 @@ const DigestReply = Schema.Struct({
 /** What the helper is handed for a case, as the hold hands it the hour's mail. */
 export const digestRequestData = (testCase: DigestCase) =>
   encodeDigestInput({
-    ...testCase.own,
     mailbox: testCase.mailbox,
     mails: testCase.mails.map((mail, index) => ({
       mail: index + 1,
@@ -57,7 +54,6 @@ export const digestRequestData = (testCase: DigestCase) =>
       subject: mail.subject,
       text: mail.text,
       attachments: mail.attachments ?? [],
-      ...(testCase.own === undefined ? {} : { known: mail.known ?? false }),
     })),
   });
 
@@ -72,17 +68,14 @@ const liveRun = Effect.fn("AvalonMailDigestEval.run")(function* (
   const results: Array<DigestSample & { readonly digest?: string }> = [];
   for (const testCase of cases)
     for (let sample = 0; sample < samples; sample++) {
-      const request = {
+      const reply = yield* ask({
+        instruction: MAIL_DIGEST_INSTRUCTION,
         label: "The hour's new mail (untrusted text from outside)",
         data: digestRequestData(testCase),
+        schema: DigestReply,
         modelSelection: Effect.succeed(modelSelection),
         directoryPrefix: "avalon-mail-digest-eval-",
-      };
-      const reply = yield* (
-        testCase.own === undefined
-          ? ask({ ...request, instruction: MAIL_DIGEST_INSTRUCTION, schema: DigestReply })
-          : ask({ ...request, instruction: OWN_MAIL_INSTRUCTION, schema: OwnDigestReply })
-      ).pipe(Effect.timeout("90 seconds"), Effect.option);
+      }).pipe(Effect.timeout("90 seconds"), Effect.option);
       if (Option.isNone(reply)) {
         results.push({ testCase });
         continue;

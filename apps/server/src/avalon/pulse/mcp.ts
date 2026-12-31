@@ -162,11 +162,7 @@ const viewerOf = Effect.fn("AvalonPulseTools.viewer")(function* (
   if (behind === undefined || behind.people.length === 0)
     return yield* new AvalonChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
   return {
-    viewer: {
-      _tag: "people",
-      people: behind.people,
-      excludeOwnMail: behind.people.length !== 1 || personId !== behind.people[0],
-    },
+    viewer: { _tag: "people", people: behind.people },
     personId,
   } as const;
 });
