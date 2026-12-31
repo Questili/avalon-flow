@@ -192,6 +192,18 @@ const choiceOptions = [
   { optionId: "yes", label: "Ship it", kind: "yes" },
   { optionId: "no", label: "Wait", kind: "no" },
 ];
+const choicePicks = {
+  before: "What you pay for since 1 Mar 2026.",
+  rows: [
+    {
+      id: "1",
+      title: "Figma Professional",
+      amount: "$15.00, monthly",
+      lines: ["Renews 5 Jan 2027."],
+    },
+  ],
+  after: "You can stop each of these.",
+};
 const choice = { question: "Ship today?", detail: null, options: choiceOptions, answer: null };
 const decidedCard = {
   ...choice,
@@ -308,8 +320,10 @@ const samples = {
     { ...sendCard, mayHaveGone: { tryId: "ask-1", at } },
     { ...sendCard, action: "call", calendarDelete: true },
   ],
+  AvalonChoicePicks: [choicePicks],
   AvalonChoiceCardState: [
     choice,
+    { ...choice, picks: choicePicks },
     { ...choice, send: sendCard },
     {
       ...choice,

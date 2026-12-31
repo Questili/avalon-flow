@@ -21,6 +21,7 @@ import {
   type AvalonSendCard,
   type AvalonSendTry,
   type AvalonWidget,
+  type AvalonChoicePicks,
   type AvalonWidgetsActInput,
   avalonApproveOpeningNote,
   avalonChoiceActionNote,
@@ -81,6 +82,8 @@ export interface AvalonChoiceCardView {
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
   /** The Space draft an answer would publish. */
   readonly spaceDraft: string | null;
+  /** Lines the reader can take off before their yes, shown instead of `detail` while it is open. */
+  readonly picks: AvalonChoicePicks | null;
   readonly answer: {
     readonly optionId: string;
     readonly label: string;
@@ -869,6 +872,7 @@ export function avalonChoiceCardView(
       card.answer !== null && card.outcome?.refused === true,
     ),
     spaceDraft: card.answer === null ? (card.spaceDraft ?? null) : null,
+    picks: card.answer === null && widget.closedAt === null ? (card.picks ?? null) : null,
     options,
     image: card.image === undefined ? null : card.image,
     send,
@@ -1163,6 +1167,7 @@ export function avalonChoiceActInput(
   optionId: string,
   clientActionId: string,
   checkedSent: AvalonSendTry | null = null,
+  off: ReadonlyArray<string> = [],
 ): AvalonWidgetsActInput {
   return {
     widgetId: view.widgetId,
@@ -1171,6 +1176,7 @@ export function avalonChoiceActInput(
     value: optionId,
     clientActionId,
     ...(checkedSent === null ? {} : { checkedSent }),
+    ...(off.length === 0 ? {} : { off }),
   };
 }
 
@@ -1539,7 +1545,7 @@ export const AVALON_SEND_EDIT_ROW = {
 
 /** A card's options as its bar: a mail's yes sends the words on screen, and Edit sits under "…". */
 export function avalonChoiceBar(
-  choice: Pick<AvalonChoiceCardView, "send">,
+  choice: Pick<AvalonChoiceCardView, "send" | "picks">,
   options: AvalonChoiceCardView["options"],
   dismissible: boolean,
   mail: {
@@ -1547,10 +1553,11 @@ export function avalonChoiceBar(
     readonly editing: AvalonSendEditing | null;
     readonly controls: ReturnType<typeof avalonSendEditControls> | null;
     readonly ticked: AvalonSendTry | null;
+    readonly off: ReadonlyArray<string>;
   },
   resolve: M = mSource,
 ): AvalonCardBar {
-  const { controls, ticked } = mail;
+  const { controls, off, ticked } = mail;
   const dirty = avalonSendEditDirty(choice, mail.editing);
   const bar = avalonQuestionBar(
     options.map((option) => {
@@ -1562,7 +1569,11 @@ export function avalonChoiceBar(
         main: option.kind === "yes",
         disabled: edits
           ? controls?.send.disabled === true
-          : avalonSendCheckPending(choice, ticked, option.id),
+          : avalonSendCheckPending(choice, ticked, option.id) ||
+            // With every line off there is nothing to say yes to.
+            (option.kind === "yes" &&
+              choice.picks !== null &&
+              choice.picks.rows.every((row) => off.includes(row.id))),
       };
     }),
     dismissible,
@@ -1747,8 +1758,14 @@ export const AVALON_CARD_REREAD_COPY = {
 export interface AvalonChoiceCardTaps {
   queue: ReturnType<typeof createAvalonCardActions<AvalonChoiceCardView, string>> | null;
   ticked: AvalonSendTry | null;
+  /** The `picks` lines taken off. */
+  off: ReadonlyArray<string>;
 }
-export const avalonChoiceCardTaps = (): AvalonChoiceCardTaps => ({ queue: null, ticked: null });
+export const avalonChoiceCardTaps = (): AvalonChoiceCardTaps => ({
+  queue: null,
+  ticked: null,
+  off: [],
+});
 
 /**
  * What a choice card's taps do, the same on every client: each app holds the state and draws it.
@@ -1794,6 +1811,7 @@ export function avalonChoiceCardActions(options: {
     readonly editing: (editing: AvalonSendEditing | null) => void;
     readonly ack: (ack: AvalonSendEditAck) => void;
     readonly ticked: (ticked: AvalonSendTry | null) => void;
+    readonly off: (off: ReadonlyArray<string>) => void;
   };
 }) {
   const { choice, environmentId, taps, state, commands, set } = options;
@@ -1806,6 +1824,11 @@ export function avalonChoiceCardActions(options: {
     taps.ticked = next ? avalonSendTry(warnedView) : null;
     set.ticked(taps.ticked);
   };
+  /** Takes one of the card's lines off, or puts it back. */
+  const pick = (id: string, keep: boolean) => {
+    taps.off = keep ? taps.off.filter((one) => one !== id) : [...taps.off, id];
+    set.off(taps.off);
+  };
   const press = async (optionId: string) => {
     if (state.pending !== null) return;
     if (taps.queue === null)
@@ -1814,7 +1837,13 @@ export function avalonChoiceCardActions(options: {
         toInput: (view, optionId, id) =>
           isDismissAction(optionId)
             ? avalonChoiceDismissInput(view, optionId === AVALON_CHOICE_UNDISMISS_ACTION, id)
-            : avalonChoiceActInput(view, optionId, id, avalonSendTicked(view, taps.ticked)),
+            : avalonChoiceActInput(
+                view,
+                optionId,
+                id,
+                avalonSendTicked(view, taps.ticked),
+                view.options.find((one) => one.id === optionId)?.kind === "yes" ? taps.off : [],
+              ),
         failureNotice: avalonChoiceFailureNotice,
         post: async (input) => {
           const result = await commands.post({ environmentId, input });
@@ -1922,5 +1951,5 @@ export function avalonChoiceCardActions(options: {
   /** Dismiss posts nothing in the chat; its Undo opens the card again (`avalonChoiceDismissedLine`). */
   const dismiss = (undo = false) =>
     press(undo ? AVALON_CHOICE_UNDISMISS_ACTION : AVALON_CHOICE_DISMISS_ACTION);
-  return { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss };
+  return { tick, pick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss };
 }

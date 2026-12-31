@@ -760,6 +760,23 @@ export const AvalonSendCard = Schema.Struct({
   ),
 });
 export type AvalonSendCard = typeof AvalonSendCard.Type;
+/**
+ * What one yes does, in lines a person can take off first. `detail` says all of it for older clients,
+ * whose tap takes every line.
+ */
+export const AvalonChoicePicks = Schema.Struct({
+  before: AvalonText.check(Schema.isMaxLength(1000)),
+  rows: Schema.Array(
+    Schema.Struct({
+      id: AvalonTrimmedText.check(Schema.isMaxLength(40)),
+      title: AvalonTrimmedText.check(Schema.isMaxLength(200)),
+      amount: AvalonText.check(Schema.isMaxLength(200)),
+      lines: Schema.Array(AvalonText.check(Schema.isMaxLength(2000))),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(60)),
+  after: AvalonText.check(Schema.isMaxLength(2000)),
+});
+export type AvalonChoicePicks = typeof AvalonChoicePicks.Type;
 export const AvalonChoiceCardState = Schema.Struct({
   question: AvalonTrimmedText,
   detail: Schema.NullOr(AvalonText),
@@ -797,6 +814,7 @@ export const AvalonChoiceCardState = Schema.Struct({
   ),
   /** On a card that asks to publish a Space: its draft, which opens to be looked round first. */
   spaceDraft: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(200))),
+  picks: Schema.optionalKey(AvalonChoicePicks),
   // As many options as the asker gives: an agent's avalon_ask or one of Avalon's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
   options: Schema.Array(AvalonChoiceOption).check(Schema.isMinLength(2)),
@@ -1652,6 +1670,8 @@ export const AvalonWidgetsActInput = Schema.Struct({
    * A tick for another try does not count.
    */
   checkedSent: Schema.optional(AvalonSendTry),
+  /** The `picks` lines the person took off before their yes. */
+  off: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(60))),
 });
 export type AvalonWidgetsActInput = typeof AvalonWidgetsActInput.Type;
 /** Adds (`on: true`) or withdraws the caller's reaction. A lead reacts only through `avalon_react`. */

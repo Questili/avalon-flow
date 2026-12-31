@@ -1,5 +1,6 @@
 {
   "574cce558b68ac1a": "Ein Abo zeigt, wer es bezahlt und ob die Person das Geld zurückbekommt. Es verlängert sich, sobald die Zahlung da ist, und fragt einmal nach, wenn nichts kam.",
+  "74ff2f62d77beee1": "Zahlungen für Ihre Abos bei diesen Anbietern werden von selbst hinzugefügt.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
   "fb3692e31c480e22": "Audio aufnehmen",
@@ -11932,6 +11933,8 @@
   "757fa10c8e710a51": ["Mails seit ", ["day"], " werden gelesen: ", ["done"], " von ", ["found"]],
   "3f55826587e71b14": ["Gelesen seit ", ["day"]],
   "4f3234d5efefaf69": "Keins davon",
+  "41abea3d5a127539": "Ohne Rückfrage hinzugefügt",
+  "f24ff2e39dbe7ff8": "Stoppen",
   "dde664e367b55dd8": "Aus einem Auszug auswählen",
   "fb318f7f4894e80d": "Die KI der Firma liest die Namen in den Zeilen, nicht die Beträge. Die Datei wird nicht aufbewahrt, und niemand sieht, was du weglässt.",
   "b7845f18747ca040": "PDF, Excel oder CSV, wie deine Bank es anbietet",

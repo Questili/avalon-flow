@@ -1,5 +1,6 @@
 {
   "574cce558b68ac1a": "En prenumeration visar vem som betalar och om personen får tillbaka pengarna. Den förnyas när betalningen finns där och frågar en gång när inget kom.",
+  "74ff2f62d77beee1": "Betalningar för dina prenumerationer hos de här butikerna läggs till av sig själva.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
   "fb3692e31c480e22": "Spela in ljud",
@@ -11436,6 +11437,8 @@
   "757fa10c8e710a51": ["Läser mejl sedan ", ["day"], ": ", ["done"], " av ", ["found"]],
   "3f55826587e71b14": ["Läst sedan ", ["day"]],
   "4f3234d5efefaf69": "Ingen av dessa",
+  "41abea3d5a127539": "Läggs till utan att fråga",
+  "f24ff2e39dbe7ff8": "Stoppa",
   "dde664e367b55dd8": "Välj från ett kontoutdrag",
   "fb318f7f4894e80d": "Företagets AI läser namnen på raderna, inte beloppen. Filen sparas inte, och ingen ser det du utelämnar.",
   "b7845f18747ca040": "PDF, Excel eller CSV, som din bank ger det",

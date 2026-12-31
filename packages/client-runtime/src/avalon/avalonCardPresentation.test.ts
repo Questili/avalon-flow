@@ -1886,6 +1886,7 @@ describe("choice cards", () => {
           editing: (editing) => seen.editing.push(editing),
           ack: () => {},
           ticked: () => {},
+          off: () => {},
         },
       });
 

@@ -316,6 +316,8 @@ export type ChoiceAnswerHandler = (input: {
   readonly now: number;
   /** The try the person's sent-mail tick acknowledges (`AvalonWidgetsActInput.checkedSent`). */
   readonly checkedSent?: AvalonSendTry;
+  /** The card's lines they took off first (`AvalonWidgetsActInput.off`). */
+  readonly off?: ReadonlyArray<string>;
   /** Outside-read stamp carried from the ask (`AvalonAsks.answer`). */
   readonly outsideSource?: string;
 }) => Effect.Effect<
@@ -2401,6 +2403,7 @@ const make = Effect.gen(function* () {
             via: reaction === null ? "tap" : "reaction",
             now: yield* Clock.currentTimeMillis,
             ...(request.checkedSent === undefined ? {} : { checkedSent: request.checkedSent }),
+            ...(request.off === undefined ? {} : { off: request.off }),
           }).pipe(
             Effect.mapError((cause) =>
               SqlError.isSqlError(cause) || Schema.isSchemaError(cause)
