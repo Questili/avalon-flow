@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { classifySegment, isToolItem } from "../reply/classify.ts";
+import { isToolItem } from "../reply/classify.ts";
 import { isClaudeThinkingItem } from "../reply/claudeThinkingItem.ts";
 import type { Lane } from "../reply/replyLane.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
@@ -119,7 +119,7 @@ export const postQuietRunCard = Effect.fn("AvalonQuietRun.postCard")(function* (
         ? (records.messages.find((one) => one.id === item.messageId)?.text ?? "")
         : item.text,
     )
-    .findLast((text) => classifySegment(text, "tool") === "note");
+    .findLast((text) => text.trim() !== "");
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const [lead] = yield* sql<{
@@ -189,7 +189,7 @@ export const postQuietRunCard = Effect.fn("AvalonQuietRun.postCard")(function* (
           question: `${lead.name ?? "It"} is still working on ${what === "" ? "this" : `“${what}”`}: no sign of progress for ${ask === 1 ? "15 minutes" : "an hour"}. Keep going or stop?`,
           // Only the audience used to build the run's prompt is safe for its progress notes.
           ...(lead.audience === "shared" && note !== undefined
-            ? { detail: `Last note: “${note.trim()}”` }
+            ? { detail: `Last note: “${truncate(note.trim(), 160)}”` }
             : {}),
           options: actions.map(({ label }) => ({ label })),
           actions,

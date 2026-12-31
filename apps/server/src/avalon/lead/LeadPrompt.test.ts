@@ -29,7 +29,6 @@ import {
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -47,8 +46,6 @@ import { buildIndex, indexIsStale, outsideIndexRef } from "../memory/buildIndex.
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { instructions } from "./instructions.ts";
-import { voiceFor } from "../reply/turnVoice.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
 import { avalonInstructions } from "./turn/session.ts";
 import {
   CHECK_IN_PULSE_RULE,
@@ -159,16 +156,15 @@ const PLAIN_TEXT_POSTS = [
   "In one line, say",
 ];
 type BuildInput = Parameters<AvalonLeadPrompt["Service"]["build"]>[0];
-/** The lane as the runner passes it, with the switch at its default (`replyLane.ts`). */
-const withVoice = (built: BuildInput): BuildInput => {
+/** The lane as the runner passes it (`replyLane.ts`). */
+const withOwed = (built: BuildInput): BuildInput => {
   const lane = built.lane;
-  if (lane === undefined || lane.voice !== undefined || built.events.length === 0) return built;
+  if (lane === undefined || lane.owed !== undefined || built.events.length === 0) return built;
   const tags = built.events.map((event) => event._tag);
   return {
     ...built,
     lane: {
       ...lane,
-      voice: voiceFor({ tags, sendOnly: DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly }),
       owed: lane.mode === "reply" || built.events.some((event) => event._tag === "task.finished"),
       ...(built.events.length > 0 && tags.every((tag) => tag === "bills.read")
         ? { quiet: true as const }
@@ -176,15 +172,15 @@ const withVoice = (built: BuildInput): BuildInput => {
     },
   };
 };
-// A turn a trigger started says so and names both endings; a person's turn never does.
+// Every turn says only avalon_send reaches anyone; one a trigger started says so and how to end.
 const headerTold = (built: BuildInput) => (text: string) =>
   Effect.sync(() => {
     const lane = built.lane;
     if (lane === undefined || !text.includes("Your reply goes to chat ")) return;
-    if (lane.mode === "reply") return expect(text).not.toContain("This turn was started by ");
-    if (lane.voice !== "send" || lane.quiet === true) return;
-    expect(text).toContain("This turn was started by ");
+    if (lane.quiet === true) return;
     expect(text).toContain("Only avalon_send reaches anyone");
+    if (lane.mode === "reply") return expect(text).not.toContain("This turn was started by ");
+    expect(text).toContain("This turn was started by ");
     const mustSend = built.events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject.type === "reminder") ||
@@ -203,11 +199,11 @@ const withoutMarker = <A, E, R>(base: Layer.Layer<A | AvalonLeadPrompt, E, R>) =
       return AvalonLeadPrompt.of({
         ...prompt,
         build: (input) => {
-          const built = withVoice(input);
+          const built = withOwed(input);
           return prompt.build(built).pipe(Effect.tap(noMarker), Effect.tap(headerTold(built)));
         },
         buildSession: (input) => {
-          const built = withVoice(input);
+          const built = withOwed(input);
           return prompt.buildSession({ ...input, ...built }).pipe(
             Effect.tap((session) => noMarker(JSON.stringify(session))),
             Effect.tap((session) => headerTold(built)(JSON.stringify(session))),
@@ -4035,7 +4031,7 @@ it.effect(
         | undefined;
       const built = yield* prompt.build({
         ...input,
-        lane: { chatId, mode: "reply", voice: "text" },
+        lane: { chatId, mode: "reply" },
         events: chatEvents,
         observeEvents: (observed) => {
           selection = observed;
@@ -4287,7 +4283,7 @@ it.effect(
       yield* sql`UPDATE avalon_leads SET domain = 'growth' WHERE agent_id = ${agentId}`;
       // The owner's domain and charter, as data, on every turn.
       expect(dm.split(TURN_DIVIDER)[1]).toContain(
-        `Domain: "growth"\nCharter: "Grow signups."\nYour reply goes to chat "${direct}", your direct chat with the owner.\nNobody is waiting on this turn.`,
+        `Domain: "growth"\nCharter: "Grow signups."\nYour reply goes to chat "${direct}", your direct chat with the owner.\nThis turn was started by a trigger, not by a person.`,
       );
       expect(built.split("# Recent chat (data, oldest first)\n\n")[1]?.split("\n\n# ")[0]).toBe(
         [
@@ -4833,12 +4829,7 @@ it.effect(
     ),
 );
 
-// A triggered turn speaks only through avalon_send; the switch off brings back today's line.
-it.effect.each([
-  { voice: "send", owed: true },
-  { voice: "send", owed: false },
-  { voice: "text", owed: true },
-] as const)("a finished task's header in $voice voice (owed: $owed)", ({ voice, owed }) =>
+it.effect.each([true, false])("a finished task's header (owed: %s)", (owed) =>
   Effect.gen(function* () {
     yield* leadWithOwner;
     const finished = decodeEvent({
@@ -4858,64 +4849,17 @@ it.effect.each([
     const prompt = yield* AvalonLeadPrompt;
     const built = yield* prompt.build({
       ...input,
-      lane: { chatId, mode: "notice", voice, owed },
+      lane: { chatId, mode: "notice", owed },
       events: [finished],
     });
-    const line =
-      voice === "text"
-        ? "Nobody is waiting on this turn."
-        : sendHeader({
-            words: "work you delegated finishing",
-            asker: owed ? "The person who asked" : undefined,
-            mustSend: false,
-          });
+    const line = sendHeader({
+      words: "work you delegated finishing",
+      asker: owed ? "The person who asked" : undefined,
+      mustSend: false,
+    });
     expect(built).toContain(`\n${line}\n`);
-    expect(built.includes("end with avalon_skip")).toBe(voice === "send" && !owed);
+    expect(built.includes("end with avalon_skip")).toBe(!owed);
   }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each([
-  { before: "trigger", sendOnly: true, reopened: true },
-  { before: "trigger", sendOnly: false, reopened: false },
-  { before: "person", sendOnly: true, reopened: false },
-] as const)(
-  "a person's message steered in says plain text posts again only after a send-only start ($before, switch $sendOnly)",
-  ({ before, sendOnly, reopened }) =>
-    Effect.gen(function* () {
-      yield* leadWithOwner;
-      const repo = yield* Chat.AvalonChatRepository;
-      yield* repo.insertMessage({
-        audience: "chat",
-        orgId,
-        chatId,
-        messageId: AvalonMessageId.make("steered"),
-        author: { _tag: "human", personId, memberId },
-        kind: "text",
-        body: "Is the Tidewater Freight loading slot booked?",
-        intent: null,
-        mentions: [],
-        replyTo: null,
-        widgetId: null,
-        floorRunId: null,
-        status: "posted",
-        sentBy: null,
-        createdAt: timestamp,
-        editedAt: null,
-        clientMessageId: null,
-      });
-      const message = event("steered");
-      yield* stored(input.wakeupId, [
-        before === "trigger" ? routineEvent : event("first"),
-        message,
-      ]);
-      const prompt = yield* AvalonLeadPrompt;
-      const steered = yield* prompt
-        .steer({ ...input, events: [message], first: true })
-        .pipe(Effect.provide(ServerSettingsService.layerTest({ avalonTriggerSendOnly: sendOnly })));
-      expect(steered.includes(", so from here your plain text is posted as your reply:")).toBe(
-        reopened,
-      );
-    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -5585,7 +5529,7 @@ const reviewTrigger = {
   text: "Totals are off by a paisa.",
 } as const;
 it.each([
-  ["the one-reply rule", lineWith(instructions, "One reply:")],
+  ["the one-reply rule", lineWith(instructions, "Only avalon_send reaches people")],
   [
     "Avalon's own PR review",
     postedResult(
@@ -5606,8 +5550,8 @@ it("the instructions tell no agent to write a marker word", () => {
   expect(instructions).not.toContain("NO_REPLY");
 });
 
-it("the instructions send a triggered turn's words only through avalon_send", () => {
-  expect(instructions).toMatch(/avalon_send for triggers/);
+it("the instructions send every turn's words only through avalon_send", () => {
+  expect(instructions).toMatch(/Only avalon_send reaches people/);
   expect(instructions).toMatch(/avalon_skip only if no answer is owed/);
   expect(instructions).toMatch(/Scheduled run:.*skip/);
   expect(instructions).not.toMatch(

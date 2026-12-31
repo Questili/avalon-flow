@@ -23,7 +23,6 @@ import {
   avalonSessionOf,
   avalonTurnFiles,
   replyFollowUp,
-  shownText,
   writtenText,
 } from "./avalon.ts";
 import {
@@ -203,7 +202,7 @@ export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSamp
   );
   const firstFinal = record(initial);
   let finalText = firstFinal?.type === "text" ? firstFinal.text : "";
-  const followUp = initial.stopReason === "end_turn" ? replyFollowUp(sample, finalText) : undefined;
+  const followUp = initial.stopReason === "end_turn" ? replyFollowUp(sample) : undefined;
   let { stopReason } = initial;
   let reasoningTokens = initial.usage.reasoning;
   const transcript = [...initial.items];
@@ -241,14 +240,14 @@ export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSamp
   }
   return {
     calls,
-    text: shownText(sample.responses),
+    text: writtenText(sample.responses),
     wroteText: writtenText(sample.responses),
     ...avalonDelivery(sample),
     stopReason,
     finalText,
     ...(followUp?.kind === "rescue" ? { rescue: followUp.prompt } : {}),
     ...(followUp?.kind === "nudge" ? { nudge: followUp.prompt, nudged: true } : {}),
-    silent: replyFollowUp(sample, finalText)?.kind === "rescue",
+    silent: replyFollowUp(sample)?.kind === "rescue",
     linked: [...sample.linked],
     usage: spent.usage,
     shellUsage: sample.shellUsage,

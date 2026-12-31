@@ -13,26 +13,19 @@ export const scheduledEvent = (event: {
 
 /**
  * Whether a turn is told to post its result as a page (`SCHEDULED_PAGE_RULE` in its header) and so
- * is judged on posting one: a schedule woke it, nobody spoke in it, and only avalon_send reaches
- * anyone. The header and the server's checks both ask this, so the two can't differ.
+ * is judged on posting one: a schedule woke it and nobody spoke in it. The header and the server's
+ * checks both ask this, so the two can't differ.
  */
 export const toldToPostPage = (
   lane:
     | {
         readonly mode: "reply" | "notice";
-        readonly voice?: "text" | "send";
-        readonly team?: true;
         readonly quiet?: true;
       }
     | undefined,
   events: ReadonlyArray<Parameters<typeof scheduledEvent>[0]>,
 ) =>
-  lane !== undefined &&
-  lane.mode !== "reply" &&
-  lane.team !== true &&
-  lane.voice === "send" &&
-  lane.quiet !== true &&
-  events.some(scheduledEvent);
+  lane !== undefined && lane.mode !== "reply" && lane.quiet !== true && events.some(scheduledEvent);
 
 /** `toldToPostPage` for a running wake-up, from its stored events. */
 export const scheduledWake = Effect.fn("AvalonBriefPage.scheduledWake")(function* (

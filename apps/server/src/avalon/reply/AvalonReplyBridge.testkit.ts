@@ -33,7 +33,6 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -50,7 +49,12 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { type ProjectionRecordFilter } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
-import { AvalonIdentity, steerMessageId, type PersonIdentity } from "../chat/AvalonIdentity.ts";
+import {
+  AvalonIdentity,
+  nudgeMessageId,
+  steerMessageId,
+  type PersonIdentity,
+} from "../chat/AvalonIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import {
   authorityLayerWithDatabase,
@@ -61,7 +65,6 @@ import * as Avalon from "../layer.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { ServerConfig } from "../../config.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
@@ -97,6 +100,8 @@ export type Fake = {
   rescueItems: ReadonlyArray<OrchestrationV2TurnItem>;
   rescues: number;
   onFollowUp?: Effect.Effect<void>;
+  /** Sends each `sent` item as the turn reached it, with only what came before it on the thread. */
+  play?: (items: ReadonlyArray<OrchestrationV2TurnItem>) => Effect.Effect<void>;
   prompts: Array<string>;
   /** Set to hold the rescue run until it completes, waiting as T3 does, on the clock. */
   rescueRun?: Deferred.Deferred<void>;
@@ -116,7 +121,7 @@ const fakeThreads = (fake: Fake, wakeupId: AvalonWakeupId) =>
           ...root,
           id: rescueRunId,
           ordinal: root.ordinal + 1,
-          userMessageId: MessageId.make(ReplyBridge.rescueMessageId(wakeupId)),
+          userMessageId: MessageId.make(nudgeMessageId(wakeupId)),
         };
         return {
           ...real,
@@ -154,6 +159,7 @@ const fakeThreads = (fake: Fake, wakeupId: AvalonWakeupId) =>
             fake.prompts.push(input.text);
             if (fake.onFollowUp !== undefined) yield* fake.onFollowUp;
             if (fake.rescueSent !== undefined) yield* Deferred.succeed(fake.rescueSent, undefined);
+            if (fake.rescueRun === undefined) yield* fake.play?.(fake.rescueItems) ?? Effect.void;
             const current = yield* projection;
             return {
               dispatch: { sequence: 0, storedEvents: [] },
@@ -168,6 +174,7 @@ const fakeThreads = (fake: Fake, wakeupId: AvalonWakeupId) =>
           input.runId !== rescueRunId || fake.rescueRun === undefined
             ? Effect.succeed({ threadId, run: null, timedOut: false })
             : Deferred.await(fake.rescueRun).pipe(
+                Effect.andThen(Effect.suspend(() => fake.play?.(fake.rescueItems) ?? Effect.void)),
                 Effect.timeoutOption(Duration.millis(Math.max(1, input.timeoutMs))),
                 Effect.map((done) => ({ threadId, run: null, timedOut: Option.isNone(done) })),
               ),
@@ -221,6 +228,14 @@ export const tool = (
   toolName: name,
   input,
 });
+/** The turn's one message: `setup`'s `play` sends it through the bridge as the tool would. */
+export const sent = (
+  id: string,
+  ordinal: number,
+  body: string,
+  runId: RunId,
+  level: "now" | "quiet" | "check_in" = "now",
+) => tool(id, ordinal, "mcp__avalon__avalon_send", runId, { text: body, level });
 export const failure = (
   id: string,
   ordinal: number,
@@ -278,14 +293,12 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   /** Runs as the agent's reply is written onto a message it already posted, before the write. */
   readonly beforeReply?: Effect.Effect<void>;
   readonly beforeExtend?: Effect.Effect<void>;
-  readonly afterExtend?: Effect.Effect<void>;
   readonly journalLines?: Array<string>;
   readonly journalInTransaction?: Array<string>;
   /** A promise the company's memory holds, as its file. */
   readonly promise?: string;
   /** T3's secret requests whose values the bridge deleted, by turn item. */
   readonly removedSecrets?: Array<string>;
-  readonly sendOnly?: true | "default";
   readonly postError?: AvalonChatError;
   /** Posting the reply's follow-on figures fails once, or every time. */
   readonly settleFigures?: "once" | "always";
@@ -403,7 +416,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
     interrupts: [],
   };
   const gate = Context.get(services, AvalonLevelGate);
-  const { beforeReply, beforeExtend, afterExtend, journalLines, postError, onNotice } = input;
+  const { beforeReply, beforeExtend, journalLines, postError, onNotice } = input;
   let settleFails =
     input.settleFigures === "always" ? Infinity : input.settleFigures === "once" ? 1 : 0;
   const gated = Context.add(services, AvalonLevelGate, {
@@ -430,13 +443,10 @@ export const setup = Effect.fn("test.setup")(function* (input: {
               ),
             ),
     extend:
-      beforeExtend === undefined && afterExtend === undefined
+      beforeExtend === undefined
         ? gate.extend
         : (agent, extendInput, bind) =>
-            (beforeExtend ?? Effect.void).pipe(
-              Effect.andThen(gate.extend(agent, extendInput, bind)),
-              Effect.tap(() => afterExtend ?? Effect.void),
-            ),
+            beforeExtend.pipe(Effect.andThen(gate.extend(agent, extendInput, bind))),
   });
   const bridgeServices =
     onNotice === undefined
@@ -504,15 +514,6 @@ export const setup = Effect.fn("test.setup")(function* (input: {
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-bridge-memory-" })),
           Layer.provide(NodeServices.layer),
         );
-  const settings = Layer.mock(ServerSettingsService)({
-    getSettings: Effect.succeed({
-      ...DEFAULT_SERVER_SETTINGS,
-      avalonTriggerSendOnly:
-        input.sendOnly === "default"
-          ? DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly
-          : input.sendOnly === true,
-    }),
-  });
   const starts = yield* Effect.serviceOption(ToolStarts.ToolBlockStarts);
   const context = yield* Layer.build(
     ReplyBridge.layer.pipe(
@@ -522,7 +523,6 @@ export const setup = Effect.fn("test.setup")(function* (input: {
           fakeThreads(fake, wakeupId),
           journal,
           memory,
-          settings,
           input.removedSecrets === undefined
             ? Layer.empty
             : Layer.mock(SecretRequests.SecretRequests)({
@@ -549,13 +549,30 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   yield* begin;
   const projectId = (yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(threadId))
     .thread.projectId;
-  const complete = bridge.complete({
-    orgId: owner.orgId,
-    wakeupId,
-    projectId,
-    rootRunId: runId,
-    rescue: true,
+  const play = Effect.fnUntraced(function* (items: ReadonlyArray<OrchestrationV2TurnItem>) {
+    const nudged = items === fake.rescueItems;
+    for (const [index, item] of items.entries()) {
+      if (item.type !== "dynamic_tool" || !item.toolName?.endsWith("avalon_send")) continue;
+      if (nudged) fake.rescueItems = items.slice(0, index);
+      else fake.items = items.slice(0, index);
+      const said = item.input as { text: string; level: "now" | "quiet" | "check_in" };
+      yield* bridge.send({ orgId: owner.orgId, wakeupId, ...said }).pipe(Effect.ignore);
+    }
+    if (nudged) fake.rescueItems = items;
+    else fake.items = items;
   });
+  fake.play = play;
+  const complete = Effect.suspend(() => play(fake.items)).pipe(
+    Effect.andThen(
+      bridge.complete({
+        orgId: owner.orgId,
+        wakeupId,
+        projectId,
+        rootRunId: runId,
+        rescue: true,
+      }),
+    ),
+  );
   const posted = sql<{
     body: string;
     authorKind: string;
@@ -573,6 +590,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
     bridge,
     begin,
     fake,
+    play,
     runId,
     wakeupId,
     chatId,

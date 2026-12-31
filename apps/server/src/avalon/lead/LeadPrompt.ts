@@ -121,8 +121,6 @@ import { heldResultShown, LATE_NOTICE_PREFIX, lateNoticeId } from "./cardTapDeli
 import { DAY_MS as FEEDBACK_FIRST_WINDOW_MS } from "../durations.ts";
 import { approvedTurnText } from "../questions/sentUpDraft.ts";
 import { encoded, encodedCappedText, quote, quoteLines } from "./quote.ts";
-import { isPersonTag, voiceFor } from "../reply/turnVoice.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
 import type { OverflowGroup } from "./sessionChanges.ts";
 import type * as OwnMessages from "../chat/ownMessages.ts";
 import {
@@ -195,7 +193,7 @@ export const promptHeaderPlace = (line: string) =>
     ? "standing"
     : line === SHARED_TURN_LINE ||
         line === PASSED_ON_SPEAKER ||
-        /^(Your reply goes to chat |Their own mailbox(?:es)? |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
+        /^(Your reply goes to chat |Their own mailbox(?:es)? |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |Only avalon_send reaches anyone: |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
           line,
         )
       ? "header"
@@ -1623,24 +1621,6 @@ export class AvalonLeadPrompt extends Context.Service<
           if ((yield* outsideReview(turn)) !== undefined) return "review";
           return undefined;
         });
-        // A person's act steered into a turn only avalon_send spoke for makes plain text a reply again.
-        const repliesAgain = Effect.fnUntraced(function* (
-          input: Pick<AvalonLeadPromptInput, "orgId" | "agentId" | "wakeupId" | "events">,
-        ) {
-          if (!input.events.some((event) => isPersonTag(event._tag))) return false;
-          const settings = yield* Effect.serviceOption(ServerSettingsService);
-          if (Option.isNone(settings)) return false;
-          const sendOnly = (yield* settings.value.getSettings).avalonTriggerSendOnly;
-          const before = yield* sql<{ tag: AvalonEvent["_tag"] }>`SELECT tag FROM avalon_events
-          WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
-            AND wakeup_id = ${input.wakeupId}
-            AND json_extract(json, '$.eventId') NOT IN ${sql.in(input.events.map((event) => event.eventId))}
-          ORDER BY event_id`;
-          return (
-            before.length > 0 &&
-            voiceFor({ tags: before.map(({ tag }) => tag), sendOnly }) === "send"
-          );
-        });
         const steer = Effect.fn("AvalonLeadPrompt.steer")(function* (
           input: Pick<
             AvalonLeadPromptInput,
@@ -1672,18 +1652,13 @@ export class AvalonLeadPrompt extends Context.Service<
             yield* quoteEvents(input);
           input.observeEvents?.({ includedEventIds, omittedEventIds });
           if (!input.first) return boundedText;
-          const includedSet = new Set<string>(includedEventIds);
-          const includedEvents = input.events.filter((event) => includedSet.has(event.eventId));
-          const reopened = yield* repliesAgain({ ...input, events: includedEvents }).pipe(
-            Effect.orElseSucceed(() => false),
-          );
           // Rakazo's wording; who sent it comes from each quote's stored role, never this line.
           return [
             `${
               fromOwner
                 ? "The owner sent this while you were working"
                 : "This arrived in the chat you are answering while you were working"
-            }${reopened ? ", so from here your plain text is posted as your reply" : ""}:`,
+            }:`,
             boundedText,
             STEER_CLOSING,
           ].join("\n\n");
@@ -3136,7 +3111,7 @@ export const COMPACT_INSTRUCTIONS =
   "Write a short summary of what the owner asked and decided in this chat, questions still open, what you said you would do and when, and the record keys, ids and names involved. Leave out tool results and the contents of memory, tasks and documents: they can be read again. Leave out the owner's standing rules: Avalon Flow sends them again.";
 /** A steer's last line, which the session reads once (`steer`'s `first`). */
 export const STEER_CLOSING =
-  "If it changes the plan, answer it, then continue. Your plain text still goes to the same chat.";
+  "If it changes the plan, work it in, then continue. Your one avalon_send answers this too.";
 /** Fetched before system rows and the events' own messages drop out. */
 const RECENT_FETCH = 40;
 /** A reply turn reads the full recent conversation; a notice only needs recent context. */

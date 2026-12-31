@@ -704,7 +704,7 @@ export const runGeminiSample = Effect.fn("avalonGemini.runSample")(function* (
     !outsideTriage &&
     failedEarly(
       avalonLead ? callChecks : testCase.expect,
-      { calls, text: avalonLead ? "" : Avalon.shownText(responses), stopReason },
+      { calls, text: avalonLead ? "" : Avalon.writtenText(responses), stopReason },
       pastedText(testCase),
     );
 
@@ -767,7 +767,7 @@ export const runGeminiSample = Effect.fn("avalonGemini.runSample")(function* (
       stopReason = turn.stopReason;
       finalText = turn.texts.join("\n\n");
       if (stopReason !== "end_turn" || followUp !== undefined) break;
-      followUp = Avalon.replyFollowUp(sample, finalText);
+      followUp = Avalon.replyFollowUp(sample);
       if (followUp === undefined) break;
       if (built.mode === "native") {
         nativeContents.push({ role: "user", parts: [{ text: followUp.prompt }] });
@@ -823,7 +823,7 @@ export const runGeminiSample = Effect.fn("avalonGemini.runSample")(function* (
 
   const run: SampleRun = {
     calls,
-    text: Avalon.shownText(responses),
+    text: Avalon.writtenText(responses),
     wroteText: Avalon.writtenText(responses),
     ...Avalon.avalonDelivery(sample),
     stopReason,
