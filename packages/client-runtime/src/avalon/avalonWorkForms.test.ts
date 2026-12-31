@@ -17,7 +17,9 @@ import {
   avalonCompanyInput,
   type AvalonCompanyDraft,
 } from "./avalonCompanyProfile.ts";
+import { AVALON_WAITS_FOR_OWNER } from "./avalonWaitsForOwner.ts";
 import {
+  AVALON_FORM_MERGED,
   avalonSaveMerged,
   avalonWorkListView,
   avalonWorkReadState,
@@ -123,7 +125,7 @@ describe("avalonSaveMerged", () => {
   const save = async (
     draft: AvalonCompanyDraft,
     held: AvalonCompanyProfile,
-    { live = opened, base = opened, busy = false } = {},
+    { live = opened, base = opened, busy = false, answer = {} } = {},
   ) => {
     const sent: Array<AvalonCompanyProfileSetInput> = [];
     let host = held;
@@ -140,7 +142,7 @@ describe("avalonSaveMerged", () => {
         sent.push(input);
         if (busy) host = { ...host, rev: host.rev + 1 };
         return input.rev === host.rev
-          ? { ok: true, value: null }
+          ? { ok: true, value: answer }
           : { ok: false, changed: true, problem: "Invented" };
       },
       read: async () => host,
@@ -153,10 +155,13 @@ describe("avalonSaveMerged", () => {
     const mine = typed({ accountNumber: "222222" });
     const kept = { orgId, rev: 2, bank: { accountNumber: "222222" } };
     const heard = await save(mine, renamed, { live: renamed });
-    expect(heard).toEqual({ done: { _tag: "saved", merged: true }, sent: [kept] });
+    expect(heard).toEqual({ done: { _tag: "saved", note: AVALON_FORM_MERGED }, sent: [kept] });
     const unheard = await save(mine, renamed);
-    expect(unheard.done).toEqual({ _tag: "saved", merged: true });
+    expect(unheard.done).toEqual({ _tag: "saved", note: AVALON_FORM_MERGED });
     expect(unheard.sent.at(-1)).toEqual(kept);
+    // Part of it waits for an owner: that is said, whatever else is.
+    const asked = await save(mine, renamed, { answer: { waitsForOwner: true } });
+    expect(asked.done).toEqual({ _tag: "saved", note: AVALON_WAITS_FOR_OWNER });
   });
 
   it("asks once when both changed the same thing, showing theirs, then keeps what was typed", async () => {
@@ -170,7 +175,7 @@ describe("avalonSaveMerged", () => {
     expect(done.draft.legalName).toBe("Ambermill Works");
     // This device may still hold the older details when Save is tapped again.
     const again = await save(done.draft, theirs, { base: done.base });
-    expect(again.done).toEqual({ _tag: "saved", merged: false });
+    expect(again.done).toEqual({ _tag: "saved", note: null });
     expect(again.sent).toEqual([{ orgId, rev: 2, legalName: "Ambermill Works" }]);
   });
 

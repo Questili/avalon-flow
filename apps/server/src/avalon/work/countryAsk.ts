@@ -26,8 +26,7 @@ import type { AgentIdentity, PersonIdentity } from "../chat/AvalonIdentity.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
-import { holders, holdsSql } from "../people/handoverRows.ts";
-import { ownerLevelAsked } from "../people/AvalonAccess.ts";
+import { ownerLevelAsked, ownerLevelSql } from "../people/AvalonAccess.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
 import { DAY_MS } from "../durations.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
@@ -36,13 +35,11 @@ import {
   companyName,
   countryAskProfile,
   readProfile,
-  setProfile,
   unknownCountry,
-  waitingOnCountry,
   writeCountryAsk,
 } from "./companyProfile.ts";
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
-import { wakeRefused } from "./countryWake.ts";
+import { saveDetails } from "./companyChange.ts";
 import type { Lead } from "./leadWork.ts";
 import { theOwner } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
@@ -215,7 +212,7 @@ const postCountryAskIn = Effect.fn("AvalonCountryAsk.postIn")(function* (
         AND t.agent_id = a.agent_id AND t.ended_at IS NULL
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND c.archived_at IS NULL AND c.direct_key = p.person_id || ':' || a.agent_id
-        AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "company"))}`;
+        AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
       if (direct === undefined) return false;
       const round = nextAt !== null ? 2 : (profile.ask?.round ?? 1);
       const posted = yield* postCard(
@@ -287,9 +284,13 @@ export const postCountryAsk = Effect.fn("AvalonCountryAsk.post")(
         // Someone held back can still receive this round while another card waits for an answer.
         if (!starts && !cards.some((card) => card.closedAt === null)) return;
         const alreadyAsked = new Set(cards.map((card) => card.clientId));
-        const people = [...(yield* holders(orgId, "company"))].filter(
-          (personId) => !alreadyAsked.has(clientMessageId(round, personId)),
-        );
+        // Owners alone: a teammate's choice of country would only wait for one of them.
+        const owners = yield* sql<{ id: string }>`SELECT p.person_id AS id FROM avalon_people p
+          WHERE p.org_id = ${orgId} AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
+          ORDER BY p.person_id`;
+        const people = owners
+          .map(({ id }) => id)
+          .filter((personId) => !alreadyAsked.has(clientMessageId(round, personId)));
         if (people.length === 0) return;
         let marked = !starts;
         for (const id of people) {
@@ -360,7 +361,7 @@ export const answerCountryCard = Effect.fn("AvalonCountryAsk.answer")(function* 
   const hub = yield* AvalonChatHub;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const { personId } = yield* theOwner(people, orgId, "company");
+      const { personId } = yield* theOwner(people, orgId);
       const found = yield* repo.getWidget({ orgId, widgetId });
       if (Option.isNone(found) || found.value.type !== "country") return yield* notFound;
       const widget = found.value;
@@ -403,23 +404,15 @@ export const answerCountryCard = Effect.fn("AvalonCountryAsk.answer")(function* 
       if (widget.closedAt !== null) return profile;
       const cards = yield* countryCards(orgId, undefined, answer._tag === "country");
       if (answer._tag === "country") {
-        const before = yield* waitingOnCountry(orgId);
         const saved =
           profile.country === answer.country
             ? profile
-            : yield* setProfile(
-                orgId,
-                { _tag: "person", personId },
-                {
-                  country: answer.country,
-                  ...(isOnlyDefault(yield* countryAskProfile(orgId))
-                    ? {}
-                    : { homeCurrency: profile.homeCurrency }),
-                },
-                undefined,
-              );
-        if (before.pending && saved.country !== null)
-          yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
+            : yield* saveDetails(orgId, personId, {
+                country: answer.country,
+                ...(isOnlyDefault(yield* countryAskProfile(orgId))
+                  ? {}
+                  : { homeCurrency: profile.homeCurrency }),
+              });
         yield* closeCards(
           orgId,
           cards,

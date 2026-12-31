@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { AvalonOrgId } from "./avalonChat.ts";
+import { IsoDateTime } from "./baseSchemas.ts";
 import { AVALON_HANDOVERS, type AvalonHandoverThing } from "./avalonHandovers.ts";
 
 const text = Schema.optionalKey(Schema.String);
@@ -180,3 +181,64 @@ export type AvalonCompanyFileInput = typeof AvalonCompanyFileInput.Type;
 /** `AvalonCompany` as JSON text, with only what the caller may see. */
 export const AvalonCompanyFile = Schema.Struct({ text: Schema.String });
 export type AvalonCompanyFile = typeof AvalonCompanyFile.Type;
+
+const AvalonCompanyValue = Schema.Union([
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Array(Schema.String),
+]);
+export type AvalonCompanyValue = typeof AvalonCompanyValue.Type;
+/** One value that changed. Absent `was`: it wasn't set; absent `now`: it was cleared or taken. */
+export const AvalonCompanyLine = Schema.Struct({
+  /** Where in the file, `*` for a name: `bank.code`, `people.*.holds`. */
+  at: Schema.String,
+  /** What each `*` was called then: the person, then the Space. Both people of two kept apart. */
+  names: Schema.Array(Schema.String),
+  was: Schema.optionalKey(AvalonCompanyValue),
+  now: Schema.optionalKey(AvalonCompanyValue),
+});
+export type AvalonCompanyLine = typeof AvalonCompanyLine.Type;
+
+export const AvalonCompanyEntry = Schema.Struct({
+  number: Schema.Int,
+  at: IsoDateTime,
+  /** `first`: as it was when history began. `outside`: found changed, with nothing saying how. */
+  kind: Schema.Literals(["first", "change", "outside"]),
+  /** Who changed it; absent for Avalon itself. */
+  by: Schema.optionalKey(Schema.String),
+  /** Who asked, where someone else approved it. */
+  asked: Schema.optionalKey(Schema.String),
+  /** It put back what an earlier entry changed. */
+  undo: Schema.optionalKey(Schema.Literal(true)),
+  lines: Schema.Array(AvalonCompanyLine),
+  /** Something in it still stands and is the reader's to put back. */
+  canUndo: Schema.Boolean,
+});
+export type AvalonCompanyEntry = typeof AvalonCompanyEntry.Type;
+
+export const AvalonCompanyHistoryInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  /** Only entries older than this one. */
+  before: Schema.optionalKey(Schema.Int),
+});
+export type AvalonCompanyHistoryInput = typeof AvalonCompanyHistoryInput.Type;
+/** Newest first, with only the lines the caller may read. `before` asks for the next ones. */
+export const AvalonCompanyHistory = Schema.Struct({
+  entries: Schema.Array(AvalonCompanyEntry),
+  before: Schema.optionalKey(Schema.Int),
+});
+export type AvalonCompanyHistory = typeof AvalonCompanyHistory.Type;
+
+/** On an answer to a change: what it asked waits for an owner's tap, so it reads as it was. */
+export const AvalonWaitsForOwner = { waitsForOwner: Schema.optionalKey(Schema.Literal(true)) };
+
+export const AvalonCompanyUndoInput = Schema.Struct({ orgId: AvalonOrgId, number: Schema.Int });
+export type AvalonCompanyUndoInput = typeof AvalonCompanyUndoInput.Type;
+export const AvalonCompanyUndone = Schema.Struct({
+  /** How many values it put back, left because they changed since, and sent to an owner. */
+  undone: Schema.Int,
+  left: Schema.Int,
+  waiting: Schema.Int,
+});
+export type AvalonCompanyUndone = typeof AvalonCompanyUndone.Type;
