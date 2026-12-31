@@ -11,8 +11,8 @@ import type { MailArrival, Mailbox, MailChange } from "./MailProvider.ts";
 import type { AvalonGatewayError } from "./McpGateway.ts";
 import { mailProviderOf } from "./mailProviders.ts";
 /**
- * A message the feed named that a person's own digest couldn't hand on yet: its read failed for a
- * moment, or their chat couldn't be opened. `since` is the floor it was new against; `first` when.
+ * A message in a person's own mailbox that its reader couldn't hand on yet: `since` is the floor it
+ * was new against, `first` when. Cursors kept by the hourly digest of builds before 2027 hold these.
  */
 const MailOwed = Schema.Struct({
   messageId: Schema.String,
