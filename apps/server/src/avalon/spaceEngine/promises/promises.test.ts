@@ -243,7 +243,7 @@ it.effect("two agents that heard the same message keep it once", () =>
 
 it.effect("pausing a Space goes on reminding of what is still due there, once", () =>
   Effect.gen(function* () {
-    const { engine, done, waitingOn, toldOf, entries, loans } = yield* started;
+    const { engine, done, waitingOn, toldOf, entries, addSpace, loans } = yield* started;
     const [lens] = yield* loans;
     assert.deepEqual(yield* waitingOn(zoya), ["Camera kit: Lens"]);
 
@@ -278,12 +278,30 @@ it.effect("pausing a Space goes on reminding of what is still due there, once", 
     assert.deepEqual(yield* waitingOn(zoya), ["Promises and dates: Light"]);
     yield* engine.pause(as(rhea), { orgId, space: "loans", paused: false });
 
+    // What waits with no day of its own is asked for in one place too.
+    const lending = LOANS.replaceAll("loans", "orders").replace("by: back, say", "say");
+    yield* addSpace({ space: "orders", version: 1, body: lending });
+    const [order] = yield* done(rhea, {
+      do: "add",
+      kind: "orders",
+      with: { what: "Batteries", who: rhea },
+    });
+    yield* engine.pause(as(rhea), { orgId, space: "orders", paused: true });
+    assert.include(yield* waitingOn(rhea), "Promises and dates: Batteries");
+    yield* engine.pause(as(rhea), { orgId, space: "orders", paused: false });
+    assert.deepEqual(
+      (yield* waitingOn(rhea)).filter((one) => one.includes("Batteries")),
+      ["Camera kit: Batteries"],
+    );
+    yield* done(rhea, { do: "move", id: order!, by: "return" });
+    yield* sweepOrg(orgId, NOON);
+
     // An owner may let them go instead, with what was kept from before.
     yield* lend("Flash");
     yield* engine.pause(as(rhea), { orgId, space: "loans", paused: true, letGo: true });
     assert.deepEqual(yield* waitingOn(zoya), []);
     assert.deepEqual(yield* waitingOn(rhea), []);
-    assert.lengthOf(yield* entries, 3);
+    assert.lengthOf(yield* entries, 4);
   }).pipe(Effect.provide(layer)),
 );
 

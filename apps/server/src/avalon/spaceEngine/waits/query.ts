@@ -468,17 +468,15 @@ export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
 const keptEntries = Effect.fn("SpaceWaits.keptEntries")(function* (room: Room, moment: string) {
   const kind = room.c.kinds[PROMISES];
   if (kind?.done === undefined || !hasPromises(room) || !room.catalog.has(PROMISES)) return [];
-  const about = new Query(room.c, room.names, EVERYTHING, moment, room.currencies, room.facts).node(
-    PROMISES,
-    KEPT_IN,
-  );
-  const src = over(room, EVERYTHING, moment, kind, [kind.done, about], [], undefined, {
+  const names = new Query(room.c, room.names, EVERYTHING, moment, room.currencies, room.facts);
+  const [about, due] = [names.node(PROMISES, KEPT_IN), names.node(PROMISES, "due")];
+  const src = over(room, EVERYTHING, moment, kind, [kind.done, about, due], [], undefined, {
     holds: [],
     over: kind.done,
   });
   if (src === undefined) return [];
-  return yield* run<{ id: string; record: string }>(
-    src.select(`${idOf(src.a)} AS id, ${src.words(about)} AS record`, [
+  return yield* run<{ id: string; record: string; due: string | null }>(
+    src.select(`${idOf(src.a)} AS id, ${src.words(about)} AS record, ${src.words(due)} AS due`, [
       `COALESCE(${src.is(kind.done)}, 0) <> 1`,
       `COALESCE(${src.is(about)}, '') <> ''`,
     ]),
@@ -496,8 +494,8 @@ export const readKeptEntries = Effect.fn("SpaceWaits.readKeptEntries")(function*
   );
 });
 /**
- * Entries whose own record waits on someone by a day now: that record does the reminding, so there
- * is one reminder. Once it can't, paused or put away, the entry is asked for again by itself.
+ * Entries whose own record waits on someone now, by a day when the entry has one: that record does
+ * the reminding, so there is one. Once it can't, paused or put away, the entry is asked for again.
  */
 const keptQuiet = (room: Room, moment: string) =>
   onceInSession(
@@ -512,8 +510,9 @@ const keptQuiet = (room: Room, moment: string) =>
         const ids = [...new Set(entries.map((one) => one.record))];
         for (const wait of kind.waits) {
           const { rows } = yield* rowsOver(room, EVERYTHING, moment, kind, wait, { ids });
-          const dated = new Set(rows.flatMap((row) => (row.due === null ? [] : [row.id])));
-          for (const { id, record } of entries) if (dated.has(record)) quiet.add(id);
+          const hasDay = new Map(rows.map((row) => [row.id, row.due !== null]));
+          for (const { id, record, due } of entries)
+            if (hasDay.get(record) === true || (due === null && hasDay.has(record))) quiet.add(id);
         }
       }
       return quiet;

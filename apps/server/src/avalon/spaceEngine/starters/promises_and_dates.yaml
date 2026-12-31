@@ -60,6 +60,8 @@ kinds:
           say: "Last day to give notice",
         }
       due: { on: holder, by: due }
+      # Taken over from a record that waited with no day: it goes on waiting the same way.
+      still_open: { on: holder, while: "blank(due) and not blank(record)" }
     repeats: { on: due, every: repeat_every, when: "stage = 'done'" }
 roles:
   team:
