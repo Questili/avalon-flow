@@ -101,8 +101,9 @@ export function EngineGovernStatus(props: {
   ) => {
     if (quiet?.goesOn !== true) return void Dialog.confirm(ask);
     Dialog.alert(ask.title, ask.message, [
+      // Plain: Android puts a bin over a dialog with a destructive answer, and nothing is deleted.
+      letGo,
       { text: m(AVALON_ENGINE_MANAGE_COPY.keepItRunning), style: "cancel" },
-      { ...letGo, style: "destructive" },
       { text: ask.confirmText, onPress: ask.onConfirm },
     ]);
   };
