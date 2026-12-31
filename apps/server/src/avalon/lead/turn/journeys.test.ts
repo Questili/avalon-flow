@@ -643,7 +643,9 @@ journey(
       assert.strictEqual(yield* privateTo({ orgId, wakeupId: run }), rhea.personId);
 
       // Set to start on new mail instead, it brings her words and the mail that fits, no time.
-      yield* sql`UPDATE avalon_schedules SET own_mail_json = '{"title":"Tara","words":"Tell me when Tara answers.","read":{}}'
+      yield* sql`UPDATE avalon_schedules SET own_mail_json = '{"read":{}}',
+          private_words_json = '{"title":"Tara","prompt":"Tell me when Tara answers."}',
+          content_sha256 = ${yield* AvalonSchedules.promptSha256("Tell me when Tara answers.")}
         WHERE schedule_id = ${scheduleId}`;
       const mails = [
         {

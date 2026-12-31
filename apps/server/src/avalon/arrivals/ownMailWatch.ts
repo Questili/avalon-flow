@@ -195,6 +195,8 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
     readonly orgId: AvalonOrgId;
     readonly personId: AvalonPersonId;
     readonly wish: MailWish;
+    /** What they asked to hear about, in their words. */
+    readonly asked: string;
     /** Not at this hour: a mailbox with a place is left alone, and one without takes it. */
     readonly notNow: boolean;
     readonly widgetId: string;
@@ -268,7 +270,7 @@ const checkMailbox = Effect.fn("AvalonOwnMail.mailbox")(function* (
     const some = messages.slice(start, start + MAILS_A_CALL);
     const numbers = new Set(
       yield* deps.sorter.fitting({
-        asked: wish.words,
+        asked: input.asked,
         now: DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(now, { timeZone: input.zone })),
         mailbox,
         told,

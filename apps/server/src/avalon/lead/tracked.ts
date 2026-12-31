@@ -15,7 +15,7 @@ import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persisten
 import { historyFloor } from "../chat/sharing.ts";
 import { inOwnerTime } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { wishOf } from "../triggers/mailWish.ts";
+import { scheduleWords } from "../triggers/scheduleLive.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 const TrackedRow = Schema.Struct({
@@ -180,12 +180,13 @@ export const mailWishesInDirect = Effect.fn("AvalonTracked.mailWishesInDirect")(
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (!(yield* privateDirectChat(sql, orgId, chatId, personId, agentId))) return [];
-  const rows = yield* sql<{ id: string; ownMail: string }>`SELECT schedule_id AS id,
-      own_mail_json AS "ownMail" FROM avalon_schedules
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND chat_id = ${chatId}
-      AND said_by = ${personId} AND own_mail_json IS NOT NULL AND deleted_at IS NULL
-    ORDER BY created_at, schedule_id`.pipe(NodeSqliteClient.readOnly);
-  return rows.map(({ id, ownMail }) => encoded([id, wishOf({ ownMail })?.words ?? ""]));
+  const rows = yield* sql<{ id: string; words: string }>`SELECT s.schedule_id AS id,
+      ${scheduleWords(sql, "prompt")} AS words
+    FROM avalon_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
+    WHERE s.org_id = ${orgId} AND s.agent_id = ${agentId} AND s.chat_id = ${chatId}
+      AND s.said_by = ${personId} AND s.own_mail_json IS NOT NULL AND s.deleted_at IS NULL
+    ORDER BY s.created_at, s.schedule_id`.pipe(NodeSqliteClient.readOnly);
+  return rows.map(({ id, words }) => encoded([id, words]));
 });
 
 // Direct chats have no shared card index. Read the same personal rows as Scheduled, even when off.

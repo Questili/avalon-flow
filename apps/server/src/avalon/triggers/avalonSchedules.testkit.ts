@@ -35,19 +35,20 @@ export const recordingSchedules = (saves: AvalonSchedules.SaveInput[], cancels: 
           const wish =
             "onMail" in input.every
               ? yield* encodeWish({
-                  title: input.title,
-                  words: input.prompt,
                   read: {},
                   ...(input.every.when === undefined ? {} : { when: input.every.when }),
                 })
               : null;
           yield* sql`INSERT OR REPLACE INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
               source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-              private_to, own_mail_json, pending_enabled)
+              private_to, private_words_json, own_mail_json, pending_enabled)
             VALUES (${AvalonSchedules.scheduleTaskId(input.orgId, input.scheduleId)}, ${input.orgId},
               ${input.scheduleId}, ${input.agentId}, ${input.chatId}, ${input.sourceEvent},
               ${input.saidBy}, ${input.audience ?? "owner_only"}, 'hash', 'inbox', ${input.now},
-              ${input.now}, ${input.privateTo ?? null}, ${wish}, CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
+              ${input.now}, ${input.privateTo ?? null},
+              CASE WHEN ${input.privateTo ?? null} IS NOT NULL
+                THEN json_object('title', ${input.title}, 'prompt', ${input.prompt}) END,
+              ${wish}, CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
                 ELSE (SELECT pending_enabled FROM avalon_schedules
                   WHERE task_id = ${AvalonSchedules.scheduleTaskId(input.orgId, input.scheduleId)})
                 END)`;

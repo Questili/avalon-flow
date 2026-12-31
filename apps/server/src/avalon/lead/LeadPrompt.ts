@@ -106,7 +106,6 @@ import { askedWhereOthersRead, wordsReadable } from "../triggers/deferralOrigin.
 import { withRuns } from "../triggers/deferralRuns.ts";
 import { setInChat } from "./tracked.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
-import { wishOf } from "../triggers/mailWish.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { buildSeat } from "./seat.ts";
 import {
@@ -331,14 +330,13 @@ export class AvalonLeadPrompt extends Context.Service<
               forChat: schedule.audience === "shared",
               sourceEvent: schedule.sourceEvent,
               schedule,
-              instruction: wishOf(schedule)?.words ?? task?.prompt,
+              instruction: task?.prompt,
               personal: lane === "personal" ? schedule.saidBy : undefined,
               every:
                 task === undefined ? undefined : AvalonSchedules.everyOf(task, schedule.looseAt),
               confirmed:
                 task !== undefined &&
-                (schedule.ownMail !== null ||
-                  (yield* AvalonSchedules.promptSha256(task.prompt)) === schedule.contentSha256),
+                (yield* AvalonSchedules.promptSha256(task.prompt)) === schedule.contentSha256,
             };
           },
           (effect, orgId) =>

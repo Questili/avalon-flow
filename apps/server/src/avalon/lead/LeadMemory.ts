@@ -1096,10 +1096,8 @@ const make = Effect.gen(function* () {
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
     return { personId: asker.person, by: maker.by };
   });
-  /** A schedule's instruction and title: a wish's are its own, not its native task's. */
+  /** A schedule's instruction and title. */
   const scheduleTexts = Effect.fnUntraced(function* (schedule: AvalonSchedules.AvalonSchedule) {
-    const wish = wishOf(schedule);
-    if (wish !== undefined) return [wish.words, wish.title];
     const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
     return task === undefined ? [] : [task.prompt, task.title];
   });
@@ -2612,9 +2610,7 @@ const make = Effect.gen(function* () {
           const stored = (title: string) =>
             schedule.privateTo === null ? title : PRIVATE_SCHEDULE_TITLE;
           const shown = (title: string) =>
-            schedule.privateTo === turnPrivateTo
-              ? (wishOf(schedule)?.title ?? title)
-              : stored(title);
+            schedule.privateTo === turnPrivateTo ? title : stored(title);
           // Its receipt: a cancelled item this lead set, in its chat, so a cancel after the row is
           // gone is still `cancelOwn`'s idempotent success, and only for this lead.
           if (task !== undefined && source !== undefined) {

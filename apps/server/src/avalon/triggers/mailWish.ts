@@ -11,13 +11,11 @@ import { wholeDay, workingAt } from "./quietHours.ts";
 
 /**
  * What a person asked to hear about from their own mailbox (`avalon_schedules.own_mail_json`): a
- * private schedule that new mail starts, not a time. Its title and words are kept here alone; the
- * native task, which T3's own screens list, holds neither. A small model reads new mail by the
- * words each hour (`arrivals/ownMailWatch.ts`), and only mail that fits wakes the agent.
+ * private schedule that new mail starts, not a time, with its title and words where any private
+ * one's are (`scheduleWords`). A small model reads new mail by the words each hour
+ * (`arrivals/ownMailWatch.ts`), and only mail that fits wakes the agent.
  */
 const MailWish = Schema.Struct({
-  title: Schema.String,
-  words: Schema.String,
   /** The days and hours they said, on their own clock; mail from outside them waits. */
   when: Schema.optionalKey(AvalonWorkHours),
   /**

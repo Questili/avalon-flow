@@ -104,6 +104,9 @@ const OwnerTime = Schema.fromJsonString(
 );
 export const decodeOwnerTime = Schema.decodeUnknownOption(OwnerTime);
 const encodeOwnerTime = Schema.encodeEffect(OwnerTime);
+const encodeWords = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Struct({ title: Schema.String, prompt: Schema.String })),
+);
 /** The zone a schedule was set in by name ("15:00 Berlin"), which it keeps wherever its person is. */
 export const namedZone = (ownerTime: string | null) => {
   const own = ownerTime === null ? undefined : Option.getOrUndefined(decodeOwnerTime(ownerTime));
@@ -133,7 +136,7 @@ export interface AvalonSchedule {
   readonly ownerTime: string | null;
   /** Set in a turn private to this person: anyone else reads only that it exists. */
   readonly privateTo: string | null;
-  /** New mail in their own mailbox starts it, not a time: `MailWish` as JSON, with its words. */
+  /** New mail in their own mailbox starts it, not a time: `MailWish` as JSON. */
   readonly ownMail: string | null;
   readonly createdAt: number;
 }
@@ -462,24 +465,21 @@ const make = Effect.gen(function* () {
     const wish =
       "onMail" in input.every
         ? yield* encodeWish({
-            title: input.title,
-            words: input.prompt,
             ...(input.every.when === undefined ? {} : { when: input.every.when }),
             read: heard?.read ?? {},
             ...(heard?.failing === undefined ? {} : { failing: heard.failing }),
           })
         : null;
-    // A wish's words stay out of the native task, which T3's own screens list.
-    const { title, prompt } =
-      wish === null ? input : { title: PRIVATE_SCHEDULE_TITLE, prompt: PRIVATE_SCHEDULE_TITLE };
+    // Private words stay out of the native task, which T3's own screens list (`scheduleWords`).
+    const secret = (before?.privateTo ?? input.privateTo ?? null) !== null;
     const existing = input.existing ? yield* readNativeTask(sql, taskId) : undefined;
     // Unbound, plan mode and approval-required: if the sink were ever bypassed, a run is harmless.
     const upsert = yield* decodeUpsert({
       ...(existing === undefined
         ? { commandId: commandIdOf(input.orgId, input.scheduleId) }
         : { id: taskId, requireExisting: true }),
-      title,
-      prompt,
+      title: secret ? PRIVATE_SCHEDULE_TITLE : input.title,
+      prompt: secret ? PRIVATE_SCHEDULE_TITLE : input.prompt,
       // A change keeps a pause, set here or in the Scheduled tasks screen.
       enabled:
         existing === undefined
@@ -503,20 +503,21 @@ const make = Effect.gen(function* () {
       createdBy: "system",
       creationSource: "server",
     }).pipe(Effect.catch(failed("The schedule could not be saved.")));
-    const hash = yield* promptSha256(prompt);
+    const hash = yield* promptSha256(input.prompt);
     const keep = input.keepWording === true && existing !== undefined ? 1 : 0;
     yield* tasks.upsert(upsert).pipe(Effect.catch(failed("The schedule could not be saved.")));
     // After the task: a crash between leaves a task with no row, which the sink refuses.
     yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
         loose_at, check_in, owner_time_json, scheduled_zone, private_to,
-        own_mail_json, run_now_at)
+        private_words_json, own_mail_json, run_now_at)
       VALUES (${taskId}, ${input.orgId}, ${input.scheduleId}, ${input.agentId}, ${input.chatId},
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true && every !== undefined ? every.at : null},
         ${input.checkIn === true ? 1 : 0},
         ${input.ownerTime === undefined || every === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: every })}, ${hostTimeZone()},
-        ${input.privateTo ?? null}, ${wish},
+        ${input.privateTo ?? null},
+        ${secret ? yield* encodeWords(input) : null}, ${wish},
         -- Its first check, at once, takes its place in the mailbox: it hears of mail from now on.
         ${wish !== null && heard === undefined ? input.now : null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
@@ -530,6 +531,7 @@ const make = Effect.gen(function* () {
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
         private_to = COALESCE(avalon_schedules.private_to, excluded.private_to),
+        private_words_json = excluded.private_words_json,
         own_mail_json = excluded.own_mail_json,
         run_now_at = COALESCE(excluded.run_now_at, run_now_at),
         asked_sha256 = CASE WHEN ${keep} THEN asked_sha256 ELSE NULL END,

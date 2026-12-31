@@ -147,6 +147,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
           orgId,
           personId: AvalonPersonId.make(row.saidBy),
           wish,
+          asked: task.prompt,
           widgetId: scheduledTaskWidgetId(orgId, scheduleId),
           zone,
           notNow: !manual && !wantedAt(wish, zone, now),
@@ -178,8 +179,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
     const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
     const lead = yield* scheduleLead(sql, orgId, schedule.agentId);
     const hash = task === undefined ? undefined : yield* AvalonSchedules.promptSha256(task.prompt);
-    // A wish's words aren't the task's, so a change to those on T3's screen changes nothing.
-    const confirmed = schedule.ownMail !== null || hash === schedule.contentSha256;
+    const confirmed = hash === schedule.contentSha256;
     const hadLead = lead !== undefined;
     const admitted = yield* budgetAllows(budget, orgId, lead, "P2");
     const paused = yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -289,7 +289,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
       const at = fire.dueAt;
       const settleCard = (lastRun: AvalonScheduledTaskCard["lastRun"]) =>
         Option.isSome(widget) ? cards.update(widget.value, { ...base, lastRun }, now) : Effect.void;
-      const title = wish?.title ?? task.title;
+      const title = task.title;
       if (wish !== undefined) {
         // Changed, stopped or started anew since the mail was read: the next check goes by that.
         if (
