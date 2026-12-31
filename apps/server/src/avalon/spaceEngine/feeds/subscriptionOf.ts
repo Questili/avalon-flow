@@ -47,7 +47,7 @@ type Receipt = {
 };
 
 /** How far from its renewal a receipt comes, like whatever else one charge brings. */
-const DAYS = 3;
+export const DAYS = 3;
 /** A price seldom moves further than this at once: past it, it is something else from that shop. */
 const TIMES = 2;
 /** Fifty years of weeks. */
@@ -151,10 +151,8 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
       ? []
       : yield* everyRow(orgId, who, { kind: kind.name });
   const isWorth = makeWorth();
-  const held = new Map<
-    string,
-    ReadonlyArray<{ id: string; minor: number; currency: string; day: string | null }>
-  >();
+  type Paid = { id: string; minor: number; currency: string; day: string | null };
+  const held = new Map<string, ReadonlyArray<Paid>>();
   /** Its receipts so far, with what each says was paid. */
   const receiptsOf = Effect.fn("SpaceFeeds.receiptsOf")(function* (id: string) {
     const had = held.get(id);
@@ -181,8 +179,15 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
     const row = rows.find((one) => one.id === id);
     return row && asOne(row);
   };
-  /** The one of theirs with this shop that renews about then, for a mail that gives no amount. */
-  const renewed = ({ shop, day, payer }: Pick<Receipt, "shop" | "day" | "payer">) => {
+  /**
+   * The one of theirs with this shop that renews about then, for a mail that gives no amount, and
+   * whether that renewal's payment is there already.
+   */
+  const renewed = Effect.fn("SpaceFeeds.renewedOf")(function* ({
+    shop,
+    day,
+    payer,
+  }: Pick<Receipt, "shop" | "day" | "payer">) {
     if (subscription === undefined || kind === undefined) return undefined;
     const { title, amount, from } = subscription;
     const { on, every } = kind.repeat ?? {};
@@ -197,10 +202,12 @@ export const makeSubscriptionOf = Effect.fn("SpaceFeeds.makeSubscriptionOf")(fun
       );
     });
     const [money] = only === undefined ? [] : moneyIn(only, amount);
-    return only === undefined || others.length > 0 || money === undefined
-      ? undefined
-      : { title: asOne(only).title, ...money };
-  };
+    if (only === undefined || others.length > 0 || money === undefined) return undefined;
+    const isThere = (yield* receiptsOf(only.id)).some(
+      (one) => one.minor > 0 && one.day !== null && daysBetween(day, one.day) <= DAYS,
+    );
+    return { title: asOne(only).title, isThere, ...money };
+  });
   const find = Effect.fn("SpaceFeeds.subscriptionOf")(function* ({
     shop,
     minor,
