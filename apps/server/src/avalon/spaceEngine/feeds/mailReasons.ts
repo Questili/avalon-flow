@@ -1,8 +1,12 @@
 // Why a mail made no record, in words that hold nothing the mail said.
 /** How often a rule asks a model in one day. A sender who writes more waits for the next. */
 export const READS_A_DAY = 200;
+/** Old mail its person asked for comes all in one day. Most of it needs no model (`mailShapes.ts`). */
+export const OWN_READS_A_DAY = 1_000;
 export const AI_FULL = "Today's limit for AI is nearly used up. It is read once there is room.";
-export const DAY_FULL = `${READS_A_DAY} mails from this sender were read today. The rest are read tomorrow.`;
+export const dayFull = (most: number) =>
+  `${most} mails from this sender were read today. The rest are read tomorrow.`;
+const DAYS_FULL = [READS_A_DAY, OWN_READS_A_DAY].map(dayFull);
 export const SIGN_IN = "Mail with a sign-in code is never read.";
 export const CRASHED = "This mail couldn't be read.";
 export const NO_READER = "No model could read it just now.";
@@ -26,7 +30,7 @@ export const PASSED_OVER = {
 
 const PLAIN = [
   AI_FULL,
-  DAY_FULL,
+  ...DAYS_FULL,
   SIGN_IN,
   CRASHED,
   NO_READER,
@@ -47,7 +51,7 @@ const PLAIN = [
 export const plainMailReason = (state: "waiting" | "held" | "skipped", why: string | null) => {
   const plain = PLAIN.find((one) => why?.startsWith(one));
   if (plain !== undefined)
-    return state === "waiting" && !plain.includes("read once") && plain !== DAY_FULL
+    return state === "waiting" && !plain.includes("read once") && !DAYS_FULL.includes(plain)
       ? `${plain} It is tried again on its own.`
       : plain;
   if (state === "waiting") return "It is waiting to be read.";

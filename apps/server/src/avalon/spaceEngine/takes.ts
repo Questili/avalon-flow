@@ -40,6 +40,18 @@ const TAKES: Readonly<Record<string, Intake>> = {
       payment: { is: "payment" },
     },
   },
+  /** What is paid for again and again. A bill with a link to one of them can be a receipt of it. */
+  subscriptions: {
+    words: "subscriptions",
+    one: true,
+    slots: {
+      title: { is: ["text"], need: true },
+      amount: { is: ["money"], need: true },
+      from: { is: ["text"] },
+      payer: { is: ["person"] },
+      payback: { is: ["choice"] },
+    },
+  },
   sent_mail: {
     words: "sent mail",
     slots: {

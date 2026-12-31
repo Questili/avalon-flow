@@ -108,6 +108,7 @@ import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { matchingStatementBills, STATEMENT_WINDOW } from "../spaceEngine/feeds/ownCharges.ts";
+import { makeSubscriptionOf } from "../spaceEngine/feeds/subscriptionOf.ts";
 import { addDays } from "../dayText.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
@@ -2999,6 +3000,11 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
       : fromMail
         ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatAvalonWhen(row.mailAt, "date", { zone, locale: yield* textLocale(orgId) })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
         : `Read by Avalon Flow from a photo ${source?.name ?? "someone"} added.`;
+  // One it could as well not be is left out: its subscription then goes on saying it has no receipt.
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const subscriptions = yield* makeSubscriptionOf(orgId, who, company, target);
+  const receipt = { shop: vendor, ...money, day, payer: paidBy ?? null };
+  const subscription = yield* subscriptions.find(receipt);
   return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,
     via: how.via,
@@ -3014,6 +3020,7 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     ...(paidBy !== undefined ? { paidBy } : paymentStatus === "paid" ? { paid: true } : {}),
     notes,
     ownerId: row.addedBy,
+    ...(subscription?._tag === "one" ? { subscription: subscription.one } : {}),
   });
 });
 

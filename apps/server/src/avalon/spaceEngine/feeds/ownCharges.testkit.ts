@@ -219,7 +219,8 @@ export const setUp = Effect.gen(function* () {
     who: Person,
     address: string,
     currency?: string,
-    month?: true,
+    /** Old mail too: this month's, or from a day. */
+    old?: true | string,
   ) {
     const plan = {
       space: "spending",
@@ -240,7 +241,7 @@ export const setUp = Effect.gen(function* () {
       feedId: saved.feedId,
       to: "on",
       mark: tried.mark,
-      ...(month === undefined ? {} : { month }),
+      ...(old === undefined ? {} : old === true ? { month: old } : { from: old }),
     });
   });
   /** A mail now, its subject naming it, and what the model says of it. */
@@ -250,12 +251,14 @@ export const setUp = Effect.gen(function* () {
     subject: string,
     text: string,
     fields?: Readonly<Record<string, Printed>>,
+    /** The day it came, when not now. */
+    day?: string,
   ) => {
     if (fields !== undefined) says.set(subject, reply(fields));
     const domain = address.split("@")[1]!;
     const { held } = boxes.get(id)!;
     held.set(subject, {
-      at: now,
+      at: day === undefined ? now : Date.parse(`${day}T09:00:00.000Z`),
       address,
       mail: {
         messageId: `<${id}-${held.size}@${domain}>`,
@@ -305,9 +308,16 @@ export const setUp = Effect.gen(function* () {
       feedId: string,
       subject: string,
       what: AvalonEngineFeedItemInput["do"],
+      subscription?: string,
     ) {
       const { itemId } = yield* item(who, feedId, subject);
-      return yield* feeds.item([who], { orgId, feedId, itemId, do: what });
+      return yield* feeds.item([who], {
+        orgId,
+        feedId,
+        itemId,
+        do: what,
+        ...(subscription === undefined ? {} : { subscription }),
+      });
     }),
     expenses: Effect.map(everyRow(orgId, systemWho(), { kind: "expenses" }), (rows) =>
       rows
@@ -321,6 +331,7 @@ export const setUp = Effect.gen(function* () {
           funded_by: cells.funded_by,
           payback: cells.payback,
           status: cells.status,
+          subscription: cells.subscription ?? null,
         })),
     ),
   };

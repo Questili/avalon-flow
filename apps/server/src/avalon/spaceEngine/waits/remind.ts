@@ -8,6 +8,7 @@ import { asideOf, factSnoozes, liveHolds } from "../../pulse/holds.ts";
 import { pageComing } from "../../pulse/personMorning.ts";
 import { markTold, toldKeys } from "../../pulse/told.ts";
 import { textLocale } from "../../work/companyProfile.ts";
+import { mailMayTell } from "../feeds/mailMayTell.ts";
 import { addDate } from "../reader.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
@@ -106,7 +107,7 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
     const told = yield* toldKeys({ orgId, personId: id, keys, at, zone: person.zone });
     const stored = yield* storedRows(orgId, keys);
     const later = yield* factSnoozes(orgId, id, at);
-    const fresh = due
+    const untold = due
       .filter(
         ({ fact }) =>
           !told.has(fact.key) &&
@@ -115,6 +116,22 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
           asideOf(fact, holds, { _tag: "people", people: [id] }) === undefined,
       )
       .toSorted((a, b) => dayOf(a.item).localeCompare(dayOf(b.item)));
+    // Their own mail may answer a question before they are asked it.
+    const fresh = yield* Effect.filter(untold, ({ item }) =>
+      item.asked === undefined
+        ? Effect.succeed(true)
+        : Effect.map(
+            mailMayTell({
+              orgId,
+              person: id,
+              title: item.title,
+              asked: item.asked,
+              at,
+              zone: person.zone,
+            }),
+            (may) => !may,
+          ),
+    );
     if (fresh.length === 0) continue;
     // Said and noted as said together, or neither.
     yield* sql.withTransaction(

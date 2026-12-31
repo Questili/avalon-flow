@@ -325,6 +325,11 @@ kinds:
         when: "stage = 'active' and not blank(cycle) and renews < today and came = 'yes'",
       }
     done: "stage = 'cancelled'"
+    takes:
+      {
+        subscriptions:
+          { title: what, amount: amount, from: vendor, payer: funded_by, payback: payback },
+      }
     waits:
       renewing:
         {
