@@ -440,7 +440,8 @@ const SETTLED = {
   }),
   taken_back: (service: string, by: string) => ({
     outcome: { title: "Taken back", text: `${by} took this back. ${service} stays as it is.` },
-    news: { title: `${service} isn't open to everyone`, line: `${by} took the request back.` },
+    // Only whoever asked takes it back, so there is nobody to tell.
+    news: undefined,
   }),
   disconnected: (service: string, by: string) => ({
     outcome: { title: "Disconnected", text: `${by} disconnected ${service}. Nothing to open.` },
@@ -456,7 +457,7 @@ export const settleOpening = Effect.fn("AvalonCompanyChange.settleOpening")(func
   by: string,
 ) {
   const asks = (yield* openingAsks(orgId)).filter(
-    ({ connectionId }) => connectionId === service.connectionId,
+    (ask) => ask.connectionId === service.connectionId && (how !== "taken_back" || ask.by === by),
   );
   if (asks.length === 0) return;
   const answering = yield* AnsweringCard;
@@ -465,7 +466,7 @@ export const settleOpening = Effect.fn("AvalonCompanyChange.settleOpening")(func
   for (const ask of asks) {
     if (ask.widgetId !== answering)
       yield* chat.closeReplaced({ orgId, widgetId: ask.widgetId, outcome });
-    if (ask.by !== by)
+    if (news !== undefined && ask.by !== by)
       yield* tell({
         orgId,
         personId: ask.by,

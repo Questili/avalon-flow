@@ -425,6 +425,11 @@ it.effect(
         // Taken back, its card is gone, and tapped all the same it opens nothing.
         yield* open(arjun, false);
         const back = yield* asks;
+        // Only whoever asked takes it back.
+        yield* at.hand(true, zoya, "connections");
+        assert.deepInclude((yield* open(zoya, false)).connection, {
+          openAskedBy: { personId: arjun, name: "Arjun" },
+        });
         const { connection } = yield* open(arjun, false);
         assert.notProperty(connection, "openAskedBy");
         assert.isTrue(Exit.isFailure(yield* Effect.exit(tap(rhea, back.widget))));
