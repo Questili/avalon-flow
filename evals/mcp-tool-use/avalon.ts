@@ -188,7 +188,13 @@ import {
 } from "../../apps/server/src/avalon/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Tool from "effect/ai/Tool";
-import { REPLY_HEADER, WORK_RULE } from "../../apps/server/src/avalon/lead/context/constants.ts";
+import { ON_MAIL_SET } from "../../apps/server/src/avalon/lead/LeadMemory.ts";
+import {
+  MAIL_WISH_RUN,
+  mailWishesLine,
+  REPLY_HEADER,
+  WORK_RULE,
+} from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
   githubTriggerEvent,
   UNREAD_RULE,
@@ -1036,6 +1042,8 @@ const startedEvents = (prompt: string, world?: McpToolUseCase["setup"]["world"])
   if (ids.some((id) => id.startsWith("bills-"))) events.push({ _tag: "bills.read" });
   if (/^> \{"event": ?"run-[^"]*", ?"item":/m.test(prompt))
     events.push({ _tag: "deferral.due", subject: { type: "scheduled_task" } });
+  if (labels.includes(QUOTE_LABELS.newMail))
+    events.push({ _tag: "deferral.due", subject: { type: "scheduled_task" }, mail: true });
   if (labels.includes("reminder (data)"))
     events.push({ _tag: "deferral.due", subject: { type: "reminder" } });
   if (
@@ -1073,7 +1081,9 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
     scheduled: events.some(
       (event) =>
         event.checkIn !== undefined ||
-        (event._tag === "deferral.due" && event.subject?.type === "scheduled_task"),
+        (event._tag === "deferral.due" &&
+          event.subject?.type === "scheduled_task" &&
+          event.mail === undefined),
     ),
     // A case says the runner found the morning quiet by carrying the rule a quiet one gets.
     quietMorning: prompt.includes("{{QUIET_MORNING_RULE}}"),
@@ -1330,6 +1340,12 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     )
 
     .replace(/\{\{WORK_FOR:([^}]+)\}\}/g, (_, names: string) => workForText(names))
+    // What they asked to hear about from their own mail (`{{MAIL_WISHES:sch-1|only bills}}`).
+    .replace(/\{\{MAIL_WISHES:([^|}]+)\|([^}]+)\}\}/g, (_, id: string, words: string) =>
+      mailWishesLine([JSON.stringify([id, words])]),
+    )
+    .replaceAll("{{MAIL_WISH_RUN}}", MAIL_WISH_RUN)
+    .replaceAll("{{MAIL_WISH_SET}}", ON_MAIL_SET)
     // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
     .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>
       ownMailboxLine(
