@@ -52,7 +52,6 @@ import { makeAvalonHostHandlers } from "./host/rpcHandlers.ts";
 import { makeAvalonWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeAvalonFilesHandlers } from "./files/rpcHandlers.ts";
 import { makeAvalonTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
-import { makeAvalonCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeAvalonEngineHandlers } from "./spaceEngine/service/rpcHandlers.ts";
 import { makeAvalonEngineLiveHandlers } from "./spaceEngine/live/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
@@ -205,7 +204,6 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...(yield* makeAvalonPeopleHandlers(session)),
     ...onAvalonClock(yield* makeAvalonEngineHandlers(session)),
     ...onAvalonClock(yield* makeAvalonEngineLiveHandlers(session)),
-    ...(yield* makeAvalonCompanySettingsHandlers(session)),
     ...(yield* makeAvalonTasksKeyHandlers(session)),
     ...chat,
     ...(yield* makeAvalonLevelAndAuditHandlers(session)),

@@ -76,5 +76,24 @@ export function heldSources({ sql, orgId, chatId, now, match, source }: WhyWindo
     sql`AND p.org_id = ${orgId} AND p.applied_at IS NULL AND p.declined_at IS NULL ${openChoice}
     ${match(sql`w.chat_id`, chatId)}`,
   );
-  return [posts, connections, asks, changes];
+  const company = source(
+    "profile_change",
+    {
+      id: sql`p.widget_id`,
+      at: sql`p.created_at`,
+      chatId: sql`w.chat_id`,
+      messageId: sql`w.message_id`,
+      agentId: sql`json_extract(p.plan_json, '$.by')`,
+      personId: pendingPerson,
+      wakeupId: sql`m.source_wakeup_id`,
+      code: sql`'awaiting_confirmation'`,
+    },
+    // The agent's own card. A teammate's to the owners is an ask, above.
+    sql`avalon_card_plans p JOIN avalon_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
+    JOIN avalon_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id`,
+    sql`AND p.org_id = ${orgId} AND json_extract(p.plan_json, '$.kind') = 'company_change'
+    AND json_extract(p.plan_json, '$.apply') = 1 AND json_extract(p.plan_json, '$.more') = 1 ${openChoice}
+    ${match(sql`w.chat_id`, chatId)}`,
+  );
+  return [posts, connections, asks, changes, company];
 }

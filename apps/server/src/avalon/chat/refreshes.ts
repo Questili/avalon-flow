@@ -47,27 +47,21 @@ const same = (a: AvalonRefreshes, b: AvalonRefreshes) =>
   a.leads === b.leads &&
   a.timeZone === b.timeZone &&
   a.visualHosts === b.visualHosts &&
-  a.workChoices === b.workChoices &&
-  a.moneyBudgets === b.moneyBudgets &&
   a.moneyStatements === b.moneyStatements &&
   a.billSenders === b.billSenders &&
   a.pulse === b.pulse &&
   a.budget === b.budget &&
   a.connections === b.connections &&
-  a.workLists === b.workLists &&
-  a.imports === b.imports &&
   a.stop === b.stop &&
   a.pins === b.pins &&
-  a.shell === b.shell &&
-  a.numbers === b.numbers &&
   a.scheduled === b.scheduled &&
   a.bell === b.bell &&
   a.boot === b.boot;
 
 /**
  * The revisions this viewer may see. Owner-level people read every topic. A member reads the time zone, profiles, Needs attention, the stop switch, their
- * lead list, work lists and their own connections (moved only when those views change) and, while
- * a new company waits on its country, the company topic.
+ * lead list and their own connections (moved only when those views change) and, while a new company
+ * waits on its country, the company topic.
  */
 export const subscribeRefreshes = (
   people: ReadonlyArray<PersonIdentity>,
@@ -165,15 +159,12 @@ export const subscribeRefreshes = (
               people: now.people,
               leads,
               pulse: now.pulse,
-              workLists: now.workLists,
               ...(connections === undefined ? {} : { connections }),
               stop: now.stop,
               // Only a signal: open charts load again under the owner's new rule. The list itself
               // stays the owner level's read.
               visualHosts: now.visualHosts,
               pins: now.pins,
-              shell: now.shell,
-              numbers: now.numbers,
               // The reads show a teammate only their own items.
               scheduled: now.scheduled,
               bell: now.bell,

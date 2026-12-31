@@ -38,8 +38,6 @@ const state = vi.hoisted(() => ({
   answer: "saved" as "saved" | "taken" | "failed",
   /** Whether the reader is the owner or a co-owner. */
   ownerLevel: true,
-  /** Optional company quiet hours for testing turning quiet hours off. */
-  companyQuiet: undefined as { readonly from: string; readonly to: string } | undefined,
   /** Rhea's own quiet hours, as the host holds them. */
   quiet: undefined as { readonly from: string; readonly to: string } | undefined,
   /** Reads of everyone's profile waiting to be answered; null, each is answered at once. */
@@ -60,7 +58,6 @@ function setup(
   state.updates = [];
   state.answer = answer;
   state.pictured = pictured;
-  state.companyQuiet = undefined;
   state.quiet = undefined;
   state.reads = null;
   state.saving = null;
@@ -125,7 +122,6 @@ vi.mock("./avalonClient", async (importOriginal) => {
   const profiles = (): AvalonPeopleProfilesResult => ({
     profiles: [profile("rhea", state.ownerName), profile("zoya", "Zoya")],
     ownerPersonId: AvalonPersonId.make("rhea"),
-    ...(state.companyQuiet === undefined ? {} : { quietHours: state.companyQuiet }),
   });
   // A read answers with what the host held as it began, and a newer read ends it.
   const read = Atom.make((get) => {
@@ -690,7 +686,7 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
 
   it("takes a failed save of the times away with the form that is cancelled", async () => {
     setup({}, "failed");
-    state.companyQuiet = { from: "21:00", to: "08:00" };
+    state.quiet = { from: "21:00", to: "08:00" };
     await using _screen = await openQuiet();
     await act(() =>
       appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } })),

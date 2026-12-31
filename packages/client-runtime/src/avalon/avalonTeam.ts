@@ -1046,10 +1046,8 @@ export const AVALON_TEAM_COPY = {
   canDo: "What they can do",
   canDoBack: "What they can do when they're back",
   canSee: "What they can see",
-  sharedAlways: "The Spaces they are in, always.",
   /** Web's section line: the same, as a sentence. */
   sharedAlwaysLine: "They always see the Spaces they are in.",
-  profileRow: "Their skills, how to talk to them, and their hours",
 } as const;
 
 /** Past this many people Team has a search; fewer read at a glance. */

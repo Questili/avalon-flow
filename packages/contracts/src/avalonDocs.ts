@@ -515,50 +515,29 @@ export const AvalonDocLabelInput = Schema.Struct({
 });
 export type AvalonDocLabelInput = typeof AvalonDocLabelInput.Type;
 
-/** Clears the label a recipe got from being written after a sensitive read, as the owner saw it. */
-export const AvalonRecipeClearLabelInput = Schema.Struct({
-  ...AvalonRecipeUndoInput.fields,
-  commit: TrimmedNonEmptyString,
-});
-export type AvalonRecipeClearLabelInput = typeof AvalonRecipeClearLabelInput.Type;
-export const AvalonRecipeClearLabelResult = Schema.Struct({
-  recipe: TrimmedNonEmptyString,
-  commit: TrimmedNonEmptyString,
-});
-export type AvalonRecipeClearLabelResult = typeof AvalonRecipeClearLabelResult.Type;
 /** The owner raises or lowers a recipe's label as they saw it, as a doc's label is. */
 export const AvalonRecipeLabelInput = Schema.Struct({
-  ...AvalonRecipeClearLabelInput.fields,
+  ...AvalonRecipeUndoInput.fields,
+  commit: TrimmedNonEmptyString,
   sensitive: Schema.Boolean,
 });
 export type AvalonRecipeLabelInput = typeof AvalonRecipeLabelInput.Type;
+export const AvalonRecipeLabelResult = Schema.Struct({
+  recipe: TrimmedNonEmptyString,
+  commit: TrimmedNonEmptyString,
+});
+export type AvalonRecipeLabelResult = typeof AvalonRecipeLabelResult.Type;
 
-/** The money lists one search box looks through, by the rules the Money place reads them. */
-const AVALON_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
-/**
- * What one search box looks through: Work and the light CRM's entries, and docs; with
- * `everything`, money entries and, for the owner level, what the agents remember (`memory`).
- */
-export const AvalonSearchKind = Schema.Literals([
-  "work",
-  "clients",
-  "contacts",
-  "projects",
-  "docs",
-  ...AVALON_MONEY_SEARCH_KINDS,
-  "memory",
-]);
+/** What one search box looks through: docs and, for the owner level, what agents remember. */
+export const AvalonSearchKind = Schema.Literals(["docs", "memory"]);
 export type AvalonSearchKind = typeof AvalonSearchKind.Type;
 export const AvalonSearchInput = Schema.Struct({
   orgId: AvalonOrgId,
   text: AvalonTrimmedText.check(Schema.isMaxLength(200)),
-  kinds: Schema.optional(Schema.Array(AvalonSearchKind).check(Schema.isMaxLength(10))),
-  /** Closed entries and archived docs too. */
+  /** Archived docs too. */
   closed: Schema.optional(Schema.Boolean),
-  /** Money entries and memory too: a client that can open them asks, so an older one never gets them. */
+  /** Memory too: a client that can open it asks, so an older one never gets it. */
   everything: Schema.optional(Schema.Literal(true)),
-  /** Deals too, by their words and their key, when `kinds` leaves out `work`. */
-  deals: Schema.optional(Schema.Literal(true)),
   /** Chat messages too, in `messages`: a client that draws them asks, so an older one never gets them. */
   messages: Schema.optional(Schema.Literal(true)),
   messageCursor: Schema.optional(Schema.Struct({ at: IsoDateTime, id: AvalonMessageId })),
@@ -586,14 +565,11 @@ export const AvalonSearchHit = Schema.Struct({
   recordId: AvalonRecordId,
   key: Schema.Union([AvalonRecordKey, AvalonMemoryItemId]),
   kind: AvalonSearchKind,
-  bankTransaction: Schema.optional(Schema.Literal(true)),
   title: AvalonTrimmedText,
   /** A few plain words around the match; never markup. */
   snippet: AvalonText,
   /** For a doc, the section the match is in, to open it there. */
   section: Schema.optional(Schema.Struct({ id: AvalonDocSectionId, title: AvalonText })),
-  /** For a contact, which has no page of its own, its client's key, to open that client's page. */
-  client: Schema.optional(AvalonRecordKey),
   sensitive: Schema.Boolean,
   closed: Schema.Boolean,
   updatedAt: IsoDateTime,
@@ -714,7 +690,6 @@ const AVALON_DOCS_WS_METHODS = {
   render: "avalon.docs.render",
   undoRecipe: "avalon.docs.undoRecipe",
   label: "avalon.docs.label",
-  clearRecipeLabel: "avalon.docs.clearRecipeLabel",
   labelRecipe: "avalon.docs.labelRecipe",
   startWhatWeSell: "avalon.docs.startWhatWeSell",
   editSection: "avalon.docs.editSection",
@@ -771,14 +746,9 @@ export const AvalonDocsRpcs = [
     success: AvalonDocSight,
     error,
   }),
-  Rpc.make(AVALON_DOCS_WS_METHODS.clearRecipeLabel, {
-    payload: AvalonRecipeClearLabelInput,
-    success: AvalonRecipeClearLabelResult,
-    error,
-  }),
   Rpc.make(AVALON_DOCS_WS_METHODS.labelRecipe, {
     payload: AvalonRecipeLabelInput,
-    success: AvalonRecipeClearLabelResult,
+    success: AvalonRecipeLabelResult,
     error,
   }),
   Rpc.make(AVALON_DOCS_WS_METHODS.startWhatWeSell, {
@@ -816,7 +786,6 @@ export const AVALON_DOCS_RPC_SCOPES = {
   [AVALON_DOCS_WS_METHODS.undoRecipe]: AuthAvalonChatScope,
   // Lowers what an agent may show others: the owner's call, as the entry labels beside it are.
   [AVALON_DOCS_WS_METHODS.label]: AuthAvalonChatScope,
-  [AVALON_DOCS_WS_METHODS.clearRecipeLabel]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.labelRecipe]: AuthAvalonChatScope,
   // Writes Avalon's outline once, as restore writes a version; it starts no agent work.
   [AVALON_DOCS_WS_METHODS.startWhatWeSell]: AuthAvalonChatScope,

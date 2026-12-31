@@ -160,7 +160,6 @@ export function EngineAskPeople(props: {
           read.team.map((one) => ({ who: principal(one.id), name: one.name })),
         )}
         me={null}
-        agentLine={null}
         picked={pickedOf(found.role).people.map((id) => avalonWorkPrincipalKey(principal(id)))}
         disabled={blocked}
         onPress={(row) => {

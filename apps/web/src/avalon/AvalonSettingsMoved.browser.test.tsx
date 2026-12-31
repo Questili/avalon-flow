@@ -46,6 +46,8 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-brand": "company",
   "avalon-templates": "company",
   "avalon-export": "company",
+  "avalon-company-changes": "company",
+  "avalon-company-text": "company",
   "avalon-company-mail": "connections",
   "avalon-github": "connections",
   "avalon-other-services": "connections",

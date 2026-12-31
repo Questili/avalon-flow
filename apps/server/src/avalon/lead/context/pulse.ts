@@ -16,6 +16,7 @@ import {
 } from "../../pulse/prompt.ts";
 import { briefLinesForChat } from "../../spaceEngine/brief/index.ts";
 import { fromOutside } from "../../spaceEngine/build/outside.ts";
+import { openPromises } from "../../pulse/quietPromises.ts";
 import { toldBy } from "../../pulse/told.ts";
 import {
   WEEKLY_RULE,
@@ -322,7 +323,12 @@ export const pulseProviders: ReadonlyArray<LeadContextProvider> = [
             chatId,
             now: ctx.now,
           });
-        const figures = yield* weeklyFigures({ orgId: ctx.orgId, now: ctx.now, chatId });
+        const figures = yield* weeklyFigures({
+          orgId: ctx.orgId,
+          now: ctx.now,
+          chatId,
+          promises: yield* openPromises(ctx.memory, ctx.orgId, ctx.agentId),
+        });
         return figures.split("\n").filter((line) => line !== "");
       }).pipe(
         Effect.tap((found) =>

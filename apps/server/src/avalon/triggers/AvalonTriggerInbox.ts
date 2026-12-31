@@ -44,16 +44,12 @@ export class AvalonTriggerInboxConflict extends Schema.TaggedError<AvalonTrigger
 
 type InboxError = PersistenceSqlError | PersistenceDecodeError | AvalonTriggerInboxConflict;
 const isInboxConflict = Schema.is(AvalonTriggerInboxConflict);
-const FireKind = Schema.Literals(["time", "github", "github_recheck"]);
-type FireKind = typeof FireKind.Type;
 const PendingRequest = Schema.Struct({
   orgId: AvalonOrgId,
   limit: Schema.Int.check(Schema.isGreaterThan(0)),
   routines: Schema.optional(
     Schema.Union([Schema.Array(AvalonRoutine), Schema.Literals(["deferral", "scheduled_task"])]),
   ),
-  kinds: Schema.optional(Schema.Array(FireKind)),
-  after: Schema.optional(AvalonTriggerFireId),
 });
 
 const tapFire = (sql: SqlClient.SqlClient, inbox: Statement.Fragment) =>
@@ -141,8 +137,6 @@ export class AvalonTriggerInbox extends Context.Service<
       orgId: AvalonOrgId,
       limit?: number,
       subjects?: ReadonlyArray<AvalonRoutine> | "deferral" | "scheduled_task",
-      kinds?: ReadonlyArray<FireKind>,
-      after?: AvalonTriggerFireId,
     ) => Effect.Effect<ReadonlyArray<AvalonTriggerFired>, InboxError>;
     readonly markConsumed: (
       orgId: AvalonOrgId,
@@ -166,7 +160,7 @@ const make = Effect.gen(function* () {
   const pending = SqlSchema.findAll({
     Request: PendingRequest,
     Result: InboxRow,
-    execute: ({ orgId, limit, routines, kinds, after }) => sql`
+    execute: ({ orgId, limit, routines }) => sql`
       SELECT payload_json AS payload FROM avalon_trigger_inbox
       WHERE org_id = ${orgId} AND consumed_at IS NULL
         AND NOT ${retirementHeld(sql, sql`avalon_trigger_inbox`)}
@@ -176,19 +170,6 @@ const make = Effect.gen(function* () {
             : routines === "deferral" || routines === "scheduled_task"
               ? sql`AND json_extract(payload_json, '$.payload.subject.type') = ${routines}`
               : sql`AND json_extract(payload_json, '$.payload.subject.routine') IN (${sql.join(",", false)(routines.map((routine) => sql`${routine}`))})`
-        }
-        ${
-          kinds === undefined
-            ? sql``
-            : sql`AND json_extract(payload_json, '$.payload.kind') IN (${sql.join(",", false)(kinds.map((kind) => sql`${kind}`))})`
-        }
-        ${
-          after === undefined
-            ? sql``
-            : sql`AND (received_at, fire_id) > (
-          SELECT received_at, fire_id FROM avalon_trigger_inbox
-          WHERE org_id = ${orgId} AND fire_id = ${after}
-        )`
         }
       ORDER BY received_at, fire_id LIMIT ${limit}
     `,
@@ -258,13 +239,11 @@ const make = Effect.gen(function* () {
       Effect.mapError(toInboxError("AvalonTriggerInbox.put")),
     ),
     listPending: Effect.fn("AvalonTriggerInbox.listPending")(
-      function* (orgId, limit = 100, routines, kinds, after) {
+      function* (orgId, limit = 100, routines) {
         return (yield* pending({
           orgId,
           limit,
           ...(routines === undefined ? {} : { routines }),
-          ...(kinds === undefined ? {} : { kinds }),
-          ...(after === undefined ? {} : { after }),
         }).pipe(NodeSqliteClient.readOnly)).map((row) => row.payload);
       },
       Effect.mapError(toInboxError("AvalonTriggerInbox.listPending")),

@@ -306,8 +306,6 @@ export interface AvalonWorkAssignee {
 export const AVALON_WORK_ASSIGN = {
   title: "Give this to",
   leads: "Agents",
-  leadsHint:
-    "Given to an agent, it starts right away and works with your access. Its progress shows here.",
   people: "People",
   /** A re-invited teammate who hasn't opened the new link yet. */
   invited: "Invited, hasn't joined yet",
@@ -316,28 +314,15 @@ export const AVALON_WORK_ASSIGN = {
 export const AVALON_WORK_NEW_COPY = {
   title: AVALON_WORK_NEW,
   titleLabel: "What needs doing",
-  ownerLabel: "Give it to",
   dueLabel: "Due",
   noDue: "No date",
-  notesLabel: "Notes",
-  notesPlaceholder: "Anything they need to know. Long briefs are better said in chat.",
   submit: "Add task",
   clientLabel: "Client",
   projectLabel: "Project",
   none: "None",
-  sideLabel: "Who owes it",
-  sideOurs: "We owe it",
-  sideTheirs: "They owe it",
-  /** Neither side: a plain task about the client, not something owed. */
-  sideNone: "Nobody, it's a task",
-  dealLabel: "Deal",
   fromLabel: "Where it was promised",
   fromPlaceholder: "At the site visit",
   noMatch: "Nothing by that name.",
-  /** A task moved to another project keeps a client that is neither project's. */
-  clientStays: (name: string) => `Client stays ${name}`,
-  /** A task given another client left its project, which is a different client's. */
-  projectLeft: (key: string) => `No longer on ${key}: that project is another client's`,
 };
 
 const pad = (value: number) => String(value).padStart(2, "0");

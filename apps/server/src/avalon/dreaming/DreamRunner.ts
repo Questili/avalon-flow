@@ -727,7 +727,6 @@ const make = Effect.gen(function* () {
       for (const [path, text] of checkout.tree)
         if (shown.get(path) !== text && changes.get(path) !== text) outputs.push([path, text]);
       const findings = yield* scanner.scan({
-        orgId,
         files: [
           ...outputs.map(([file, text]) => ({
             path: file,

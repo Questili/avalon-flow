@@ -321,7 +321,6 @@ export const insertLeadAtL0 = Effect.fn("AvalonLevels.insertLeadAtL0")(function*
   readonly name: string;
   readonly since: number;
   readonly modelsJson: string;
-  readonly workerProjectsJson: string;
   readonly ownerChatId: AvalonChatId;
   readonly domain: string;
   readonly charter: string;
@@ -332,7 +331,7 @@ export const insertLeadAtL0 = Effect.fn("AvalonLevels.insertLeadAtL0")(function*
   const inserted = yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level, level_since,
       models_json, worker_projects_json, owner_chat_id, domain, charter, created_by_person_id)
     SELECT ${input.agentId}, ${input.orgId}, ${input.name}, 'L0', ${input.since}, ${input.modelsJson},
-      ${input.workerProjectsJson}, c.chat_id, ${input.domain}, ${input.charter}, p.person_id
+      '[]', c.chat_id, ${input.domain}, ${input.charter}, p.person_id
     FROM avalon_chats c JOIN avalon_people p ON p.org_id = c.org_id AND p.person_id = ${input.createdByPersonId}
     WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.ownerChatId} AND c.kind = 'direct'
     ON CONFLICT (agent_id) DO NOTHING RETURNING agent_id`.pipe(

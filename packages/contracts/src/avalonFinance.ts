@@ -12,6 +12,15 @@ import {
   AvalonTrimmedText,
   AvalonWidgetId,
 } from "./avalonChat.ts";
+import {
+  AvalonCompanyFile,
+  AvalonCompanyFileInput,
+  AvalonCompanyHistory,
+  AvalonCompanyHistoryInput,
+  AvalonCompanyUndoInput,
+  AvalonCompanyUndone,
+  AvalonWaitsForOwner,
+} from "./avalonCompanyFile.ts";
 import { AVALON_DEFAULT_HOME_CURRENCY } from "./avalonCurrency.ts";
 import {
   AvalonCurrency,
@@ -411,6 +420,11 @@ export const AvalonCompanyProfile = Schema.Struct({
   updatedAt: Schema.NullOr(IsoDateTime),
 });
 export type AvalonCompanyProfile = typeof AvalonCompanyProfile.Type;
+export const AvalonCompanyProfileSaved = Schema.Struct({
+  ...AvalonCompanyProfile.fields,
+  ...AvalonWaitsForOwner,
+});
+export type AvalonCompanyProfileSaved = typeof AvalonCompanyProfileSaved.Type;
 export const AvalonCompanyProfileInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonCompanyProfileInput = typeof AvalonCompanyProfileInput.Type;
 
@@ -516,6 +530,9 @@ export type AvalonAnswerCountryCardInput = typeof AvalonAnswerCountryCardInput.T
 
 const AVALON_FINANCE_WS_METHODS = {
   companyProfile: "avalon.work.companyProfile",
+  companyFile: "avalon.work.companyFile",
+  companyHistory: "avalon.work.companyHistory",
+  companyUndo: "avalon.work.companyUndo",
   setCompanyProfile: "avalon.work.setCompanyProfile",
   answerCountryCard: "avalon.work.answerCountryCard",
   exportLink: "avalon.work.exportLink",
@@ -534,9 +551,24 @@ export const AvalonFinanceRpcs = [
     success: AvalonCompanyProfile,
     error,
   }),
+  Rpc.make(AVALON_FINANCE_WS_METHODS.companyFile, {
+    payload: AvalonCompanyFileInput,
+    success: AvalonCompanyFile,
+    error,
+  }),
+  Rpc.make(AVALON_FINANCE_WS_METHODS.companyHistory, {
+    payload: AvalonCompanyHistoryInput,
+    success: AvalonCompanyHistory,
+    error,
+  }),
+  Rpc.make(AVALON_FINANCE_WS_METHODS.companyUndo, {
+    payload: AvalonCompanyUndoInput,
+    success: AvalonCompanyUndone,
+    error,
+  }),
   Rpc.make(AVALON_FINANCE_WS_METHODS.setCompanyProfile, {
     payload: AvalonCompanyProfileSetInput,
-    success: AvalonCompanyProfile,
+    success: AvalonCompanyProfileSaved,
     error,
   }),
   Rpc.make(AVALON_FINANCE_WS_METHODS.answerCountryCard, {
@@ -549,6 +581,9 @@ export const AvalonFinanceRpcs = [
 export const AVALON_FINANCE_RPC_SCOPES = {
   // Bank details: read and written only where owner settings are.
   [AVALON_FINANCE_WS_METHODS.companyProfile]: AuthAvalonChatScope,
+  [AVALON_FINANCE_WS_METHODS.companyFile]: AuthAvalonChatScope,
+  [AVALON_FINANCE_WS_METHODS.companyHistory]: AuthAvalonChatScope,
+  [AVALON_FINANCE_WS_METHODS.companyUndo]: AuthAvalonChatScope,
   [AVALON_FINANCE_WS_METHODS.setCompanyProfile]: AuthAvalonChatScope,
   [AVALON_FINANCE_WS_METHODS.answerCountryCard]: AuthAvalonChatScope,
   // Everything the company keeps, to the owner alone; the zip comes over HTTP, not the socket.

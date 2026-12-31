@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
-import { chatsShownTo } from "../../chat/recordChat.ts";
+import { chatRefsFor, chatsShownTo } from "../../chat/recordChat.ts";
 import * as AvalonChatHub from "../../chat/AvalonChatHub.ts";
 import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
@@ -35,7 +35,8 @@ import {
 } from "../../connections/Sending.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
 import { followPull } from "../../work/githubEntries.ts";
-import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
+import { openRecordChat } from "../../work/recordChat.testkit.ts";
+import { pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
 import { unreadableBy } from "../../work/teamView.ts";
 import { readCatalog, tableOf } from "../store/catalog.ts";
 import {
@@ -530,19 +531,19 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         assert.isTrue(refs.has(billId));
 
         // 2. Record chat opens for custom Space record, refuses hidden teammate (zoya), and prunes dev when role revoked.
-        const rheaPerson = [
-          { _tag: "person" as const, orgId, personId: AvalonPersonId.make("rhea") },
-        ];
-        const opened = yield* discussSpaceRecord(rheaPerson, {
+        const rheaPerson = {
+          _tag: "person" as const,
+          orgId,
+          personId: AvalonPersonId.make("rhea"),
+        };
+        const opened = yield* openRecordChat(rheaPerson, {
           orgId,
           record: { space: "workshop", kind: "repairs", id: repairId },
         });
-        assert.strictEqual(opened._tag, "chat");
-        if (opened._tag !== "chat") throw new Error("expected chat");
         const repo = yield* AvalonChatRepository.AvalonChatRepository;
         const beforeMembers = (yield* repo.listMembers({
           orgId,
-          chatId: opened.chat.chatId,
+          chatId: opened.chatId,
         })).filter((m) => m.leftAt === null);
         assert.isTrue(
           beforeMembers.some(
@@ -552,7 +553,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
 
         // Dev can open the record, so dev reads its chat, which names it as it is now.
         const reader = { _tag: "person" as const, orgId, personId: dev };
-        const { chatId } = opened.chat;
+        const { chatId } = opened;
         assert.isTrue(yield* personCanReadChat(orgId, dev, chatId));
         assert.isTrue((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
         const kept = Option.getOrThrow(yield* repo.getChat({ orgId, chatId }));
@@ -567,7 +568,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         yield* pruneTaskChatsForLostAccess(orgId, [AvalonPersonId.make("dev")]);
         const afterMembers = (yield* repo.listMembers({
           orgId,
-          chatId: opened.chat.chatId,
+          chatId: opened.chatId,
         })).filter((m) => m.leftAt === null);
         assert.isFalse(
           afterMembers.some((m) => m.principal._tag === "person" && m.principal.personId === "dev"),
@@ -641,7 +642,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         assert.isNotNull(yield* subjectOff(orgId, email));
 
         // namedEntry respects chat visibility (rhea's chat resolves billId when recipient matches account email).
-        const directChatId = opened.chat.chatId;
+        const directChatId = opened.chatId;
         const named = yield* namedEntry(
           { orgId, wakeupId: "w-mail", chatId: directChatId },
           { words: [`See ${repairId}`], recipients: ["billing@orbit.example"] },
@@ -1066,12 +1067,9 @@ roles:
         })),
       });
       if (!("ok" in added)) throw new Error(JSON.stringify(added));
-      const late = yield* Effect.forEach(added.wrote, ({ id }) =>
-        discussSpaceRecord([{ _tag: "person", orgId, personId: AvalonPersonId.make("rhea") }], {
-          orgId,
-          record: id,
-        }).pipe(Effect.map((opened) => (opened._tag === "solo" ? opened.task.late : undefined))),
-      );
+      const ids = added.wrote.map(({ id }) => id);
+      const refs = yield* chatRefsFor(orgId, AvalonPersonId.make("rhea"), ids);
+      const late = ids.map((id) => refs.get(id)?.late);
       assert.deepStrictEqual(late, [false, true]);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -1102,13 +1100,11 @@ roles:
         const rhea = AvalonPersonId.make("rhea");
         const rheaReader = { _tag: "person" as const, orgId, personId: rhea };
         const devReader = { _tag: "person" as const, orgId, personId: dev };
-        const opened = yield* discussSpaceRecord([rheaReader], {
+        const opened = yield* openRecordChat(rheaReader, {
           orgId,
           record: { space: "workshop", kind: "repairs", id: goneId },
         });
-        assert.strictEqual(opened._tag, "chat");
-        if (opened._tag !== "chat") throw new Error("expected chat");
-        const { chatId } = opened.chat;
+        const { chatId } = opened;
 
         // Archive studio so archId belongs to an archived Space (not reversed).
         const comp = yield* store.company(orgId);

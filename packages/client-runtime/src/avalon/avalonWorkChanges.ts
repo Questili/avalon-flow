@@ -9,7 +9,6 @@ export const AVALON_WORK_COPY = {
   status: "Status",
   drop: "Drop it",
   waitingOn: "Waiting on",
-  waitingOnNobody: "No one in particular",
   takeBack: "Take it back",
   take: "Take it",
   keep: "Keep",

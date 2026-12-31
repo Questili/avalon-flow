@@ -53,7 +53,6 @@ import {
 import * as Chat from "../chat/AvalonChatRepository.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import type * as Routines from "../triggers/routines.ts";
 import { holds } from "../people/handoverRows.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
@@ -101,7 +100,6 @@ export type AvalonStopFanOut = {
     orgId: AvalonOrgId,
     pausedAt: number,
   ) => Effect.Effect<void, AvalonStopFanOutError>;
-  readonly resume: (orgId: AvalonOrgId) => Effect.Effect<void>;
   readonly interrupt?: (
     orgId: AvalonOrgId,
     wakeupId: AvalonWakeupId,
@@ -240,8 +238,7 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(AvalonRefreshObserver, refresh),
     );
-  // Pause plus its fan-out and resume plus resumeAll run one at a time per org, so the last
-  // routine write always matches the stop switch.
+  // A pause with its fan-out and a resume run one at a time per org.
   const locks = new Map<AvalonOrgId, Semaphore.Semaphore>();
   const withOrgLock = <A, E, R>(orgId: AvalonOrgId, effect: Effect.Effect<A, E, R>) => {
     let lock = locks.get(orgId);
@@ -719,7 +716,6 @@ const make = Effect.gen(function* () {
           yield* syncQueued(presence.value, input.orgId, AvalonAgentId.make(lead.agentId)).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-      if (attached !== undefined) yield* attached.resume(input.orgId);
       yield* checkLeadNoticeNow(input.orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     }
     return yield* state(input.orgId);
@@ -1094,8 +1090,7 @@ const make = Effect.gen(function* () {
             if (attached === next) attached = undefined;
           }),
       );
-      // A pause from before a restart still owes its fan-out to work recovered since, and a
-      // resume that ran detached or failed its resumeAll still owes the routines theirs.
+      // A pause from before a restart still owes its fan-out to work recovered since.
       const orgs = yield* sql<{
         orgId: AvalonOrgId;
         // Startup scan across orgs on purpose; each org is then handled under its own lock.
@@ -1111,7 +1106,6 @@ const make = Effect.gen(function* () {
             const current = yield* state(orgId);
             if (current.pausedAt !== null)
               yield* fanOut(orgId, DateTime.toEpochMillis(current.pausedAt));
-            else yield* next.resume(orgId);
           }),
         );
       // Still paused with work it couldn't stop: the owner's pause line says so.
@@ -1289,10 +1283,8 @@ export const isMissingThread = (error: { readonly _tag: string; readonly cause?:
   error.cause !== null &&
   (error.cause as { readonly _tag?: unknown })._tag === "ProjectionStoreThreadNotFoundError";
 
-/** The lead runtime's fan-out: agent and dream runs and their delegated tasks, then routines. */
-export const makeFanOut = Effect.fn("AvalonStop.makeFanOut")(function* (
-  routines: Option.Option<Routines.AvalonRoutines["Service"]>,
-) {
+/** The lead runtime's fan-out: agent and dream runs and their delegated tasks. */
+export const makeFanOut = Effect.fn("AvalonStop.makeFanOut")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const queue = yield* Queue.AvalonEventQueue;
@@ -1306,58 +1298,46 @@ export const makeFanOut = Effect.fn("AvalonStop.makeFanOut")(function* (
       presses += 1;
       const press = `${boot}.${presses}`;
       const failed = (cause: unknown) => new AvalonStopFanOutError({ orgId, cause });
-      // Routines and agent runs stop side by side.
-      const routinesPaused = Option.isSome(routines)
-        ? Effect.exit(routines.value.pauseAll(orgId))
-        : Effect.succeed(Exit.void);
-      const leadsStopped = Effect.gen(function* () {
-        const rows = yield* sql<{ threadId: string; agentId: AvalonAgentId | null }>`
-          WITH RECURSIVE ${ownedThreads(sql, orgId)}
-          SELECT thread_id AS "threadId", agent_id AS "agentId" FROM owned ORDER BY 1, 2`.pipe(
-          Effect.mapError(failed),
-          Effect.exit,
-        );
-        if (Exit.isFailure(rows)) return { rows: undefined, exits: [rows] };
-        const exits = yield* Effect.forEach(
-          rows.value,
-          (row) =>
-            Effect.gen(function* () {
-              const threadId = ThreadId.make(row.threadId);
-              // A thread that doesn't exist yet has nothing to stop; any other failure counts.
-              const projection = yield* threads.getThreadProjection(threadId).pipe(
-                Effect.asSome,
-                Effect.catchIf(isMissingThread, () => Effect.succeedNone),
-              );
-              if (Option.isNone(projection)) return;
-              yield* stopThreadTree(threads, {
-                projection: projection.value,
-                runCommandId: (runId) =>
-                  CommandId.make(`${STORED_ID.stop}${threadId}:${pausedAt}:${runId}:${press}`),
-                tasksCommandId: CommandId.make(
-                  `${STORED_ID.stopTasks}${threadId}:${pausedAt}:${press}`,
-                ),
-                reason: STOP_REASON,
-              });
-            }).pipe(Effect.exit),
-          { concurrency: "unbounded" },
-        );
-        return { rows: rows.value, exits };
-      });
-      const [routineExit, leads] = yield* Effect.all([routinesPaused, leadsStopped], {
-        concurrency: "unbounded",
-      });
+      const rows = yield* sql<{ threadId: string; agentId: AvalonAgentId | null }>`
+        WITH RECURSIVE ${ownedThreads(sql, orgId)}
+        SELECT thread_id AS "threadId", agent_id AS "agentId" FROM owned ORDER BY 1, 2`.pipe(
+        Effect.mapError(failed),
+        Effect.exit,
+      );
+      // Without the thread list, which work still runs is unknown.
+      if (Exit.isFailure(rows)) return yield* failed(rows.cause);
+      const exits = yield* Effect.forEach(
+        rows.value,
+        (row) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(row.threadId);
+            // A thread that doesn't exist yet has nothing to stop; any other failure counts.
+            const projection = yield* threads.getThreadProjection(threadId).pipe(
+              Effect.asSome,
+              Effect.catchIf(isMissingThread, () => Effect.succeedNone),
+            );
+            if (Option.isNone(projection)) return;
+            yield* stopThreadTree(threads, {
+              projection: projection.value,
+              runCommandId: (runId) =>
+                CommandId.make(`${STORED_ID.stop}${threadId}:${pausedAt}:${runId}:${press}`),
+              tasksCommandId: CommandId.make(
+                `${STORED_ID.stopTasks}${threadId}:${pausedAt}:${press}`,
+              ),
+              reason: STOP_REASON,
+            });
+          }).pipe(Effect.exit),
+        { concurrency: "unbounded" },
+      );
       const failures: Array<Cause.Cause<unknown>> = [];
-      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [routineExit, ...leads.exits];
       for (const exit of exits) if (Exit.isFailure(exit)) failures.push(exit.cause);
       if (failures.length === 0) return;
       const cause = failures.reduce((all, next) => Cause.combine(all, next));
-      // Without the thread list, which work still runs is unknown.
-      if (leads.rows === undefined) return yield* failed(cause);
       const agents = new Set<AvalonAgentId>();
-      let other = Exit.isFailure(routineExit);
-      for (const [index, exit] of leads.exits.entries()) {
+      let other = false;
+      for (const [index, exit] of exits.entries()) {
         if (Exit.isSuccess(exit)) continue;
-        const agentId = leads.rows[index]?.agentId ?? null;
+        const agentId = rows.value[index]?.agentId ?? null;
         if (agentId === null) other = true;
         else agents.add(agentId);
       }
@@ -1506,16 +1486,6 @@ export const makeFanOut = Effect.fn("AvalonStop.makeFanOut")(function* (
           .pipe(Effect.mapError(failed));
       }
       return "requested";
-    }),
-    resume: Effect.fn("AvalonStop.fanOut.resume")(function* (orgId: AvalonOrgId) {
-      if (Option.isSome(routines))
-        yield* routines.value
-          .resumeAll(orgId)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Avalon routines could not resume", { orgId, cause }),
-            ),
-          );
     }),
   } satisfies AvalonStopFanOut;
 });

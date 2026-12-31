@@ -8,6 +8,7 @@ import {
   loadFeatureMap,
   readInventory,
 } from "./featureMap.ts";
+import { type Declared, findOneEnded } from "./oneEnded.ts";
 
 describe("Avalon feature map", () => {
   it("lists every route, pane, phone screen and agent tool, and every proof exists", () => {
@@ -29,6 +30,7 @@ describe("Avalon feature map", () => {
     tools: new Set(["record_assign", "record_get"]),
     rpcs: new Set(["avalon.work.deals", "avalon.org.pause"]),
     calledRpcs: new Set(["avalon.work.deals"]),
+    oneEnded: new Map(),
   };
   const exists = (path: string) =>
     ["proof.ts", "apps/web/proof.test.ts", "packages/client-runtime/proof.test.ts"].includes(path);
@@ -124,7 +126,7 @@ describe("Avalon feature map", () => {
     const rpcCheck = (unlisted: Record<string, string>) =>
       checkFeatureMap({ ...map, unlisted }, inventory, exists);
     expect(rpcCheck({})).toEqual([
-      'RPC "avalon.org.pause" has no client caller; list it under unlisted with why',
+      'request "avalon.org.pause" is served, but no app or client-runtime code calls it; connect it, remove it, or list "rpc:avalon.org.pause" under unlisted in feature-map.yaml with why',
     ]);
     expect(rpcCheck({ ...pauseUnlisted, "rpc:avalon.work.deals": "unused" })).toEqual([
       'unlisted: a client calls "avalon.work.deals" now; remove it',
@@ -144,5 +146,127 @@ describe("Avalon feature map", () => {
     expect(
       check({ tools: ["record_get"] }, { "tool:record_assign": "reached only by agents" }),
     ).toEqual([]);
+  });
+
+  it("takes a written reason for a thing with one end, until it has both", () => {
+    const problems = (oneEnded: Inventory["oneEnded"], unlisted: Record<string, string>) =>
+      checkFeatureMap(
+        { features: [base, others], unlisted: { ...pauseUnlisted, ...unlisted } },
+        { ...inventory, oneEnded },
+        exists,
+      );
+    const lost = new Map([
+      ["signal:shell", 'refresh signal "shell" is declared, but nothing sends it'],
+    ]);
+    expect(problems(lost, {})).toEqual([
+      'refresh signal "shell" is declared, but nothing sends it; connect it, remove it, or list "signal:shell" under unlisted in feature-map.yaml with why',
+    ]);
+    expect(problems(lost, { "signal:shell": "an old phone follows it" })).toEqual([]);
+    expect(problems(new Map(), { "signal:shell": "an old phone follows it" })).toEqual([
+      'unlisted: "signal:shell" has both ends now, or is gone; remove it',
+    ]);
+  });
+});
+
+describe("things connected at one end", () => {
+  const nothing: Declared = {
+    inputs: [],
+    settings: [],
+    signals: [],
+    streams: [],
+    events: [],
+    senses: [],
+    timers: [],
+  };
+  const server = new Map([
+    [
+      "server/notes.ts",
+      `const write = ({ title }) => title;
+       const run = (input) => input.item.body;
+       touch(orgId, late ? "notes" : "people");
+       hub.changes(orgId).pipe(Stream.map((now) => now.people));
+       put({ _tag: "note.saved", sense: late ? "late" : "due", type: "nightly" });
+       if (event._tag === "note.saved" || subject.type === "nightly" || event._tag === "note.lost") {}`,
+    ],
+    [
+      "server/settings.ts",
+      `sql\`UPDATE people SET nick_name = \${input.nickName}, mood = \${input.mood}\`;`,
+    ],
+    ["server/greet.ts", "const greet = (row) => row.nick_name;"],
+    ["server/rpcHandlers.ts", "const door = (input) => input.colour;"],
+  ]);
+  const clients = new Map([
+    [
+      "client/notes.ts",
+      `const on = createAvalonRefreshTriggers(runtime);
+       on("notes"); on.serves("open"); on.hasTopic("shell"); tab("money");`,
+    ],
+  ]);
+  const missing = (declared: Partial<Declared>) => [
+    ...findOneEnded({ ...nothing, ...declared }, server, clients).values(),
+  ];
+
+  it.each([
+    [
+      { inputs: ["note_write.title", "note_write.item.body", "note_write.item.tz"] },
+      [/^agent tool input "note_write.item.tz" is offered to agents, but no code .* reads "tz"$/],
+    ],
+    [
+      { settings: ["people.set.nickName", "people.set.mood", "people.set.colour"] },
+      [
+        /^setting "people.set.mood" can be saved, but only the file that saves it reads "mood" \(server\/settings.ts\)$/,
+        /^setting "people.set.colour" can be saved, but no code .* reads "colour"$/,
+      ],
+    ],
+    [
+      { signals: ["notes", "people", "shell", "money"] },
+      [
+        /^refresh signal "shell" is declared, but nothing .* sends it with touch\(orgId, "shell"\)$/,
+        /^refresh signal "money" is declared, but nothing .* sends it/,
+      ],
+    ],
+    [
+      { streams: ["open", "money"] },
+      [/^live read "money" is offered by the server .*, but no client .* asks serves\("money"\)$/],
+    ],
+    [
+      {
+        events: ["note.saved", "note.lost"],
+        senses: ["late", "due", "gone"],
+        timers: ["nightly", "weekly"],
+      },
+      [
+        /^wake event "note.lost" is read by server\/notes.ts, but nothing .* makes one/,
+        /^Pulse kind "gone" is declared, but nothing .* makes one/,
+        /^timer "weekly" is declared, but nothing .* makes one/,
+      ],
+    ],
+  ] satisfies ReadonlyArray<[Partial<Declared>, ReadonlyArray<RegExp>]>)(
+    "names what is missing its other end: %j",
+    (declared, problems) => {
+      const found = missing(declared);
+      expect(found).toHaveLength(problems.length);
+      problems.forEach((problem, index) => expect(found[index]).toMatch(problem));
+    },
+  );
+
+  it("catches a signal sent with nobody following, and an event made with no reader", () => {
+    const loud = new Map([
+      ["server/loud.ts", 'touch(orgId, "money"); put({ _tag: "note.gone", type: "x" });'],
+    ]);
+    expect([
+      ...findOneEnded(
+        { ...nothing, signals: ["money"], events: ["note.gone"] },
+        loud,
+        clients,
+      ).values(),
+    ]).toEqual([
+      expect.stringMatching(
+        /^refresh signal "money" is sent by server\/loud.ts, but nothing follows it/,
+      ),
+      expect.stringMatching(
+        /^wake event "note.gone" is made by server\/loud.ts, but nothing .* reads it$/,
+      ),
+    ]);
   });
 });

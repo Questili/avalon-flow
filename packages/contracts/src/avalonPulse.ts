@@ -13,59 +13,18 @@ import { AvalonRecordId, AvalonRecordKey } from "./avalonWork.ts";
  * fact and its consequence; the agent woken by it decides what, if anything, to do.
  */
 
-/** The senses the promises feature adds: a contract's notice day (`notice_due`). */
-const AVALON_PROMISE_SENSES = ["notice_due"] as const;
+/**
+ * What the host notices. A stored fact keeps its kind as text (`avalon_pulse_facts.sense`) and is
+ * never decoded with this list, so facts of kinds since removed still open.
+ */
 const AVALON_PULSE_SENSES = [
-  "task_late",
-  "task_due_soon",
-  "task_stalled",
-  "waiting_long",
-  "theirs_late",
-  "to_confirm",
-  "invoice_overdue",
-  "quote_unanswered",
-  "retainer_due",
-  "renewal_due",
-  "budget_over",
-  "budget_near",
-  // Workers are gone; facts already stored still decode.
-  "worker_failed",
   "task_stuck",
   "work_held",
-  "client_quiet",
-  "client_cold",
-  "client_waiting_on_us",
-  "goal_behind",
-  "pr_open_long",
-  "pr_failing",
-  "pr_review_waiting",
-  "pr_ready",
-  "milestone_late",
-  "milestone_at_risk",
-  "project_no_plan",
-  "project_quiet",
-  "spec_changed",
-  "meeting_passed",
-  "meeting_soon",
-  "holder_removed",
-  "statement_missing",
-  "bank_alerts_unreadable",
-  "bank_sender_waiting",
-  "deal_no_next_step",
-  "deal_quiet",
-  "deal_date_passed",
-  "number_off",
-  "number_stale",
   "entry_late",
   "entry_check",
   "sense_overflow",
-  ...AVALON_PROMISE_SENSES,
-  "payment_seen",
-  "repaid_seen",
   "mail_gap",
   "mail_sender_checks",
-  "bill_due",
-  "bill_paid_seen",
   "bill_mail_skipped",
 ] as const;
 /**
@@ -73,25 +32,11 @@ const AVALON_PULSE_SENSES = [
  * in `acceptSenses`, so an older client never meets a sense it can't decode.
  */
 export const AVALON_PULSE_LATER_SENSES = [
-  "holder_removed",
-  "statement_missing",
-  "bank_alerts_unreadable",
-  "bank_sender_waiting",
-  "deal_no_next_step",
-  "deal_quiet",
-  "deal_date_passed",
-  "number_off",
-  "number_stale",
   "entry_late",
   "entry_check",
   "sense_overflow",
-  ...AVALON_PROMISE_SENSES,
-  "payment_seen",
-  "repaid_seen",
   "mail_gap",
   "mail_sender_checks",
-  "bill_due",
-  "bill_paid_seen",
   "bill_mail_skipped",
 ] as const;
 export const AvalonPulseSense = Schema.Literals(AVALON_PULSE_SENSES);
@@ -274,10 +219,6 @@ const AvalonWeekdays = Schema.Array(
 export const AvalonCoveringBrief = Schema.Literals(["morning", "weekly"]);
 export type AvalonCoveringBrief = typeof AvalonCoveringBrief.Type;
 
-/** The pipeline's three lines on Monday's page. */
-export const AvalonCheckInNumbers = Schema.Literals(["pipeline"]);
-export type AvalonCheckInNumbers = typeof AvalonCheckInNumbers.Type;
-
 export const AvalonCheckIn = Schema.Struct({
   scheduleId: AvalonMemoryItemId,
   title: Schema.String,
@@ -296,11 +237,6 @@ export const AvalonCheckIn = Schema.Struct({
   coveredToday: Schema.optional(AvalonCoveringBrief),
   /** Why this check-in is held off until turned on (e.g., set after reading outside text). */
   pauseNote: Schema.optional(Schema.String),
-  /**
-   * Avalon's own counts added to its page; only the weekly brief has it, empty when none is on.
-   * Absent from older hosts and on every other check-in.
-   */
-  numbers: Schema.optional(Schema.Array(AvalonCheckInNumbers)),
 });
 export type AvalonCheckIn = typeof AvalonCheckIn.Type;
 
@@ -330,15 +266,7 @@ export type AvalonCheckInSaveInput = typeof AvalonCheckInSaveInput.Type;
 export const AvalonCheckInActInput = Schema.Struct({
   orgId: AvalonOrgId,
   scheduleId: AvalonMemoryItemId,
-  /** `numbers_on` and `numbers_off` are the weekly brief's pipeline lines. */
-  action: Schema.Literals([
-    "run_now",
-    "turn_off",
-    "turn_on",
-    "remove",
-    "numbers_on",
-    "numbers_off",
-  ]),
+  action: Schema.Literals(["run_now", "turn_off", "turn_on", "remove"]),
 });
 export type AvalonCheckInActInput = typeof AvalonCheckInActInput.Type;
 

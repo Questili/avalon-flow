@@ -11,7 +11,7 @@ import {
 import { AVALON_HOST_TROUBLE_CARD, AvalonHostTroubleCard } from "@t3tools/contracts/avalonHostCare";
 import { AvalonEventId, type AvalonAgentPage } from "@t3tools/contracts/avalonLead";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
-import { AuthSessionId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ServerProvider } from "@t3tools/contracts/server";
 import * as Clock from "effect/Clock";
@@ -75,25 +75,18 @@ const session = (scopes: AuthenticatedSession["scopes"]): Provision.LeadCreator 
   },
 });
 const owner = session(AuthStandardClientScopes);
-const project = ProjectId.make("project-a");
-const input = (who: Provision.LeadCreator = owner, workerProjects = [project]) => ({
+const input = (who: Provision.LeadCreator = owner) => ({
   creator: who,
   name: "Ada",
   domain: "engineering",
   charter: "",
   model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
-  workerProjects,
 });
 const counts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql`SELECT (SELECT COUNT(*) FROM avalon_agents) AS agents,
     (SELECT COUNT(*) FROM avalon_chats) AS chats, (SELECT COUNT(*) FROM avalon_chat_members) AS members,
     (SELECT COUNT(*) FROM avalon_leads) AS leads`;
-});
-const seedProject = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-    VALUES (${project}, 'A', '/tmp/a', '[]', '2026-11-09T00:00:00.000Z', '2026-11-09T00:00:00.000Z')`;
 });
 const decodeProvider = Schema.decodeEffect(ServerProvider);
 const isRefusal = Schema.is(Provision.AvalonLeadProvisionError);
@@ -108,7 +101,6 @@ describe("AvalonLeadProvision", () => {
     Effect.gen(function* () {
       const now = Date.parse("2026-11-09T08:00:00.000Z");
       yield* TestClock.setTime(now);
-      yield* seedProject;
       const sql = yield* SqlClient.SqlClient;
       const repo = yield* Repository.AvalonChatRepository;
       const created = yield* Provision.create(input());
@@ -119,7 +111,6 @@ describe("AvalonLeadProvision", () => {
         yield* sql`SELECT level_since FROM avalon_leads WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId} ORDER BY agent_id`,
         [{ level_since: now }],
       );
-      assert.deepStrictEqual(lead.workerProjects, [project]);
       const chat = Option.getOrThrow(yield* repo.getChat({ ...lead, chatId: lead.ownerChatId }));
       assert.strictEqual(chat.kind, "direct");
       const members = yield* repo.listMembers(chat);
@@ -148,7 +139,7 @@ describe("AvalonLeadProvision", () => {
   );
 
   it.effect(
-    "refuses anyone but the host's Avalon owner, unknown worker projects and models on a provider Avalon may not use",
+    "refuses anyone but the host's Avalon owner, and models on a provider Avalon may not use",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -169,11 +160,10 @@ describe("AvalonLeadProvision", () => {
         assert.strictEqual(unpaired.reason, "not_owner");
         assert.notInclude(unpaired.message, "--");
         assert.include(unpaired.message, "sign in");
-        assert.strictEqual(yield* refusal(Provision.create(input())), "unknown_project");
         for (const instanceId of ["cursor", "missing"]) {
           const model = { instanceId: ProviderInstanceId.make(instanceId), model: "gpt-5.5" };
           assert.strictEqual(
-            yield* refusal(Provision.create({ ...input(owner, []), model })),
+            yield* refusal(Provision.create({ ...input(owner), model })),
             "unsupported_model",
           );
         }
@@ -216,7 +206,7 @@ describe("AvalonLeadProvision", () => {
           : {}),
       });
       const model = { instanceId, model: "script" };
-      const create = Provision.create({ ...input(owner, []), model }).pipe(
+      const create = Provision.create({ ...input(owner), model }).pipe(
         Effect.provide(
           Layer.mergeAll(
             Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
@@ -253,17 +243,17 @@ describe("AvalonLeadProvision", () => {
     Effect.gen(function* () {
       const repo = yield* Repository.AvalonChatRepository;
       const sql = yield* SqlClient.SqlClient;
-      const tech = (yield* Provision.create(input(owner, []))).lead;
+      const tech = (yield* Provision.create(input(owner))).lead;
       yield* TestClock.adjust("1 minute");
       const growth = yield* Provision.create({
-        ...input({ _tag: "person", personId: tech.ownerPersonId }, []),
+        ...input({ _tag: "person", personId: tech.ownerPersonId }),
         name: "Growth",
         domain: "growth",
         charter: "Grow signups. Own launch posts and the waitlist.",
       });
       assert.strictEqual(growth._tag, "created");
       // No model named: the org's first lead's.
-      const { model: _model, ...noModel } = input(owner, []);
+      const { model: _model, ...noModel } = input(owner);
       yield* TestClock.adjust("1 minute");
       const finance = yield* Provision.create({
         ...noModel,
@@ -332,7 +322,7 @@ describe("AvalonLeadProvision", () => {
       assert.strictEqual(
         yield* refusal(
           Provision.create({
-            ...input({ _tag: "person", personId: teammate }, []),
+            ...input({ _tag: "person", personId: teammate }),
             domain: "social",
           }),
         ),
@@ -352,7 +342,7 @@ describe("AvalonLeadProvision", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const identity = yield* AvalonIdentity;
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const by = { by: owner, orgId: ada.orgId };
         // The owner's only agent stays: there must be someone to talk to.
         assert.strictEqual(
@@ -362,7 +352,7 @@ describe("AvalonLeadProvision", () => {
         assert.strictEqual(yield* refusal(Provision.retireOnHost(ada.agentId)), "last_agent");
         yield* TestClock.adjust("1 minute");
         const growth = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
         })).lead;
@@ -604,7 +594,7 @@ describe("AvalonLeadProvision", () => {
           0,
         );
         const twin = yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
         });
@@ -630,9 +620,9 @@ describe("AvalonLeadProvision", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const repo = yield* Repository.AvalonChatRepository;
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const growth = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
         })).lead;
@@ -721,9 +711,9 @@ describe("AvalonLeadProvision", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const growth = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
         })).lead;
@@ -883,10 +873,10 @@ describe("AvalonLeadProvision", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const identity = yield* AvalonIdentity;
-        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const tech = (yield* Provision.create(input(owner))).lead;
         yield* TestClock.adjust("1 minute");
         const growth = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
           charter: "Grow signups.",
@@ -1033,9 +1023,9 @@ describe("AvalonLeadProvision", () => {
   it.effect("lets only the owner rename a lead of theirs and change what it is for", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const tech = (yield* Provision.create(input(owner, []))).lead;
+      const tech = (yield* Provision.create(input(owner))).lead;
       const growth = (yield* Provision.create({
-        ...input(owner, []),
+        ...input(owner),
         name: "Growth",
         domain: "growth",
       })).lead;
@@ -1098,9 +1088,9 @@ describe("AvalonLeadProvision", () => {
   );
   it.effect("refuses a name another live agent has, in any case, and frees a retired one's", () =>
     Effect.gen(function* () {
-      const ada = (yield* Provision.create(input(owner, []))).lead;
+      const ada = (yield* Provision.create(input(owner))).lead;
       const growth = (yield* Provision.create({
-        ...input(owner, []),
+        ...input(owner),
         name: "Growth",
         domain: "growth",
       })).lead;
@@ -1115,11 +1105,11 @@ describe("AvalonLeadProvision", () => {
       for (const name of ["Growth", "growth", " GROWTH "])
         assert.strictEqual(yield* refused(rename(name)), taken("Growth"));
       assert.strictEqual(
-        yield* refused(Provision.create({ ...input(owner, []), name: "ADA", domain: "sales" })),
+        yield* refused(Provision.create({ ...input(owner), name: "ADA", domain: "sales" })),
         taken("Ada"),
       );
       // A re-run of the same create still reports the agent it made.
-      assert.strictEqual((yield* Provision.create(input(owner, [])))._tag, "existing");
+      assert.strictEqual((yield* Provision.create(input(owner)))._tag, "existing");
       // Keeping its own name, or changing only its case, isn't a clash.
       assert.deepInclude(yield* rename("Ada"), { name: "Ada" });
       assert.deepInclude(yield* rename("ADA"), { name: "ADA" });
@@ -1133,9 +1123,9 @@ describe("AvalonLeadProvision", () => {
     "refuses a name with an invisible or control mark, and a full-width lookalike, on create, rename and restore",
     () =>
       Effect.gen(function* () {
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const growth = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Growth",
           domain: "growth",
         })).lead;
@@ -1146,7 +1136,7 @@ describe("AvalonLeadProvision", () => {
           );
         const unsafe = "An agent's name is one line of plain text.";
         const create = (name: string) =>
-          Provision.create({ ...input(owner, []), name, domain: "sales" });
+          Provision.create({ ...input(owner), name, domain: "sales" });
         const rename = (name: string) =>
           Provision.update({
             editor: owner,
@@ -1167,7 +1157,7 @@ describe("AvalonLeadProvision", () => {
         );
         assert.deepInclude(
           (yield* Provision.create({
-            ...input(owner, []),
+            ...input(owner),
             name: "\u0915\u094d\u200d\u0937 \u091f\u0940\u092e",
             domain: "support",
           })).lead,
@@ -1197,7 +1187,7 @@ describe("AvalonLeadProvision", () => {
     () =>
       Effect.gen(function* () {
         const make = (name: string, domain: string) =>
-          Provision.create({ ...input(owner, []), name, domain });
+          Provision.create({ ...input(owner), name, domain });
         const named = (name: string, domain: string) =>
           make(name, domain).pipe(Effect.map((result) => result.lead.name));
         assert.strictEqual(yield* named("Σ", "greek"), "Σ");
@@ -1214,9 +1204,9 @@ describe("AvalonLeadProvision", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const twin = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Bea",
           domain: "sales",
         })).lead;
@@ -1236,9 +1226,9 @@ describe("AvalonLeadProvision", () => {
   it.effect("lets only one of two concurrent renames take a free name", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const first = (yield* Provision.create(input(owner, []))).lead;
+      const first = (yield* Provision.create(input(owner))).lead;
       const second = (yield* Provision.create({
-        ...input(owner, []),
+        ...input(owner),
         name: "Bea",
         domain: "sales",
       })).lead;
@@ -1277,9 +1267,9 @@ describe("AvalonLeadProvision", () => {
   it.effect("tells the owner when the nightly memory update changes models", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const finance = (yield* Provision.create({ ...input(owner, []), name: "Finance" })).lead;
+      const finance = (yield* Provision.create({ ...input(owner), name: "Finance" })).lead;
       const chief = (yield* Provision.create({
-        ...input(owner, []),
+        ...input(owner),
         name: "Chief of staff",
         domain: "chief-of-staff",
       })).lead;
@@ -1331,7 +1321,7 @@ describe("AvalonLeadProvision", () => {
         const { owner } = yield* AvalonIdentity;
         const orgId = owner.orgId;
         const lead = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Finance",
           domain: "finance",
           model: { instanceId: ProviderInstanceId.make("work"), model: "claude-sonnet-4-6" },
@@ -1434,7 +1424,7 @@ describe("AvalonLeadProvision", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const tech = (yield* Provision.create(input(owner))).lead;
         // A custom instance that settings name as Claude.
         const sonnet = { instanceId: ProviderInstanceId.make("work"), model: "claude-sonnet-4-6" };
         const provider = yield* decodeProvider({
@@ -1458,7 +1448,7 @@ describe("AvalonLeadProvision", () => {
         const listed = Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) });
         const unknown = { ...sonnet, model: "invented-unlisted" };
         const create = Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Invented analyst",
           model: unknown,
         });
@@ -1525,7 +1515,7 @@ describe("AvalonLeadProvision", () => {
         yield* Provision.setAgentDefaults(teammate, tech.orgId, sonnet);
         assert.deepInclude(yield* Provision.agentDefaults(teammate, tech.orgId), { chosen: true });
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'teammate'`;
-        const { model: _given, ...unnamed } = input(owner, []);
+        const { model: _given, ...unnamed } = input(owner);
         const growth = (yield* Provision.create({ ...unnamed, name: "Growth", domain: "growth" }))
           .lead;
         assert.strictEqual(growth.model.model, "claude-sonnet-4-6");
@@ -1565,7 +1555,7 @@ describe("AvalonLeadProvision", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const presence = yield* Presence.AvalonPresence;
-      const tech = (yield* Provision.create(input(owner, []))).lead;
+      const tech = (yield* Provision.create(input(owner))).lead;
       const payload = JSON.stringify({ chatId: tech.ownerChatId, provenance: { _tag: "human" } });
       yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state)
@@ -1590,7 +1580,7 @@ describe("AvalonLeadProvision", () => {
   it.effect("shows an agent's page and keeps an edited character's old version", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const tech = (yield* Provision.create(input(owner, []))).lead;
+      const tech = (yield* Provision.create(input(owner))).lead;
       yield* seedCharacters(tech.orgId);
       const target = { by: owner, orgId: tech.orgId, agentId: tech.agentId };
       const page = yield* ownerLevelAgentPage(target);
@@ -1617,7 +1607,7 @@ describe("AvalonLeadProvision", () => {
       const titles = (shown: AvalonAgentPage) => shown.playbooks.map((one) => one.title);
       assert.include(titles(yield* ownerLevelAgentPage(target)), reviewing);
       const social = (yield* Provision.create({
-        ...input(owner, []),
+        ...input(owner),
         name: "Social",
         domain: "social",
       })).lead;
@@ -1678,12 +1668,12 @@ describe("AvalonLeadProvision", () => {
         const repo = yield* Repository.AvalonChatRepository;
         const chats = yield* ChatService.AvalonChatService;
         const finance = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Finance",
           domain: "finance",
           charter: "Private: chase the Acme invoice.",
         })).lead;
-        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const tech = (yield* Provision.create(input(owner))).lead;
         for (const name of ["Priya", "Sam"])
           yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
             VALUES (${name.toLowerCase()}, ${finance.orgId}, ${name.toLowerCase()}, ${name}, '2026-11-09T00:00:00.000Z')`;
@@ -1898,9 +1888,9 @@ describe("AvalonLeadProvision", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const ada = (yield* Provision.create(input(owner))).lead;
         const finance = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Finance",
           domain: "finance",
         })).lead;
@@ -1952,9 +1942,9 @@ describe("AvalonLeadProvision", () => {
 
   const teamOf = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const ada = (yield* Provision.create(input(owner, []))).lead;
+    const ada = (yield* Provision.create(input(owner))).lead;
     const chief = (yield* Provision.create({
-      ...input(owner, []),
+      ...input(owner),
       name: "Chief of staff",
       domain: "operations",
     })).lead;
@@ -2049,7 +2039,7 @@ describe("AvalonLeadProvision", () => {
           VALUES ('dev-phone', ${orgId}, 'dev', 0)`;
 
         const chief = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Chief of staff",
           domain: "chief-of-staff",
         })).lead;
@@ -2068,7 +2058,7 @@ describe("AvalonLeadProvision", () => {
 
         // Creating a second Chief does not overwrite the existing Team agent.
         const secondChief = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Deputy Chief",
           domain: "chief",
         })).lead;
@@ -2095,7 +2085,7 @@ describe("AvalonLeadProvision", () => {
       Effect.gen(function* () {
         const { orgId } = (yield* AvalonIdentity).owner;
         const specialist = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Finance",
           domain: "finance",
         })).lead;
@@ -2109,7 +2099,7 @@ describe("AvalonLeadProvision", () => {
 
         // A Chief created after a specialist is already live does not auto-claim Team agent.
         const chief = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Chief of staff",
           domain: "chief-of-staff",
         })).lead;
@@ -2124,7 +2114,7 @@ describe("AvalonLeadProvision", () => {
         // If a Team agent is set explicitly, creating another Chief never overwrites it.
         yield* Provision.setTeamAgent({ editor: owner, orgId, agentId: specialist.agentId });
         yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Second Chief",
           domain: "chief",
         });
@@ -2160,7 +2150,7 @@ describe("AvalonLeadProvision", () => {
         const sql = yield* SqlClient.SqlClient;
         const { owner: hostOwner } = yield* AvalonIdentity;
         const orgId = hostOwner.orgId;
-        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const tech = (yield* Provision.create(input(owner))).lead;
         const bobId = AvalonPersonId.make("bob");
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
           VALUES (${bobId}, ${orgId}, 'bob', 'Bob', '2026-11-09T00:00:00.000Z')`;
@@ -2373,12 +2363,12 @@ describe("AvalonLeadProvision", () => {
         const { owner } = yield* AvalonIdentity;
         const orgId = owner.orgId;
         const finance = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Finance",
           domain: "finance",
         })).lead;
         const tech = (yield* Provision.create({
-          ...input(owner, []),
+          ...input(owner),
           name: "Tech",
           domain: "tech",
         })).lead;

@@ -45,7 +45,6 @@ import {
   AvalonChatsSettleAfterHours,
   AvalonChatOpensIn,
   AvalonPersonProfile,
-  AvalonPersonQuietHours,
   type AvalonPeopleSetOwnerNameInput,
 } from "@t3tools/contracts/avalonPeople";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
@@ -113,12 +112,7 @@ import {
   isOwnerLevelSql,
   ownerLevel,
 } from "./AvalonAccess.ts";
-import {
-  awayAt,
-  AVALON_NO_QUIET_HOURS,
-  leaveAhead,
-  storedWorkHours,
-} from "../triggers/quietHours.ts";
+import { awayAt, leaveAhead, storedQuietHours, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import {
@@ -128,6 +122,7 @@ import {
   countryNeeded,
   textLocale,
 } from "../work/companyProfile.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
@@ -202,7 +197,6 @@ const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(AvalonPersonProfile);
 const decodeSettleAfter = Schema.decodeUnknownSync(AvalonChatsSettleAfterHours);
 const decodeOpensIn = Schema.decodeUnknownSync(AvalonChatOpensIn);
-const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
 const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonRoleTags));
 const decodeProfile = (
   row: {
@@ -226,6 +220,7 @@ const decodeProfile = (
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
   const { talkStyle, quietHours, away, awayFrom, removed, ...rest } = row;
   const zone = validZone(row.timeZone) ?? company;
+  const quiet = storedQuietHours(quietHours);
   return decodeProfileRow({
     ...rest,
     ...(removed === 1 ? { removed: true } : {}),
@@ -236,11 +231,8 @@ const decodeProfile = (
         ? { awayUntil: away }
         : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
-    // A stored value that won't read is no value: the company's hours apply, as they do when held.
-    ...Option.match(decodeQuiet(quietHours), {
-      onNone: () => ({}),
-      onSome: (hours) => ({ quietHours: hours }),
-    }),
+    // A stored value that won't read is no value, as it is when an alert is weighed.
+    ...(quiet === undefined ? {} : { quietHours: quiet }),
     roleTags: Option.getOrElse(decodeRoleTags(row.roleTags), () => []),
     workHours: storedWorkHours(row.workHours) ?? null,
   });
@@ -400,6 +392,14 @@ export const make = Effect.gen(function* () {
     if (caller === undefined) return yield* denied;
     return caller;
   });
+  /** One change of who is here and what they have, by whoever this session is. */
+  const changing =
+    (session: AuthenticatedSession, orgId: AvalonOrgId) =>
+    <A, E, R>(change: Effect.Effect<A, E, R>) =>
+      changingCompany(
+        { orgId, by: callerIn(session, orgId).pipe(Effect.map((one) => one.personId)) },
+        change,
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   /** A person sees and removes their own devices; teammates' are owner level or `people`. */
   const deviceViewer = Effect.fn("AvalonPeople.deviceViewer")(function* (
     session: AuthenticatedSession,
@@ -930,144 +930,148 @@ export const make = Effect.gen(function* () {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
     const [orgId, inviteId, secret] = parts as [string, string, string];
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const now = (yield* DateTime.now).epochMilliseconds;
-          const { row, parent, inviterId } = yield* openInvite(inviteId, hash(secret), now);
-          const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
+    // Whoever invited them chose what they start with.
+    let invitedBy: string | null = null;
+    return yield* changingCompany(
+      { orgId: identity.owner.orgId, by: Effect.sync(() => invitedBy) },
+      Effect.gen(function* () {
+        const now = (yield* DateTime.now).epochMilliseconds;
+        const { row, parent, inviterId } = yield* openInvite(inviteId, hash(secret), now);
+        invitedBy = inviterId;
+        const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
-          );
-          if (!consumed.length) return yield* missing;
-          const personId = AvalonPersonId.make(row.person_id ?? NodeCrypto.randomUUID());
-          if (row.person_id)
-            yield* bringBack(identity.owner.orgId, personId, row.sees_by_person_id);
-          if (!row.person_id) {
-            const handle = yield* uniqueHandle(identity.owner.orgId, row.handle, now);
-            // A new teammate starts with client names and shared docs, money off, unless the
-            // invite chose otherwise and whoever chose is owner-level now, read in this transaction.
-            const chosen = row.sees_json === null ? Option.none() : decodeSees(row.sees_json);
-            const chooser = row.sees_by_person_id;
-            const granted =
-              Option.isSome(chosen) &&
-              chooser !== null &&
-              (yield* level(identity.owner.orgId, AvalonPersonId.make(chooser)));
-            const sees = granted ? chosen.value : AVALON_NEW_TEAMMATE_SEES;
-            yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access,
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
+        );
+        if (!consumed.length) return yield* missing;
+        const personId = AvalonPersonId.make(row.person_id ?? NodeCrypto.randomUUID());
+        if (row.person_id) yield* bringBack(identity.owner.orgId, personId, row.sees_by_person_id);
+        if (!row.person_id) {
+          const handle = yield* uniqueHandle(identity.owner.orgId, row.handle, now);
+          // A new teammate starts with client names and shared docs, money off, unless the
+          // invite chose otherwise and whoever chose is owner-level now, read in this transaction.
+          const chosen = row.sees_json === null ? Option.none() : decodeSees(row.sees_json);
+          const chooser = row.sees_by_person_id;
+          const granted =
+            Option.isSome(chosen) &&
+            chooser !== null &&
+            (yield* level(identity.owner.orgId, AvalonPersonId.make(chooser)));
+          const sees = granted ? chosen.value : AVALON_NEW_TEAMMATE_SEES;
+          yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access,
             sees_clients, sees_money)
           VALUES (${personId}, ${orgId}, ${handle}, ${row.display_name}, ${DateTime.formatIso(DateTime.makeUnsafe(now))}, 'member',
             ${sees.clients ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.insertPerson")),
-            );
-            yield* scopesMoved(identity.owner.orgId, "AvalonPeople.insertPersonScopes");
-          }
-          const member = yield* person(identity.owner.orgId, personId);
-          const issued = yield* sessions
-            .issue({
-              scopes: [AuthAvalonChatScope],
-              subject: AVALON_MEMBER_SUBJECT,
-              ttl: AVALON_MEMBER_SESSION_TTL,
-              client: {
-                label: input.label ?? row.display_name,
-                deviceType: input.deviceType ?? "mobile",
-              },
-            })
-            .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.issue")));
-          yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at,
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.insertPerson")),
+          );
+          yield* scopesMoved(identity.owner.orgId, "AvalonPeople.insertPersonScopes");
+        }
+        const member = yield* person(identity.owner.orgId, personId);
+        const issued = yield* sessions
+          .issue({
+            scopes: [AuthAvalonChatScope],
+            subject: AVALON_MEMBER_SUBJECT,
+            ttl: AVALON_MEMBER_SESSION_TTL,
+            client: {
+              label: input.label ?? row.display_name,
+              deviceType: input.deviceType ?? "mobile",
+            },
+          })
+          .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.issue")));
+        yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at,
           parent_session_id, link_id)
           VALUES (${issued.sessionId}, ${orgId}, ${personId}, ${now}, ${parent}, ${row.invite_id})`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.bind")),
-          );
-          yield* sql`INSERT INTO avalon_auth_paired_sessions (session_id, via, created_at)
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.bind")),
+        );
+        yield* sql`INSERT INTO avalon_auth_paired_sessions (session_id, via, created_at)
             VALUES (${issued.sessionId}, 'one-time-token', ${now})`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.pair")),
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.pair")),
+        );
+        yield* refresh.touch(identity.owner.orgId, "people");
+        // Their chat with the Team agent. A teammate restricted from it still joins, without one.
+        if (Option.isSome(chats)) {
+          const teamAgent = yield* LeadAccess.teamAgent(member.orgId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgent")),
           );
-          yield* refresh.touch(identity.owner.orgId, "people");
-          // Their chat with the Team agent. A teammate restricted from it still joins, without one.
-          if (Option.isSome(chats)) {
-            const teamAgent = yield* LeadAccess.teamAgent(member.orgId).pipe(
+          if (
+            teamAgent !== null &&
+            (yield* Reach.reaches(
+              member.orgId,
+              Reach.person(personId),
+              Reach.agent(teamAgent),
+            ).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgent")),
+              Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgentReach")),
+            ))
+          )
+            yield* chats.value.createDirect(
+              { _tag: "person", orgId: member.orgId, personId },
+              { orgId: member.orgId, agentId: teamAgent },
             );
-            if (
-              teamAgent !== null &&
-              (yield* Reach.reaches(
-                member.orgId,
-                Reach.person(personId),
-                Reach.agent(teamAgent),
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgentReach")),
-              ))
-            )
-              yield* chats.value.createDirect(
-                { _tag: "person", orgId: member.orgId, personId },
-                { orgId: member.orgId, agentId: teamAgent },
-              );
-          }
-          // A recovery code's own link names no maker: using the code already alerted its owner.
-          const made = parent ?? inviterId ?? row.sees_by_person_id;
-          if (row.person_id !== null && made !== null)
-            // Someone else signing in as them rings through quiet hours, on their other devices.
-            yield* tellDevice(member.orgId, personId, {
-              id: `device-linked:${issued.sessionId}`,
-              title: "New device linked",
-              line: "If it wasn't you, remove it",
-              to: { _tag: "device", personId, deviceId: issued.sessionId },
-              loud: "urgent",
-            });
-          if (parent !== null && !isOwnerHimself(identity.owner, personId))
-            yield* tellDevice(member.orgId, identity.owner.personId, {
+        }
+        // A recovery code's own link names no maker: using the code already alerted its owner.
+        const made = parent ?? inviterId ?? row.sees_by_person_id;
+        if (row.person_id !== null && made !== null)
+          // Someone else signing in as them rings through quiet hours, on their other devices.
+          yield* tellDevice(member.orgId, personId, {
+            id: `device-linked:${issued.sessionId}`,
+            title: "New device linked",
+            line: "If it wasn't you, remove it",
+            to: { _tag: "device", personId, deviceId: issued.sessionId },
+            loud: "urgent",
+          });
+        if (parent !== null && !isOwnerHimself(identity.owner, personId))
+          yield* tellDevice(member.orgId, identity.owner.personId, {
+            id: `device-linked-owner:${issued.sessionId}`,
+            title: "New device linked",
+            line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+            to: { _tag: "person", personId },
+            loud: "silent",
+          });
+        // A link someone else, or the host, made for them signs in whoever opens it, the maker too.
+        const hostLink =
+          row.made_by_person_id === null &&
+          row.made_by_session_id === null &&
+          row.sees_by_person_id !== null;
+        if (row.person_id !== null && parent === null && (inviterId !== null || hostLink))
+          yield* tellOwners({
+            orgId: member.orgId,
+            coOwners: true,
+            except: inviterId === null ? [personId] : [inviterId, personId],
+            news: {
               id: `device-linked-owner:${issued.sessionId}`,
               title: "New device linked",
-              line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+              line: `For ${member.displayName}, with a link ${
+                inviterId === null
+                  ? "made on the host"
+                  : `${(yield* person(member.orgId, inviterId)).displayName} made`
+              }. If that's unexpected, remove it in Settings → Team.`,
               to: { _tag: "person", personId },
-              loud: "silent",
-            });
-          // A link someone else, or the host, made for them signs in whoever opens it, the maker too.
-          const hostLink =
-            row.made_by_person_id === null &&
-            row.made_by_session_id === null &&
-            row.sees_by_person_id !== null;
-          if (row.person_id !== null && parent === null && (inviterId !== null || hostLink))
-            yield* tellOwners({
-              orgId: member.orgId,
-              coOwners: true,
-              except: inviterId === null ? [personId] : [inviterId, personId],
-              news: {
-                id: `device-linked-owner:${issued.sessionId}`,
-                title: "New device linked",
-                line: `For ${member.displayName}, with a link ${
-                  inviterId === null
-                    ? "made on the host"
-                    : `${(yield* person(member.orgId, inviterId)).displayName} made`
-                }. If that's unexpected, remove it in Settings → Team.`,
-                to: { _tag: "person", personId },
-              },
-            }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(sqlError("AvalonPeople.tellLinked")),
-            );
-          if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
-          // Nobody is kept out because the owners couldn't be told.
-          if (row.person_id === null)
-            yield* tellJoined({ orgId: member.orgId, personId, name: member.displayName }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Avalon Flow couldn't tell the owners who joined", { cause }),
-              ),
-            );
-          return {
-            orgId: member.orgId,
-            person: member,
-            sessionId: issued.sessionId,
-            accessToken: issued.token,
-            expiresAt: DateTime.formatIso(issued.expiresAt),
-          };
-        }),
-      )
-      .pipe(Effect.mapError(sqlError("AvalonPeople.accept")));
+            },
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(sqlError("AvalonPeople.tellLinked")),
+          );
+        if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
+        // Nobody is kept out because the owners couldn't be told.
+        if (row.person_id === null)
+          yield* tellJoined({ orgId: member.orgId, personId, name: member.displayName }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon Flow couldn't tell the owners who joined", { cause }),
+            ),
+          );
+        return {
+          orgId: member.orgId,
+          person: member,
+          sessionId: issued.sessionId,
+          accessToken: issued.token,
+          expiresAt: DateTime.formatIso(issued.expiresAt),
+        };
+      }),
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("AvalonPeople.accept")),
+    );
   });
   const list = Effect.fn("AvalonPeople.list")(function* (
     session: AuthenticatedSession,
@@ -1717,232 +1721,233 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: AvalonPeopleRemoveAccessInput,
   ) {
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          // Read here, so a demotion, removal or take-back that lands first counts.
-          const caller = yield* managesPeople(session, input.orgId);
-          yield* targetAllowed(caller, input.orgId, input.personId);
-          if (caller.personId === input.personId && !(yield* level(input.orgId, caller.personId)))
-            return yield* askOwnerForSelfRemove;
-          const now = yield* instanceClock.currentTimeMillis;
-          const gone = yield* person(input.orgId, input.personId);
-          if (avalonOwnerLevel(gone.access)) yield* keepOwner(input.orgId, input.personId);
-          const [earlier] = yield* sql<{ removedAt: number | null }>`SELECT
+    return yield* changing(
+      session,
+      input.orgId,
+    )(
+      Effect.gen(function* () {
+        // Read here, so a demotion, removal or take-back that lands first counts.
+        const caller = yield* managesPeople(session, input.orgId);
+        yield* targetAllowed(caller, input.orgId, input.personId);
+        if (caller.personId === input.personId && !(yield* level(input.orgId, caller.personId)))
+          return yield* askOwnerForSelfRemove;
+        const now = yield* instanceClock.currentTimeMillis;
+        const gone = yield* person(input.orgId, input.personId);
+        if (avalonOwnerLevel(gone.access)) yield* keepOwner(input.orgId, input.personId);
+        const [earlier] = yield* sql<{ removedAt: number | null }>`SELECT
               removed_at AS "removedAt" FROM avalon_people
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessEarlier")),
-          );
-          // Already removed: what was kept and its instant stay, so `bringBack` still finds all
-          // it closed; what has opened since closes at that same instant.
-          const before = earlier?.removedAt ?? null;
-          const removedAt = before ?? now;
-          const leftAt = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
-          if (before === null) {
-            // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
-            yield* sql`UPDATE avalon_people SET removed_access_json = json_object('access', access,
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessEarlier")),
+        );
+        // Already removed: what was kept and its instant stay, so `bringBack` still finds all
+        // it closed; what has opened since closes at that same instant.
+        const before = earlier?.removedAt ?? null;
+        const removedAt = before ?? now;
+        const leftAt = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
+        if (before === null) {
+          // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
+          yield* sql`UPDATE avalon_people SET removed_access_json = json_object('access', access,
                 'clients', sees_clients, 'money', sees_money,
                 'roles', ${rolesKept(sql, input.orgId, input.personId)}),
                 access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessReset")),
-            );
-            yield* scopesMoved(input.orgId, "AvalonPeople.removeAccessScopes");
-            yield* Handovers.forget(input.orgId, input.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-            if (Option.isSome(chats))
-              yield* chats.value
-                .mootAsks({
-                  orgId: input.orgId,
-                  reason: { kind: "person_removed", personId: input.personId },
-                })
-                .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccessAsks")));
-            if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
-            if (Option.isSome(chats))
-              yield* leaverCards({ orgId: input.orgId, gone, removedAt: now }).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.provideService(AvalonChatService, chats.value),
-                Effect.provideService(AvalonIdentity, identity),
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Avalon couldn't ask who takes what a leaver looked after", {
-                    cause,
-                  }),
-                ),
-              );
-            yield* leaverChatOwn({ orgId: input.orgId, gone, removedAt: now }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(AvalonRefreshObserver, refresh),
-              Effect.provideService(AvalonChatRepository, repo),
-              Effect.provideService(AvalonChatHub, hub),
-              Effect.mapError(sqlError("AvalonPeople.removeAccessChatOwn")),
-            );
-            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(AvalonChatRepository, repo),
-              Effect.provideService(AvalonChatHub, hub),
-            );
-          }
-          // An unused link would let them straight back in.
-          yield* sql`UPDATE avalon_people_invites SET revoked_at = ${now}
-        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND consumed_at IS NULL
-        AND revoked_at IS NULL`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessInvites")),
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessReset")),
           );
-          const rows = yield* sql<{
-            session_id: AuthSessionId;
-          }>`UPDATE avalon_session_bindings SET revoked_at = ${now}
-        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND revoked_at IS NULL
-        RETURNING session_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccess")),
-          );
-          const keys = yield* sql<{
-            session_id: AuthSessionId;
-          }>`UPDATE avalon_tasks_keys SET revoked_at = ${now}
-        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND revoked_at IS NULL
-        RETURNING session_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessKeys")),
-          );
-          yield* Effect.forEach([...rows, ...keys], (row) =>
-            sessions
-              .revoke(row.session_id)
-              .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.revokeSession"))),
-          );
-          yield* sql`DELETE FROM avalon_push_devices
-        WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessPush")),
-          );
-          // Their own mailbox goes with them: nothing waiting on it can send, and its keys are
-          // deleted once this commits. A new link doesn't bring it back; they connect it again.
-          const mailboxes = yield* revokeMailboxes(
-            input.orgId,
-            input.personId,
-            MAILBOX_GONE,
-            now,
-          ).pipe(
+          yield* scopesMoved(input.orgId, "AvalonPeople.removeAccessScopes");
+          yield* Handovers.forget(input.orgId, input.personId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessMailbox")),
           );
           if (Option.isSome(chats))
-            for (const widgetId of mailboxes.cards)
-              yield* chats.value
-                .closeReplaced({
-                  orgId: input.orgId,
-                  widgetId: AvalonWidgetId.make(widgetId),
-                  outcome: { title: "Not sent", text: MAILBOX_GONE },
-                })
-                .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccessMailboxCards")));
-          if (mailboxes.connectionIds.length > 0 && Option.isSome(connections))
-            yield* sql.afterCommit(connections.value.dropKeys(mailboxes.connectionIds));
-          yield* refresh.touch(input.orgId, "people");
-          yield* refresh.touch(input.orgId, "leads");
-          // Nobody is left to answer what agents asked them; tasks stay theirs, flagged above.
-          yield* closeHeldQuestions(
-            {
-              orgId: input.orgId,
-              holder: { personId: input.personId },
-              reason: () =>
-                `${gone.displayName} was removed from the team; nothing will happen on this.`,
-              closedAt: now,
-            },
-            Option.isSome(chats) ? chats.value : { closeReplaced: () => Effect.void },
-          ).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(sqlError("AvalonPeople.removeAccessQuestions")),
-          );
-          // Before leaving: their own chats with leads are found through their membership.
-          const stopped = yield* onPersonRemoved(input).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessTurns")),
-          );
-          if (stopped.threads.length > 0)
-            yield* sql.afterCommit(
-              Effect.forEach(
-                stopped.threads,
-                (threadId) =>
-                  identity.endAgentThread({ orgId: input.orgId, threadId }).pipe(Effect.ignore),
-                { discard: true },
+            yield* chats.value
+              .mootAsks({
+                orgId: input.orgId,
+                reason: { kind: "person_removed", personId: input.personId },
+              })
+              .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccessAsks")));
+          if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
+          if (Option.isSome(chats))
+            yield* leaverCards({ orgId: input.orgId, gone, removedAt: now }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(AvalonChatService, chats.value),
+              Effect.provideService(AvalonIdentity, identity),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Avalon couldn't ask who takes what a leaver looked after", {
+                  cause,
+                }),
               ),
             );
-          for (const member of yield* repo.listMembersByPerson(input)) {
-            if (member.leftAt !== null) continue;
-            for (const item of yield* repo.leaveChat({ ...member, leftAt }))
-              yield* sql.afterCommit(
-                hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
-              );
-            const gone = yield* repo.getMember(member);
-            if (Option.isSome(gone))
-              yield* sql.afterCommit(
-                hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
-              );
-            // Those who stay hear it as a change by one of them, as `AvalonGroups.removeMember` tells
-            // them: their list rereads the chat, and no client takes it for its own exit.
-            const stays = (yield* repo.listMembers(member)).find((row) => row.leftAt === null);
-            if (stays !== undefined)
-              yield* sql.afterCommit(
-                hub.publish({
-                  type: "member.updated",
-                  orgId: input.orgId,
-                  chatId: member.chatId,
-                  member: stays,
-                }),
-              );
-            yield* afterPersonLeft(input.orgId, member.chatId, leftAt, { stop, presence }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(AvalonChatRepository, repo),
-              Effect.provideService(AvalonChatHub, hub),
+          yield* leaverChatOwn({ orgId: input.orgId, gone, removedAt: now }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(AvalonRefreshObserver, refresh),
+            Effect.provideService(AvalonChatRepository, repo),
+            Effect.provideService(AvalonChatHub, hub),
+            Effect.mapError(sqlError("AvalonPeople.removeAccessChatOwn")),
+          );
+          yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(AvalonChatRepository, repo),
+            Effect.provideService(AvalonChatHub, hub),
+          );
+        }
+        // An unused link would let them straight back in.
+        yield* sql`UPDATE avalon_people_invites SET revoked_at = ${now}
+        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND consumed_at IS NULL
+        AND revoked_at IS NULL`.pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessInvites")),
+        );
+        const rows = yield* sql<{
+          session_id: AuthSessionId;
+        }>`UPDATE avalon_session_bindings SET revoked_at = ${now}
+        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND revoked_at IS NULL
+        RETURNING session_id`.pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccess")),
+        );
+        const keys = yield* sql<{
+          session_id: AuthSessionId;
+        }>`UPDATE avalon_tasks_keys SET revoked_at = ${now}
+        WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND revoked_at IS NULL
+        RETURNING session_id`.pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessKeys")),
+        );
+        yield* Effect.forEach([...rows, ...keys], (row) =>
+          sessions
+            .revoke(row.session_id)
+            .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.revokeSession"))),
+        );
+        yield* sql`DELETE FROM avalon_push_devices
+        WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessPush")),
+        );
+        // Their own mailbox goes with them: nothing waiting on it can send, and its keys are
+        // deleted once this commits. A new link doesn't bring it back; they connect it again.
+        const mailboxes = yield* revokeMailboxes(
+          input.orgId,
+          input.personId,
+          MAILBOX_GONE,
+          now,
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessMailbox")),
+        );
+        if (Option.isSome(chats))
+          for (const widgetId of mailboxes.cards)
+            yield* chats.value
+              .closeReplaced({
+                orgId: input.orgId,
+                widgetId: AvalonWidgetId.make(widgetId),
+                outcome: { title: "Not sent", text: MAILBOX_GONE },
+              })
+              .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccessMailboxCards")));
+        if (mailboxes.connectionIds.length > 0 && Option.isSome(connections))
+          yield* sql.afterCommit(connections.value.dropKeys(mailboxes.connectionIds));
+        yield* refresh.touch(input.orgId, "people");
+        yield* refresh.touch(input.orgId, "leads");
+        // Nobody is left to answer what agents asked them; tasks stay theirs, flagged above.
+        yield* closeHeldQuestions(
+          {
+            orgId: input.orgId,
+            holder: { personId: input.personId },
+            reason: () =>
+              `${gone.displayName} was removed from the team; nothing will happen on this.`,
+            closedAt: now,
+          },
+          Option.isSome(chats) ? chats.value : { closeReplaced: () => Effect.void },
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(sqlError("AvalonPeople.removeAccessQuestions")),
+        );
+        // Before leaving: their own chats with leads are found through their membership.
+        const stopped = yield* onPersonRemoved(input).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessTurns")),
+        );
+        if (stopped.threads.length > 0)
+          yield* sql.afterCommit(
+            Effect.forEach(
+              stopped.threads,
+              (threadId) =>
+                identity.endAgentThread({ orgId: input.orgId, threadId }).pipe(Effect.ignore),
+              { discard: true },
+            ),
+          );
+        for (const member of yield* repo.listMembersByPerson(input)) {
+          if (member.leftAt !== null) continue;
+          for (const item of yield* repo.leaveChat({ ...member, leftAt }))
+            yield* sql.afterCommit(
+              hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
             );
-          }
-          // How far each chat they left had got, for `bringBack` to tell whether they missed any.
-          if (before === null)
-            yield* sql`UPDATE avalon_people SET removed_access_json = json_set(removed_access_json,
+          const gone = yield* repo.getMember(member);
+          if (Option.isSome(gone))
+            yield* sql.afterCommit(
+              hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
+            );
+          // Those who stay hear it as a change by one of them, as `AvalonGroups.removeMember` tells
+          // them: their list rereads the chat, and no client takes it for its own exit.
+          const stays = (yield* repo.listMembers(member)).find((row) => row.leftAt === null);
+          if (stays !== undefined)
+            yield* sql.afterCommit(
+              hub.publish({
+                type: "member.updated",
+                orgId: input.orgId,
+                chatId: member.chatId,
+                member: stays,
+              }),
+            );
+          yield* afterPersonLeft(input.orgId, member.chatId, leftAt, { stop, presence }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(AvalonChatRepository, repo),
+            Effect.provideService(AvalonChatHub, hub),
+          );
+        }
+        // How far each chat they left had got, for `bringBack` to tell whether they missed any.
+        if (before === null)
+          yield* sql`UPDATE avalon_people SET removed_access_json = json_set(removed_access_json,
                 '$.said', (SELECT json_group_object(c.chat_id, c.last_seq) FROM avalon_chats c
                   JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
                   WHERE m.org_id = ${input.orgId} AND m.principal_kind = 'person'
                     AND m.person_id = ${input.personId} AND m.left_at = ${leftAt}))
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessSaid")),
-            );
-          for (const item of [
-            ...(yield* repo.listOpenWaiting(input)),
-            ...(yield* repo.listOpenWaitingRelayedBy(input)),
-          ])
-            if (
-              yield* repo.resolveWaiting({ ...item, resolvedAt: leftAt, resolution: "cancelled" })
-            ) {
-              const closed = yield* repo.getWaiting(item);
-              if (Option.isSome(closed))
-                yield* sql.afterCommit(
-                  hub.publish({ type: "waiting.updated", orgId: input.orgId, item: closed.value }),
-                );
-            }
-          if (Option.isSome(care) && stopped.expired.some((event) => event.heldBy !== null))
-            yield* sql.afterCommit(care.value.refresh(input.orgId));
-          if (stopped.expired.length > 0 && Option.isSome(presence)) {
-            const line = presence.value;
-            yield* sql.afterCommit(
-              Effect.forEach(
-                new Set(stopped.expired.map((row) => row.agentId)),
-                (agentId) =>
-                  syncQueued(line, input.orgId, agentId).pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                  ),
-                { discard: true },
-              ),
-            );
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessSaid")),
+          );
+        for (const item of [
+          ...(yield* repo.listOpenWaiting(input)),
+          ...(yield* repo.listOpenWaitingRelayedBy(input)),
+        ])
+          if (
+            yield* repo.resolveWaiting({ ...item, resolvedAt: leftAt, resolution: "cancelled" })
+          ) {
+            const closed = yield* repo.getWaiting(item);
+            if (Option.isSome(closed))
+              yield* sql.afterCommit(
+                hub.publish({ type: "waiting.updated", orgId: input.orgId, item: closed.value }),
+              );
           }
-          if (stopped.turns.length > 0 && Option.isSome(stop))
-            yield* sql.afterCommit(
-              stop.value.abortTurns(
-                input.orgId,
-                stopped.turns.map((turn) => AvalonWakeupId.make(turn.wakeupId)),
-              ),
-            );
-          return { revoked: true };
-        }),
-      )
-      .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccess")));
+        if (Option.isSome(care) && stopped.expired.some((event) => event.heldBy !== null))
+          yield* sql.afterCommit(care.value.refresh(input.orgId));
+        if (stopped.expired.length > 0 && Option.isSome(presence)) {
+          const line = presence.value;
+          yield* sql.afterCommit(
+            Effect.forEach(
+              new Set(stopped.expired.map((row) => row.agentId)),
+              (agentId) =>
+                syncQueued(line, input.orgId, agentId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+              { discard: true },
+            ),
+          );
+        }
+        if (stopped.turns.length > 0 && Option.isSome(stop))
+          yield* sql.afterCommit(
+            stop.value.abortTurns(
+              input.orgId,
+              stopped.turns.map((turn) => AvalonWakeupId.make(turn.wakeupId)),
+            ),
+          );
+        return { revoked: true };
+      }),
+    ).pipe(Effect.mapError(sqlError("AvalonPeople.removeAccess")));
   });
   /** In the change that took their owner-level: the mail asks it left unconfirmable close. */
   const closeStranded = Effect.fn("AvalonPeople.closeStranded")(function* (
@@ -2022,130 +2027,131 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: AvalonPeopleSetAccessInput,
   ) {
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          // Read here, so a sign-out that lands first counts.
-          const caller = yield* callerIn(session, input.orgId);
-          if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForLevel;
-          // Removed, it is the level a new link brings back; the row stays a member's meanwhile.
-          // `$.from` keeps the level they were removed at, for `bringBack`.
-          const kept = yield* sql`UPDATE avalon_people
+    return yield* changing(
+      session,
+      input.orgId,
+    )(
+      Effect.gen(function* () {
+        // Read here, so a sign-out that lands first counts.
+        const caller = yield* callerIn(session, input.orgId);
+        if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForLevel;
+        // Removed, it is the level a new link brings back; the row stays a member's meanwhile.
+        // `$.from` keeps the level they were removed at, for `bringBack`.
+        const kept = yield* sql`UPDATE avalon_people
             SET removed_access_json = json_set(json_insert(removed_access_json, '$.from',
                 json_extract(removed_access_json, '$.access')), '$.access', ${input.access})
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
               AND removed_at IS NOT NULL AND removed_access_json IS NOT NULL
             RETURNING person_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccess")),
-          );
-          if (kept.length > 0) {
-            yield* refresh.touch(input.orgId, "people");
-            return yield* person(input.orgId, input.personId);
-          }
-          const was = yield* person(input.orgId, input.personId);
-          const before = was.access;
-          if (before === input.access || (before === "owner" && input.access === "co_owner"))
-            return was;
-          if (avalonOwnerLevel(before)) yield* keepOwner(input.orgId, input.personId);
-          yield* sql`UPDATE avalon_people SET access = ${input.access}
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccess")),
+        );
+        if (kept.length > 0) {
+          yield* refresh.touch(input.orgId, "people");
+          return yield* person(input.orgId, input.personId);
+        }
+        const was = yield* person(input.orgId, input.personId);
+        const before = was.access;
+        if (before === input.access || (before === "owner" && input.access === "co_owner"))
+          return was;
+        if (avalonOwnerLevel(before)) yield* keepOwner(input.orgId, input.personId);
+        yield* sql`UPDATE avalon_people SET access = ${input.access}
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND access IS NOT 'owner'`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccess")),
-          );
-          yield* scopesMoved(input.orgId, "AvalonPeople.setAccessScopes");
-          yield* takeRoles(input.orgId, input.personId, caller.personId).pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccess")),
+        );
+        yield* scopesMoved(input.orgId, "AvalonPeople.setAccessScopes");
+        yield* takeRoles(input.orgId, input.personId, caller.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(sqlError("AvalonPeople.setAccessRoles")),
+        );
+        if (input.access === "co_owner")
+          yield* Handovers.forget(input.orgId, input.personId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(sqlError("AvalonPeople.setAccessRoles")),
           );
-          if (input.access === "co_owner")
-            yield* Handovers.forget(input.orgId, input.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-          if (before === "co_owner" && input.access === "member") {
-            yield* closeStranded(input.orgId, was);
-            // A member can't invite: what they sent as a co-owner and nobody used goes, from any
-            // of their sessions, ended ones too.
-            yield* sql`UPDATE avalon_people_invites SET revoked_at = ${yield* Clock.currentTimeMillis}
+        if (before === "co_owner" && input.access === "member") {
+          yield* closeStranded(input.orgId, was);
+          // A member can't invite: what they sent as a co-owner and nobody used goes, from any
+          // of their sessions, ended ones too.
+          yield* sql`UPDATE avalon_people_invites SET revoked_at = ${yield* Clock.currentTimeMillis}
               WHERE org_id = ${input.orgId} AND made_by_person_id IS NULL
                 AND consumed_at IS NULL AND revoked_at IS NULL
                 AND made_by_session_id IN (SELECT session_id FROM avalon_session_bindings
                   WHERE org_id = ${input.orgId} AND person_id = ${input.personId})`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.demoteInvites")),
-            );
-          }
-          // A co-owner talks to every agent in their own chat with it, never in the owner's.
-          if (input.access === "co_owner" && Option.isSome(chats)) {
-            const leads = yield* sql<{ agentId: AvalonAgentId }>`SELECT l.agent_id AS "agentId"
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.demoteInvites")),
+          );
+        }
+        // A co-owner talks to every agent in their own chat with it, never in the owner's.
+        if (input.access === "co_owner" && Option.isSome(chats)) {
+          const leads = yield* sql<{ agentId: AvalonAgentId }>`SELECT l.agent_id AS "agentId"
               FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
               WHERE l.org_id = ${input.orgId} AND a.role = 'lead' AND a.retired_at IS NULL
               ORDER BY l.agent_id`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.leads")),
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.leads")),
+          );
+          for (const lead of leads)
+            yield* chats.value.createDirect(
+              { _tag: "person", orgId: input.orgId, personId: input.personId },
+              { orgId: input.orgId, agentId: lead.agentId },
             );
-            for (const lead of leads)
-              yield* chats.value.createDirect(
-                { _tag: "person", orgId: input.orgId, personId: input.personId },
-                { orgId: input.orgId, agentId: lead.agentId },
-              );
-          }
-          // Their turns were built at the owner's level; none may finish at it. Any owner-only
-          // group this demotion turns shared also advances its shared floor and expires queued
-          // owner-only events, while keeping the demoted person's own history start.
-          const turns: Array<{ agentId: string; wakeupId: string }> = [];
-          if (input.access === "member")
-            for (const member of yield* repo.listMembersByPerson(input)) {
-              if (member.leftAt !== null) continue;
-              const becameShared =
-                before === "co_owner" &&
-                (yield* advanceSharedFloor(sql, {
-                  orgId: input.orgId,
-                  chatId: member.chatId,
-                  memberId: member.memberId,
-                  groupOnly: true,
-                  preserveOwnerFloor: true,
-                }).pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccessFloor"))));
-              if (becameShared) {
-                yield* settleSharedChat({
-                  orgId: input.orgId,
-                  chatId: member.chatId,
-                  personId: input.personId,
-                });
-                continue;
-              }
-              turns.push(
-                ...(yield* abortChatTurns({
-                  orgId: input.orgId,
-                  chatId: member.chatId,
-                  personId: input.personId,
-                }).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                  Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccessTurns")),
-                )),
-              );
+        }
+        // Their turns were built at the owner's level; none may finish at it. Any owner-only
+        // group this demotion turns shared also advances its shared floor and expires queued
+        // owner-only events, while keeping the demoted person's own history start.
+        const turns: Array<{ agentId: string; wakeupId: string }> = [];
+        if (input.access === "member")
+          for (const member of yield* repo.listMembersByPerson(input)) {
+            if (member.leftAt !== null) continue;
+            const becameShared =
+              before === "co_owner" &&
+              (yield* advanceSharedFloor(sql, {
+                orgId: input.orgId,
+                chatId: member.chatId,
+                memberId: member.memberId,
+                groupOnly: true,
+                preserveOwnerFloor: true,
+              }).pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccessFloor"))));
+            if (becameShared) {
+              yield* settleSharedChat({
+                orgId: input.orgId,
+                chatId: member.chatId,
+                personId: input.personId,
+              });
+              continue;
             }
-          // A member writes only to the leads they were let message; after the aborts, so
-          // what those turns held is dropped too, not queued again.
-          if (before === "co_owner" && input.access === "member") {
-            yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(AvalonChatRepository, repo),
-              Effect.provideService(AvalonChatHub, hub),
+            turns.push(
+              ...(yield* abortChatTurns({
+                orgId: input.orgId,
+                chatId: member.chatId,
+                personId: input.personId,
+              }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccessTurns")),
+              )),
             );
           }
-          if (turns.length > 0 && Option.isSome(stop))
-            yield* sql.afterCommit(
-              stop.value.abortTurns(
-                input.orgId,
-                turns.map((turn) => AvalonWakeupId.make(turn.wakeupId)),
-              ),
-            );
-          yield* refresh.touch(input.orgId, "people");
-          yield* refresh.touch(input.orgId, "leads");
-          return yield* person(input.orgId, input.personId);
-        }),
-      )
-      .pipe(Effect.mapError(sqlError("AvalonPeople.setAccess")));
+        // A member writes only to the leads they were let message; after the aborts, so
+        // what those turns held is dropped too, not queued again.
+        if (before === "co_owner" && input.access === "member") {
+          yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(AvalonChatRepository, repo),
+            Effect.provideService(AvalonChatHub, hub),
+          );
+        }
+        if (turns.length > 0 && Option.isSome(stop))
+          yield* sql.afterCommit(
+            stop.value.abortTurns(
+              input.orgId,
+              turns.map((turn) => AvalonWakeupId.make(turn.wakeupId)),
+            ),
+          );
+        yield* refresh.touch(input.orgId, "people");
+        yield* refresh.touch(input.orgId, "leads");
+        return yield* person(input.orgId, input.personId);
+      }),
+    ).pipe(Effect.mapError(sqlError("AvalonPeople.setAccess")));
   });
   const accessMe = Effect.fn("AvalonPeople.accessMe")(function* (
     session: AuthenticatedSession,
@@ -2202,43 +2208,44 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: AvalonPeopleSetPlacesInput,
   ) {
-    return yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          // Read here, so a demotion or removal that lands first counts.
-          const caller = yield* callerIn(session, input.orgId);
-          if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForPlaces;
-          if (yield* level(input.orgId, input.personId))
-            return yield* new AvalonChatError({
-              reason: "invalid_state",
-              message: "Owners see every place.",
-            });
-          const flag = (on: boolean | undefined) => (on === undefined ? null : on ? 1 : 0);
-          // Removed, they are the places a new link brings back.
-          const kept = yield* sql`UPDATE avalon_people SET removed_access_json = json_set(
+    return yield* changing(
+      session,
+      input.orgId,
+    )(
+      Effect.gen(function* () {
+        // Read here, so a demotion or removal that lands first counts.
+        const caller = yield* callerIn(session, input.orgId);
+        if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForPlaces;
+        if (yield* level(input.orgId, input.personId))
+          return yield* new AvalonChatError({
+            reason: "invalid_state",
+            message: "Owners see every place.",
+          });
+        const flag = (on: boolean | undefined) => (on === undefined ? null : on ? 1 : 0);
+        // Removed, they are the places a new link brings back.
+        const kept = yield* sql`UPDATE avalon_people SET removed_access_json = json_set(
                 removed_access_json,
                 '$.clients', COALESCE(${flag(input.clients)}, json_extract(removed_access_json, '$.clients')),
                 '$.money', COALESCE(${flag(input.money)}, json_extract(removed_access_json, '$.money')))
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
               AND removed_at IS NOT NULL AND removed_access_json IS NOT NULL
             RETURNING person_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.setPlaces")),
-          );
-          if (kept.length > 0) {
-            yield* refresh.touch(input.orgId, "people");
-            return yield* placesFor(input.orgId, input.personId);
-          }
-          const changed = yield* Handovers.switchPlaces(input.orgId, input.personId, input).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(AvalonChatRepository, repo),
-            Effect.provideService(AvalonChatHub, hub),
-            Effect.provideService(AvalonRefreshObserver, refresh),
-          );
-          if (!changed) return yield* missing;
+          Effect.mapError(toPersistenceSqlError("AvalonPeople.setPlaces")),
+        );
+        if (kept.length > 0) {
+          yield* refresh.touch(input.orgId, "people");
           return yield* placesFor(input.orgId, input.personId);
-        }),
-      )
-      .pipe(Effect.mapError(sqlError("AvalonPeople.setPlaces")));
+        }
+        const changed = yield* Handovers.switchPlaces(input.orgId, input.personId, input).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AvalonChatRepository, repo),
+          Effect.provideService(AvalonChatHub, hub),
+          Effect.provideService(AvalonRefreshObserver, refresh),
+        );
+        if (!changed) return yield* missing;
+        return yield* placesFor(input.orgId, input.personId);
+      }),
+    ).pipe(Effect.mapError(sqlError("AvalonPeople.setPlaces")));
   });
   const profileRows = Effect.fn("AvalonPeople.profileRows")(
     function* (orgId: AvalonOrgId, personId?: AvalonPersonId) {
@@ -2269,13 +2276,6 @@ export const make = Effect.gen(function* () {
     const rows = yield* profileRows(orgId);
     const ownerLevelReader = yield* level(orgId, reader.personId);
     const peopleManager = ownerLevelReader || (yield* holdsPeople(orgId, reader.personId));
-    const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
-      FROM avalon_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonPeople.quietHours")),
-    );
-    const quietHours = Option.getOrElse(decodeQuiet(settings?.hours), () => ({
-      ...AVALON_NO_QUIET_HOURS,
-    }));
     // Whose profile the reader may change: the same check `updateProfile` runs.
     const editable = new Set<string>();
     for (const row of rows)
@@ -2323,7 +2323,6 @@ export const make = Effect.gen(function* () {
       return {
         profiles: rows.map(withEdit),
         ownerPersonId: identity.owner.personId,
-        quietHours,
       };
     // The Team list's open and late counts: owner-level, as people_read's load is.
     const load = yield* loads(orgId, yield* Clock.currentTimeMillis).pipe(
@@ -2336,7 +2335,6 @@ export const make = Effect.gen(function* () {
         return { ...withEdit(profile), load: { open, late } };
       }),
       ownerPersonId: identity.owner.personId,
-      quietHours,
     };
   });
   /**

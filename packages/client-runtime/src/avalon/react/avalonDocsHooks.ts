@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonWidgetId } from "@t3tools/contracts/avalonChat";
-import type {
-  AvalonDocDetail,
-  AvalonDocVersion,
-  AvalonSearchKind,
-} from "@t3tools/contracts/avalonDocs";
+import type { AvalonDocDetail, AvalonDocVersion } from "@t3tools/contracts/avalonDocs";
 import type { AvalonFilePlanId, AvalonFilesListResult } from "@t3tools/contracts/avalonFiles";
 import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { msg, type M } from "gt-i18n";
@@ -162,12 +158,8 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     );
   }
 
-  /** One search box: everything this viewer may open (money, memory and chat messages too), or only the kinds named, with deals if asked. */
-  function useAvalonSearch(
-    { environmentId, orgId }: AvalonScreenTarget,
-    kinds: ReadonlyArray<AvalonSearchKind> | null,
-    deals = false,
-  ) {
+  /** One search box: every doc, memory and chat message this viewer may open. */
+  function useAvalonSearch({ environmentId, orgId }: AvalonScreenTarget) {
     const [state, setState] = useState<AvalonSearchState>(AVALON_SEARCH_INITIAL);
     const [search] = useState(() =>
       createAvalonSearch({
@@ -181,9 +173,9 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
               text,
               closed: true,
               limit,
+              everything: true,
+              messages: true,
               ...(messageCursor === undefined ? {} : { messageCursor }),
-              ...(kinds === null ? { everything: true, messages: true } : { kinds }),
-              ...(deals ? { deals: true } : {}),
             },
           }),
       }),

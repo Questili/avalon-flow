@@ -27,6 +27,10 @@ import type {
   AvalonDocDiffInput,
   AvalonDocGetInput,
 } from "@t3tools/contracts/avalonDocs";
+import type {
+  AvalonCompanyFileInput,
+  AvalonCompanyHistoryInput,
+} from "@t3tools/contracts/avalonCompanyFile";
 import type { AvalonCompanyProfileInput } from "@t3tools/contracts/avalonFinance";
 import type { AvalonHostInput, AvalonCacheDailyInput } from "@t3tools/contracts/avalonHostCare";
 import type {
@@ -140,8 +144,6 @@ export interface AvalonClientPlatform<R> {
     environmentId: EnvironmentId,
     result: AvalonOrgsListResult,
   ) => Effect.Effect<void, never, R>;
-  /** The phone's Clients shows each project's task counts from `workChoices`, so any change moves it. */
-  readonly choicesFollowTasks?: boolean;
 }
 
 /**
@@ -366,6 +368,18 @@ export function makeAvalonClient<R, ER>(
     tag: "avalon.work.companyProfile",
   });
   const readCompanyProfile = avalonGuardedRead(companyProfileRead);
+  const readCompanyFile = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:company-file:read",
+      tag: "avalon.work.companyFile",
+    }),
+  );
+  const readCompanyHistory = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:company-history:read",
+      tag: "avalon.work.companyHistory",
+    }),
+  );
   const recipesRead = createAvalonRpcCommand(runtime, {
     label: "avalon:docs:recipes:read",
     tag: "avalon.docs.recipes",
@@ -1613,6 +1627,30 @@ export function makeAvalonClient<R, ER>(
       }),
       staleTimeMs: 30_000,
       refreshTrigger: avalonRefreshOn("company"),
+    }),
+    /** The company as text, for this reader. Read on each opening: much that it says has no topic. */
+    companyFile: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:company-file",
+      execute: Effect.fn("AvalonClient.companyFile")(function* (input: AvalonCompanyFileInput) {
+        return yield* readCompanyFile(input);
+      }),
+      staleTimeMs: 0,
+    }),
+    /** What changed in the company's setup, newest first, with the lines this reader may see. */
+    companyHistory: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:company-history",
+      execute: Effect.fn("AvalonClient.companyHistory")(function* (
+        input: AvalonCompanyHistoryInput,
+      ) {
+        return yield* readCompanyHistory(input);
+      }),
+      staleTimeMs: 0,
+      refreshTrigger: avalonRefreshOn("company"),
+    }),
+    companyUndo: createAvalonRpcCommand(runtime, {
+      label: "avalon:company:undo",
+      tag: "avalon.work.companyUndo",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     exportLink: createAvalonRpcCommand(runtime, {
       label: "avalon:export",

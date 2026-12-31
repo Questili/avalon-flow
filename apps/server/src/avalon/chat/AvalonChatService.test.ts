@@ -82,7 +82,6 @@ import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { pageFor } from "./htmlRefs.ts";
 import { quoting } from "./quoting.ts";
-import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./AvalonVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
@@ -93,13 +92,7 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonStop from "../lead/AvalonStop.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
-import {
-  applyChange,
-  attachChangeCard,
-  proposeChange,
-  readProfile,
-} from "../work/companyProfile.ts";
+import { readProfile } from "../work/companyProfile.ts";
 
 const decodeAvalonOrgId = Schema.decodeSync(AvalonOrgId);
 const decodeAvalonPersonId = Schema.decodeSync(AvalonPersonId);
@@ -184,7 +177,6 @@ const pendingStatsMeet = Layer.effect(
     };
   }),
 );
-const filesOnLayer = attachmentLayer;
 const racingAttachmentLayer = Layer.provideMerge(
   Service.layer,
   Layer.provideMerge(
@@ -1192,105 +1184,6 @@ describe("AvalonChatService", () => {
       assert.strictEqual(yield* read(memberSession, after), "served");
       assert.strictEqual(yield* read(session, before), "served");
     }).pipe(Effect.provide(attachmentLayer)),
-  );
-
-  it.effect("a mention keeps the file's id alone, and each reader sees the file as they may", () =>
-    Effect.gen(function* () {
-      const { repo, service, identity, person, chat } = yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      const memberId = AvalonPersonId.make("zoya");
-      yield* repo.insertPerson({
-        orgId: person.orgId,
-        personId: memberId,
-        handle: "zoya",
-        displayName: "Zoya",
-        githubLogin: null,
-        createdAt: timestamp,
-      });
-      yield* sql`UPDATE avalon_people SET sees_docs = 1 WHERE person_id = ${memberId}`;
-      const memberSession = {
-        ...session,
-        sessionId: AuthSessionId.make("member-session"),
-        scopes: [AuthAvalonChatScope],
-      };
-      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
-        VALUES (${memberSession.sessionId}, ${person.orgId}, ${memberId}, 0)`;
-      const members = yield* identity.resolve(memberSession);
-      yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
-          disk_name, disk_key, audience, created_at, changed_at, changed_by_kind)
-        VALUES (${person.orgId}, 'F-1', 1, 'folder', NULL, '', '', '', '', 'team', 0, 0, 'system'),
-          (${person.orgId}, 'F-2', 2, 'folder', 'F-1', 'Company', 'company', 'Company', 'company', 'team', 0, 0, 'system'),
-          (${person.orgId}, 'F-3', 3, 'folder', 'F-1', 'Money', 'money', 'Money', 'money', 'owners', 0, 0, 'system'),
-          (${person.orgId}, 'F-4', 4, 'file', 'F-2', 'Brief.md', 'brief.md', 'Brief.md', 'brief.md', NULL, 0, 0, 'system'),
-          (${person.orgId}, 'F-5', 5, 'file', 'F-3', 'Q1 layoffs.md', 'q1 layoffs.md', 'Q1 layoffs.md', 'q1 layoffs.md', NULL, 0, 0, 'system')`;
-      const sent = yield* service.send(person, {
-        chatId: chat.chatId,
-        clientMessageId: "files",
-        body: "",
-        fileRefs: [{ id: "F-4" }, { id: "F-5" }],
-        uploader: TEST_UPLOAD_OWNER,
-      });
-      // Stored as ids only: no name, no place, no bytes.
-      assert.deepStrictEqual(
-        yield* sql`SELECT file_refs_json AS refs FROM avalon_messages WHERE message_id = ${sent.messageId}`,
-        [{ refs: '[{"id":"F-4"},{"id":"F-5"}]' }],
-      );
-      const drawn = (reader: AvalonPersonId) =>
-        withLinks(person.orgId, { _tag: "person", personId: reader }, [sent]).pipe(
-          Effect.map((messages) => messages[0]!.files),
-        );
-      assert.deepStrictEqual(yield* drawn(person.personId), [
-        { _tag: "open", id: "F-4", name: "Brief.md", path: "Company", kind: "file" },
-        { _tag: "open", id: "F-5", name: "Q1 layoffs.md", path: "Money", kind: "file" },
-      ]);
-      assert.deepStrictEqual(yield* drawn(memberId), [
-        { _tag: "open", id: "F-4", name: "Brief.md", path: "Company", kind: "file" },
-        { _tag: "locked", id: "F-5" },
-      ]);
-      // A move shows live in every chip; an agent reads the ids, resolved later with its own reach.
-      yield* sql`UPDATE avalon_files SET parent_id = 'F-3' WHERE file_id = 'F-4'`;
-      assert.deepStrictEqual((yield* drawn(memberId))?.[0], { _tag: "locked", id: "F-4" });
-      const forAgent = yield* withLinks(
-        person.orgId,
-        { _tag: "agent", agentId: AvalonAgentId.make("lead") },
-        [sent],
-      );
-      assert.deepStrictEqual(
-        [forAgent[0]!.fileRefs, forAgent[0]!.files],
-        [[{ id: "F-4" }, { id: "F-5" }], undefined],
-      );
-      // Nobody mentions a file they can't open; it reads the same as one that isn't there.
-      const ownAgent = AvalonAgentId.make("zoya-lead");
-      yield* repo.insertAgent({
-        orgId: person.orgId,
-        agentId: ownAgent,
-        ownerPersonId: memberId,
-        displayName: "Zoya lead",
-        role: "lead",
-        createdAt: timestamp,
-      });
-      const own = yield* service.createDirect(members, { orgId: person.orgId, agentId: ownAgent });
-      for (const id of ["F-5", "F-999"])
-        assert.deepStrictEqual(
-          yield* service
-            .send(members, {
-              chatId: own.chatId,
-              clientMessageId: `mention-${id}`,
-              body: "Look",
-              fileRefs: [{ id }],
-              uploader: TEST_UPLOAD_OWNER,
-            })
-            .pipe(
-              Effect.flip,
-              Effect.map((error) => [
-                error._tag,
-                "reason" in error ? error.reason : undefined,
-                error.message,
-              ]),
-            ),
-          ["AvalonChatError", "not_found", "Avalon Flow couldn't find one of those files."],
-        );
-    }).pipe(Effect.provide(filesOnLayer)),
   );
 
   it.effect("a lead reads another person's direct chat only on a turn that person woke", () =>
@@ -4630,130 +4523,36 @@ describe("AvalonChatService", () => {
         assert.strictEqual(yield* stamp, original);
       }).pipe(Effect.provide(layer)),
   );
-  it.effect(
-    "binds a profile card to its change in the card's own commit; only a tap confirms",
-    () =>
-      Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const gate = yield* LevelGate.AvalonLevelGate;
-        const changeId = "pc_race";
-        yield* proposeChange({
-          orgId: person.orgId,
-          changeId,
-          agentId,
-          wakeupId: "probe",
-          patch: { bank: { accountNumber: "9999999999" } },
-          baseRev: 0,
-          now: 0,
-        });
-        const ask = {
-          chatId: chat.chatId,
-          clientMessageId: `${STORED_ID.profile}${changeId}`,
-          question: "Change the company profile?",
-          detail: "Bank account number: none → 9999999999",
-          options: [
-            { label: "Confirm", kind: "yes" as const },
-            { label: "Cancel", kind: "no" as const },
-          ],
-        };
-        // A bind that fails takes its card with it: no card exists that its change doesn't know.
-        yield* gate
-          .ask(agent, ask, () =>
-            sql`INSERT INTO avalon_no_such_table VALUES (1)`.pipe(Effect.asVoid),
-          )
-          .pipe(Effect.flip);
-        const cards = sql`SELECT widget_id FROM avalon_widgets WHERE type = 'choice'`;
-        assert.deepStrictEqual(yield* cards, []);
-        const card = yield* gate.ask(agent, ask, (widget) =>
-          attachChangeCard(person.orgId, changeId, widget.widgetId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        );
-        const profile = () =>
-          readProfile(person.orgId).pipe(Effect.map((one) => one.bank.accountNumber));
-        // A 👍 on the card is not a Confirm.
-        assert.include(
-          yield* service
-            .react(person, { messageId: card.messageId, emoji: "👍", on: true })
-            .pipe(Effect.flip),
-          { reason: "not_allowed" },
-        );
-        assert.isNull(yield* profile());
-        const company = (yield* RefreshHub.AvalonRefreshHub).changes(person.orgId).pipe(
-          Stream.runHead,
-          Effect.map((now) => Option.getOrThrow(now).company),
-        );
-        assert.strictEqual(yield* company, 0);
-        // The owner's first possible tap already finds the change. A tap arrives on an RPC
-        // handler, whose context holds none of Avalon's services.
-        yield* service
-          .act(person, {
-            widgetId: card.widgetId,
-            revision: card.revision,
-            actionId: "choose",
-            value: "option-1",
-            clientActionId: "fast-confirm",
-          })
-          .pipe(
-            Effect.provideService(RefreshHub.AvalonRefreshObserver, { touch: () => Effect.void }),
-          );
-        assert.strictEqual(yield* profile(), "9999999999");
-        assert.strictEqual(yield* company, 1);
-        // Whoever no longer manages the company can still tap Cancel, and only that.
-        yield* proposeChange({
-          orgId: person.orgId,
-          changeId: "pc_late",
-          agentId,
-          wakeupId: "probe",
-          patch: { tradeName: "Acme" },
-          baseRev: 1,
-          now: 0,
-        });
-        const late = yield* gate.ask(agent, { ...ask, clientMessageId: "pc_late" }, (widget) =>
-          attachChangeCard(person.orgId, "pc_late", widget.widgetId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        );
-        yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${person.personId}`;
-        const answer = (value: string) =>
-          service.act(person, {
-            widgetId: late.widgetId,
-            revision: late.revision,
-            actionId: "choose",
-            value,
-            clientActionId: value,
-          });
-        assert.include(yield* Effect.flip(answer("option-1")), { reason: "not_allowed" });
-        yield* answer("option-2");
-        assert.lengthOf(
-          yield* sql`SELECT 1 FROM avalon_profile_changes WHERE change_id = 'pc_late'
-            AND declined_at IS NOT NULL`,
-          1,
-        );
-      }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
-  );
-
-  it.effect("a time zone asked of an agent moves the company's clock on Confirm, once", () =>
+  it.effect("a company card from before its changes were sealed can only be turned down", () =>
     Effect.gen(function* () {
-      const { person } = yield* seed();
+      const { service, person, agent, chat } = yield* seed();
       const sql = yield* SqlClient.SqlClient;
-      yield* proposeChange({
-        orgId: person.orgId,
-        changeId: "pc_zone",
-        agentId,
-        wakeupId: "probe",
-        patch: { timeZone: "America/Chicago", tradeName: "Acme" },
-        baseRev: 0,
-        now: 0,
+      const card = yield* (yield* LevelGate.AvalonLevelGate).ask(agent, {
+        chatId: chat.chatId,
+        clientMessageId: "pc_before",
+        question: "Change the company profile?",
+        detail: "Bank account number: none → 9999999999",
+        options: [
+          { label: "Confirm", kind: "yes" as const },
+          { label: "Cancel", kind: "no" as const },
+        ],
       });
-      const lines = yield* applyChange(person.orgId, "pc_zone", person.personId, 1, setCompanyZone);
-      assert.match(lines.join("\n"), /Trade name: none → Acme\nTime zone: .+ → America\/Chicago/);
-      assert.deepStrictEqual(
-        yield* sql`SELECT time_zone AS zone FROM avalon_trigger_settings WHERE org_id = ${person.orgId}`,
-        [{ zone: "America/Chicago" }],
-      );
-    }).pipe(Effect.provide(layer)),
+      yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id,
+          patch_json, base_rev, proposed_at, widget_id)
+        VALUES (${person.orgId}, 'pc_before', ${agentId}, 'probe',
+          '{"bank":{"accountNumber":"9999999999"}}', 0, 0, ${card.widgetId})`;
+      const answer = (value: string) =>
+        service.act(person, {
+          widgetId: card.widgetId,
+          revision: card.revision,
+          actionId: "choose",
+          value,
+          clientActionId: value,
+        });
+      assert.include(yield* Effect.flip(answer("option-1")), { reason: "widget_changed" });
+      yield* answer("option-2");
+      assert.isNull((yield* readProfile(person.orgId)).bank.accountNumber);
+    }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
   );
 
   it.effect(
@@ -5305,7 +5104,6 @@ describe("human message edit and delete", () => {
             yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
             yield* stop.attach({
               pause: () => Effect.void,
-              resume: () => Effect.void,
               abort: (_orgId, wakeupId) =>
                 Effect.sync(() => {
                   abortedWakeups.push(wakeupId);
@@ -5606,7 +5404,6 @@ describe("human message edit and delete", () => {
           yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
           yield* stop.attach({
             pause: () => Effect.void,
-            resume: () => Effect.void,
             abort: (_orgId, wakeupId) =>
               Effect.sync(() => {
                 abortedWakeups.push(wakeupId);

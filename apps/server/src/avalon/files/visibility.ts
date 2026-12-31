@@ -1,8 +1,4 @@
-import type {
-  AvalonMessageFileChip,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts/avalonChat";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { AVALON_FILES_TRASH_DAYS, type AvalonFileAudience } from "@t3tools/contracts/avalonFiles";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -545,6 +541,24 @@ const pathText = (chain: ReadonlyArray<Row>) =>
     .map((row) => row.name)
     .join(" › ");
 
+/** A file a reader's words name: its name and place now, in Trash, gone, or locked (id only). */
+type FileChip =
+  | {
+      readonly _tag: "open";
+      readonly id: string;
+      readonly name: string;
+      readonly path: string;
+      readonly kind: "folder" | "file";
+    }
+  | {
+      readonly _tag: "trashed";
+      readonly id: string;
+      readonly name: string;
+      readonly daysLeft?: number;
+      readonly restorable: boolean;
+    }
+  | { readonly _tag: "gone" | "locked"; readonly id: string };
+
 /**
  * Each id as this reader may see it. One they can't see reads as locked; so does one that is
  * gone, unless the reader is the owner level, who sees everything anyway: an id never tells
@@ -559,7 +573,7 @@ export const chips = Effect.fn("AvalonFiles.chips")(function* (
   const shown = yield* readable(orgId, viewer, ids);
   const known = viewer.all ? yield* ancestry(orgId, ids) : new Map<string, Row>();
   const now = yield* Clock.currentTimeMillis;
-  return ids.map((id): AvalonMessageFileChip => {
+  return ids.map((id): FileChip => {
     const chain = shown.get(id);
     if (chain === undefined)
       return viewer.all && !known.has(id) ? { _tag: "gone", id } : { _tag: "locked", id };

@@ -1,9 +1,4 @@
 import { AvalonAsksDismissAllRpc } from "./avalonAsk.ts";
-import {
-  AvalonCompanySettingsRpcs,
-  AVALON_COMPANY_SETTINGS_RPC_ACCESS,
-  AVALON_COMPANY_SETTINGS_RPC_SCOPES,
-} from "./avalonCompanySettings.ts";
 import { AvalonEngineRpcs, AVALON_ENGINE_RPC_SCOPES } from "./avalonEngine.ts";
 import { AvalonEngineBuildRpcs, AVALON_ENGINE_BUILD_RPC_SCOPES } from "./avalonEngineBuild.ts";
 import {
@@ -60,6 +55,7 @@ import {
   AvalonReachListInput,
   AvalonReachListResult,
   AvalonReachSetInput,
+  AvalonReachSetResult,
 } from "./avalonLead.ts";
 import { AvalonLevelRpcs, AVALON_LEVEL_RPC_SCOPES } from "./avalonLevels.ts";
 import { AvalonMemoryRpcs, AVALON_MEMORY_RPC_SCOPES } from "./avalonMemory.ts";
@@ -151,7 +147,7 @@ const AvalonLeadRpcs = [
   }),
   Rpc.make("avalon.reach.set", {
     payload: AvalonReachSetInput,
-    success: AvalonReachListResult,
+    success: AvalonReachSetResult,
     error: AvalonError,
   }),
   Rpc.make("avalon.leads.list", {
@@ -268,7 +264,6 @@ export type AvalonSubscriptionRpcTag =
 export const AvalonRpcs = [
   ...AvalonChatAndBudgetRpcs,
   AvalonAsksDismissAllRpc,
-  ...AvalonCompanySettingsRpcs,
   ...AvalonLevelRpcs,
   ...AvalonMemoryRpcs,
   ...AvalonWorkRpcs,
@@ -307,7 +302,6 @@ export const AVALON_STREAM_METHODS = AvalonRpcs.filter(
   (rpc) => RpcSchema.isStreamSchema(rpc.successSchema) && !ACK_PACED_STREAMS.has(rpc._tag),
 ).map((rpc) => rpc._tag);
 export const AVALON_RPC_SCOPES = {
-  ...AVALON_COMPANY_SETTINGS_RPC_SCOPES,
   ...AVALON_CHAT_RPC_SCOPES,
   [AvalonAsksDismissAllRpc._tag]: AuthAvalonChatScope,
   ...AVALON_LEVEL_RPC_SCOPES,
@@ -396,7 +390,6 @@ export const avalonHandoverAccess = (thing: AvalonHandoverThing): AvalonHandover
 const handoverOf = (access: AvalonRpcAccess): AvalonHandoverThing | undefined =>
   access.startsWith("handover:") ? (access.slice(9) as AvalonHandoverThing) : undefined;
 const AVALON_RPC_ACCESS = {
-  ...AVALON_COMPANY_SETTINGS_RPC_ACCESS,
   "avalon.orgs.list": "person",
   "avalon.chats.subscribe": "person",
   "avalon.chats.createDirect": "person",
@@ -485,7 +478,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.memory.saveRules": avalonHandoverAccess("agents"),
   "avalon.work.looked": "person",
   // Anyone who sees the entry; its author or the owner level removes one (`recordComments.ts`).
-  "avalon.work.discuss": "person",
   "avalon.docs.get": "person",
   "avalon.docs.history": "person",
   "avalon.docs.diff": "person",
@@ -495,7 +487,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.docs.render": "owner_level",
   "avalon.docs.undoRecipe": "owner_level",
   "avalon.docs.label": avalonHandoverAccess("files"),
-  "avalon.docs.clearRecipeLabel": "owner_level",
   "avalon.docs.labelRecipe": "owner_level",
   "avalon.docs.startWhatWeSell": "owner_level",
   // The owner level, or someone on the doc's project: the service decides from stored rows.
@@ -525,9 +516,15 @@ const AVALON_RPC_ACCESS = {
   "avalon.files.setAudience": avalonHandoverAccess("files"),
   "avalon.files.label": avalonHandoverAccess("files"),
   "avalon.work.companyProfile": avalonHandoverAccess("company"),
+  // Anyone on the team: the text holds only what they may see (`AVALON_COMPANY_FILE_PLACES`).
+  "avalon.work.companyFile": "person",
+  // Likewise each line of the history, and an undo only of what the caller may change themselves.
+  "avalon.work.companyHistory": "person",
+  "avalon.work.companyUndo": "person",
   "avalon.work.exportLink": "owner_level",
   "avalon.work.setCompanyProfile": avalonHandoverAccess("company"),
-  "avalon.work.answerCountryCard": avalonHandoverAccess("company"),
+  // A teammate's choice of country would wait for an owner, so only owners are asked.
+  "avalon.work.answerCountryCard": "owner_level",
   // Records and pages are each reader's own; building, publishing and pausing are the owners'.
   "avalon.engine.spaces": "person",
   "avalon.engine.page": "person",
@@ -803,8 +800,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.scheduled.edit": "avalon-scheduled",
   "avalon.budget.get": "avalon-budget",
   "avalon.budget.set": "avalon-budget",
-  "avalon.companySettings.get": "avalon-company-settings",
-  "avalon.companySettings.set": "avalon-company-settings",
   "avalon.org.get": "avalon-org",
   "avalon.org.pause": "avalon-org",
   "avalon.org.resume": "avalon-org",
@@ -880,7 +875,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.docs.render": "avalon-docs",
   "avalon.docs.undoRecipe": "avalon-docs",
   "avalon.docs.label": "avalon-docs",
-  "avalon.docs.clearRecipeLabel": "avalon-docs",
   "avalon.docs.labelRecipe": "avalon-docs",
   "avalon.docs.startWhatWeSell": "avalon-docs",
   "avalon.docs.editSection": "avalon-docs",
@@ -905,8 +899,10 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.files.subscribe": "avalon-files",
   "avalon.files.reach": "avalon-files",
   "avalon.work.looked": "avalon-work",
-  "avalon.work.discuss": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
+  "avalon.work.companyFile": "avalon-work",
+  "avalon.work.companyHistory": "avalon-work",
+  "avalon.work.companyUndo": "avalon-work",
   "avalon.work.exportLink": "avalon-work",
   "avalon.work.setCompanyProfile": "avalon-work",
   "avalon.work.answerCountryCard": "avalon-work",

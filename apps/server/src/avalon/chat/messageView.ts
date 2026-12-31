@@ -18,8 +18,6 @@ const clearedLine = (message: AvalonMessage): AvalonMessage => {
   const {
     attachments: _attachments,
     refs: _refs,
-    fileRefs: _fileRefs,
-    files: _files,
     links: _links,
     embeds: _embeds,
     ui: _ui,

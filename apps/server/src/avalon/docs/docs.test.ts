@@ -2138,7 +2138,7 @@ it.effect("a saved mail attachment opens for owners and stays hidden from teamma
     yield* save("made:fixture", "invented-report.pdf", false);
     const as = (personId: AvalonPersonId) => [{ ...owner, personId }];
     const mailKey = mail.row.key;
-    const found = yield* OwnerDocs.search([owner], { orgId, text: mailKey, kinds: ["docs"] });
+    const found = yield* OwnerDocs.search([owner], { orgId, text: mailKey });
     assert.deepStrictEqual(
       found.hits.map((hit) => hit.key),
       [mailKey],

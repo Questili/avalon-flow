@@ -361,7 +361,6 @@ export interface AvalonSendEditDraft {
 
 export const AVALON_SEND_EDIT_COPY = {
   edit: "Edit",
-  editHint: "Change the mail's words before it goes",
   save: "Save",
   saving: "Saving…",
   send: "Send edited mail",

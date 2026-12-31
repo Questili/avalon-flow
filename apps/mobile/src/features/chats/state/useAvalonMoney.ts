@@ -11,6 +11,9 @@ import { useAvalonOpenChat } from "./useAvalonOpenChat";
 
 export const {
   useAvalonCompanyProfile,
+  useAvalonCompanyFile,
+  useAvalonCompanyHistory,
+  useAvalonCompanyUndo,
   useAvalonCompanySave,
   useAvalonBillSenders,
   useAvalonHomeCurrency,

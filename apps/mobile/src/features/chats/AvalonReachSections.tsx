@@ -7,6 +7,7 @@ import {
   avalonReachRows,
   avalonReachShared,
 } from "@t3tools/client-runtime/avalon/avalonReach";
+import { useMessages } from "gt-react-native";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
 import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
@@ -41,7 +42,8 @@ interface AvalonReachChange {
 const { useMayRestrict, useAvalonReachData } = makeAvalonReachHooks(avalonHookApp);
 
 function useAvalonReach(target: AvalonReachTarget) {
-  const { change, input, failed, busy, note } = useAvalonReachData(target);
+  const m = useMessages();
+  const { change, input, failed, busy, note } = useAvalonReachData(target, m);
   return {
     input,
     failed,

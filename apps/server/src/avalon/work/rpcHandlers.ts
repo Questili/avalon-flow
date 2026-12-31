@@ -5,7 +5,7 @@ import { AvalonFinanceRpcs } from "@t3tools/contracts/avalonFinance";
 import { AvalonOpenRpcs } from "@t3tools/contracts/avalonOpen";
 import { AvalonPulseRpcs } from "@t3tools/contracts/avalonPulse";
 import { AvalonRefreshRpcs } from "@t3tools/contracts/avalonRefresh";
-import type { AvalonWorkDiscussInput, AvalonWorkLookedInput } from "@t3tools/contracts/avalonWork";
+import type { AvalonWorkLookedInput } from "@t3tools/contracts/avalonWork";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +17,6 @@ import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { AvalonGroups } from "../chat/AvalonGroups.ts";
 import { searchMessagePage } from "../chat/messageSearch.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
 import { AvalonServer } from "../AvalonServer.ts";
@@ -34,9 +33,11 @@ import * as Docs from "../docs/ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as Export from "./exportBundle.ts";
 import { ownTapOf } from "../files/rpcHandlers.ts";
-import { discuss } from "./taskDiscuss.ts";
-import { workFailure } from "./recordRows.ts";
+import { companyFile } from "./companyFile.ts";
 import * as Company from "./companyDetails.ts";
+import * as CompanyUndo from "./companyUndo.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
+import * as People from "../people/AvalonPeople.ts";
 import * as Bills from "../bills/bills.ts";
 
 // The lead runtime can prepare a new agent's project. Until it attaches, keep the
@@ -74,6 +75,7 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   const signer = yield* Effect.serviceOption(AssetSigner);
+  const sessions = yield* Effect.serviceOption(SessionStore);
   // Saving a check-in writes its native task; the socket's own services do that.
   const scheduling = Option.all({
     tasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
@@ -153,11 +155,6 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       "avalon.docs.label": Effect.fn("AvalonDocs.rpc.label")(function* (input) {
         return yield* tapped(input.orgId, (people, tap) => Docs.label(people, input, tap));
       }),
-      "avalon.docs.clearRecipeLabel": Effect.fn("AvalonDocs.rpc.clearRecipeLabel")(
-        function* (input) {
-          return yield* call((people) => Docs.labelRecipe(people, { ...input, sensitive: false }));
-        },
-      ),
       "avalon.docs.labelRecipe": Effect.fn("AvalonDocs.rpc.labelRecipe")(function* (input) {
         return yield* call((people) => Docs.labelRecipe(people, input));
       }),
@@ -179,15 +176,6 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
     ) {
       return yield* call((people) => Docs.looked(people, input));
     }),
-    "avalon.work.discuss": Effect.fn("AvalonWork.rpc.discuss")(function* (
-      input: AvalonWorkDiscussInput,
-    ) {
-      return yield* call((people) =>
-        Effect.flatMap(AvalonGroups, (groups) => discuss(people, input, groups.withPerson)).pipe(
-          workFailure,
-        ),
-      );
-    }),
     ...company.of({
       "avalon.work.exportLink": Effect.fn("AvalonWork.rpc.exportLink")(function* (input) {
         if (Option.isNone(signer)) return yield* disabled;
@@ -197,6 +185,23 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       }),
       "avalon.work.companyProfile": Effect.fn("AvalonWork.rpc.companyProfile")(function* (input) {
         return yield* call((people) => Company.companyProfile(people, input));
+      }),
+      "avalon.work.companyFile": Effect.fn("AvalonWork.rpc.companyFile")(function* (input) {
+        return yield* call((people) => companyFile(people, input));
+      }),
+      "avalon.work.companyHistory": Effect.fn("AvalonWork.rpc.companyHistory")(function* (input) {
+        return yield* call((people) => CompanyUndo.companyHistory(people, input));
+      }),
+      "avalon.work.companyUndo": Effect.fn("AvalonWork.rpc.companyUndo")(function* (input) {
+        if (Option.isNone(sessions)) return yield* disabled;
+        return yield* call((people) =>
+          People.make.pipe(
+            Effect.provideService(SessionStore, sessions.value),
+            Effect.flatMap(({ setAccess }) =>
+              CompanyUndo.undoCompany(session, setAccess, people, input),
+            ),
+          ),
+        );
       }),
       "avalon.work.setCompanyProfile": Effect.fn("AvalonWork.rpc.setCompanyProfile")(
         function* (input) {

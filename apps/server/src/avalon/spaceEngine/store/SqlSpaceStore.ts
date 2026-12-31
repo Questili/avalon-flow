@@ -1717,7 +1717,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         }),
       );
 
-  const pause: SpaceStore["pause"] = (org, space, paused, by) =>
+  const pause: SpaceStore["pause"] = (org, space, paused, by, quiet) =>
     sql.withTransaction(
       Effect.gen(function* () {
         if (!(yield* stillOwner(org, by))) return false;
@@ -1726,7 +1726,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           RETURNING space`;
         if (moved.length === 0) return true;
         const did = paused ? ("paused" as const) : ("resumed" as const);
-        yield* logged(org, "pause", by, yield* bumped(org), [{ did, space }]);
+        yield* logged(org, "pause", by, yield* bumped(org), [
+          { did, space, ...(quiet === undefined ? {} : { quiet }) },
+        ]);
         return true;
       }),
     );

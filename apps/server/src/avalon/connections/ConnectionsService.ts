@@ -331,6 +331,8 @@ import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
 import { readCallArguments } from "./callArguments.ts";
 import { AvalonGitHubLogin } from "./GitHubLogin.ts";
+import { askingOwner } from "../work/companyChange.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -2073,12 +2075,19 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  /** One change of what the company is connected to, kept in its history. */
+  const changing = <A, E, R>(
+    orgId: AvalonOrgId,
+    by: string | null,
+    change: Effect.Effect<A, E, R>,
+  ) => changingCompany({ orgId, by }, change).pipe(provideSql);
   /** A new connection's row and its tools as listed, marked before the write transaction. */
   const insertConnection = Effect.fnUntraced(function* (
     orgId: AvalonOrgId,
     row: ConnectionRow,
     listed: Effect.Success<ReturnType<typeof listFor>>,
     signIn: { readonly issuer: string; readonly resource: string | undefined } | undefined,
+    by: string | null,
   ) {
     const isBuiltinMail = mailProviderOf(row) !== undefined;
     const key =
@@ -2131,7 +2140,9 @@ const make = Effect.gen(function* () {
             tools: prepared.map(({ tool, digest }) => ({ tool, digest })),
             fallbackModel: attachedModel,
           });
-    yield* sql.withTransaction(
+    yield* changing(
+      orgId,
+      by,
       Effect.gen(function* () {
         const now = row.createdAt;
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url,
@@ -2917,6 +2928,7 @@ const make = Effect.gen(function* () {
     input: AvalonConnectionAddInput,
     personId: string | null,
     owner?: boolean,
+    by: string | null = personId,
   ) {
     const preset = input.service === "custom" ? undefined : keyPreset(input.service);
     if (input.service !== "custom" && preset === undefined)
@@ -2990,7 +3002,7 @@ const make = Effect.gen(function* () {
             ),
         ),
       );
-      yield* insertConnection(input.orgId, reach, listed, undefined);
+      yield* insertConnection(input.orgId, reach, listed, undefined, by);
     });
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return row;
@@ -3002,7 +3014,7 @@ const make = Effect.gen(function* () {
     yield* manage(people, input.orgId, input.key !== undefined);
     const caller = people.find((person) => person.orgId === input.orgId)!;
     const owner = yield* ownerLevel(input.orgId, caller.personId).pipe(provideSql);
-    const row = yield* addRow(input, null, owner);
+    const row = yield* addRow(input, null, owner, caller.personId);
     return yield* detail(input.orgId, row.connectionId);
   }, settle);
 
@@ -3323,7 +3335,8 @@ const make = Effect.gen(function* () {
   ) {
     yield* manage(people, input.orgId);
     const callerPerson = people.find((person) => person.orgId === input.orgId)!;
-    yield* sql.withTransaction(
+    const { waiting } = yield* askingOwner(
+      { orgId: input.orgId, by: callerPerson.personId },
       Effect.gen(function* () {
         const row = yield* live(input.orgId, input.connectionId);
         if (row.kind === "builtin")
@@ -3369,8 +3382,10 @@ const make = Effect.gen(function* () {
             ),
           );
       }),
-    );
-    return yield* detail(input.orgId, input.connectionId);
+      () => Effect.void,
+    ).pipe(Effect.provideService(AvalonChatService, chatService), provideSql);
+    const shown = yield* detail(input.orgId, input.connectionId);
+    return waiting > 0 ? { ...shown, waitsForOwner: true as const } : shown;
   }, settle);
 
   const acceptToolChanges = companyOp("acceptToolChanges", (input: AvalonConnectionAcceptInput) =>
@@ -3543,7 +3558,9 @@ const make = Effect.gen(function* () {
       // Under the fence a key replacement takes, so none stores a key after this lands.
       yield* fenced(
         [input.connectionId],
-        sql.withTransaction(
+        changing(
+          input.orgId,
+          people.find((person) => person.orgId === input.orgId)?.personId ?? null,
           Effect.gen(function* () {
             yield* sql`UPDATE avalon_connections SET removed_at = ${now}, updated_at = ${now},
                 inside_host = NULL
@@ -3658,7 +3675,7 @@ const make = Effect.gen(function* () {
     input: AvalonConnectionSignInFinishInput,
   ) {
     const personId = yield* self(people, input.orgId);
-    yield* finishSignIn(input, personId);
+    yield* finishSignIn(input, personId, personId);
     return yield* myMailbox(input.orgId, personId);
   }, settle);
   /**
@@ -3821,7 +3838,9 @@ const make = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const stored = yield* secrets.getSignIn(row.connectionId);
         if (Option.isSome(stored)) yield* secrets.setSignIn(connectionId, stored.value);
-        yield* sql.withTransaction(
+        yield* changing(
+          orgId,
+          personId,
           Effect.gen(function* () {
             const mover = yield* sql`SELECT 1 FROM avalon_people p WHERE p.org_id = ${orgId}
               AND p.person_id = ${personId} AND p.removed_at IS NULL
@@ -4116,6 +4135,7 @@ const make = Effect.gen(function* () {
   const finishSignIn = Effect.fn("AvalonConnections.finishSignIn")(function* (
     input: AvalonConnectionSignInFinishInput,
     personId: string | null,
+    by: string | null,
   ) {
     const result = OAuth.redirectResult(input.response);
     const entry = result.state === undefined ? undefined : pending.get(result.state);
@@ -4326,18 +4346,18 @@ const make = Effect.gen(function* () {
       yield* secrets.setSignIn(connectionId, Redacted.make(secret));
       const listed = yield* listFor(input.orgId, base);
       const row = base;
-      yield* insertConnection(input.orgId, row, listed, {
-        issuer,
-        resource: entry.plan.resource,
-      });
+      const signedIn = { issuer, resource: entry.plan.resource };
+      yield* insertConnection(input.orgId, row, listed, signedIn, by);
     });
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return connectionId;
   });
-  const signInFinish = companyOp("signInFinish", (input: AvalonConnectionSignInFinishInput) =>
-    finishSignIn(input, null).pipe(
-      Effect.flatMap((connectionId) => detail(input.orgId, connectionId)),
-    ),
+  const signInFinish = companyOp(
+    "signInFinish",
+    (input: AvalonConnectionSignInFinishInput, people) =>
+      finishSignIn(input, null, people.find((one) => one.orgId === input.orgId)!.personId).pipe(
+        Effect.flatMap((connectionId) => detail(input.orgId, connectionId)),
+      ),
   );
 
   const setSignInClient = companyOp(

@@ -251,8 +251,7 @@ export function useAvalonPalette(input: {
     avalonNewLead === null || inView
       ? []
       : avalonHits.flatMap((raw) => {
-          const hit = avalonSearchHit(raw, null);
-          if (hit.kind !== "docs" && hit.kind !== "memory") return [];
+          const hit = avalonSearchHit(raw);
           const Icon = hit.kind === "docs" ? FileTextIcon : BrainIcon;
           return [
             {

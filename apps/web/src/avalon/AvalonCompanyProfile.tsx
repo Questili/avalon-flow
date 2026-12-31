@@ -23,10 +23,7 @@ import {
   avalonFailureText,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
@@ -42,6 +39,8 @@ import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import { readPreparedConnection } from "../state/session";
 import { AvalonBrandSection } from "./AvalonBrand";
+import { AvalonCompanyChangesRow } from "./AvalonCompanyChanges";
+import { AvalonCompanyTextRow } from "./AvalonCompanyText";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
@@ -301,7 +300,7 @@ function ProfileDialog(
       setAll(true);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
+    if (done.note !== null) toastManager.add({ type: "info", title: m(done.note) });
     props.onClose();
   };
   const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);
@@ -464,7 +463,8 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   const link = useAtomCommand(avalonClient.exportLink, { reportFailure: false });
   const [state, setState] = useState<"idle" | "preparing" | "started">("idle");
   const [problem, setProblem] = useState<string | null>(null);
-  if (!allowed) return null;
+  const readable = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
+  if (!allowed && !readable) return null;
   const download = async () => {
     setState("preparing");
     setProblem(null);
@@ -486,30 +486,40 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   };
   return (
     <AvalonSettingsSection title={AVALON_COMPANY.export.title} problem={problem}>
-      <AvalonSettingsRow
-        title={AVALON_COMPANY_SETTINGS.exportRow}
-        wrap
-        detail={
-          <>
-            {state === "started" ? (
-              <span role="status">{AVALON_COMPANY.export.started}</span>
-            ) : (
-              `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
-            )}
-            <span className="mt-1 block">{m(AVALON_COMPANY.export.closing)}</span>
-          </>
-        }
-        control={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={state === "preparing"}
-            onClick={() => void download()}
-          >
-            {state === "preparing" ? AVALON_COMPANY.export.preparing : AVALON_COMPANY.export.action}
-          </Button>
-        }
-      />
+      {readable ? (
+        <>
+          <AvalonCompanyChangesRow {...props} />
+          <AvalonCompanyTextRow {...props} />
+        </>
+      ) : null}
+      {allowed ? (
+        <AvalonSettingsRow
+          title={AVALON_COMPANY_SETTINGS.exportRow}
+          wrap
+          detail={
+            <>
+              {state === "started" ? (
+                <span role="status">{AVALON_COMPANY.export.started}</span>
+              ) : (
+                `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
+              )}
+              <span className="mt-1 block">{m(AVALON_COMPANY.export.closing)}</span>
+            </>
+          }
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state === "preparing"}
+              onClick={() => void download()}
+            >
+              {state === "preparing"
+                ? AVALON_COMPANY.export.preparing
+                : AVALON_COMPANY.export.action}
+            </Button>
+          }
+        />
+      ) : null}
     </AvalonSettingsSection>
   );
 }

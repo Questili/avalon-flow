@@ -31,7 +31,6 @@ import {
   AvalonWaitingId,
   type AvalonWakeupId,
   AvalonWidgetId,
-  type AvalonMessageFileRef,
   type AvalonMessageRefInput,
   AvalonMessagesReactInput,
   AvalonMessagesSendInput,
@@ -160,8 +159,7 @@ import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
-import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
+import { savedCompanyName } from "../work/companyProfile.ts";
 import { AvalonRefreshHub, AvalonRefreshObserver } from "./AvalonRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
@@ -175,7 +173,6 @@ import {
 } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
-import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
 import { namedForViewer } from "./namedForViewer.ts";
 import {
@@ -1806,7 +1803,6 @@ const make = Effect.gen(function* () {
       readonly body: string;
       readonly attachments?: ReadonlyArray<AvalonAttachment> | undefined;
       readonly refs?: ReadonlyArray<AvalonMessageRefInput> | undefined;
-      readonly fileRefs?: ReadonlyArray<AvalonMessageFileRef> | undefined;
       readonly intent: AvalonAgentIntent | null;
       readonly mentions: ReadonlyArray<AvalonMemberId>;
       readonly replyTo: AvalonMessageId | null;
@@ -1862,9 +1858,6 @@ const make = Effect.gen(function* () {
         ? {}
         : { attachments: input.attachments }),
       ...(input.refs === undefined || input.refs.length === 0 ? {} : { refs: input.refs }),
-      ...(input.fileRefs === undefined || input.fileRefs.length === 0
-        ? {}
-        : { fileRefs: input.fileRefs }),
       intent: input.intent,
       mentions: input.mentions,
       replyTo: input.replyTo,
@@ -2140,7 +2133,8 @@ const make = Effect.gen(function* () {
           (sealed.plan.kind === "space_publish" ||
             sealed.plan.kind === "space_act" ||
             sealed.plan.kind === "space_import" ||
-            sealed.plan.kind === "agent_create") &&
+            sealed.plan.kind === "agent_create" ||
+            sealed.plan.kind === "company_change") &&
           sealed.plan.more === true
         )) ||
       (choice !== null &&
@@ -2370,26 +2364,19 @@ const make = Effect.gen(function* () {
             now: yield* Clock.currentTimeMillis,
             emoji: reaction?.emoji ?? null,
           });
-    // A profile or shell change a lead asked for lands only here, from the owner's own answer on its card.
-    const asked =
-      choice === null
-        ? undefined
-        : {
-            orgId: identity.orgId,
-            widgetId: widget.widgetId,
-            personId: identity.personId,
-            confirmed: choice.option.kind === "yes",
-            via: reaction === null ? ("tap" as const) : ("reaction" as const),
-            now: yield* Clock.currentTimeMillis,
-          };
-    const changed =
-      asked === undefined
-        ? undefined
-        : yield* answerChange({ ...asked, setZone: setCompanyZone }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(AvalonRefreshObserver, refresh),
+    // One the company tool posted before it sealed its changes: saying yes can't save it any more.
+    const unsealed =
+      choice?.option.kind !== "yes"
+        ? []
+        : yield* sql`SELECT 1 FROM avalon_profile_changes WHERE org_id = ${identity.orgId}
+            AND widget_id = ${widget.widgetId} AND substr(change_id, 1, 3) = 'pc_'`.pipe(
             Effect.mapError(cardTapError),
           );
+    if (unsealed.length > 0)
+      return yield* new AvalonChatError({
+        reason: "widget_changed",
+        message: "This card is from before Avalon Flow was updated. Ask for the change again.",
+      });
     if (sealed !== undefined && onChoice === undefined)
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -2444,7 +2431,7 @@ const make = Effect.gen(function* () {
         personId: identity.personId,
         ...(yield* tapper((yield* requireRecord(repo.getPerson(identity))).displayName)),
       };
-      const outcome = changed ?? handled;
+      const outcome = handled;
       // Compare-and-set on the revision the tap saw: the first answer settles the card.
       const answered = yield* repo.updateWidget({
         ...widget,
@@ -2467,7 +2454,7 @@ const make = Effect.gen(function* () {
         hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: answered }),
       );
       // A refused tap chose nothing: the card it replaced reads only as replaced.
-      const settled = changed ?? handled;
+      const settled = handled;
       if (choice !== null && !(settled !== undefined && "refused" in settled && settled.refused))
         yield* tellReplaced(answered, { name: decidedBy.name, label: choice.option.label });
     }
@@ -3332,27 +3319,9 @@ const make = Effect.gen(function* () {
     const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
-    // A lead posts text; only a person's message can be files alone, or point at a doc.
+    // A lead posts text; only a person's message can be attachments alone, or point at a doc.
     if (identity._tag === "agent" && request.body.trim().length === 0) return yield* invalidState;
     if (identity._tag === "agent" && (request.refs?.length ?? 0) > 0) return yield* invalidState;
-    // A person mentions only files they may open; one they can't reads as one that isn't there.
-    // An agent's mentions come with its file tools.
-    if ((request.fileRefs?.length ?? 0) > 0) {
-      if (identity._tag === "agent") return yield* invalidState;
-      const drawn = yield* fileChips(
-        identity.orgId,
-        { _tag: "person", personId: identity.personId, ownTap: false },
-        (request.fileRefs ?? []).map((ref) => ref.id),
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(() => invalidState),
-      );
-      if (drawn.some((chip) => chip._tag === "locked" || chip._tag === "gone"))
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: "Avalon Flow couldn't find one of those files.",
-        });
-    }
     if (
       (identity._tag === "agent" && input.intent === undefined) ||
       (identity._tag === "person" && input.intent !== undefined)

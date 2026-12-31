@@ -240,7 +240,9 @@ const MEMBER = [
   // A tap on a page the member sees; the server checks they may see it.
   "avalon.visuals.outside.load",
   "avalon.widgets.act",
-  "avalon.work.discuss",
+  "avalon.work.companyFile",
+  "avalon.work.companyHistory",
+  "avalon.work.companyUndo",
   "avalon.work.looked",
   "kin.app.requirement",
   "kin.orgs.list",
@@ -461,7 +463,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.docs.recipes",
           "avalon.docs.render",
           "avalon.docs.undoRecipe",
-          "avalon.docs.clearRecipeLabel",
           "avalon.docs.labelRecipe",
           "avalon.docs.startWhatWeSell",
         ] as const;
@@ -538,6 +539,8 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         ]) {
           assert.isFalse(yield* allowed("meera", method), method);
         }
+        // A country is an owner's to choose, whoever holds company settings.
+        assert.isFalse(yield* allowed("meera", "avalon.work.answerCountryCard"));
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
         assert.include(table.coOwner, "avalon.app.builds");
         assert.notInclude(table.member, "avalon.app.builds");

@@ -2,16 +2,19 @@ import { useAtomValue } from "@effect/atom-react";
 import type { AvalonBillSendersResult } from "@t3tools/contracts/avalonBillSenders";
 import type { AvalonMessageRef } from "@t3tools/contracts/avalonChat";
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import type { AvalonCompanyFile, AvalonCompanyUndone } from "@t3tools/contracts/avalonCompanyFile";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type { M } from "gt-i18n";
 import { useState } from "react";
 
 import { avalonAccessMeAtom } from "../avalonAccess.ts";
 import type { AvalonBillSenderAction } from "../avalonBillSenders.ts";
+import { AVALON_WAITS_FOR_OWNER, avalonWaitsForOwner } from "../avalonWaitsForOwner.ts";
 import type { AvalonClosedDays } from "../avalonDays.ts";
-import { avalonListSend } from "../avalonLists.ts";
+import { avalonListSend, type AvalonListOutcome } from "../avalonLists.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import {
   avalonSaveMerged,
@@ -23,6 +26,10 @@ import { avalonWorkAgent, type AvalonWorkPlace } from "../avalonWorkHome.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
 
 const noCompanyAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonCompanyProfile, unknown>> = Atom.make(
+  AsyncResult.initial(),
+);
+
+const noCompanyFileAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonCompanyFile, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 
@@ -85,6 +92,51 @@ export function makeAvalonCompanyHooks<R, ER>(
     return { state, refresh: () => registry.refresh(atom) };
   }
 
+  /** The company as text, holding what this person may see. */
+  function useAvalonCompanyFile(target: AvalonScreenTarget, enabled: boolean) {
+    const atom = avalonClient.companyFile({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId },
+    });
+    const state = avalonWorkReadState(useAtomValue(enabled ? atom : noCompanyFileAtom));
+    return { state, refresh: () => registry.refresh(atom) };
+  }
+
+  /** One page of what changed in the company's setup: the newest, or those before an entry. */
+  function useAvalonCompanyHistory(target: AvalonScreenTarget, before: number | null) {
+    const atom = avalonClient.companyHistory({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId, ...(before === null ? {} : { before }) },
+    });
+    return {
+      state: avalonWorkReadState(useAtomValue(atom)),
+      refresh: () => registry.refresh(atom),
+    };
+  }
+
+  /** Puts an entry back, then reads the details and the list again. */
+  function useAvalonCompanyUndo({ environmentId, orgId }: AvalonScreenTarget) {
+    const send = useAtomCommand(avalonClient.companyUndo, { reportFailure: false });
+    const [busy, setBusy] = useState<number | null>(null);
+    return {
+      busy,
+      undo: async (number: number): Promise<AvalonListOutcome<AvalonCompanyUndone> | null> => {
+        if (busy !== null) return null;
+        setBusy(number);
+        const outcome = await avalonListSend({
+          online: () => avalonHostConnected(environmentId),
+          send: () => send({ environmentId, input: { orgId, number } }),
+        });
+        setBusy(null);
+        const target = { environmentId, input: { orgId } };
+        registry.refresh(avalonClient.companyHistory(target));
+        registry.refresh(avalonClient.companyProfile(target));
+        registry.refresh(avalonClient.workZone(target));
+        return outcome;
+      },
+    };
+  }
+
   /** Saves a company form together with what others saved since it opened (`avalonSaveMerged`). */
   function useAvalonCompanySave({ environmentId, orgId }: AvalonScreenTarget) {
     const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
@@ -139,7 +191,7 @@ export function makeAvalonCompanyHooks<R, ER>(
    * The one question an amount waits on in a new company, or null once its country is chosen.
    * Saving it moves the company's currency too, so the amount is then read in that.
    */
-  function useAvalonCountryFirst(target: AvalonScreenTarget): AvalonCountryFirst | null {
+  function useAvalonCountryFirst(target: AvalonScreenTarget, m: M): AvalonCountryFirst | null {
     const { environmentId, orgId } = target;
     const needed = useAvalonCountryNeeded(target);
     const mayChoose = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
@@ -165,7 +217,10 @@ export function makeAvalonCompanyHooks<R, ER>(
                   }),
               });
               setBusy(false);
-              if (outcome.ok) return;
+              if (outcome.ok) {
+                if (avalonWaitsForOwner(outcome.value)) setProblem(m(AVALON_WAITS_FOR_OWNER));
+                return;
+              }
               refresh();
               setProblem(outcome.problem);
             },
@@ -229,6 +284,9 @@ export function makeAvalonCompanyHooks<R, ER>(
   return {
     useAvalonAskAgent,
     useAvalonCompanyProfile,
+    useAvalonCompanyFile,
+    useAvalonCompanyHistory,
+    useAvalonCompanyUndo,
     useAvalonCompanySave,
     useAvalonBillSenders,
     useAvalonHomeCurrency,
