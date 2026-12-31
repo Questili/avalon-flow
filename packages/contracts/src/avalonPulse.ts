@@ -163,8 +163,6 @@ export const AvalonPulseFact = Schema.Struct({
   sensitive: Schema.Boolean,
   wake: AvalonPulseWake,
   handled: Schema.NullOr(AvalonPulseHandled),
-  /** A renewal's stage: mentioned ahead (`heads_up`), or inside the days to draft it (`draft`). */
-  stage: Schema.optional(Schema.Literals(["heads_up", "draft"])),
   /** Set aside with its record, client or project; `handled` then says so for older clients. */
   aside: Schema.optional(AvalonPulseAside),
 });
