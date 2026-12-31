@@ -9031,6 +9031,8 @@
   "56eb21062dc791fd": "Donnez-lui un titre.",
   "a3bf3383fd174587": "Indiquez ce qu’il doit dire ou faire.",
   "2b028c697b0e7858": "Une fois",
+  "00d69ecd829f51ff": "À l’arrivée d’un nouvel e-mail",
+  "e0fa242cb103ac44": "À l’arrivée d’un nouvel e-mail, vérifié toutes les heures",
   "83f808a370c0b37f": "Aucune heure d’échéance",
   "6c3ce51b21ec084c": "Pas pendant la pause",
   "3ac8c1468b5f5ce9": "L’Avalon Flow de cet hôte est antérieur à Planifié. Mettez-le à jour pour voir ce qui est programmé.",
@@ -9510,23 +9512,23 @@
   "f0c2a92012694eac": ["Déconnecter la boîte mail de ", ["name"], " ?"],
   "a6ac762b54fe2ac3": ["Déconnecter la boîte mail de ", ["name"], ", ", ["address"], " ?"],
   "0a3f38f870730718": "Avalon Flow cessera de lire et d'envoyer des mails avec cette boîte. Seule cette personne peut la reconnecter.",
-  "046386820da5b477": [
+  "7f618511a1e15639": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
-        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
+        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous et ne vous parlent de ses e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
+        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous et ne vous parlent de leurs e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
       }
     ]
   ],
-  "e84d3f60219d5b47": [
+  "87c0a383ed6a449e": [
     [
       "count",
       "plural",
       {
-        "=1": "Les agents ne la lisent que dans vos chats directs avec eux et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
-        "other": "Les agents ne les lisent que dans vos chats directs avec eux et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
+        "=1": "Les agents ne la lisent que dans vos chats directs avec eux et ne vous parlent de ses e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
+        "other": "Les agents ne les lisent que dans vos chats directs avec eux et ne vous parlent de leurs e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
       }
     ]
   ],

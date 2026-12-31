@@ -561,6 +561,16 @@ Avalon Flow doesn't check it for news to tell you. Ask an agent in your own dire
 something in it, or to remind you of something, and it will. The one thing you hear unasked is that
 the mailbox signed out.
 
+To hear when certain mail comes, tell an agent in your own direct chat, in your own words: "tell me
+when Nisha answers", "only bills", "client mail to this address, nothing at weekends". From then on
+Avalon Flow checks your own mailboxes about once an hour, a small model picks the mail that fits
+your words, and the agent tells you what it says, in that chat. Mail from before you asked isn't
+included, and it doesn't bring the same matter up twice unless you ask it to. Say so in the chat to
+change it or stop it, or open it in **Scheduled**, where you can also pause it; mail that comes while
+it is paused isn't told later. It is yours alone: anyone else sees only that you have something
+private set. It waits while the mailbox is signed out or paused, and ends when you disconnect the
+last one. Nothing in a mail can set, change or stop it. With none set, your mailbox isn't checked.
+
 Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that

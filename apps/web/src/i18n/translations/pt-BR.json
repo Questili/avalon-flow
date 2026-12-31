@@ -13717,23 +13717,23 @@
   "f0c2a92012694eac": ["Desconectar a caixa de entrada de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Desconectar a caixa de entrada de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "O Avalon Flow vai parar de ler e enviar e-mails por esta caixa de entrada. Só essa pessoa pode conectá-la de novo.",
-  "046386820da5b477": [
+  "7f618511a1e15639": [
     [
       "count",
       "plural",
       {
-        "=1": "Seus agentes só o leem quando trabalham para você e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
-        "other": "Seus agentes só os leem quando trabalham para você e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
+        "=1": "Seus agentes só o leem quando trabalham para você e só falam com você sobre os e-mails dele quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
+        "other": "Seus agentes só os leem quando trabalham para você e só falam com você sobre os e-mails deles quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
       }
     ]
   ],
-  "e84d3f60219d5b47": [
+  "87c0a383ed6a449e": [
     [
       "count",
       "plural",
       {
-        "=1": "Os agentes só o leem nos seus chats diretos com eles e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
-        "other": "Os agentes só os leem nos seus chats diretos com eles e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
+        "=1": "Os agentes só o leem nos seus chats diretos com eles e só falam com você sobre os e-mails dele quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
+        "other": "Os agentes só os leem nos seus chats diretos com eles e só falam com você sobre os e-mails deles quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
       }
     ]
   ],
@@ -14207,6 +14207,8 @@
   "56eb21062dc791fd": "Dê um título.",
   "a3bf3383fd174587": "Diga o que deve dizer ou fazer.",
   "2b028c697b0e7858": "Uma vez",
+  "00d69ecd829f51ff": "Quando chega e-mail novo",
+  "e0fa242cb103ac44": "Quando chega e-mail novo, verificado a cada hora",
   "83f808a370c0b37f": "Sem horário definido",
   "6c3ce51b21ec084c": "Não enquanto estiver pausado",
   "3ac8c1468b5f5ce9": "O Avalon Flow deste host é mais antigo que Agendado. Atualize-o para ver o que está configurado.",

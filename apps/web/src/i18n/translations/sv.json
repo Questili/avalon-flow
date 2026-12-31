@@ -13513,23 +13513,23 @@
   "f0c2a92012694eac": ["Koppla bort inkorgen som tillhör ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Koppla bort inkorgen som tillhör ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow slutar läsa och skicka mejl med den här inkorgen. Bara personen själv kan ansluta den igen.",
-  "046386820da5b477": [
+  "7f618511a1e15639": [
     [
       "count",
       "plural",
       {
-        "=1": "Dina agenter läser den bara när de arbetar åt dig och berättar om mejlen i den bara när du ber om det. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd.",
-        "other": "Dina agenter läser dessa bara när de arbetar åt dig och berättar om mejlen i dem bara när du ber om det. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd."
+        "=1": "Dina agenter läser den bara när de arbetar åt dig och berättar om mejlen i den bara när du ber om det, en gång eller varje gång det kommer mejl som du beskriver. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd.",
+        "other": "Dina agenter läser dessa bara när de arbetar åt dig och berättar om mejlen i dem bara när du ber om det, en gång eller varje gång det kommer mejl som du beskriver. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd."
       }
     ]
   ],
-  "e84d3f60219d5b47": [
+  "87c0a383ed6a449e": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenter läser den bara i dina direktchattar med dem och berättar om mejlen i den bara när du ber om det. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adressen, aldrig din mejl.",
-        "other": "Agenter läser dessa bara i dina direktchattar med dem och berättar om mejlen i dem bara när du ber om det. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adresserna, aldrig din mejl."
+        "=1": "Agenter läser den bara i dina direktchattar med dem och berättar om mejlen i den bara när du ber om det, en gång eller varje gång det kommer mejl som du beskriver. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adressen, aldrig din mejl.",
+        "other": "Agenter läser dessa bara i dina direktchattar med dem och berättar om mejlen i dem bara när du ber om det, en gång eller varje gång det kommer mejl som du beskriver. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adresserna, aldrig din mejl."
       }
     ]
   ],
@@ -14003,6 +14003,8 @@
   "56eb21062dc791fd": "Ge den en titel.",
   "a3bf3383fd174587": "Skriv vad den ska säga eller göra.",
   "2b028c697b0e7858": "En gång",
+  "00d69ecd829f51ff": "När nya mejl kommer",
+  "e0fa242cb103ac44": "När nya mejl kommer, kontrolleras varje timme",
   "83f808a370c0b37f": "Ingen förfallotid",
   "6c3ce51b21ec084c": "Inte medan den är pausad",
   "3ac8c1468b5f5ce9": "Värdens Avalon Flow är äldre än Schemalagt. Uppdatera det för att se vad som är inställt.",

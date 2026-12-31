@@ -8512,6 +8512,8 @@
   "56eb21062dc791fd": "Give it a title.",
   "a3bf3383fd174587": "Say what it should say or do.",
   "2b028c697b0e7858": "Once",
+  "00d69ecd829f51ff": "When new mail comes",
+  "e0fa242cb103ac44": "When new mail comes, checked hourly",
   "83f808a370c0b37f": "No due time",
   "6c3ce51b21ec084c": "Not while paused",
   "3ac8c1468b5f5ce9": "This host's Avalon Flow is older than Scheduled. Update it to see what's set.",
@@ -8991,23 +8993,23 @@
   "f0c2a92012694eac": ["Disconnect ", ["name"], "'s mailbox?"],
   "a6ac762b54fe2ac3": ["Disconnect ", ["name"], "'s mailbox, ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow will stop reading and sending mail with this mailbox. Only they can connect it again.",
-  "046386820da5b477": [
+  "7f618511a1e15639": [
     [
       "count",
       "plural",
       {
-        "=1": "Your agents read it only when working for you and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread.",
-        "other": "Your agents read these only when working for you and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread."
+        "=1": "Your agents read it only when working for you and tell you about its mail only when you ask, once or each time mail you describe comes. If someone else needs something from it, Allow once shares one search or thread.",
+        "other": "Your agents read these only when working for you and tell you about their mail only when you ask, once or each time mail you describe comes. If someone else needs something from them, Allow once shares one search or thread."
       }
     ]
   ],
-  "e84d3f60219d5b47": [
+  "87c0a383ed6a449e": [
     [
       "count",
       "plural",
       {
-        "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
-        "other": "Agents read these only in your direct chats with them and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail."
+        "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask, once or each time mail you describe comes. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
+        "other": "Agents read these only in your direct chats with them and tell you about their mail only when you ask, once or each time mail you describe comes. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail."
       }
     ]
   ],

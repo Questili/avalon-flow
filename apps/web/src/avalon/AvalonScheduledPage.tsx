@@ -626,17 +626,21 @@ function ItemDetail(props: {
   const pauseNote = avalonScheduledPauseNoteShown(item.pause);
   const facts: ReadonlyArray<readonly [string, ReactNode]> = [
     [m(AVALON_SCHEDULED.when), avalonScheduledRepeat(item, null, m)],
-    [
-      m(AVALON_SCHEDULED.next),
-      when.full === null ? (
-        when.text
-      ) : (
-        <>
-          {when.text}
-          <span className="block text-xs text-muted-foreground">{when.full}</span>
-        </>
-      ),
-    ],
+    ...(item.onMail !== undefined
+      ? []
+      : [
+          [
+            m(AVALON_SCHEDULED.next),
+            when.full === null ? (
+              when.text
+            ) : (
+              <>
+                {when.text}
+                <span className="block text-xs text-muted-foreground">{when.full}</span>
+              </>
+            ),
+          ] as const,
+        ]),
     [m(AVALON_SCHEDULED.setBy), item.owner.name],
     ...(item.agent === null ? [] : [[m(AVALON_SCHEDULED.agent), item.agent.name] as const]),
     ...(item.destination === null
@@ -756,6 +760,7 @@ function EditDialog(props: {
   const [draft, setDraft] = useState(props.draft);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const { at } = draft;
   const edit = (patch: Partial<AvalonScheduledDraft>) => setDraft({ ...draft, ...patch });
   const submit = async () => {
     setBusy(true);
@@ -767,7 +772,7 @@ function EditDialog(props: {
   return (
     <AvalonSettingsFormDialog
       title={m(AVALON_SCHEDULED.editTitle)}
-      description={avalonScheduledZoneNote(props.zone, m)}
+      description={at === null ? undefined : avalonScheduledZoneNote(props.zone, m)}
       submitLabel={m(AVALON_SCHEDULED.save)}
       busy={busy}
       notReady={avalonScheduledDraftProblem(draft, m)}
@@ -787,41 +792,43 @@ function EditDialog(props: {
           />
         )}
       </AvalonSettingsField>
-      <div className="flex flex-wrap items-start gap-4">
-        <AvalonSettingsField
-          label={m(AVALON_SCHEDULED.editTime)}
-          help={props.around ? avalonCheckInTime(draft.at, true, m) : undefined}
-        >
-          {(ids) => (
-            <Input
-              type="time"
-              id={ids.control}
-              nativeInput
-              className="w-32"
-              value={draft.at}
-              onChange={(event) => edit({ at: event.target.value })}
-            />
-          )}
-        </AvalonSettingsField>
-        <AvalonSettingsField label={m(AVALON_SCHEDULED.editDays)}>
-          {(ids) => (
-            <ToggleGroup
-              multiple
-              variant="choice"
-              size="sm"
-              aria-labelledby={ids.label}
-              value={draft.days.map(String)}
-              onValueChange={(values) => edit({ days: values.map(Number) })}
-            >
-              {AVALON_WEEKDAYS.map(({ day, short, long }) => (
-                <Toggle key={day} value={String(day)} aria-label={long}>
-                  {short}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          )}
-        </AvalonSettingsField>
-      </div>
+      {at === null ? null : (
+        <div className="flex flex-wrap items-start gap-4">
+          <AvalonSettingsField
+            label={m(AVALON_SCHEDULED.editTime)}
+            help={props.around ? avalonCheckInTime(at, true, m) : undefined}
+          >
+            {(ids) => (
+              <Input
+                type="time"
+                id={ids.control}
+                nativeInput
+                className="w-32"
+                value={at}
+                onChange={(event) => edit({ at: event.target.value })}
+              />
+            )}
+          </AvalonSettingsField>
+          <AvalonSettingsField label={m(AVALON_SCHEDULED.editDays)}>
+            {(ids) => (
+              <ToggleGroup
+                multiple
+                variant="choice"
+                size="sm"
+                aria-labelledby={ids.label}
+                value={draft.days.map(String)}
+                onValueChange={(values) => edit({ days: values.map(Number) })}
+              >
+                {AVALON_WEEKDAYS.map(({ day, short, long }) => (
+                  <Toggle key={day} value={String(day)} aria-label={long}>
+                    {short}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+            )}
+          </AvalonSettingsField>
+        </div>
+      )}
       <AvalonSettingsField label={m(AVALON_SCHEDULED.editWords)}>
         {(ids) => (
           <Textarea

@@ -9009,6 +9009,8 @@
   "56eb21062dc791fd": "Ponle un título.",
   "a3bf3383fd174587": "Indica qué debe decir o hacer.",
   "2b028c697b0e7858": "Una vez",
+  "00d69ecd829f51ff": "Cuando llega correo nuevo",
+  "e0fa242cb103ac44": "Cuando llega correo nuevo; se comprueba cada hora",
   "83f808a370c0b37f": "Sin hora límite",
   "6c3ce51b21ec084c": "No mientras está en pausa",
   "3ac8c1468b5f5ce9": "El Avalon Flow de este host es anterior a Programado. Actualízalo para ver lo que hay configurado.",
@@ -9488,23 +9490,23 @@
   "f0c2a92012694eac": ["¿Desconectar el buzón de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["¿Desconectar el buzón de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow dejará de leer y enviar correo con este buzón. Solo esa persona puede volver a conectarlo.",
-  "046386820da5b477": [
+  "7f618511a1e15639": [
     [
       "count",
       "plural",
       {
-        "=1": "Tus agentes lo leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo.",
-        "other": "Tus agentes los leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo."
+        "=1": "Tus agentes lo leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides, una vez o cada vez que llegue un correo como el que describas. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo.",
+        "other": "Tus agentes los leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides, una vez o cada vez que llegue un correo como el que describas. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo."
       }
     ]
   ],
-  "e84d3f60219d5b47": [
+  "87c0a383ed6a449e": [
     [
       "count",
       "plural",
       {
-        "=1": "Los agentes lo leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven su dirección, nunca tu correo.",
-        "other": "Los agentes los leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven sus direcciones, nunca tu correo."
+        "=1": "Los agentes lo leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides, una vez o cada vez que llegue un correo como el que describas. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven su dirección, nunca tu correo.",
+        "other": "Los agentes los leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides, una vez o cada vez que llegue un correo como el que describas. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven sus direcciones, nunca tu correo."
       }
     ]
   ],

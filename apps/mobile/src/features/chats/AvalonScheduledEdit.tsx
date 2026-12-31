@@ -42,22 +42,26 @@ export function AvalonScheduledEditView(props: {
           onChangeText={(title) => edit({ title })}
         />
       </ListSection>
-      <ListSection footer={avalonScheduledZoneNote(props.zone, m)}>
-        <AvalonClockRow
-          label={m(AVALON_SCHEDULED.editTime)}
-          around={props.around}
-          at={draft.at}
-          disabled={props.busy}
-          onPick={(at) => edit({ at })}
-        />
-      </ListSection>
-      <ListSection title={m(AVALON_SCHEDULED.editDays)}>
-        <AvalonWeekdayStrip
-          days={draft.days}
-          disabled={props.busy}
-          onChange={(days) => edit({ days })}
-        />
-      </ListSection>
+      {draft.at === null ? null : (
+        <>
+          <ListSection footer={avalonScheduledZoneNote(props.zone, m)}>
+            <AvalonClockRow
+              label={m(AVALON_SCHEDULED.editTime)}
+              around={props.around}
+              at={draft.at}
+              disabled={props.busy}
+              onPick={(at) => edit({ at })}
+            />
+          </ListSection>
+          <ListSection title={m(AVALON_SCHEDULED.editDays)}>
+            <AvalonWeekdayStrip
+              days={draft.days}
+              disabled={props.busy}
+              onChange={(days) => edit({ days })}
+            />
+          </ListSection>
+        </>
+      )}
       <ListSection>
         <AvalonWorkTextField
           label={m(AVALON_SCHEDULED.editWords)}
