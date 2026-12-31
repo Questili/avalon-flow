@@ -203,7 +203,6 @@ const ownerChatBridge = (
   lane: {
     readonly mode: "reply" | "notice";
     readonly owed: boolean;
-    readonly voice: "text" | "send";
   },
   heard: Partial<Pick<AvalonReplyBridge["Service"], "begin" | "failed">>,
 ) =>
@@ -385,7 +384,6 @@ describe("WakeupRunner", () => {
                   Effect.succeedSome({
                     chatId,
                     mode: "notice",
-                    voice: "send",
                     owed: false,
                     leadName: "Finance",
                   }),
@@ -1359,7 +1357,6 @@ describe("WakeupRunner", () => {
                       chatId: AvalonChatId.make("owner-chat"),
                       mode: guard === "reply" ? "reply" : "notice",
                       owed: guard === "owed",
-                      voice: "text",
                       leadName: "Lead",
                     }),
                   preparing: () => Effect.void,
@@ -2136,7 +2133,7 @@ describe("WakeupRunner", () => {
       Effect.gen(function* () {
         const outcomes: Array<string> = [];
         const bridge = ownerChatBridge(
-          { mode, owed, voice: "text" },
+          { mode, owed },
           { failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)) },
         );
         yield* Effect.gen(function* () {
@@ -2172,7 +2169,7 @@ describe("WakeupRunner", () => {
         const prompts: Array<AvalonLeadPromptInput> = [];
         const begun: Array<boolean | undefined> = [];
         const bridge = ownerChatBridge(
-          { mode: "notice", owed: false, voice: "send" },
+          { mode: "notice", owed: false },
           { begin: (input) => Effect.sync(() => void begun.push(input.quietMorning)) },
         );
         const content = Layer.succeed(RoutineContent.AvalonRoutineContent, {
@@ -2228,7 +2225,6 @@ describe("WakeupRunner", () => {
             chatId: AvalonChatId.make("owner-chat"),
             mode: "reply",
             owed: true,
-            voice: "text",
             leadName: "Lead",
           }),
         preparing: () => Effect.void,
@@ -2305,7 +2301,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply",
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,
@@ -2404,7 +2399,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply" as const,
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,
@@ -2520,7 +2514,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply" as const,
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,
@@ -2677,7 +2670,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply" as const,
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,
@@ -2752,7 +2744,6 @@ describe("WakeupRunner", () => {
             chatId: AvalonChatId.make("direct"),
             mode: "reply" as const,
             owed: true,
-            voice: "text",
             leadName: "Lead",
           }),
         preparing: () => Effect.void,
@@ -3807,7 +3798,6 @@ describe("WakeupRunner", () => {
             chatId: AvalonChatId.make("direct"),
             mode: "reply" as const,
             owed: true,
-            voice: "text",
             leadName: "Lead",
           }),
         preparing: () => Effect.void,
@@ -4271,7 +4261,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply",
               owed: true,
-              voice: "text",
               leadName: "Lead",
             },
           },
@@ -4446,7 +4435,6 @@ describe("WakeupRunner", () => {
                   chatId: AvalonChatId.make("owner-chat"),
                   mode: "notice",
                   owed: true,
-                  voice: "text",
                   leadName: "Lead",
                 }),
               preparing: () => Effect.void,
@@ -4707,14 +4695,6 @@ describe("WakeupRunner", () => {
             assert.isTrue(fresh.freshContext);
             assert.notStrictEqual(fresh.providerThreadId, parent.providerThreadId);
             assert.isFalse(yield* outsideRead({ orgId, wakeupId: retry.wakeupId }));
-            assert.isTrue(
-              result.turnItems.some(
-                (item) =>
-                  item.runId === fresh.id &&
-                  item.type === "assistant_message" &&
-                  item.text === "Completed the request.",
-              ),
-            );
             assert.deepStrictEqual(
               yield* pending,
               released.map(({ eventId }) => ({
@@ -4799,7 +4779,6 @@ describe("WakeupRunner", () => {
                 : {}),
               prepare,
               wholeThreadReads,
-              ...(timing === "ends" ? { replyText: "Completed the request." } : {}),
               ...(live && outside && timing !== "carry" ? { settings: OLD_RULE } : {}),
             },
             Layer.mergeAll(
@@ -4885,7 +4864,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply" as const,
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,
@@ -4958,7 +4936,6 @@ describe("WakeupRunner", () => {
               chatId: AvalonChatId.make("owner-chat"),
               mode: "reply" as const,
               owed: true,
-              voice: "text",
               leadName: "Lead",
             }),
           preparing: () => Effect.void,

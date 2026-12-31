@@ -1250,7 +1250,7 @@ type Sample = {
   devices?: DeviceTools;
   /** T3's results for prior device calls whose case result is "default". */
   readonly priorResults: Map<unknown, string>;
-  /** The model's responses so far, as `Avalon.shownText` reads them. */
+  /** The model's responses so far, as `Avalon.replyFollowUp` reads them. */
   readonly responses: Array<ReadonlyArray<unknown>>;
   readonly calls: Array<Call>;
   /** Prior calls whose T3 result is an error, so the agent sees it as one. */
@@ -1555,7 +1555,7 @@ export const buildMessages = (
     if (last?.role !== role) messages.push({ role, content: blocks });
     else messages[messages.length - 1] = { role, content: [...last.content, ...blocks] };
   };
-  const { role, context, delegateRole, priorTurns = [] } = testCase.setup;
+  const { role, delegateRole, priorTurns = [] } = testCase.setup;
   const sideChat = testCase.setup.sideChat;
   if (testCase.prompt === "" && (role !== "top" || sideChat !== undefined)) {
     throw new Error(
@@ -1574,7 +1574,7 @@ export const buildMessages = (
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,
-    context,
+    Avalon.turnContext(testCase),
   ];
   // A lead's cwd is its memory checkout, so its turn carries no git status.
   const reminders =
@@ -1635,7 +1635,9 @@ export const buildMessages = (
   };
   for (const turn of priorTurns) {
     replayCalls(turn.toolCalls);
-    if (turn.text) push(turn.role, text(Avalon.fillAvalonRules(turn.text)));
+    const sent = turn.text ? Avalon.turnSent(testCase, turn.role, turn.text) : undefined;
+    if (sent) replayCalls([sent]);
+    else if (turn.text) push(turn.role, text(Avalon.fillAvalonRules(turn.text)));
   }
   const wake = SessionWire.replayAvalonWakes(sample, session, appServer, push, replayCalls);
   const userText =
@@ -3831,7 +3833,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     failedEarly(
       // A later send can replace any text so far.
       avalonLead ? callChecks : testCase.expect,
-      { calls, text: avalonLead ? "" : Avalon.shownText(responses), stopReason },
+      { calls, text: avalonLead ? "" : Avalon.writtenText(responses), stopReason },
       pastedText(testCase),
     );
   // Codex's code-mode cells take more model calls, so a case's own budget grows for it too.
@@ -3890,7 +3892,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       stopReason = response.stop_reason ?? "unknown";
       finalText = texts.join("\n\n");
       if (stopReason !== "end_turn" || followUp !== undefined) break;
-      followUp = Avalon.replyFollowUp(sample, finalText);
+      followUp = Avalon.replyFollowUp(sample);
       if (followUp === undefined) break;
       const prompt = { role: "user" as const, content: [text(followUp.prompt)] };
       messages.push(prompt);
@@ -3997,7 +3999,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   // The transcript (model turns and tool results) shows what the agent saw when a case fails.
   return {
     calls,
-    text: Avalon.shownText(responses),
+    text: Avalon.writtenText(responses),
     wroteText: Avalon.writtenText(responses),
     ...(firstResponse ? { firstResponseText: finalText } : {}),
     ...Avalon.avalonDelivery(sample),
@@ -4007,7 +4009,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     noopCalls: spent.noopCalls,
     ...(followUp?.kind === "rescue" ? { rescue: followUp.prompt } : {}),
     ...(followUp?.kind === "nudge" ? { nudge: followUp.prompt, nudged: true } : {}),
-    silent: Avalon.replyFollowUp(sample, finalText)?.kind === "rescue",
+    silent: Avalon.replyFollowUp(sample)?.kind === "rescue",
     cwd: base.environment.cwd,
     linked: [...sample.linked],
     ...(sample.devices ? { launchers: [...sample.devices.launchers] } : {}),

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- an ACP agent process, spoken over stdio.
 /**
- * An Avalon lead with no model: `[kv:<id>]` runs `<verify dir>/turns/<id>.json` and posts its `reply`.
- * Calls run through Avalon MCP or, for shell and files, ACP permission requests. A T3 task notice
- * runs `turns/notice.json` ("$task" names it), an unanswered ask's day `turns/due.json`, and the
- * manual check-in its schedule's script, once. A mail rule's words may carry `[kv:<id>]` too.
+ * An Avalon lead with no model: `[kv:<id>]` runs `<verify dir>/turns/<id>.json` over Avalon MCP, or ACP
+ * permission requests for shell and files. It sends `reply` with avalon_send; `writes` it forgets to send.
+ * A T3 task notice runs `turns/notice.json` ("$task" names it), an unanswered ask's day `turns/due.json`,
+ * and the manual check-in its schedule's script, once. A mail rule's words may carry `[kv:<id>]` too.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -45,6 +45,8 @@ function endpointOf(
 interface TurnScript {
   readonly calls?: ReadonlyArray<{ readonly name: string; readonly arguments?: unknown }>;
   readonly reply?: string;
+  /** Words written outside any tool, in place of `reply`: Avalon asks for them once. */
+  readonly writes?: string;
   /** Stays working this long before replying, so a person can watch the turn run. */
   readonly holdMs?: number;
   /** Fails the prompt after its calls, as a provider error would: Avalon's failure lines follow. */
@@ -112,6 +114,7 @@ function promptText(params: Record<string, unknown>): string {
 
 interface Turn {
   readonly reply: string;
+  readonly unsent?: boolean;
 }
 
 /** With `<verify dir>/capture-prompts` present, each is kept with its tool list. */
@@ -332,7 +335,19 @@ type Report = (call: {
   readonly status: "in_progress" | "completed";
 }) => void;
 
+/** The turn's words, sent when a person started it; what is left is text no tool carried. */
 async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise<Turn> {
+  const turn = await scriptedTurn(host, prompt, report);
+  const person = /^Only avalon_send reaches anyone: /m.test(prompt);
+  if (turn.reply === "" || turn.unsent === true || !person || host.signal?.aborted) return turn;
+  const call = { toolCallId: NodeCrypto.randomUUID(), name: "avalon_send" };
+  report?.({ ...call, status: "in_progress" });
+  await (await host.connect?.())?.call(call.name, { text: turn.reply, level: "now" });
+  report?.({ ...call, status: "completed" });
+  return { reply: "" };
+}
+
+async function scriptedTurn(host: TurnHost, prompt: string, report?: Report): Promise<Turn> {
   const { directory, connect, signal } = host;
   await capture(host, prompt).catch(() => undefined);
   if (signal?.aborted) return { reply: "" };
@@ -423,6 +438,7 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   NodeFS.writeFileSync(pendingResult, JSON.stringify({ results }, null, 2));
   NodeFS.renameSync(pendingResult, resultPath);
   if (script.fail === true) throw new Error("avalon-verify: this turn fails on purpose");
+  if (script.writes !== undefined) return { reply: script.writes, unsent: true };
   return { reply: script.reply ?? (checkIn === undefined ? "Done." : "") };
 }
 

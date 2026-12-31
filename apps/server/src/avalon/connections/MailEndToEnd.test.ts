@@ -147,7 +147,6 @@ import {
   UNREADABLE_FILE,
 } from "./ConnectionsService.ts";
 import { OWN_MAIL_TOUCH, sentMail } from "./Sending.ts";
-import { voiceFor } from "../reply/turnVoice.ts";
 import { approvedWords } from "../lead/approvedDraft.ts";
 import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import {
@@ -1332,7 +1331,6 @@ it.effect("a rule wake quotes the tapped words and a send still waits on Confirm
       );
       assert.include(built, '> "Check the bill.\\u000aDraft a reply for Juniper Cold Chain."');
       assert.strictEqual(stampKey((yield* outsideStamp(turn))!), "mail-rule");
-      assert.strictEqual(voiceFor({ tags: [event._tag], sendOnly: true }), "send");
       // The run read outside mail in Meera's own chat: its draft can't go to the owners' card in
       // Rhea's chat, where that mail would reach someone new. Nothing is asked or sent.
       const asked = yield* callTool(ACCOUNTS, "mail_send", {

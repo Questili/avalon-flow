@@ -22,6 +22,7 @@ import {
 } from "../../apps/server/src/avalon/lead/LeadPrompt.ts";
 import {
   fillAvalonRules,
+  sentBefore,
   hasAvalonSessionLayout,
   avalonLeadInstructions,
   avalonOwnerDay,
@@ -381,7 +382,9 @@ export const replayAvalonWakes = (
   for (const turn of session?.earlier ?? []) {
     pushPrompt(turn.message, undefined, turn.context);
     replayCalls(turn.toolCalls);
-    if (turn.reply) push("assistant", text(turn.reply));
+    const sent = turn.reply ? sentBefore(testCase, turn.reply) : undefined;
+    if (sent !== undefined) replayCalls([sent]);
+    else if (turn.reply) push("assistant", text(turn.reply));
   }
   const { world } = testCase.setup;
   return {

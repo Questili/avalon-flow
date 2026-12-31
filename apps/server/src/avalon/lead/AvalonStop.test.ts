@@ -364,7 +364,6 @@ describe("AvalonStop", () => {
             chatId: AvalonChatId.make("owner-chat"),
             mode: "reply" as const,
             owed: true,
-            voice: "text",
             leadName: "Lead",
           }),
         preparing: () => Effect.void,

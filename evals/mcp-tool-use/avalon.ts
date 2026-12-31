@@ -14,7 +14,6 @@ import type { AvalonEvent, AvalonGithubTrigger } from "@t3tools/contracts/avalon
 import { calendarTimeMillis, isCalendarDay } from "@t3tools/contracts/avalonMoney";
 import { avalonReplyBubbles, avalonIsStructured } from "@t3tools/contracts/avalonPage";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
@@ -189,7 +188,7 @@ import {
 } from "../../apps/server/src/avalon/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Tool from "effect/ai/Tool";
-import { WORK_RULE } from "../../apps/server/src/avalon/lead/context/constants.ts";
+import { REPLY_HEADER, WORK_RULE } from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
   githubTriggerEvent,
   UNREAD_RULE,
@@ -234,28 +233,17 @@ import {
 } from "../../apps/server/src/avalon/lead/characterDefaults.ts";
 import { OFFERINGS_OUTLINE } from "../../apps/server/src/avalon/work/offerings.ts";
 import { characterForTurn, colleagueLine } from "../../apps/server/src/avalon/lead/characters.ts";
+import { normalized } from "../../apps/server/src/avalon/reply/classify.ts";
 import {
-  CAPTION_PROMPT,
-  classifySegment,
-  normalized,
-  replyNextForTool,
-  repeats,
-  RESCUE_PROMPT,
-  UPDATES_RESCUE_PROMPT,
-} from "../../apps/server/src/avalon/reply/classify.ts";
-import {
-  followUpFor,
+  answerNudgePrompt,
   heldForWords,
+  isPersonTag,
+  needsNudge,
   replyNudgePrompt,
   SEND_REFUSALS,
-  sendRescuePrompt,
-  isPersonTag,
-  startedBy,
-  TRIGGER_TAGS,
   triggerWords,
   UPDATE_REFUSALS,
   UPDATE_SHOWN,
-  voiceFor,
 } from "../../apps/server/src/avalon/reply/turnVoice.ts";
 import { TURN_EVENT_TOOLS } from "../../apps/server/src/avalon/lead/eventIds.ts";
 import type { ApiTool, Block, Call, McpToolUseCase, Sample, SampleRun } from "./run.ts";
@@ -795,39 +783,6 @@ export const unredact = (value: unknown): unknown =>
         ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unredact(item)]))
         : value;
 
-const replyText = (
-  responses: ReadonlyArray<ReadonlyArray<unknown>>,
-  includeNotes = false,
-  person = false,
-) => {
-  const blocks = responses
-    .flat()
-    .filter((block) => isText(block) || isToolUse(block))
-    .map((block) =>
-      isToolUse(block) ? { ...block, ...proxiedTool(block.name, block.input) } : block,
-    );
-  const said: Array<string> = [];
-  let reply = "";
-  blocks.forEach((block, index) => {
-    if (!isText(block) || (reply !== "" && repeats(block.text, reply))) return;
-    const text = block.text.trim();
-    if (text === "") return;
-    const next = blocks[index + 1];
-    const post =
-      classifySegment(
-        text,
-        isToolUse(next) ? replyNextForTool(next.name) : next === undefined ? "end" : "text",
-        person,
-      ) === "post";
-    if (post || includeNotes) said.push(includeNotes ? block.text : text);
-    if (post) reply = reply === "" ? text : `${reply}\n\n${text}`;
-  });
-  return said.join("\n\n");
-};
-
-export const shownText = (responses: ReadonlyArray<ReadonlyArray<unknown>>) =>
-  replyText(responses, true);
-
 export const writtenText = (responses: ReadonlyArray<ReadonlyArray<unknown>>) =>
   responses.flatMap((blocks) => blocks.filter(isText).map((block) => block.text)).join("\n\n");
 
@@ -843,8 +798,21 @@ const REACTION_LINE = /^Owner (?:reacted|changed their reaction) .+\(a reaction,
 const quoteLabels = (prompt: string) =>
   [...prompt.matchAll(/^>?[ \t]*BEGIN QUOTE: (.+)$/gm)].map((match) => match[1]!);
 
-const eventTag = (value: string): value is AvalonEvent["_tag"] =>
-  isPersonTag(value) || Object.hasOwn(TRIGGER_TAGS, value);
+const EVENT_TAGS: Record<AvalonEvent["_tag"], true> = {
+  "chat.message": true,
+  "widget.action": true,
+  "chat.reaction": true,
+  github: true,
+  "deferral.due": true,
+  routine: true,
+  watchdog: true,
+  pulse: true,
+  "record.changed": true,
+  "task.finished": true,
+  "action.resolved": true,
+  "bills.read": true,
+};
+const eventTag = (value: string): value is AvalonEvent["_tag"] => Object.hasOwn(EVENT_TAGS, value);
 
 const eventDataTags = (prompt: string) =>
   [...prompt.matchAll(/^>.*"(?:type|tag|_tag)":\s*"([^"]+)"/gm)]
@@ -879,6 +847,7 @@ const promptTags = (
 };
 
 const caseTags = ({ prompt, setup }: McpToolUseCase) => promptTags(prompt, setup.world);
+const personStarted = (testCase: McpToolUseCase) => caseTags(testCase).some(isPersonTag);
 
 export const isReplyEnding = (name: string) => name === "avalon_send" || name === "avalon_skip";
 const isUpdate = (call: { readonly tool: string; readonly input?: unknown }) =>
@@ -898,42 +867,44 @@ const shownUpdates = (testCase: McpToolUseCase, calls: ReadonlyArray<Call>) => [
   ...calls.filter((call) => isUpdate(call) && call.failed === false),
 ];
 
-const replyVoice = (sample: ReplySample, sendOnly: boolean) =>
-  voiceFor({ tags: caseTags(sample.testCase), sendOnly });
-
-export const deliveredText = (
-  sample: ReplySample,
-  sendOnly = DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly,
-) => {
+/** What reached the chat: the words of the turn's one send, and nothing it wrote outside a tool. */
+export const deliveredText = (sample: ReplySample) => {
   const ending = replyEnding(sample.calls);
-  if (
-    ending?.tool === "avalon_send" &&
+  return ending?.tool === "avalon_send" &&
     isRecord(ending.input) &&
     typeof ending.input.text === "string"
-  )
-    return ending.input.text.trim();
-  if (replyVoice(sample, sendOnly) === "send") return "";
-  if (ending?.tool === "avalon_skip" && startedBy(caseTags(sample.testCase)) === "trigger")
-    return "";
-  return replyText(sample.responses, false, startedBy(caseTags(sample.testCase)) === "person");
+    ? ending.input.text.trim()
+    : "";
 };
+
+/** An earlier turn's reply as its session holds it: the avalon_send call that posted it. */
+export const sentBefore = (testCase: McpToolUseCase, reply: string) =>
+  testCase.setup.world?.avalonLead !== true || testCase.prompt.includes("{{REPLY_NUDGE}}")
+    ? undefined
+    : {
+        tool: "avalon_send",
+        input: { text: reply, level: "now" },
+        result: { sent: true, messageId: "5d0c7f5e-0f0b-4a53-9f55-6d1f5b8f2a10" },
+      };
+
+/** The same for a case's own earlier turn; a person's words, or a case T3 answers, stay text. */
+export const turnSent = (testCase: McpToolUseCase, role: string, text: string) =>
+  role === "assistant" ? sentBefore(testCase, fillAvalonRules(text)) : undefined;
 
 const sendLevel = (testCase: McpToolUseCase, input: unknown) => {
   if (!isRecord(input)) return undefined;
   const { level } = input;
   if (level !== "now" && level !== "quiet" && level !== "check_in") return undefined;
-  return startedBy(caseTags(testCase)) === "person" ||
-    quoteLabels(testCase.prompt).includes(QUOTE_LABELS.reminder)
+  return personStarted(testCase) || quoteLabels(testCase.prompt).includes(QUOTE_LABELS.reminder)
     ? "now"
     : level;
 };
 
 export const avalonDelivery = (
   sample: ReplySample,
-  sendOnly?: boolean,
 ): Pick<SampleRun, "deliveredText" | "deliveredLevel" | "deliveredBubbles"> => {
   if (sample.testCase.setup.world?.avalonLead !== true) return {};
-  const text = deliveredText(sample, sendOnly);
+  const text = deliveredText(sample);
   const labels = quoteLabels(sample.testCase.prompt);
   const ending = replyEnding(sample.calls);
   const level =
@@ -1086,10 +1057,7 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
   const events = startedEvents(prompt, world);
   const tags = events.map((event) => event._tag);
   // Bills read in the background are a quiet lane: nothing it writes reaches a chat.
-  if (
-    tags.every((tag) => tag === "bills.read") ||
-    voiceFor({ tags, sendOnly: DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly }) === "text"
-  )
+  if (tags.every((tag) => tag === "bills.read") || tags.some(isPersonTag))
     return "Nobody is waiting on this turn.";
   const owed = events.some(
     (event) =>
@@ -1119,6 +1087,36 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
           )),
     ),
   });
+};
+
+/** A person's turn as `seatAndHeader` heads it: how to answer, under the lines that say where. */
+const withReplyHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"]) =>
+  prompt.includes("{{TRIGGER_HEADER}}") ||
+  prompt.includes(REPLY_HEADER) ||
+  !promptTags(prompt, world).some(isPersonTag)
+    ? prompt
+    : prompt.replace(
+        /^Your reply goes to chat .*(?:\n(?:In this group: |You are this group's default agent: |You answer here only when |Set in this chat: ).*)*/m,
+        (lines) => `${lines}\n${REPLY_HEADER}`,
+      );
+
+/**
+ * A case's own note. Cases written when a person's turn answered in plain text still say so, and
+ * stay as they are so both rules can run them: the line is dropped here, never sent.
+ */
+export const turnContext = ({ prompt, setup }: McpToolUseCase) => {
+  if (setup.world?.avalonLead !== true || avalonSeatOf({ setup }) !== undefined)
+    return setup.context;
+  const note = setup.context?.replace(
+    / Reply (?:to the person )?in plain text(?:; it (?:is posted|goes) to [^.]*)?\./,
+    "",
+  );
+  // An old case with no line saying where the reply goes still learns how to answer.
+  const said = [prompt, ...(setup.priorTurns ?? []).map((turn) => turn.text ?? "")].join("\n");
+  return said.trim() === "" ||
+    /^Your reply goes to chat |\{\{(?:GITHUB_TRIGGER|KEEP_WARM)\}\}/m.test(said)
+    ? note
+    : [note, REPLY_HEADER].filter(Boolean).join(" ");
 };
 
 /** Each `{{<name>:<json>}}` in `text`, its JSON read to its closing brace, replaced by `render`. */
@@ -1226,7 +1224,9 @@ const fillNotes = (text: string) =>
   );
 
 export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"]["world"]) =>
-  fillCharacters(fillGitHubTrigger(fillRuleCopies(fillNotes(prompt)), world))
+  fillCharacters(
+    fillGitHubTrigger(fillRuleCopies(fillNotes(withReplyHeader(prompt, world))), world),
+  )
     .replaceAll("{{KEEP_WARM}}", KEEP_WARM_PROMPT)
     .replaceAll("{{UNDO_RULE}}", UNDO_RULE)
     .replaceAll("{{WORK_RULE}}", WORK_RULE)
@@ -1980,20 +1980,12 @@ export const avalonCallRead = <I>(
 // Tools whose card or reaction answers the person in the chat, as Avalon's own message would.
 const ANSWERS_IN_CHAT = new Set([
   "avalon_ask",
-  "avalon_chart",
-  "avalon_visual",
   "avalon_react",
   "avalon_connection_call",
   "avalon_connection_offer",
-  "avalon_document",
-  "avalon_issue",
-  "avalon_receipt",
   "list_define",
   "company_profile",
   "statement_read",
-  "doc_create",
-  "doc_edit",
-  "doc_rewrite",
 ]);
 // Cards that show a chart, visual or file: Avalon asks once for a line saying what it is. A doc
 // tool shows its doc as a card only when asked to (`card`); otherwise it posts nothing.
@@ -2025,7 +2017,7 @@ const passedOnEach = (testCase: McpToolUseCase, used: ReadonlyArray<Call>) => {
 
 const quietAllowed = (testCase: McpToolUseCase, used: ReadonlyArray<Call>) => {
   const tags = caseTags(testCase);
-  if (startedBy(tags) === "trigger") return true;
+  if (!tags.some(isPersonTag)) return true;
   const messages = personMessages(testCase);
   if (tags.includes("widget.action")) return false;
   if (messages.length === 0) return tags.includes("chat.reaction");
@@ -2048,13 +2040,9 @@ export const defaultReplyMock = (
   const ending = replyEnding(sample.calls);
   if (name === "avalon_send" && input.level === "update") return updateMock(sample, input, ending);
   if (name === "avalon_skip") {
-    if (
-      ending?.tool !== "avalon_send" &&
-      replyText(sample.responses, false, true) === "" &&
-      !quietAllowed(sample.testCase, sample.calls)
-    )
+    if (ending?.tool !== "avalon_send" && !quietAllowed(sample.testCase, sample.calls))
       return {
-        $error: "Not ended: someone here is waiting on your answer; write it as plain text.",
+        $error: "Not ended: someone here is waiting on your answer; send it with avalon_send.",
       };
     return "Nothing sent; this turn is over.";
   }
@@ -2089,8 +2077,7 @@ const updateMock = (
 ) => {
   const { prompt } = sample.testCase;
   const text = typeof input.text === "string" ? input.text : "";
-  if (startedBy(caseTags(sample.testCase)) === "trigger")
-    return { $error: UPDATE_REFUSALS.trigger };
+  if (!personStarted(sample.testCase)) return { $error: UPDATE_REFUSALS.trigger };
   if (/^Your reply goes to chat "[^"\n]*", (?:a group|the group )/m.test(prompt))
     return { $error: UPDATE_REFUSALS["not direct"] };
   if (ending !== undefined) return { $error: UPDATE_REFUSALS["already sent"] };
@@ -2104,11 +2091,20 @@ const updateMock = (
   return UPDATE_SHOWN;
 };
 
-/** What Avalon asks once after a turn that owes an answer or has an unsent final message. */
+/** What the turn wrote outside a tool after its last work, a question card aside (`wordsAfterWork`). */
+const unsentWords = (responses: ReplySample["responses"]) => {
+  const blocks = responses.flat().filter((block) => isText(block) || isToolUse(block));
+  const worked = blocks.findLastIndex(
+    (block) =>
+      isToolUse(block) &&
+      !/(?:^|__|\.)avalon_ask$/.test(proxiedTool(block.name, block.input)?.name ?? block.name),
+  );
+  return writtenText([blocks.slice(worked + 1)]).trim();
+};
+
+/** What Avalon asks once after a turn that owes an answer or wrote words it never sent. */
 export const replyFollowUp = (
   sample: ReplySample,
-  finalText: string,
-  sendOnly = DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly,
 ): { kind: "rescue" | "nudge"; prompt: string } | undefined => {
   const { testCase, calls } = sample;
   if (
@@ -2119,7 +2115,6 @@ export const replyFollowUp = (
     return undefined;
   const used = calls.filter((call) => call.failed === false);
   const tags = caseTags(testCase);
-  const voice = replyVoice(sample, sendOnly);
   const owed =
     personMessages(testCase).some((label) =>
       /^(?:owner|co-owner|member human|guest human) message\b/.test(label),
@@ -2131,48 +2126,35 @@ export const replyFollowUp = (
     SHOWS_ONLY.has(call.tool) ||
     (DOC_TOOLS.has(call.tool) && isRecord(call.input) && call.input.card === true);
   const ending = replyEnding(calls);
-  const sent = ending?.tool === "avalon_send";
-  const skipped = ending?.tool === "avalon_skip";
   const answered =
-    sent ||
-    skipped ||
-    (voice === "text" &&
-      (replyText(sample.responses, false, startedBy(tags) === "person") !== "" ||
-        passedOnEach(testCase, used) ||
-        used.some(
-          (call) => ANSWERS_IN_CHAT.has(call.tool) && !DOC_TOOLS.has(call.tool) && !shows(call),
-        )));
-  const state = {
-    voice,
-    owed,
-    answered,
-    withheld: false,
-    sent,
-    skipped,
-    finalText: finalText.trim() !== "",
-  };
-  const followUp = followUpFor(state);
-  switch (followUp) {
-    case "nudge":
-      return { kind: "nudge", prompt: replyNudgePrompt(tags.map((tag) => ({ _tag: tag }))) };
-    case "rescue": {
-      if (voice === "text")
-        return {
-          kind: "rescue",
-          prompt: used.some(shows)
-            ? CAPTION_PROMPT
-            : shownUpdates(testCase, used).length > 0
-              ? UPDATES_RESCUE_PROMPT
-              : RESCUE_PROMPT,
-        };
-      const asker =
-        /^>.*"(?:askedBy|assignee)":\s*"([^"]+)"/m.exec(testCase.prompt)?.[1] ??
-        "The person who asked";
-      return { kind: "rescue", prompt: sendRescuePrompt(asker) };
-    }
-    default:
-      return undefined;
-  }
+    passedOnEach(testCase, used) || used.some((call) => ANSWERS_IN_CHAT.has(call.tool));
+  if (
+    !needsNudge({
+      owed,
+      answered,
+      unsent: unsentWords(sample.responses),
+      heldBack: false,
+      nudged: false,
+      withheld: false,
+      sent: ending?.tool === "avalon_send",
+      skipped: ending?.tool === "avalon_skip",
+    })
+  )
+    return undefined;
+  if (!owed) return { kind: "nudge", prompt: replyNudgePrompt(tags.map((tag) => ({ _tag: tag }))) };
+  const reached = answered
+    ? "card"
+    : used.some(shows)
+      ? "picture"
+      : shownUpdates(testCase, used).length > 0
+        ? "updates"
+        : "nothing";
+  const asker =
+    /^>.*"(?:askedBy|assignee)":\s*"([^"]+)"/m.exec(testCase.prompt)?.[1] ??
+    /^You are talking with (?:the owner, )?"([^"]+)"/m.exec(testCase.prompt)?.[1] ??
+    "The person who asked";
+  // Words beside a card are a nudge the agent may decline; anything else is an answer owed.
+  return { kind: answered ? "nudge" : "rescue", prompt: answerNudgePrompt({ asker, reached }) };
 };
 
 /**

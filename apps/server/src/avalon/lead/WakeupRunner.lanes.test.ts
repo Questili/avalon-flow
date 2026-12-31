@@ -1307,7 +1307,6 @@ describe("WakeupRunner (lanes)", () => {
                   avalonSessionCarry: true,
                   avalonSessionFork: true,
                   avalonBackgroundModelSelection: null,
-                  avalonTriggerSendOnly: false,
                 },
                 prepare: fixture.prepare,
                 recentChat: true,

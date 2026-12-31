@@ -11,6 +11,7 @@
     "avalon:characters": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts --set characters run.ts --no-step-limit --samples 3",
     "avalon:questions": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts --set questions run.ts --no-step-limit --samples 3",
     "avalon:ask": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts --set ask run.ts --no-step-limit --samples 3",
+    "avalon:replies": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts --set replies run.ts --no-step-limit --samples 8",
     "avalon:github": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts --set github run.ts --no-step-limit --samples 3",
     "avalon:baseline": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts run.ts --no-step-limit --samples 8 --top-up 8",
     "avalon:deadends": "node mcp-tool-use/avalon-cases.ts --set deadends run.ts --no-step-limit --samples 8 --top-up 8",
