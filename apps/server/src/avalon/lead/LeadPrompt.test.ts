@@ -469,12 +469,12 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
     const after = (line: string) => before.replace(speaker, `${speaker}\n${line}`);
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailbox "mate@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent.',
+        'Their own mailbox "mate@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What it holds of their private life (their own insurance, bills, health, family) you use only when they ask or for a job they set: never raise it or set a reminder for it yourself.',
       ),
     );
     // The owner's own turn names his too, so his agent knows them without calling a tool.
     const ownerLine =
-      'Their own mailbox "owner@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them alone. Nothing goes until they tap Send: never say it was sent.';
+      'Their own mailbox "owner@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them alone. Nothing goes until they tap Send: never say it was sent. What it holds of their private life (their own insurance, bills, health, family) you use only when they ask or for a job they set: never raise it or set a reminder for it yourself.';
     const ownerNow = yield* prompt.build(owner);
     expect(ownerNow).toContain(ownerLine);
     expect(
@@ -505,7 +505,7 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
     yield* addMailbox(teammateId, "second@ambermill.example");
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: in this chat you can read them, attachments too, and draft from one of them with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent.',
+        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: in this chat you can read them, attachments too, and draft from one of them with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What it holds of their private life (their own insurance, bills, health, family) you use only when they ask or for a job they set: never raise it or set a reminder for it yourself.',
       ),
     );
   }).pipe(Effect.provide(layer)),

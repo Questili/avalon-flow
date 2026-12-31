@@ -45,7 +45,7 @@ export const MAIL_DIGEST_LINE =
   "mailDigest is the past hour's new mail at this mailbox, one line a mail, as a small model read it; outside lists the same mails. Nobody asked: send the owner one short message with avalon_send naming only the mails that need them or that they would want to hear now, and end with avalon_skip when none does. Open a mail by its thread before you answer it, draft from it or act on it.";
 /** The same for one person's own mailbox, in their own direct chat (`digestOwnMail`). */
 export const MAIL_DIGEST_OWN_LINE =
-  "mailDigest is the past hour's new mail in this person's own mailbox, one line a mail, as a small model read it; outside lists the same mails. It is theirs alone, and nobody asked: send them one short message with avalon_send naming only the mails that need them or that they would want to hear now, and end with avalon_skip when none does. Never pass any of it to anyone else. Open a mail by its thread before you answer it, draft from it or act on it.";
+  "mailDigest is the past hour's mail in this person's own mailbox that looks like the company's, one line a mail, as a small model sorted and read it; outside lists the same mails, and their private mail is left out. It is theirs alone, and nobody asked: send them one short message with avalon_send naming only the mails that need them for the company's work, and end with avalon_skip when none does or it is about their private life after all. Never pass any of it to anyone else. Open a mail by its thread before you answer it, draft from it or act on it.";
 /** What follows a pulse event's quote about its outside lines; empty for any other event. */
 export const outsideText = (event: AvalonEvent) =>
   event._tag !== "pulse"
