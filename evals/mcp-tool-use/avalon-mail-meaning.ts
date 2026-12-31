@@ -127,6 +127,8 @@ const missed = (one: Case, said: MailMeaningReply | null): string | undefined =>
     {
       home: "INR",
       zone: "Asia/Kolkata",
+      // As the app reads one's own mail: a refund is a payment to take in, not a reason to stop.
+      own: one.own === true,
     },
   );
   const read = one.own === true ? ownMeant(ownTo, askOf(one).mail, meant) : meant;
