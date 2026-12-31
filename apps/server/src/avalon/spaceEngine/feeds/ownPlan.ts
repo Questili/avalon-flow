@@ -1,4 +1,4 @@
-import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import type { AvalonChoicePicks } from "@t3tools/contracts/avalonChat";
 import { avalonCurrency, formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
 import { avalonDayName, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
@@ -91,8 +91,10 @@ type Deps = {
     senders: ReadonlyArray<{ readonly address: string; readonly currency: string }>,
     since: string,
   ) => Effect.Effect<ReadonlyArray<ReadAhead>, Fails, SqlClient.SqlClient>;
+  /** Each looked at again beside what is there by now. */
   readonly itemsOf: (
     asker: SpaceAsker,
+    target: OwnTarget,
     feeds: ReadonlyArray<string>,
     since: string,
   ) => Effect.Effect<ReadonlyArray<HeldItem>, Fails, SqlClient.SqlClient>;
@@ -105,9 +107,13 @@ type Deps = {
       readonly payment: Payment;
       readonly record: string;
     }>,
+    /** What was there already, as the card said, of the lines they kept. */
+    lines: ReadonlyArray<Pick<Line, "there" | "maybe">>,
   ) => Effect.Effect<void, Fails, SqlClient.SqlClient>;
-  readonly isStillHeld: (
-    orgId: AvalonOrgId,
+  /** Whether these still wait for the card, with nothing there that they may be. */
+  readonly isStillNew: (
+    asker: SpaceAsker,
+    target: OwnTarget,
     items: ReadonlyArray<AheadItem>,
   ) => Effect.Effect<boolean, Fails, SqlClient.SqlClient>;
 };
@@ -373,6 +379,7 @@ export const makeOwnPlan = (deps: Deps) => {
 
     const items = yield* deps.itemsOf(
       asker,
+      target,
       feeds.map((one) => one.feedId),
       since,
     );
@@ -396,16 +403,49 @@ export const makeOwnPlan = (deps: Deps) => {
     // A receipt and the card's alert are one payment, and what the card was charged is what they get back.
     type Paid = Payment & { readonly record: string | null };
     const paid: Array<Paid> = [];
-    const free = told
-      .filter((one) => one.isAhead || one.record !== null || one.same.length === 1)
-      .toSorted((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-    // It looks like several already there: only they can tell, and its month isn't a missing one.
-    const doubts = told.filter((one) => !free.includes(one) && one.same.length > 1);
+    const there = [...new Set(told.flatMap((one) => one.record ?? one.same))];
+    const records = yield* Effect.forEach(there, (id) =>
+      asker.store.record(asker.org, asker.who, id),
+    );
+    const known = new Map(records.flatMap((rec) => (rec === undefined ? [] : [[rec.id, rec]])));
+    const free: Array<(typeof told)[number]> = [];
+    // It may be one already there: only they can tell, and its month isn't a missing one.
+    const doubts: Array<(typeof told)[number]> = [];
+    for (const one of told.toSorted((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+      const [only, ...others] = one.same;
+      if (one.isAhead || one.record !== null) free.push(one);
+      else if (only !== undefined) {
+        const rec = others.length === 0 ? known.get(only) : undefined;
+        const minor = rec?.cells[target.amountField];
+        const had = {
+          minor: typeof minor === "number" ? minor : null,
+          currency: rec?.currency ?? null,
+        };
+        const isIt =
+          had.currency === one.currency
+            ? had.minor === one.minor
+            : had.minor !== null && (yield* isWorth(one, had, one.day)) !== false;
+        // Two mails of one sender are two payments, and one record is one of them.
+        const isTaken = told.some(
+          (other) =>
+            other !== one &&
+            other.feedId === one.feedId &&
+            (other.record === only || (free.includes(other) && other.same[0] === only)),
+        );
+        (isIt && !isTaken ? free : doubts).push(one);
+      }
+    }
     const used = new Set<string>();
     for (const one of free) {
       if (used.has(one.itemId)) continue;
       used.add(one.itemId);
       const record = one.record ?? one.same[0] ?? null;
+      const at = record === null ? -1 : paid.findIndex((other) => other.record === record);
+      if (at !== -1) {
+        const { feedId, itemId } = one;
+        paid[at] = { ...paid[at]!, items: [...paid[at]!.items, { feedId, itemId }] };
+        continue;
+      }
       let twin: (typeof free)[number] | undefined;
       for (const other of record === null ? free : []) {
         if (
@@ -477,11 +517,6 @@ export const makeOwnPlan = (deps: Deps) => {
       else if (one.record === null) others += 1;
     }
 
-    const records = yield* Effect.forEach(
-      [...new Set(paid.flatMap((one) => (one.record === null ? [] : [one.record])))],
-      (id) => asker.store.record(asker.org, asker.who, id),
-    );
-    const known = new Map(records.flatMap((rec) => (rec === undefined ? [] : [[rec.id, rec]])));
     const firsts: Array<{
       readonly days: ReadonlyArray<string>;
       readonly doubts: number;
@@ -490,9 +525,10 @@ export const makeOwnPlan = (deps: Deps) => {
     for (const [at, line] of input.lines.entries()) {
       const row = existing[at];
       const its = under[at]!;
-      const alike = doubts.filter(
-        (one) => input.lines.findIndex((other) => isOneShop(one.shop, other.shop)) === at,
-      );
+      const alike = doubts.filter((one) => {
+        const here = input.lines.filter((other) => isOneShop(one.shop, other.shop));
+        return line === (here.find((other) => other.minor === one.minor) ?? here[0]);
+      });
       const days = [
         ...[...its, ...alike].map((one) => one.day),
         ...had[at]!.flatMap((one) =>
@@ -524,6 +560,10 @@ export const makeOwnPlan = (deps: Deps) => {
           ),
           shops: [...new Set([line.shop, ...its.map((one) => one.shop)])],
           payments: its.flatMap(({ record, ...one }) => (record === null ? [one] : [])),
+          maybe: [],
+          there: its.flatMap(({ items: its, record }) =>
+            record === null ? [] : [{ items: its, record }],
+          ),
           links: its.flatMap(({ record }) => {
             const rec = record === null ? undefined : known.get(record);
             return rec === undefined || (rec.cells[subscription.link] ?? null) !== null
@@ -545,8 +585,9 @@ export const makeOwnPlan = (deps: Deps) => {
     const day = (one: string) => avalonDayName(one, locale);
     const words = yield* Effect.forEach(
       firsts,
-      Effect.fnUntraced(function* ({ days, doubts: unsure }, at) {
+      Effect.fnUntraced(function* ({ days, doubts: alike }, at) {
         const line = settled[at]!;
+        const unsure = alike + line.maybe.length;
         const asked = input.lines[at]!;
         const its = under[at]!;
         const first = asked.began ?? days[0];
@@ -685,7 +726,10 @@ export const makeOwnPlan = (deps: Deps) => {
     };
   });
 
-  /** Writes nothing. Gives the lines back with the look-alikes the Space asks about, or fails. */
+  /**
+   * Writes nothing. Gives the lines back as the Space takes them, or fails. Two of the card's own that
+   * it finds alike are two payments. One like a record already there is `maybe` it: that is asked.
+   */
   const tryLines = Effect.fn("SpaceFeeds.tryOwnPlan")(function* (
     asker: SpaceAsker,
     target: OwnTarget,
@@ -720,6 +764,20 @@ export const makeOwnPlan = (deps: Deps) => {
       if (!("ask" in outcome) || line === undefined || n === undefined)
         return yield* invalid(`This wouldn't be taken: ${"no" in outcome ? outcome.no : CHANGED}`);
       const alike = outcome.ask;
+      const same = [...(yield* asker.store.titles(asker.org, asker.who, alike)).keys()];
+      if (same.length > 0) {
+        lines = lines.map((one, at) => {
+          const payment = at === Number(line) ? one.payments[Number(n)] : undefined;
+          return payment === undefined
+            ? one
+            : {
+                ...one,
+                payments: one.payments.filter((other) => other !== payment),
+                maybe: [...one.maybe, { items: payment.items, same }],
+              };
+        });
+        continue;
+      }
       lines = lines.map((one, at) =>
         at !== Number(line)
           ? one
@@ -760,8 +818,8 @@ export const makeOwnPlan = (deps: Deps) => {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const items = lines.flatMap((line) => line.payments.flatMap((one) => one.items));
-        // One added, passed over or taken out meanwhile isn't what the card said.
-        if (!(yield* deps.isStillHeld(orgId, items))) return yield* invalid(CHANGED);
+        // One added, by mail or by hand, passed over or taken out meanwhile isn't what the card said.
+        if (!(yield* deps.isStillNew(asker, target, items))) return yield* invalid(CHANGED);
         const outcome = yield* asker.store.act(asker.org, asker.who, {
           requestId: input.requestId,
           via: OWN_ROAD,
@@ -776,7 +834,13 @@ export const makeOwnPlan = (deps: Deps) => {
         const made = lines.flatMap((line, at) =>
           line.payments.map((payment, n) => ({ payment, record: ids.get(`p${at}_${n}`)! })),
         );
-        yield* deps.settle(asker, sealed, new Set(lines.flatMap((line) => line.feeds)), made);
+        yield* deps.settle(
+          asker,
+          sealed,
+          new Set(lines.flatMap((line) => line.feeds)),
+          made,
+          lines,
+        );
         return {
           subscriptions: lines.length,
           payments: made.length,

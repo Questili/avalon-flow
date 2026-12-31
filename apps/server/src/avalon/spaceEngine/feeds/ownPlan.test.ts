@@ -309,6 +309,41 @@ describe("all of a person's subscriptions on one card", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("adds no payment twice that they typed in while the card stood there", () =>
+    Effect.gen(function* () {
+      const { receipt, plan, tap, spent, feeds, item, later } = yield* setUpMail;
+      receipt(rhea, "2026-11-05", "$15.00");
+      const typed = receipt(rhea, "2026-12-05", "$15.00");
+      const shown = yield* plan(rhea, { lines: [PRO] });
+      yield* writeAs(orgId, rhea.personId, [
+        {
+          do: "add",
+          kind: "expenses",
+          with: {
+            currency: "USD",
+            what: "Figma",
+            vendor: "Figma",
+            amount: { minor: 1500, currency: "USD" },
+            bought: "2026-12-05",
+            funded_by: rhea.personId,
+            payback: "owed",
+          },
+        },
+      ]);
+      assert.include(yield* said(tap(rhea, shown)), "changed after this card");
+      assert.deepStrictEqual(yield* spent, ["2026-12-05 USD 1500 -"]);
+
+      const again = yield* plan(rhea, { lines: [PRO] });
+      assert.include(again.detail, "1 payment already there goes under it");
+      assert.include(yield* tap(rhea, again), { payments: 1, linked: 1 });
+      yield* later();
+      assert.lengthOf(yield* spent, 2);
+      // The card said so, and nobody is asked about it once more.
+      const [feed] = (yield* feeds.list([rhea], { orgId, space: "spending", own: true })).feeds;
+      assert.include(yield* item(rhea, feed!.feedId, typed), { state: "skipped" });
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("asks for the company's first day, and for which one when one like it is there", () =>
     Effect.gen(function* () {
       const { ask, plan, tap, receipt } = yield* setUpMail;

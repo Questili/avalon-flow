@@ -3112,19 +3112,49 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  /** Records a held payment may be by now: some can have come since its mail was read. */
+  const alikeNow = Effect.fn("SpaceFeeds.alikeNow")(function* (
+    asker: SpaceAsker,
+    target: OwnTarget,
+    { feedId, shop, minor, currency, day }: StoredItem & { readonly feedId: string },
+  ) {
+    if (shop === null || minor === null || currency === null || day === null) return undefined;
+    const charge = { person: asker.person.personId, feedId, shop, minor, currency, day };
+    const found = yield* sameCharge(asker.orgId, target, charge, openTo(asker), false);
+    if (found.like.length === 0) return undefined;
+    return {
+      why: "held" in found ? CHECK_WITH_OWNER : SAME_RECORD,
+      same: found.twin === undefined ? found.like : [found.twin],
+    };
+  });
   const ownPlans = makeOwnPlan({
     readAhead,
-    itemsOf: Effect.fn("SpaceFeeds.aheadItems")(function* (
-      { orgId, person: { personId: person } },
-      feeds,
-      since,
-    ) {
+    itemsOf: Effect.fn("SpaceFeeds.aheadItems")(function* (asker, target, feeds, since) {
+      const {
+        orgId,
+        person: { personId: person },
+      } = asker;
       if (feeds.length === 0) return [];
       const back = startOfDay(since, yield* ownerZone(orgId));
-      const rows = yield* sql<StoredItem & { feedId: string }>`SELECT ${itemColumns},
+      const read = yield* sql<StoredItem & { feedId: string }>`SELECT ${itemColumns},
           feed_id AS "feedId" FROM avalon_engine_feed_items
         WHERE org_id = ${orgId} AND feed_id IN ${sql.in(feeds)} AND received_at >= ${back}
         ORDER BY received_at, item_id`;
+      const rows = yield* Effect.forEach(
+        read,
+        Effect.fnUntraced(function* (row) {
+          const now =
+            row.state === "held" && row.why === AHEAD
+              ? yield* alikeNow(asker, target, row)
+              : undefined;
+          if (now === undefined) return row;
+          const sameJson = encodeSame(now.same);
+          yield* sql`UPDATE avalon_engine_feed_items SET why = ${now.why}, same_json = ${sameJson}
+            WHERE org_id = ${orgId} AND feed_id = ${row.feedId} AND item_id = ${row.itemId}
+              AND state = 'held' AND why = ${AHEAD}`;
+          return { ...row, why: now.why, sameJson };
+        }),
+      );
       const from = new Map<string, string>();
       for (const feedId of feeds) from.set(feedId, (yield* loadOne(orgId, feedId)).plan.address);
       return rows.map(({ why, recordId, sameJson, ...row }) => ({
@@ -3138,15 +3168,17 @@ const make = Effect.gen(function* () {
         record: row.state === "made" ? recordId : null,
       }));
     }),
-    isStillHeld: Effect.fn("SpaceFeeds.isStillHeld")(function* (orgId, items) {
+    isStillNew: Effect.fn("SpaceFeeds.isStillNew")(function* (asker, target, items) {
       for (const { feedId, itemId } of items) {
-        const [row] = yield* sql`SELECT 1 FROM avalon_engine_feed_items WHERE org_id = ${orgId}
-          AND feed_id = ${feedId} AND item_id = ${itemId} AND state = 'held' AND why = ${AHEAD}`;
+        const [row] = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+          WHERE org_id = ${asker.orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+            AND state = 'held' AND why = ${AHEAD}`;
         if (row === undefined) return false;
+        if ((yield* alikeNow(asker, target, { ...row, feedId })) !== undefined) return false;
       }
       return true;
     }),
-    settle: Effect.fn("SpaceFeeds.settleAhead")(function* (asker, plan, kept, made) {
+    settle: Effect.fn("SpaceFeeds.settleAhead")(function* (asker, plan, kept, made, lines) {
       const { orgId } = asker;
       const person = asker.person.personId;
       const people = [{ _tag: "person" as const, orgId, personId: person }];
@@ -3159,6 +3191,19 @@ const make = Effect.gen(function* () {
               : sql`state = 'skipped', same_json = ${encodeSame([record])},
                   why = 'Another mail told of the same payment, and it is recorded.'`
           } WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}`;
+      for (const { items, record } of lines.flatMap((line) => line.there))
+        for (const { feedId, itemId } of items)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', done_at = ${now},
+              done_by = ${person}, same_json = ${encodeSame([record])},
+              why = 'It was already there when you said yes to the plan.'
+            WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+              AND state = 'held'`;
+      for (const { items, same } of lines.flatMap((line) => line.maybe))
+        for (const { feedId, itemId } of items)
+          yield* sql`UPDATE avalon_engine_feed_items SET why = ${SAME_RECORD},
+              same_json = ${encodeSame(same)}
+            WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}
+              AND state = 'held'`;
       for (const { feedId, mark, isNew } of plan.feeds) {
         const feed = yield* loadOne(orgId, feedId);
         if (feed.mark !== mark) return yield* invalid("How this mail is read changed. Ask again.");

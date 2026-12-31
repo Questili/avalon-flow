@@ -14,7 +14,7 @@ const Payment = Schema.Struct({
   ...Money,
   /** What the receipt says, when that is another currency. */
   receipt: Schema.optionalKey(Schema.Struct(Money)),
-  /** Look-alikes that were there when the card was drawn. */
+  /** Others of this card the Space finds alike, as it was tried: they are two payments. */
   notSameAs: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type OwnPlanPayment = typeof Payment.Type;
@@ -32,6 +32,12 @@ const Line = Schema.Struct({
   payments: Schema.Array(Payment),
   /** Payments already there, which go under it. */
   links: Schema.Array(Schema.Struct({ id: Schema.String, rev: Schema.Int })),
+  /** The mails that tell of a payment already there, as the card said: they aren't asked about again. */
+  there: Schema.Array(Schema.Struct({ items: Schema.Array(Item), record: Schema.String })),
+  /** Payments the Space finds like one already there: their person is asked about each. */
+  maybe: Schema.Array(
+    Schema.Struct({ items: Schema.Array(Item), same: Schema.Array(Schema.String) }),
+  ),
 });
 export type OwnPlanLine = typeof Line.Type;
 /** What the card's tap does, whole. */
