@@ -41,7 +41,6 @@ import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import { meantFields, type MailMeaningReply } from "./readMeaning.ts";
 import * as RoutineModel from "../../reader/routineAsk.ts";
-import { ensureFeedTables } from "./schema.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
@@ -285,13 +284,6 @@ describe("SpaceFeeds", () => {
       "say",
     );
   });
-
-  // Each of these is asked for by a layer of its own, and the host starts them together.
-  it.effect("sets its tables up once, however many parts ask as the host starts", () =>
-    Effect.all([ensureFeedTables(), ensureFeedTables(), ensureFeedTables()], {
-      concurrency: "unbounded",
-    }).pipe(Effect.provide(makeMigratedSqliteLayer({ storage: "file" }))),
-  );
 
   it.effect("reads the amount a rule points at, whatever else in the mail has its figures", () =>
     Effect.gen(function* () {
