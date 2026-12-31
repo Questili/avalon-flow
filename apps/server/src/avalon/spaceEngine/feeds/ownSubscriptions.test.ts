@@ -332,7 +332,7 @@ describe("a shop that never sends a receipt", () => {
         asked,
         ["Lindwurm", "Rioja"].map(
           (shop) =>
-            `rhea: ${shop} plan · ${shop} plan (Spending): Nothing came for its last renewal. Did it renew?`,
+            `rhea: ${shop} plan · ${shop} plan (Spending): Did it renew? Nothing came for it.`,
         ),
       );
       const renewals = Effect.map(everyRow(orgId, systemWho(), { kind: "subscriptions" }), (rows) =>

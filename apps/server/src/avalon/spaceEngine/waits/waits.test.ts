@@ -1127,7 +1127,7 @@ kinds:
         // Not at night. Then once, in its own words, to whoever pays for it and nobody else.
         assert.strictEqual(yield* reminded(26, 3), 0);
         assert.strictEqual(yield* reminded(26), 1);
-        const asked = ["Figma · Spending · Nothing came for its last renewal. Did it renew?"];
+        const asked = ["Figma · Spending · Did it renew? Nothing came for it."];
         assert.deepStrictEqual(yield* bellOf(dev, Date.UTC(2026, 11, 26, 11, 0)), asked);
         assert.deepStrictEqual(yield* bellOf(rhea), []);
         for (const day of [27, 28, 30, 40]) assert.strictEqual(yield* reminded(day), 0);
