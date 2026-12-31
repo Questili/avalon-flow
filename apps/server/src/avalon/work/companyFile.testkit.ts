@@ -36,6 +36,7 @@ import * as People from "../people/AvalonPeople.ts";
 import { teamMemoryOn } from "../memory/sensitivity.ts";
 import { accessOf } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
+import { PROMISES } from "../spaceEngine/promises/builtIn.ts";
 import { heldIn, withAlso } from "../spaceEngine/roles.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { grantsOf } from "../spaceEngine/sight.ts";
@@ -122,7 +123,8 @@ export const disagreements = Effect.fn("CompanyFileTest.disagreements")(function
 
     const everyone = kept !== undefined && !owner ? rolesIn(file.everyone?.spaces) : [];
     const says = withAlso(c, [...rolesIn(kept?.spaces), ...everyone]);
-    const gate = yield* rolesOf(orgId, id, c);
+    // Everyone always has Promises and dates, so the file doesn't say it.
+    const gate = (yield* rolesOf(orgId, id, c)).filter((role) => spaceOf(role) !== PROMISES);
     // A role its Space no longer has, or one in a Space put away, opens nothing: owners see it apart.
     const working = gate.filter((role) => awake.has(spaceOf(role)) && Object.hasOwn(c.roles, role));
     same(`${handle} roles`, sorted(says), sorted(working));
