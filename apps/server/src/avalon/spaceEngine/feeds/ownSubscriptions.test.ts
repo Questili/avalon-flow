@@ -355,6 +355,17 @@ describe("a shop that never sends a receipt", () => {
         amount: 1500,
         subscription: plans.get("Cloudloft"),
       });
+
+      // A shop may send both. Whichever comes first, one renewal is one payment.
+      const had = (yield* expenses).length;
+      const cloudAgain = { vendor: "Cloudloft", WAY: paid("renewed") };
+      mail("box-rhea", RECEIPTS, "Cloudloft again", "Cloudloft renewed.", cloudAgain);
+      const receipt = { vendor: "Librairie", amount: "USD 15.00", WAY: paid("Paid") };
+      mail("box-rhea", RECEIPTS, "Librairie paid", "Librairie. Paid USD 15.00.", receipt);
+      yield* later();
+      assert.include(yield* item(rhea, feedId, "Cloudloft again"), { state: "skipped" });
+      assert.include(yield* item(rhea, feedId, "Librairie mail"), { state: "skipped" });
+      assert.lengthOf(yield* expenses, had + 1);
     }).pipe(Effect.provide(layer)),
   );
 });
