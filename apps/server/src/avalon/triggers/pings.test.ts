@@ -458,7 +458,7 @@ describe("AvalonPings", () => {
         const [row] = yield* sql<{ at: number | null }>`SELECT stopped_at AS at
           FROM avalon_ping_items`;
         assert.strictEqual(row!.at !== null, stopped);
-      }).pipe(Effect.provide(layer(undefined, () => Ref.get(current))));
+      }).pipe(Effect.provide(layer(() => Ref.get(current))));
     }),
   );
 
@@ -484,9 +484,7 @@ describe("AvalonPings", () => {
           yield* sql`SELECT person FROM avalon_ping_items WHERE stopped_at IS NULL`,
           [{ person: owner }],
         );
-      }).pipe(
-        Effect.provide(layer(undefined, () => Effect.succeed({ ...head, due: "2026-10-30" }))),
-      ),
+      }).pipe(Effect.provide(layer(() => Effect.succeed({ ...head, due: "2026-10-30" })))),
   );
 
   it.effect("delivers a person's pings in both chats and keeps the other chase open", () =>
@@ -530,7 +528,7 @@ describe("AvalonPings", () => {
         );
       }).pipe(
         Effect.provide(
-          layer(undefined, (id) =>
+          layer((id) =>
             Effect.map(Ref.get(done), (one) =>
               one === id ? { ...head, status: "done" as const } : head,
             ),
