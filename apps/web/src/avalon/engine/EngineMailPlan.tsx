@@ -5,6 +5,7 @@ import {
   AVALON_MAIL_PARTS,
   AVALON_MAIL_WORDS_MOST,
   avalonMailReadOf,
+  avalonMailSinceDay,
   useAvalonMailPlan,
   type AvalonMailActs,
   type AvalonMailField,
@@ -38,6 +39,7 @@ import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { EngineMailSince } from "./EngineReadOlder";
 
 /**
  * How mail from one sender is read into a record. The owner tries it on that sender's newest mail
@@ -71,7 +73,9 @@ export function EngineMailPlan(props: {
   const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
     mail;
   const [asking, setAsking] = useState(false);
-  const [month, setMonth] = useState(false);
+  /** The day older mail is read from, or null for only what comes from now on. */
+  const [since, setSince] = useState<string | null>(null);
+  const [opened] = useState(() => Date.now());
   const blocked = acts.busy || !props.online || !acts.may;
   const one = space.kinds.find((each) => each.kind === kind)?.one ?? kind;
 
@@ -282,19 +286,32 @@ export function EngineMailPlan(props: {
           </section>
 
           <div className="flex flex-col gap-2">
-            {mail.offersMonth ? (
-              <label className="flex items-center justify-between gap-3 pb-1 text-sm text-foreground">
-                <span className="flex min-w-0 flex-col">
-                  {m(AVALON_ENGINE_MAIL_COPY.alsoThisMonth)}
-                  <span className="text-xs text-muted-foreground">
-                    {m(AVALON_ENGINE_MAIL_COPY.alsoThisMonthHint)}
+            {mail.offersOlder ? (
+              <>
+                <label className="flex items-center justify-between gap-3 pb-1 text-sm text-foreground">
+                  <span className="flex min-w-0 flex-col">
+                    {m(AVALON_ENGINE_MAIL_COPY.alsoOlder)}
+                    <span className="text-xs text-muted-foreground">
+                      {m(AVALON_ENGINE_MAIL_COPY.alsoOlderHint)}
+                    </span>
                   </span>
-                </span>
-                <Switch checked={month} disabled={blocked} onCheckedChange={setMonth} />
-              </label>
+                  <Switch
+                    checked={since !== null}
+                    disabled={blocked}
+                    onCheckedChange={(on) => setSince(on ? avalonMailSinceDay(opened) : null)}
+                  />
+                </label>
+                {since === null ? null : (
+                  <EngineMailSince day={since} now={opened} disabled={blocked} onDay={setSince} />
+                )}
+              </>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" disabled={blocked || !ready} onClick={() => setAsking(true)}>
+              <Button
+                size="sm"
+                disabled={blocked || !ready || since === ""}
+                onClick={() => setAsking(true)}
+              >
                 {gt({ context: "button, starts making records from mail" })`Turn on`}
               </Button>
               {mail.own ? null : (
@@ -329,7 +346,7 @@ export function EngineMailPlan(props: {
               }
             : null
         }
-        onConfirm={() => void mail.keep(true, month)}
+        onConfirm={() => void mail.keep(true, since ?? undefined)}
         onClose={() => setAsking(false)}
       />
       {discard.ask}

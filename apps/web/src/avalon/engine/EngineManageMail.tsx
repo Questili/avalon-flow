@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonMailBack,
   avalonMailCan,
   avalonMailIsSame,
   avalonMailTakesOut,
@@ -13,7 +14,7 @@ import type {
 } from "@t3tools/contracts/avalonEngineFeeds";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { CircleAlertIcon, EllipsisIcon, MailIcon, PlusIcon } from "lucide-react";
+import { CircleAlertIcon, EllipsisIcon, HistoryIcon, MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -27,6 +28,7 @@ import { EngineConnectMailbox } from "./EngineConnectMailbox";
 import { EngineMailPlan } from "./EngineMailPlan";
 import { EngineOwnStatement } from "./EngineOwnStatement";
 import type { EngineManagePartProps } from "./engineHost";
+import { EngineReadOlder } from "./EngineReadOlder";
 import { EnginePicked, EngineTakeOut, type EngineTaking } from "./EnginePicked";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
@@ -182,6 +184,8 @@ function FeedCard(
   const gt = useGT();
   const m = useMessages();
   const [asking, setAsking] = useState<"on" | "removed" | null>(null);
+  const [isReadingOlder, setReadingOlder] = useState(false);
+  const back = avalonMailBack(feed, useLocale());
   const mail = useAvalonFeedMail(feed, acts);
   const { address, subject } = feed.plan;
   const kind = space.kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind;
@@ -237,6 +241,12 @@ function FeedCard(
                 {mail.items === null
                   ? m(AVALON_ENGINE_MAIL_COPY.showItsMail)
                   : m(AVALON_ENGINE_MAIL_COPY.hideItsMail)}
+              </MenuItem>
+            ) : null}
+            {acts.own && feed.state === "on" ? (
+              <MenuItem disabled={blocked} onClick={() => setReadingOlder(true)}>
+                <HistoryIcon aria-hidden />
+                {m(AVALON_ENGINE_MAIL_COPY.readOlder)}
               </MenuItem>
             ) : null}
             <MenuItem variant="destructive" disabled={blocked} onClick={() => setAsking("removed")}>
@@ -295,6 +305,7 @@ function FeedCard(
         {feed.onBy === null || feed.state !== "on" || acts.own ? null : (
           <p>{gt`Made with the rights of ${{ name: feed.onBy.name }}.`}</p>
         )}
+        {back === null ? null : <p className="tabular-nums">{m(back)}</p>}
         {feed.why === null ? null : <p className="text-foreground">{feed.why}</p>}
       </div>
       {feed.state !== "proposed" ? null : (
@@ -305,6 +316,9 @@ function FeedCard(
       {mail.items === null ? null : (
         <FeedMail mail={mail} items={mail.items} own={acts.own} blocked={blocked} />
       )}
+      {isReadingOlder ? (
+        <EngineReadOlder feed={feed} acts={acts} onClose={() => setReadingOlder(false)} />
+      ) : null}
       <AvalonConfirm
         ask={
           asking === "on"
@@ -394,6 +408,18 @@ function FeedMail(props: {
               </span>
             ))}
             <span className="flex flex-wrap gap-2 empty:hidden">
+              {item.which?.map(({ id, title }) => (
+                <Button
+                  key={id}
+                  size="xs"
+                  variant="outline"
+                  className="max-w-full"
+                  disabled={blocked}
+                  onClick={() => void mail.decide(item, "add", id)}
+                >
+                  <span className="truncate">{title}</span>
+                </Button>
+              ))}
               {avalonMailCan(item).map((what) => (
                 <Button
                   key={what}
@@ -408,7 +434,9 @@ function FeedMail(props: {
                 >
                   {avalonMailIsSame(item, what, own)
                     ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
-                    : does[what]}
+                    : what === "add" && item.which !== undefined
+                      ? m(AVALON_ENGINE_MAIL_COPY.noneOfThese)
+                      : does[what]}
                 </Button>
               ))}
             </span>

@@ -41,12 +41,25 @@ export type BillTarget = {
     | undefined;
   readonly dueField: string | undefined;
   readonly payerField: string | undefined;
-  readonly paybackField: { readonly name: string; readonly owed: string } | undefined;
+  readonly paybackField:
+    | { readonly name: string; readonly owed: string; readonly choices: ReadonlyArray<string> }
+    | undefined;
   readonly notesField: string | undefined;
   readonly ownerField: string | undefined;
   readonly voidMove: string | undefined;
   readonly voidStage: string | undefined;
   readonly payment: Paying | undefined;
+  /** The kind that keeps what is paid for again and again, and the field that says a bill is one of it. */
+  readonly subscription: SubscriptionTarget | undefined;
+};
+export type SubscriptionTarget = {
+  readonly kind: string;
+  readonly link: string;
+  readonly title: string;
+  readonly amount: string;
+  readonly from: string | undefined;
+  readonly payer: string | undefined;
+  readonly payback: string | undefined;
 };
 
 export type BillTargetState =
@@ -78,6 +91,18 @@ const notAllowed = (message: string) => new AvalonChatError({ reason: "not_allow
 
 export const pausedMessage = (spaceName: string) =>
   `${spaceName} is paused, so bills can't be added until an owner turns it back on.`;
+
+const subscriptionsFor = (company: Company, bills: CKind): SubscriptionTarget | undefined => {
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.subscriptions);
+  const map = kind?.d.takes?.subscriptions;
+  const [link, ...others] = Object.values(bills.fields).filter(
+    ({ ty }) => ty.t === "link" && ty.to === kind?.name,
+  );
+  if (kind === undefined || map?.title === undefined || map.amount === undefined) return undefined;
+  if (link === undefined || others.length > 0) return undefined;
+  const { title, amount, from, payer, payback } = map;
+  return { kind: kind.name, link: link.name, title, amount, from, payer, payback };
+};
 
 const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined => {
   const map = kind.d.takes?.bills;
@@ -115,6 +140,7 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     payback?.ty.t === "choice" && payback.ty.of.length > 0
       ? {
           name: payback.name,
+          choices: payback.ty.of,
           // Custom imports without an owed option keep their original first-choice convention.
           owed: owedOption(payback.ty.of) ?? payback.ty.of[0]!,
         }
@@ -149,6 +175,7 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     voidMove,
     voidStage,
     payment: payingOf(company.c, kind),
+    subscription: subscriptionsFor(company, kind),
   };
 };
 
@@ -408,6 +435,22 @@ const paymentOf = Effect.fn("AvalonBills.paymentOf")(function* <E, R>(
   );
 });
 
+export type SubscribedTo = { readonly id: string; readonly payback: string | null };
+/** What a receipt takes from its subscription: the link, and whether whoever paid gets it back. */
+export const subscribedFields = (
+  target: BillTarget,
+  one: SubscribedTo | undefined,
+  isPersonal: boolean,
+): Readonly<Record<string, string>> => {
+  const { paybackField, subscription } = target;
+  if (one === undefined || subscription === undefined) return {};
+  const isSaid = isPersonal && one.payback !== null && paybackField?.choices.includes(one.payback);
+  return {
+    [subscription.link]: one.id,
+    ...(isSaid ? { [paybackField!.name]: one.payback! } : {}),
+  };
+};
+
 /**
  * Adds one bill, or answers with the records its Space says it looks like. Only a person who has
  * said they are different (`different: "all"`) gets past that. One already paid is saved with its
@@ -435,6 +478,8 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
     readonly paid?: true | undefined;
     readonly notes?: string | undefined;
     readonly ownerId?: string | undefined;
+    /** The subscription it is a receipt for. */
+    readonly subscription?: SubscribedTo | undefined;
     readonly different: "all" | ReadonlyArray<string>;
   },
 ) {
@@ -466,6 +511,7 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
     fields[target.notesField] = input.notes;
   if (target.ownerField !== undefined && input.ownerId !== undefined)
     fields[target.ownerField] = input.ownerId;
+  Object.assign(fields, subscribedFields(target, input.subscription, input.paidBy !== undefined));
 
   const command: Adding = {
     do: "add",
