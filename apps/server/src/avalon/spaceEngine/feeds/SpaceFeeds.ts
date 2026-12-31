@@ -84,7 +84,7 @@ import {
 } from "./collectMail.ts";
 import { makeMailShapes } from "./mailShapes.ts";
 import { type FeedMail, type Found, readField } from "./readMail.ts";
-import { amountIn, amountsPrinted } from "./amounts.ts";
+import { amountIn, amountsPrinted, saysRefund } from "./amounts.ts";
 import {
   CHECK_WITH_OWNER,
   forgetPairs,
@@ -508,6 +508,17 @@ const make = Effect.gen(function* () {
   const oneOf = (c: Company["c"], kind: string) =>
     kindWords(kind, c.kinds[kind]!.d as { words?: unknown }).one.toLowerCase();
 
+  /** A record called a refund, or read with a word for one ("How: Refund"), keeps its amount as printed. */
+  const namesRefunds = (asker: SpaceAsker, { c }: Company, plan: AvalonEngineFeedPlan) => {
+    const read = [...plan.fields.map((one) => one.field), ...(plan.meant ?? [])];
+    return [
+      oneOf(c, plan.kind),
+      ...transferFields(c, rightsOf(c, asker.who), plan.kind)
+        .filter(({ name }) => read.includes(name))
+        .flatMap(({ label, choices = [] }) => [label, ...choices.map((one) => one.label)]),
+    ].some(saysRefund);
+  };
+
   /** Starts as the moment it is added, which for a mail is when it came. No model is asked. */
   const isWhenItCame = (c: Company["c"], kind: string, name: string) =>
     c.kinds[kind]?.fields[name]?.start?.op === "now";
@@ -547,6 +558,7 @@ const make = Effect.gen(function* () {
       home: yield* homeCurrency(asker.orgId),
       zone: yield* ownerZone(asker.orgId),
       own: isOwn,
+      refunds: namesRefunds(asker, company, plan),
     });
     const target = isOwn ? ownTargetIn(company) : undefined;
     return target === undefined ? meant : ownMeant(target, mail, meant);
@@ -569,8 +581,10 @@ const make = Effect.gen(function* () {
     const cells: Array<readonly [string, string]> = [];
     const missed = new Set<string>();
     if (chosen !== undefined) cells.push([chosen.field, chosen.id]);
-    const { c } = yield* asker.store.company(asker.org);
+    const company = yield* asker.store.company(asker.org);
+    const { c } = company;
     const all = transferFields(c, rightsOf(c, asker.who), plan.kind);
+    const keepsAmount = namesRefunds(asker, company, plan);
     const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
     for (const { field, read } of plan.fields) {
       if (field === chosen?.field) continue;
@@ -589,7 +603,7 @@ const make = Effect.gen(function* () {
           at === undefined ? places : places.filter(({ index }) => index === at),
           plan.currency ?? asker.home ?? "",
           { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
-          lone === undefined ? mail.subject : undefined,
+          lone === undefined && !keepsAmount ? mail.subject : undefined,
         );
       }
       if ("say" in found) {

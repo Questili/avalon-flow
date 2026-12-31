@@ -1,14 +1,38 @@
-import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AvalonAgentId, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AVALON_HANDOVERS } from "@t3tools/contracts/avalonHandovers";
 import { AvalonCompany } from "@t3tools/contracts/avalonCompanyFile";
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
+import { SessionStore } from "../../auth/SessionStore.ts";
+import { layerTest, type ServerConfig } from "../../config.ts";
+import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import type { Services } from "../AvalonServer.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
+import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
+import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { environment } from "../chat/TaskCard.testkit.ts";
+import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
 import { connectionAllowsTeammates, liveConnections } from "../connections/ConnectionRows.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
+import { avalonSecretsTest } from "../lead/layer.testkit.ts";
 import * as Reach from "../lead/Reach.ts";
+import * as Avalon from "../layer.ts";
+import * as Handovers from "../people/AvalonHandovers.ts";
+import * as People from "../people/AvalonPeople.ts";
 import { teamMemoryOn } from "../memory/sensitivity.ts";
 import { accessOf } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
@@ -16,7 +40,7 @@ import { heldIn, withAlso } from "../spaceEngine/roles.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { grantsOf } from "../spaceEngine/sight.ts";
 import { rolesOf } from "../spaceEngine/store/held.ts";
-import { readProfile } from "./companyProfile.ts";
+import { readProfile, setProfile } from "./companyProfile.ts";
 import { requireOwnerZone } from "./recordRows.ts";
 import { placesOf } from "./teamView.ts";
 
@@ -198,3 +222,150 @@ export const disagreements = Effect.fn("CompanyFileTest.disagreements")(function
   same("upi", bank?.upi, or(profile.bank.upi));
   return wrong;
 });
+
+// Invented: Rhea's Ambermill. Meera is a co-owner; Dev, Zoya and Arjun are teammates.
+const at = "1970-01-01T00:00:00.000Z";
+export const session = {
+  sessionId: AuthSessionId.make("owner"),
+  subject: "browser",
+  method: "browser-session-cookie" as const,
+  scopes: AuthStandardClientScopes,
+};
+export const [dev, zoya, arjun, meera] = ["dev", "zoya", "arjun", "meera"].map((id) =>
+  AvalonPersonId.make(id),
+) as [AvalonPersonId, AvalonPersonId, AvalonPersonId, AvalonPersonId];
+export const finance = AvalonAgentId.make("finance");
+export const front = AvalonAgentId.make("front");
+const space = (name: string) => `
+space: ${name}
+name: ${name}
+kinds:
+  ${name}_items:
+    title: name
+    words: {one: item, many: items}
+    fields:
+      name: {type: text, need: true}
+roles:
+  crew:
+    ${name}_items: {see: "1 = 1", show: all, do: [edit]}
+`;
+export const ACCOUNT = "000123456789";
+export const TAX = "29AAFCA1234K1ZQ";
+
+const setup = Effect.gen(function* () {
+  let sessions = 0;
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  yield* pairSession(session.sessionId);
+  const owner = (yield* (yield* AvalonIdentity).resolve(session))[0]!;
+  const { orgId, personId: rhea } = owner;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES (${dev}, ${orgId}, 'dev', ${"Dev\nkind: owner"}, ${at}, 'member'),
+      (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
+      (${arjun}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
+      (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+  yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+    VALUES (${finance}, ${orgId}, 'Finance desk', 'lead', ${rhea}, ${at}),
+      (${front}, ${orgId}, 'Front desk', 'lead', ${rhea}, ${at})`;
+  const chat = yield* AvalonChatService;
+  for (const [agentId, name] of [
+    [finance, "Finance desk"],
+    [front, "Front desk"],
+  ] as const) {
+    yield* (yield* AvalonChatRepository).registerAgentThread({
+      orgId,
+      agentId,
+      threadId: ThreadId.make(`${agentId}-thread`),
+      startedAt: at,
+      endedAt: null,
+    });
+    const direct = yield* chat.createDirect(owner, { orgId, agentId });
+    yield* sql`INSERT INTO avalon_leads (org_id, agent_id, name, level_since, thread_id, models_json,
+        worker_projects_json, owner_chat_id)
+      VALUES (${orgId}, ${agentId}, ${name}, 0, ${`${agentId}-thread`}, '{"instanceId":"test","model":"test"}', '[]', ${direct.chatId})`;
+  }
+  yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url, url_host, auth,
+      reach, state, account_label, created_at, updated_at)
+    VALUES (${orgId}, 'box', 'Mail', 'builtin', NULL, 'gmail.example', 'oauth', 'closed', 'active',
+        'accounts@ambermill.example', 0, 0),
+      (${orgId}, 'ledger', 'Ledger line', 'remote', 'https://ledger.example', 'ledger.example',
+        'none', 'closed', 'active', NULL, 1, 1)`;
+  // A company saved at the clock's zero reads as one never saved.
+  yield* TestClock.adjust("1 second");
+  yield* setProfile(
+    orgId,
+    { _tag: "person", personId: rhea },
+    {
+      legalName: "Ambermill Studio: Private # Limited",
+      address: "14 Lake Road\nBengaluru 560038",
+      country: "IN",
+      gstin: TAX,
+      sac: "998314",
+      bank: {
+        accountName: "Ambermill",
+        accountNumber: ACCOUNT,
+        ifsc: "HDFC0000123",
+        bankName: "HDFC Bank",
+        branch: null,
+        upi: null,
+      },
+      brand: { primaryColor: null, secondaryColor: null, font: null, footer: "Pay to 4821" },
+      holidays: [{ day: "2027-01-26", name: "Republic Day" }],
+      openHours: { from: "10:00", to: "19:00" },
+    },
+    0,
+  );
+  const live = yield* store.publish(orgId, {
+    sources: ["buyout", "leave"].map((name) => ({ space: name, version: 1, body: space(name) })),
+    over: (yield* store.company(orgId)).definition,
+    checkId: "test",
+    by: rhea,
+  });
+  if (!live.ok) return yield* Effect.die(live.say);
+  const people = yield* People.make.pipe(
+    Effect.provideService(SessionStore, {
+      revoke: () => Effect.succeed(true),
+      issue: () =>
+        Effect.sync(() => ({
+          sessionId: AuthSessionId.make(`joined-${(sessions += 1)}`),
+          token: "token",
+          expiresAt: DateTime.makeUnsafe(at),
+        })),
+    } as never),
+  );
+  return { sql, store, orgId, owner, rhea, people, chat, handovers: yield* Handovers.make };
+});
+export type Ambermill = Effect.Success<typeof setup>;
+export type AmbermillServices =
+  | SqlClient.SqlClient
+  | Services
+  | FileSystem.FileSystem
+  | Scope.Scope
+  | ServerConfig;
+
+export const inAmbermill = <A, E>(
+  test: (ctx: Ambermill) => Effect.Effect<A, E, AmbermillServices>,
+) =>
+  Effect.gen(function* () {
+    const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
+    return yield* Effect.flatMap(setup, test).pipe(Effect.provideContext(services));
+  }).pipe(
+    Effect.provide(
+      Avalon.layer.pipe(
+        Layer.provide(avalonSecretsTest),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ AVALON_ENABLED: true, AVALON_AGENT_WORK_LIMITS: true }),
+          ),
+        ),
+        Layer.provideMerge(environment),
+        Layer.provideMerge(authorityLayer),
+        Layer.provideMerge(
+          layerTest(process.cwd(), { prefix: "ambermill-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+        Layer.provide(withoutBackgroundLoops),
+      ),
+    ),
+  );

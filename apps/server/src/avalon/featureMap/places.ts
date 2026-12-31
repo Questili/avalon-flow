@@ -1024,6 +1024,33 @@ export const AVALON_PLACES = [
     "form": true
   },
   {
+    "id": "company-changes",
+    "name": "Who changed the company's details, access and services, and undoing it",
+    "synonyms": [
+      "Company history",
+      "Undo a company change",
+      "Who changed the bank details"
+    ],
+    "web": [
+      "settings",
+      "section:Company details",
+      "section:Changes"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonCompany",
+      "AvalonCompanyChanges"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Each reader sees only the lines they may read. Undo puts back what still stands from that change and leaves what changed since. It never brings back someone who was removed. A teammate's change to bank, tax, access, country, currency, the financial year, the legal name or the document footer waits on a card for the owners.",
+    "form": false
+  },
+  {
     "id": "company-text",
     "name": "The company written out as text, to read or copy",
     "synonyms": [

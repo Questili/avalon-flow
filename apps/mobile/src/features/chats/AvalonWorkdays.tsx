@@ -1,10 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_WORKDAYS,
   avalonClockText,
@@ -126,7 +123,7 @@ function WorkdaysForm(
       setDraft(done.draft);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
+    if (done.note !== null) sayAvalonEngineDone({ environmentId, orgId }, m(done.note), null);
     leave();
     navigation.goBack();
   };

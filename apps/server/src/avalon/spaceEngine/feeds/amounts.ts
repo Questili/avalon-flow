@@ -48,6 +48,12 @@ const quoted = (text: string) => `“${capText(tidy(text.replace(/\s+/gu, " ")),
 /** Words that say the money came back. A credit card doesn't, nor do credits someone buys. */
 const MONEY_BACK =
   /\brefund(?:s|ed|ing)?\b|\bcredit(?!s|\s+(?:or\s+debit\s+)?(?:cards?|top|packs?|purchas\p{L}*)\b)|\bcashback\b|\brevers(?:ed|al)\b|erstattung|gutschrift|\brembours|\breembols|\brimbors/iu;
+/** The clearer of them, where the amount itself prints no doubt: "credit" alone can be how it was paid. */
+const REFUND =
+  /(?<!\b(?:no|non|not|without)[\s-])\brefund(?:s|ed|ing)?\b(?!\s+polic)|\bcredit\s+(?:note|memo)\b|\brevers(?:ed|al)\b|erstattung|gutschrift|\brembours|\breembols|\brimbors/iu;
+export const saysRefund = (words: string) => REFUND.test(words);
+/** A table's cells come one per line, so an amount's label can be the line above it. */
+const LABEL_ABOVE = /(?:^|\n)([^\n.!?]{1,40})\n\s*$/u;
 const sentenceAt = (text: string, start: number, end: number) =>
   `${text
     .slice(Math.max(0, start - 200), start)
@@ -125,6 +131,13 @@ export function amountIn(
       )
         return { say: quoted(text) + " may be below zero." };
       text = bare.replace(/^dr\.?\s*(?=\d)/iu, "");
+      const label = LABEL_ABOVE.exec(left)?.[1] ?? "";
+      if (
+        subject !== undefined &&
+        !/(?<!\/)[-−–—]/u.test(text) &&
+        saysRefund(`${subject}\n${label}\n${sentenceAt(mail, start, end)}`)
+      )
+        return { say: quoted(text) + " looks like a refund, so it wasn't added." };
     }
     // The import checks one reading in the currency of the actual account.
     if (hits.length === 1) return { value: text };

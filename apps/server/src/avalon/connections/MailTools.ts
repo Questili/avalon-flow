@@ -365,7 +365,6 @@ export const agendaZone = (zone: string | undefined) =>
 
 const MESSAGE_CHARS = 12_000;
 const PREVIEW_CHARS = 300;
-const LINE_BREAK = /[\r\n]/;
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -824,7 +823,7 @@ const replyTarget = Effect.fn("AvalonMail.replyTarget")(function* (
     : [last.replyTo[0] ?? last.fromAddress].flatMap((one) => one ?? []);
   if (to.length === 0)
     return yield* failure("protocol", "Avalon Flow couldn't tell who to reply to in that thread.");
-  const subject = messages[0]!.subject.replace(LINE_BREAK, " ").trim();
+  const subject = messages[0]!.subject.replace(/[\r\n]+/g, " ").trim();
   const references = [last.references, last.messageId].filter((one) => one !== null);
   const who = (last.from ?? "").replace(/[\r\n]+/g, " ").trim();
   const body = last.body?.text ?? "";

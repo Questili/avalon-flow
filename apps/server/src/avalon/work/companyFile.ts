@@ -27,6 +27,7 @@ import { awakeSources } from "../spaceEngine/asleep.ts";
 import { defsOf } from "../spaceEngine/build/whole.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { workWeekOf } from "../spaceEngine/workdays.ts";
+import type { CompanyState } from "./companyFacts.ts";
 import { readProfile } from "./companyProfile.ts";
 import { ownerOnly, readOwnerZone, workFailure } from "./recordRows.ts";
 import { type AvalonViewer, viewerOfPeople } from "./teamView.ts";
@@ -168,7 +169,7 @@ const spacesOf = Effect.fn("AvalonCompanyFile.spaces")(function* (orgId: AvalonO
   const store = yield* spaceStore();
   const defs = defsOf(awakeSources(yield* store.company(orgId)));
   const held = Map.groupBy(yield* store.held(orgId), (one) => one.person);
-  return (person: string | null) => {
+  const of = (person: string | null) => {
     const had = (held.get(person) ?? []).map((one) => ({
       ...one,
       opens: Object.hasOwn(defs.get(one.space)?.roles ?? {}, one.role),
@@ -186,6 +187,7 @@ const spacesOf = Effect.fn("AvalonCompanyFile.spaces")(function* (orgId: AvalonO
       );
     return { spaces: by(true), spaces_closed: by(false) };
   };
+  return { of, names: Object.fromEntries([...defs].map(([space, def]) => [space, def.name])) };
 });
 
 /** Under each first name, the second ones, both in order. */
@@ -224,7 +226,7 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
     ).map(([key, one]) => [one.connectionId, key]),
   );
   const given = Map.groupBy(yield* handoverRows(orgId), (one) => one.personId);
-  const spaces = yield* spacesOf(orgId);
+  const { of: spaces, names: spaceNames } = yield* spacesOf(orgId);
 
   const apart: Record<"people" | "agents", Array<readonly [string, string]>> = {
     people: [],
@@ -281,7 +283,28 @@ const wholeFile = Effect.fn("AvalonCompanyFile.whole")(function* (orgId: AvalonO
     ),
     kept_apart: { people: grouped(apart.people), agents: grouped(apart.agents) },
   };
-  return { file, people };
+  const named = (all: ReadonlyArray<readonly [string, string, string]>) =>
+    Object.fromEntries(all.map(([key, id, name]) => [key, { id, name }]));
+  const refs: CompanyState["refs"] = {
+    profile,
+    people: named(people.map((one) => [one.handle, one.id, one.name])),
+    agents: named(agents.map(([key, one]) => [key, one.id, one.name])),
+    services: named(services.map(([key, one]) => [key, one.connectionId, one.label])),
+    mailboxes: named(
+      shared.flatMap((one) => {
+        const key = mailboxes.get(one.connectionId);
+        return key === undefined ? [] : [[key, one.connectionId, one.accountLabel ?? one.label]];
+      }),
+    ),
+    spaces: spaceNames,
+  };
+  return { file, people, refs };
+});
+
+/** The company now, all of it, with the ids behind the names. */
+export const companyState = Effect.fn("AvalonCompanyFile.state")(function* (orgId: AvalonOrgId) {
+  const { file, refs } = yield* wholeFile(orgId);
+  return { text: yield* written(said(file) ?? {}), refs } satisfies CompanyState;
 });
 
 /** One place of the whole file, at its own path. `mine` names the one key a `self` place is read at. */
@@ -307,8 +330,22 @@ const joined = (a: unknown, b: unknown): unknown =>
     : (b ?? a);
 
 type Reader = { readonly id: string; readonly sees: ReadonlySet<string> };
+/** Who reads, but for the owners, who see all. */
+export const companyReaders = Effect.fn("AvalonCompanyFile.readers")(function* (
+  orgId: AvalonOrgId,
+  viewer: AvalonViewer,
+) {
+  const readers: Array<Reader> = [];
+  for (const id of viewer._tag === "ownerLevel" ? [] : viewer.people) {
+    if (yield* ownerLevel(orgId, id)) continue;
+    const sees = new Set<string>(["everyone"]);
+    for (const thing of AVALON_HANDOVERS) if (yield* holds(orgId, id, thing)) sees.add(thing);
+    readers.push({ id, sees });
+  }
+  return readers.length === 0 ? ("owners" as const) : readers;
+});
 /** Whether every one of these people reads the place, and only at their own name for a `self` one. */
-const readBy = (place: AvalonCompanyFilePlace, readers: ReadonlyArray<Reader> | "owners") =>
+export const readBy = (place: AvalonCompanyFilePlace, readers: ReadonlyArray<Reader> | "owners") =>
   readers === "owners" ||
   readers.every(({ sees }) => place.reads.some((one) => sees.has(one))) ||
   (readers.length === 1 && place.reads.includes("self") && ("self" as const));
@@ -324,20 +361,14 @@ export const readCompanyFile = Effect.fn("AvalonCompanyFile.read")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* Effect.gen(function* () {
-    const readers: Array<Reader> = [];
     const people = viewer._tag === "ownerLevel" ? [] : viewer.people;
-    for (const id of people) {
-      if (yield* ownerLevel(orgId, id)) continue;
-      const sees = new Set<string>(["everyone"]);
-      for (const thing of AVALON_HANDOVERS) if (yield* holds(orgId, id, thing)) sees.add(thing);
-      readers.push({ id, sees });
-    }
+    const asked = yield* companyReaders(orgId, viewer);
     const whole = yield* wholeFile(orgId);
     const here = new Set(whole.people.map((one) => one.id));
     if (viewer._tag === "people" && (people.length === 0 || people.some((id) => !here.has(id))))
       return "";
-    const asked = readers.length === 0 ? ("owners" as const) : readers;
-    const mine = whole.people.find((one) => one.id === readers[0]?.id)?.handle;
+    const mine =
+      asked === "owners" ? undefined : whole.people.find((one) => one.id === asked[0]?.id)?.handle;
     const file = AVALON_COMPANY_FILE_PLACES.reduce<unknown>((sofar, place) => {
       const seen = readBy(place, asked);
       if (seen === false || (away && place.at === "bank")) return sofar;
