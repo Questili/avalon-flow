@@ -52,9 +52,15 @@ export type StoredItem = {
   readonly day: string | null;
 };
 
-/** Made here, not in a numbered migration, so branches adding their own don't collide. */
+/**
+ * Made here, not in a numbered migration, so branches adding their own don't collide. In one
+ * transaction, as several layers ask for it while the host starts: the next then finds it all there.
+ */
 export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(makeTables(sql));
+});
+const makeTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feeds (
     org_id TEXT NOT NULL,
     feed_id TEXT NOT NULL,
