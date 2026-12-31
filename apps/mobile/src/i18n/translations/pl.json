@@ -1,6 +1,7 @@
 {
   "50b334d6f70f8d11": "Oryginalne audio",
   "574cce558b68ac1a": "Subskrypcja pokazuje, kto za nią płaci i czy dostaje zwrot. Odnawia się, gdy jest płatność, i pyta raz, gdy nic nie przyszło.",
+  "74ff2f62d77beee1": "Płatności za Twoje subskrypcje w tych sklepach dodają się same.",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
@@ -7918,7 +7919,6 @@
   "3f55826587e71b14": ["Przeczytano od ", ["day"]],
   "4f3234d5efefaf69": "Żadna z nich",
   "41abea3d5a127539": "Dodawane bez pytania",
-  "b5096ef8cd828d91": "Rachunki za Twoje subskrypcje w tych sklepach dodają się same.",
   "f24ff2e39dbe7ff8": "Zatrzymaj",
   "dde664e367b55dd8": "Wybierz z wyciągu",
   "fb318f7f4894e80d": "AI firmy czyta nazwy w pozycjach, nie kwoty. Plik nie jest przechowywany, a tego, co pominiesz, nikt nie widzi.",

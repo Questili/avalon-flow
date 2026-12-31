@@ -1,5 +1,6 @@
 {
   "574cce558b68ac1a": "A assinatura mostra quem paga e se a pessoa recebe de volta. Ela renova quando o pagamento está lá e pergunta uma vez quando nada chegou.",
+  "74ff2f62d77beee1": "Os pagamentos das suas assinaturas nestas lojas são adicionados sozinhos.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
   "fb3692e31c480e22": "Gravar áudio",
@@ -11646,7 +11647,6 @@
   "3f55826587e71b14": ["Lido desde ", ["day"]],
   "4f3234d5efefaf69": "Nenhuma destas",
   "41abea3d5a127539": "Adicionado sem perguntar",
-  "b5096ef8cd828d91": "Os recibos das suas assinaturas nestas lojas são adicionados sozinhos.",
   "f24ff2e39dbe7ff8": "Parar",
   "dde664e367b55dd8": "Escolher de um extrato",
   "fb318f7f4894e80d": "A IA da empresa lê os nomes nas linhas, não os valores. O arquivo não é guardado, e ninguém vê o que você deixar de fora.",

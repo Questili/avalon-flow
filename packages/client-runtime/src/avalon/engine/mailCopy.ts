@@ -74,7 +74,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   /** Shops whose subscription receipts are added without asking. */
   addedWithoutAsking: msg("Added without asking"),
   addedWithoutAskingHint: msg(
-    "Receipts of your subscriptions at these shops are added by themselves.",
+    "Payments for your subscriptions at these shops are added by themselves.",
   ),
   stopShop: msg({ context: "button, this shop's receipts ask again from now on" })`Stop`,
   stopShopName: (name: string) => msg`Stop ${{ name }}`,

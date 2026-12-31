@@ -1,5 +1,6 @@
 {
   "574cce558b68ac1a": "Un abonnement indique qui le paie et si cette personne est remboursée. Il se renouvelle quand son paiement est là et pose la question une fois si rien n’est arrivé.",
+  "74ff2f62d77beee1": "Les paiements de vos abonnements chez ces marchands s’ajoutent d’eux-mêmes.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
   "fb3692e31c480e22": "Enregistrer un son",
@@ -11747,7 +11748,6 @@
   "3f55826587e71b14": ["Lu depuis le ", ["day"]],
   "4f3234d5efefaf69": "Aucun de ceux-ci",
   "41abea3d5a127539": "Ajouté sans demander",
-  "b5096ef8cd828d91": "Les reçus de vos abonnements chez ces marchands s’ajoutent d’eux-mêmes.",
   "f24ff2e39dbe7ff8": "Arrêter",
   "dde664e367b55dd8": "Choisir dans un relevé",
   "fb318f7f4894e80d": "L'IA de l'entreprise lit les noms dans ses lignes, pas les montants. Le fichier n'est pas conservé, et personne ne voit ce que vous laissez.",
