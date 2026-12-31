@@ -720,7 +720,7 @@ the page. On your repos and your organizations' repos, these start an agent on t
   agent's name and a comma ("Tech lead, rename this"), which goes to that agent. On an issue the
   agent says what it will do, works on a branch and opens a pull request that closes the issue. On a
   pull request it pushes a commit to that pull request's branch and replies in the thread, or says it
-  can't push there and offers a pull request instead.
+  can't push there and offers a pull request instead. A call you quote or show as code starts nothing.
 - **The `avalon` label** on an issue or pull request, which starts work the same way.
   If the repo doesn't have that label, add it in GitHub or use `/avalon` instead.
 - **A review requested from you**, and **failing checks on an agent's own pull request**, which it
