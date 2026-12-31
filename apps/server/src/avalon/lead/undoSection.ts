@@ -9,6 +9,7 @@ import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { SOME_STAY } from "../spaceEngine/service/told.ts";
 import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { cutText } from "../text.ts";
+import { scheduleWords } from "../triggers/scheduleLive.ts";
 import { parseChanges } from "../work/recordRows.ts";
 import { chatAsker } from "./Audience.ts";
 import { leadNamer, toolNameOfText } from "../work/toolNames.ts";
@@ -56,7 +57,8 @@ const setupChanges = Effect.fn("AvalonLeadPrompt.setupChanges")(function* (turn:
     title: string;
     id: string;
     created: number;
-  }>`SELECT w.wakeup_id AS "wakeupId", s.updated_at AS at, n.title, s.schedule_id AS id,
+  }>`SELECT w.wakeup_id AS "wakeupId", s.updated_at AS at,
+      ${scheduleWords(sql, "title")} AS title, s.schedule_id AS id,
       EXISTS (SELECT 1 FROM avalon_lead_tool_calls setup WHERE setup.org_id = w.org_id
         AND setup.wakeup_id = w.wakeup_id AND setup.call_key = 'setup:' || s.schedule_id
         AND setup.request_hash = 'schedule') AS created

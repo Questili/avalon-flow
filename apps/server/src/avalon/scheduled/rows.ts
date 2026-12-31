@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { SEEDED_CHECK_IN_IDS } from "../pulse/checkInSeeds.ts";
 import { hostTimeZone } from "../triggers/avalonSchedules.ts";
+import { scheduleWords } from "../triggers/scheduleLive.ts";
 import { scheduledMoved } from "./wait.ts";
 
 export const decodeSchedule = Schema.decodeUnknownEffect(
@@ -158,8 +159,8 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
   return yield* sql<SourceRow>`WITH source AS (
     SELECT s.org_id, 'native:' || s.schedule_id AS id, 'native' AS kind, s.schedule_id AS item_id,
       s.said_by AS owner_id, s.agent_id, s.chat_id,
-      CASE WHEN ${hidden} THEN ${PRIVATE_SCHEDULE_TITLE} ELSE n.title END AS title,
-      CASE WHEN s.content_sha256 IS NULL OR ${hidden} THEN '' ELSE n.prompt END AS words,
+      CASE WHEN ${hidden} THEN ${PRIVATE_SCHEDULE_TITLE} ELSE ${scheduleWords(sql, "title")} END AS title,
+      CASE WHEN s.content_sha256 IS NULL OR ${hidden} THEN '' ELSE ${scheduleWords(sql, "prompt")} END AS words,
       COALESCE(s.pending_enabled, n.enabled) AS on_switch,
       CASE WHEN ${nativeSetupMissing(sql)} THEN 1
         WHEN NOT EXISTS (SELECT 1 FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id
