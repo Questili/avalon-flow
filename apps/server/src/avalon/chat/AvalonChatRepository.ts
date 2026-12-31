@@ -1396,7 +1396,7 @@ const make = Effect.gen(function* () {
               JOIN avalon_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
               JOIN avalon_connection_tools t ON t.org_id = k.org_id AND t.connection_id = k.connection_id
                 AND t.tool_name = k.tool_name AND t.pin_digest = k.pin_digest
-              WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND c.teammates_allowed = 1
+              WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND (c.teammates_allowed = 1 OR c.open_to_person = ${input.personId})
                 AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'
                 AND json_extract(t.owner_marks_json, '$.audience') IS NOT 'owner_only'))))
         AND NOT EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = avalon_waiting.org_id

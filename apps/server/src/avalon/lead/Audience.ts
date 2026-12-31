@@ -664,6 +664,19 @@ export const effectiveAudience = Effect.fn("AvalonAudience.effectiveAudience")(
   ),
 );
 
+/** Whether every asker and reader, including scope readers, is among `allowed` now. */
+export const turnAmong = Effect.fn("AvalonAudience.turnAmong")(function* (
+  turn: Turn,
+  allowed: ReadonlySet<string>,
+) {
+  if (yield* aborted(turn)) return false;
+  const reach = yield* turnReach(turn);
+  if (reach === undefined || reach.people.length === 0) return false;
+  const actors = yield* turnActors(turn, reach);
+  if (actors === undefined || actors.unowned || actors.actors.size === 0) return false;
+  return [...reach.people, ...actors.actors].every((person) => allowed.has(person));
+});
+
 /** Every asker and reader, including scope readers, must hold the same handover now. */
 export const turnHolds = Effect.fn("AvalonAudience.turnHolds")(
   function* (
@@ -672,18 +685,9 @@ export const turnHolds = Effect.fn("AvalonAudience.turnHolds")(
     scope?: string,
   ) {
     if (!turn.sharedOnly && (yield* effectiveAudience(turn)) === "owner_only") return true;
-    if (yield* aborted(turn)) return false;
-    const reach = yield* turnReach(turn);
-    if (reach === undefined || reach.people.length === 0) return false;
-    const actors = yield* turnActors(turn, reach);
-    if (actors === undefined || actors.unowned || actors.actors.size === 0) return false;
     // Loading the handover service with the audience pulls provider setup into its own adapter.
     const { holders } = yield* Effect.promise(() => import("../people/AvalonHandovers.ts"));
-    const allowed = yield* holders(turn.orgId, thing, scope);
-    return (
-      reach.people.every((person) => allowed.has(person)) &&
-      [...actors.actors].every((person) => allowed.has(AvalonPersonId.make(person)))
-    );
+    return yield* turnAmong(turn, yield* holders(turn.orgId, thing, scope));
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Avalon turn handover unavailable", { cause }).pipe(Effect.as(false)),
