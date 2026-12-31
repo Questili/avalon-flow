@@ -108,7 +108,7 @@ it.effect.each([
         label: "1 of 4 helpers done · 2 failed · 1 waiting",
       });
       if (ending !== "timed out") last = ending;
-      yield* TestClock.adjust(ending === "timed out" ? "105 seconds" : "5 seconds");
+      yield* TestClock.adjust(ending === "timed out" ? "110 seconds" : "5 seconds");
       const result = yield* Fiber.join(batch);
       assert.deepInclude(line(), { state: "working", label });
       assert.deepStrictEqual(result.notCovered, ["Mail", "Archive", "Files"]);
