@@ -134,7 +134,7 @@ export const takePlanFromCard = Effect.fn("SpaceFeeds.takePlanFromCard")(functio
           ? []
           : [`${linked} already there ${linked === 1 ? "goes" : "go"} under them.`]),
         ...(leftOut.length === 0 ? [] : [`Left out: ${leftOut.join(", ")}.`]),
-        `Their receipts are added on their own from now on. See and stop them in ${spaceName}, under What I paid.`,
+        `Their payments are added on their own from now on. See and stop them in ${spaceName}, under What I paid.`,
       ].join(" "),
     })),
     Effect.catchTags({
