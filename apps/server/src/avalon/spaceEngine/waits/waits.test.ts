@@ -33,6 +33,7 @@ import { personHoldNow } from "../../triggers/quietHold.ts";
 import { compile, type Def } from "../lang.ts";
 import { decide, empty, type Cmd, type Who } from "../engine.ts";
 import { LEAVE } from "../fixtures/leave.ts";
+import { everyRow, systemWho } from "../service/chatRefs.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { addedTo } from "../service/told.ts";
@@ -1171,6 +1172,19 @@ kinds:
           }),
           "ok",
         );
+
+        // A payment moves its renewal on with nobody doing anything.
+        yield* TestClock.setTime(Date.UTC(2027, 0, 25, 10, 0));
+        yield* actAs(dev, [
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Figma", amount: 15, bought: "2027-01-23", subscription: figma, ...mine },
+          },
+        ]);
+        yield* sweepOrg(orgId);
+        const [row] = yield* everyRow(orgId, systemWho(), { kind: "subscriptions" });
+        assert.strictEqual(row!.cells.renews, "2027-02-23");
       }).pipe(Effect.provide(makeLayer())),
   );
 

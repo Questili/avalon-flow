@@ -152,9 +152,12 @@ const over = (
   may: ReadonlyArray<Node | undefined>,
   ids: ReadonlyArray<string> | undefined,
   /** What `needs` come to on every record asked for, to leave the others out early. */
-  known: { readonly holds: ReadonlyArray<Node | undefined>; readonly over?: Node | undefined } = {
-    holds: [],
-  },
+  known: {
+    readonly holds: ReadonlyArray<Node | undefined>;
+    readonly over?: Node | undefined;
+    /** Only those whose next one hasn't been made. Asked of the table: what is built on it drops the column. */
+    readonly unrepeated?: boolean;
+  } = { holds: [] },
 ) => {
   const { c, names } = room;
   if (!who.owner && Sight.grantsOf(c, who, kind.name).length === 0) return undefined;
@@ -183,6 +186,7 @@ const over = (
         const lens = node && lenses.get(node);
         return lens && lens !== mine && q.live(kind.name, a, lens, many);
       }),
+      known.unrepeated === true && `${a}.repeated IS NULL`,
       ids !== undefined &&
         `${a}.rid IN (SELECT rid FROM avalon_engine_ids WHERE kind = ${q.bind(names.kind(kind.name))} AND id IN (SELECT value FROM json_each(${q.bind(encodeIds(ids))})))`,
     ],
@@ -332,13 +336,13 @@ export const readRounds = Effect.fn("SpaceWaits.rounds")(function* (
   const room = yield* roomFor(orgId, yield* spaceStore());
   const { when } = kind.repeat ?? {};
   if (when === undefined || !room.catalog.has(kind.name)) return [];
-  const src = over(room, EVERYTHING, moment, kind, [when], [], undefined, { holds: [when] });
+  const src = over(room, EVERYTHING, moment, kind, [when], [], undefined, {
+    holds: [when],
+    unrepeated: true,
+  });
   if (src === undefined) return [];
   return yield* run<{ id: string; rev: number }>(
-    src.select(`${idOf(src.a)} AS id, ${src.a}.rev AS rev`, [
-      `COALESCE(${src.is(when)}, 0) = 1`,
-      `${src.a}.repeated IS NULL`,
-    ]),
+    src.select(`${idOf(src.a)} AS id, ${src.a}.rev AS rev`, [`COALESCE(${src.is(when)}, 0) = 1`]),
   );
 }, inOnePicture);
 
