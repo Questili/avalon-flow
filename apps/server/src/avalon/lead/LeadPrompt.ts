@@ -196,7 +196,7 @@ export const promptHeaderPlace = (line: string) =>
     ? "standing"
     : line === SHARED_TURN_LINE ||
         line === PASSED_ON_SPEAKER ||
-        /^(Your reply goes to chat |Their own mailbox(?:es)? |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |Only avalon_send reaches anyone: |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
+        /^(Your reply goes to chat |Their own mailbox(?:es)? |What they asked you to tell them of |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |Only avalon_send reaches anyone: |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
           line,
         )
       ? "header"
