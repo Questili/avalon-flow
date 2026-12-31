@@ -25,6 +25,8 @@ import { accessSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { handoverRows, holds } from "../people/handoverRows.ts";
 import { awakeSources } from "../spaceEngine/asleep.ts";
 import { defsOf } from "../spaceEngine/build/whole.ts";
+import { promisesFile } from "../spaceEngine/promises/asText.ts";
+import { PROMISES } from "../spaceEngine/promises/builtIn.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { workWeekOf } from "../spaceEngine/workdays.ts";
 import type { CompanyState } from "./companyFacts.ts";
@@ -167,8 +169,14 @@ type PersonRow = Named & { readonly handle: string; readonly access: string };
 /** Each Space with its roles, those that open something apart from those that would if it came back. */
 const spacesOf = Effect.fn("AvalonCompanyFile.spaces")(function* (orgId: AvalonOrgId) {
   const store = yield* spaceStore();
-  const defs = defsOf(awakeSources(yield* store.company(orgId)));
-  const held = Map.groupBy(yield* store.held(orgId), (one) => one.person);
+  // Everyone always has the list, so it says nothing about how this company is set up.
+  const defs = defsOf(
+    awakeSources(yield* store.company(orgId)).filter((one) => one.space !== PROMISES),
+  );
+  const held = Map.groupBy(
+    (yield* store.held(orgId)).filter((one) => one.space !== PROMISES),
+    (one) => one.person,
+  );
   const of = (person: string | null) => {
     const had = (held.get(person) ?? []).map((one) => ({
       ...one,
@@ -379,11 +387,21 @@ export const readCompanyFile = Effect.fn("AvalonCompanyFile.read")(function* (
   }).pipe(sql.withTransaction, NodeSqliteClient.readOnly);
 });
 
+const readTree = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+/** Any plain values, laid out as the company file is. */
+export const anyText = Schema.encodeEffect(fromJsonStringPretty(Schema.Unknown));
+
 export const companyFile = Effect.fn("AvalonCompanyFile.view")(function* (
   people: ReadonlyArray<PersonIdentity>,
   { orgId }: AvalonCompanyFileInput,
 ) {
   const person = people.find((one) => one.orgId === orgId);
   if (person === undefined) return yield* ownerOnly;
-  return { text: yield* readCompanyFile(orgId, viewerOfPeople([person.personId])) };
+  const text = yield* readCompanyFile(orgId, viewerOfPeople([person.personId]));
+  // Shown with it, never part of it: a promise kept is no change to how the company is set up.
+  const promises = yield* promisesFile(orgId, person.personId);
+  if (promises === undefined) return { text };
+  return { text: yield* anyText({ ...(yield* readTree(text)), [PROMISES]: promises }) };
 }, workFailure);

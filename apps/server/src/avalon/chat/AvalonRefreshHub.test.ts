@@ -526,7 +526,6 @@ describe("AvalonRefreshHub", () => {
       ],
       avalon_company_shell: [],
       avalon_space_editors: [],
-      avalon_chat_promises: [],
     };
     const write = new RegExp(
       `(?:INSERT INTO|UPDATE|DELETE FROM)\\s+(${Object.keys(writers).join("|")})\\b`,

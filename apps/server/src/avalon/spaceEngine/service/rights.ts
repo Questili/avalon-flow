@@ -1,5 +1,6 @@
 import { canHave, grantsOf, listOpen, maySet, mayRead } from "../engine.ts";
 import type { C, CGrant, CList, Node } from "../lang.ts";
+import { isKeptIn } from "../promises/builtIn.ts";
 import { isWholeValue, knows, leavesOut } from "../sight.ts";
 import type { RawRow, Who } from "../types.ts";
 
@@ -47,6 +48,7 @@ export const rightsOf = (c: C, who: Who) => {
       (who.owner || grantsOf(c, who, kind).some((grant) => gives(grant, kind, act))),
     /** Fields this person could fill while doing this, on any record or on this one. */
     fills: (kind: string, act: string, name: string, row?: RawRow) =>
+      !isKeptIn(kind, name) &&
       !c.kinds[kind]!.fields[name]?.d.auto &&
       (who.owner ||
         grantsOf(c, who, kind).some(

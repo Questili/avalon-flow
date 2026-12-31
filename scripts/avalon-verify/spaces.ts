@@ -24,9 +24,10 @@ export const liveStarters = Effect.fn("AvalonVerify.liveStarters")(function* (
   roles: ReadonlyArray<SpaceRole>,
 ) {
   const sources = starterSources();
+  const company = yield* store.company(ORG);
   const done = yield* store.publish(ORG, {
-    sources,
-    over: (yield* store.company(ORG)).definition,
+    sources: [...company.sources, ...sources],
+    over: company.definition,
     checkId: "unchecked-test-seed",
     by,
   });

@@ -8,6 +8,7 @@ import * as AvalonExportHttp from "./work/exportHttp.ts";
 import * as AvalonFilesHttp from "./files/http.ts";
 import * as Spaces from "./spaceEngine/layer.ts";
 import { SpaceBuildHost } from "./spaceEngine/build/build.ts";
+import { installPromises } from "./spaceEngine/promises/install.ts";
 import { followPublishCards } from "./spaceEngine/build/chatCard.ts";
 import * as AvalonOutsideMediaHttp from "./media/http.ts";
 import * as AvalonOutsideMedia from "./media/AvalonOutsideMedia.ts";
@@ -182,6 +183,12 @@ const enabled = Layer.effect(
     yield* DevFakes.connectFakeAccounts(owner).pipe(Effect.provide(services));
     const hub = yield* AvalonChatHub;
     const scope = yield* Effect.scope;
+    yield* installPromises(owner.orgId, owner.personId).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Avalon couldn't add Promises and dates", Cause.pretty(cause)),
+      ),
+    );
     const build = yield* SpaceBuildHost;
     if (build)
       yield* build

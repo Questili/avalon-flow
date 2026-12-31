@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 import { engineFingerprint } from "./checker/fingerprint.ts";
+import { PROMISES } from "./promises/builtIn.ts";
 import { bodyOf } from "./starters/bodies.ts";
 import { BEFORE, STARTERS } from "./starters/starters.ts";
 
@@ -25,7 +26,7 @@ export const spaceEnginePlugins = (input: { readonly needsStarters: boolean }) =
         if (NodePath.resolve(id) !== here("starters/bodies.ts")) return;
         isInlined = true;
         const bodies = Object.fromEntries(
-          [...STARTERS, ...BEFORE].map((one) => [one, bodyOf(one)]),
+          [...STARTERS, ...BEFORE, PROMISES].map((one) => [one, bodyOf(one)]),
         );
         const packed = NodeZlib.brotliCompressSync(JSON.stringify(bodies)).toString("base64");
         return [

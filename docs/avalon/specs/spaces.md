@@ -498,7 +498,8 @@ figure must be pinned by an example, which the owner can look at in the draft.
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
 archive or bring a Space back. Pausing, archiving, or a change to a kind's `waits` never silences open
 records unsaid: the card counts them and names the first few (`waits/goingQuiet.ts`), and pausing and
-archiving keep the count in the Space's history. The publish card (`build/card.ts`) is written by the host from the
+archiving keep the count in the Space's history. Their reminders go on from Promises and dates unless
+the owner says to let them go. The publish card (`build/card.ts`) is written by the host from the
 definition and the check, never by the model. It is one card. In chat a change says only what people
 will notice, worst first; what doesn't fit is on the Space's page, and the card says so. That page
 says it in order: what is new, what goes, who can do more, what happens by itself, and the rest folded
@@ -567,6 +568,19 @@ none needs it: then it goes to sleep. What sleeps goes and comes back with what 
 Bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it is
 checked first and waits for a tap.
+
+**Promises and dates is in every company** (`spaceEngine/promises/`): a Space like any other underneath,
+so its waits, rights, history and Undo are the engine's. It can't be paused, archived or changed, it is
+left out of every list of Spaces and out of checks unless a Space is built on it, and other Spaces may
+link to it or add to it with `uses`. It never holds anything back:
+
+- An entry that names a record (`record`) stays silent while that record waits for someone by a day, and
+  finishes with it, so there is one reminder. The id is held as text: a link would stop the record from
+  being removed.
+- Pausing, archiving or publishing puts what would no longer be asked for on the list in the same
+  transaction (`promises/keepOn.ts`), so it is there or the change didn't happen.
+- In a turn that read words from outside the company, changing or closing an entry waits for a tap.
+- A company that already had a Space of that name keeps its own, and has no such list.
 
 **Adding a ready-made Space is the same publish in one tap.** `starterAdd` (`build/buildStudio.ts`) drafts it
 as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool.

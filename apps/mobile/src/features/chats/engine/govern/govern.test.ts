@@ -166,6 +166,8 @@ describe("phone govern state, permissions, offline and clash handling", () => {
   it("enforces owner-only gating, paused Space menus, and live-archived clashes", () => {
     expect(governMenuEntries(false, liveCard)).toEqual([]);
     expect(governMenuEntries(true, null)).toEqual([]);
+    // The list every company has stays as it is.
+    expect(governMenuEntries(true, { space: "promises_and_dates" })).toEqual([]);
     expect(governMenuEntries(true, liveCard).map((e) => e.kind)).toEqual([
       "people",
       "icon",

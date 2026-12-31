@@ -79,6 +79,7 @@ import { standsOn } from "./standsOn.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
 import { together, type Together } from "./together.ts";
 import { defsOf, neededDrafts, withoutSpace } from "./whole.ts";
+import { hasPromises, PROMISES, PROMISES_STAYS } from "../promises/builtIn.ts";
 import { isStarter, readyMade, starterSources } from "../starters/starters.ts";
 import { makeSpaceGovern, type CompanyPerson, type TellOpened } from "./govern.ts";
 import { capital, fieldWord, listed, roleWord } from "./words.ts";
@@ -493,6 +494,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     "SpaceBuild.save",
   )(function* (asker, input) {
     yield* owners(asker);
+    if (input.space === PROMISES && hasPromises(yield* store.company(asker.orgId)))
+      return yield* invalid(PROMISES_STAYS);
     const was = yield* drafts.get(asker.orgId, input.space);
     // Sent again because its answer was lost.
     if (

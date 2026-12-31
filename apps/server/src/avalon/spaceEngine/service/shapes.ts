@@ -27,6 +27,7 @@ import {
   type T,
   takenBy,
 } from "../lang.ts";
+import { isKeptIn } from "../promises/builtIn.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
 import { owedOption } from "./ownPaid.ts";
@@ -70,7 +71,9 @@ export const isLong = (kind: CKind, name: string) =>
 export const typeIn = (kind: CKind, name: string): T | undefined =>
   name === "stage" && kind.stages.length > 0
     ? { t: "choice", of: kind.stages }
-    : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
+    : isKeptIn(kind.name, name)
+      ? { t: "link", to: ANY }
+      : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
 
 const stageWords = (kind: CKind, stage: string) =>
   kind.d.stages?.[stage] as { words?: unknown } | undefined;

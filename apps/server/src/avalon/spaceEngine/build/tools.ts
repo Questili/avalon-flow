@@ -91,7 +91,9 @@ import {
   shownRows,
 } from "./records.ts";
 import { type DraftReady, readySays } from "./newer.ts";
+import { hasPromises, PROMISES } from "../promises/builtIn.ts";
 import { readyMade, starterWords } from "../starters/starters.ts";
+import { EVERYTHING } from "../waits/query.ts";
 import { defsOf } from "./whole.ts";
 import { capital, either, listed as listedNames, manyOf } from "./words.ts";
 import { numberFields } from "../serials.ts";
@@ -772,7 +774,14 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
   { build, orgId, asker, own, builds, others = [] }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
 ) {
-  const company = yield* build.store.company(asker.orgId);
+  const whole = yield* build.store.company(asker.orgId);
+  // Empty, the list every company has isn't worth a word here.
+  const company =
+    input.space === undefined &&
+    hasPromises(whole) &&
+    !(yield* build.store.list(asker.orgId, EVERYTHING, { kind: PROMISES }))?.count
+      ? { ...whole, sources: whole.sources.filter((one) => one.space !== PROMISES) }
+      : whole;
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
   const rights = rightsTogether(company.c, who, others);
   const map = mapOf(company, rights, input.space);
