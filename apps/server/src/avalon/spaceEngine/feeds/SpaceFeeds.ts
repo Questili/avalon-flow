@@ -2277,9 +2277,9 @@ const make = Effect.gen(function* () {
         }
         const linked = paid === undefined ? {} : subscribedFields(paid.target, subscription, true);
         const charge = isOwn && anyway !== null ? chargeIn(company, weighed.commands) : undefined;
+        const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
         if (charge !== undefined && person !== null) {
           // What they looked at may be old: this very payment can have been added by another mail since.
-          const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
           const matches = yield* sameCharge(
             orgId,
             charge.target,
@@ -2329,7 +2329,9 @@ const make = Effect.gen(function* () {
             ),
           });
         const first = yield* act([]);
-        const outcome = "ask" in first && anyway !== null ? yield* act(first.ask) : first;
+        // Their yes is for what they were shown: one the Space finds alike since is asked about first.
+        const isSeen = "ask" in first && first.ask.every((id) => shown.includes(id));
+        const outcome = "ask" in first && isSeen && anyway !== null ? yield* act(first.ask) : first;
         if ("ask" in outcome)
           return yield* finish({ state: "held", why: SAME_RECORD, same: outcome.ask });
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
