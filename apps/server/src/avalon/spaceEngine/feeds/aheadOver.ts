@@ -27,7 +27,7 @@ const Was = Schema.fromJsonString(
   }),
 );
 export const encodeWas = Schema.encodeSync(Was);
-const decodeWas = Schema.decodeUnknownOption(Was);
+export const decodeWas = Schema.decodeUnknownOption(Was);
 
 export type AheadFeed = {
   readonly orgId: AvalonOrgId;

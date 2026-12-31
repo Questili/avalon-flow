@@ -475,6 +475,24 @@ describe("all of a person's subscriptions on one card", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "still asks what a running sender asked before the card, after a yes to another plan",
+    () =>
+      Effect.gen(function* () {
+        const { on, at, plan, tap, later, item } = yield* setUpShops;
+        const { feedId } = yield* on(rhea, RECEIPTS, "USD");
+        const waits = at(RECEIPTS, "Notion");
+        yield* later();
+        const { why } = yield* item(rhea, feedId, waits);
+        at(RECEIPTS, "Figma", "2026-09-05");
+        const old = at(RECEIPTS, "Miro", "2026-09-06");
+        yield* tap(rhea, yield* plan(rhea, { lines: [PRO] }));
+        yield* later();
+        assert.include(yield* item(rhea, feedId, waits), { state: "held", why });
+        assert.include(yield* item(rhea, feedId, old), { state: "skipped" });
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps what the newer card needs, puts the rest back, and rings beside a card", () =>
     Effect.gen(function* () {
       const { on, at, list, plan, post, replace, decline, later, feeds, item, itemsOf } =

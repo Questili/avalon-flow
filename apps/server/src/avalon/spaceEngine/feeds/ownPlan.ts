@@ -572,7 +572,8 @@ export const makeOwnPlan = (deps: Deps) => {
           renews,
           ...(row === undefined ? {} : { existing: { id: row.id, rev: row.rev } }),
           feeds: feeds.flatMap((one) =>
-            heard.includes(one.feedId) || line.from.some((a) => a.toLowerCase() === one.address)
+            heard.includes(one.feedId) ||
+            line.from.some((a) => a.toLowerCase() === one.address.toLowerCase())
               ? [one.feedId]
               : [],
           ),

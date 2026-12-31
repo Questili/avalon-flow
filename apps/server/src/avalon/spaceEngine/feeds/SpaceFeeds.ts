@@ -86,7 +86,7 @@ import {
 } from "./collectMail.ts";
 import { makeMailShapes } from "./mailShapes.ts";
 import { type FeedMail, type Found, readField } from "./readMail.ts";
-import { AHEAD, type AheadFeed, aheadOver, encodeWas, putBack } from "./aheadOver.ts";
+import { AHEAD, type AheadFeed, aheadOver, decodeWas, encodeWas, putBack } from "./aheadOver.ts";
 import { amountIn, amountsPrinted, saysRefund } from "./amounts.ts";
 import {
   AI_FULL,
@@ -3214,6 +3214,9 @@ const make = Effect.gen(function* () {
           continue;
         }
         const at = sql`org_id = ${orgId} AND feed_id = ${feedId}`;
+        const [row] = yield* sql<{ was: string | null }>`SELECT ahead_was AS was
+          FROM avalon_engine_feeds WHERE ${at}`;
+        const was = Option.getOrUndefined(decodeWas(row?.was));
         yield* sql`UPDATE avalon_engine_feeds SET ahead_to = NULL, ahead_was = NULL WHERE ${at}`;
         // What came while the card stood there is looked at again: they said yes to its shop now.
         if (aheadTo !== null)
@@ -3226,6 +3229,11 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
               next_at = ${now}
             WHERE ${at} AND state = 'held' AND why = ${AHEAD} AND item_id IN ${sql.in(asked)}`;
+        // The card only borrowed what this sender already asked them about, so it asks again.
+        if (was !== undefined)
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now}
+            WHERE ${at} AND state = 'held' AND why = ${AHEAD} AND received_at >= ${was.from}`;
         yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', done_at = ${now},
             done_by = ${person}, why = 'It was left out of the plan you said yes to.'
           WHERE ${at} AND state = 'held' AND why = ${AHEAD}`;
