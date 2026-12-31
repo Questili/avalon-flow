@@ -264,12 +264,13 @@ export const SpaceManageAskInput = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         what: Schema.String,
-        shop: Schema.String.annotate({ description: "As its receipts name it." }),
+        shop: Schema.String.annotate({ description: "As its mail names it." }),
         amount: Schema.String,
         currency: Schema.optional(AvalonCurrency),
         every: Schema.String.annotate({ description: "monthly, yearly, as space_map lists." }),
         from: Schema.Array(Schema.String).check(Schema.isMaxLength(6)).annotate({
-          description: "Addresses its receipts and the card's alerts come from. [] when none.",
+          description:
+            "Addresses its receipts, paid invoices, renewal mails and card alerts come from. [] when none.",
         }),
         began: Schema.optional(AvalonDay).annotate({ description: "Its first day, if they said." }),
         renews: Schema.optional(AvalonDay).annotate({ description: "Only if known." }),
