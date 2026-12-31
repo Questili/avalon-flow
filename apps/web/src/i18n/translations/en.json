@@ -13219,23 +13219,23 @@
   "f0c2a92012694eac": ["Disconnect ", ["name"], "'s mailbox?"],
   "a6ac762b54fe2ac3": ["Disconnect ", ["name"], "'s mailbox, ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow will stop reading and sending mail with this mailbox. Only they can connect it again.",
-  "0f68c1209b1df884": [
+  "046386820da5b477": [
     [
       "count",
       "plural",
       {
-        "=1": "Your agents read it only when working for you, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread.",
-        "other": "Your agents read these only when working for you, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread."
+        "=1": "Your agents read it only when working for you and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread.",
+        "other": "Your agents read these only when working for you and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread."
       }
     ]
   ],
-  "bab58d71a022b71a": [
+  "e84d3f60219d5b47": [
     [
       "count",
       "plural",
       {
-        "=1": "Agents read it only in your direct chats with them, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
-        "other": "Agents read these only in your direct chats with them, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail."
+        "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
+        "other": "Agents read these only in your direct chats with them and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail."
       }
     ]
   ],

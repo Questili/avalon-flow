@@ -13706,23 +13706,23 @@
   "f0c2a92012694eac": ["Desconectar a caixa de entrada de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Desconectar a caixa de entrada de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "O Avalon Flow vai parar de ler e enviar e-mails por esta caixa de entrada. Só essa pessoa pode conectá-la de novo.",
-  "0f68c1209b1df884": [
+  "046386820da5b477": [
     [
       "count",
       "plural",
       {
-        "=1": "Seus agentes só o leem quando trabalham para você, e o Avalon Flow o verifica a cada hora para um resumo privado. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
-        "other": "Seus agentes só os leem quando trabalham para você, e o Avalon Flow os verifica a cada hora para um resumo privado. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
+        "=1": "Seus agentes só o leem quando trabalham para você e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
+        "other": "Seus agentes só os leem quando trabalham para você e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
       }
     ]
   ],
-  "bab58d71a022b71a": [
+  "e84d3f60219d5b47": [
     [
       "count",
       "plural",
       {
-        "=1": "Os agentes só o leem nos seus chats diretos com eles, e o Avalon Flow o verifica a cada hora para um resumo privado. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
-        "other": "Os agentes só os leem nos seus chats diretos com eles, e o Avalon Flow os verifica a cada hora para um resumo privado. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
+        "=1": "Os agentes só o leem nos seus chats diretos com eles e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
+        "other": "Os agentes só os leem nos seus chats diretos com eles e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
       }
     ]
   ],

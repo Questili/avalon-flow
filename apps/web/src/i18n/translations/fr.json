@@ -13816,23 +13816,23 @@
   "f0c2a92012694eac": ["Déconnecter la boîte mail de ", ["name"], " ?"],
   "a6ac762b54fe2ac3": ["Déconnecter la boîte mail de ", ["name"], ", ", ["address"], " ?"],
   "0a3f38f870730718": "Avalon Flow cessera de lire et d'envoyer des mails avec cette boîte. Seule cette personne peut la reconnecter.",
-  "0f68c1209b1df884": [
+  "046386820da5b477": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous, et Avalon Flow la consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
-        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous, et Avalon Flow les consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
+        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
+        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
       }
     ]
   ],
-  "bab58d71a022b71a": [
+  "e84d3f60219d5b47": [
     [
       "count",
       "plural",
       {
-        "=1": "Les agents ne la lisent que dans vos chats directs avec eux, et Avalon Flow la consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
-        "other": "Les agents ne les lisent que dans vos chats directs avec eux, et Avalon Flow les consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
+        "=1": "Les agents ne la lisent que dans vos chats directs avec eux et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
+        "other": "Les agents ne les lisent que dans vos chats directs avec eux et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
       }
     ]
   ],

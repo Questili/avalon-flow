@@ -1450,9 +1450,9 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Your agents read it only when working for you, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread.",
+            "=1": "Your agents read it only when working for you and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread.",
             other:
-              "Your agents read these only when working for you, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread.",
+              "Your agents read these only when working for you and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread.",
           },
         )}`,
       )
@@ -1460,9 +1460,9 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it only in your direct chats with them, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
+            "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
             other:
-              "Agents read these only in your direct chats with them, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail.",
+              "Agents read these only in your direct chats with them and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail.",
           },
         )}`,
       );

@@ -556,14 +556,10 @@ summary of that hour's mail, so mail news can be up to an hour late; the agent t
 needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
 says one arrived, never what it was. Mail a mail rule handles, bills by mail and mail that
 [becomes records of a Space](./avalon-spaces.md#run-a-space-from-any-device), such as your bank's alerts, are still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
-Your own mailbox (below) is checked hourly too, only for mail about the company: a client's reply, a
-company bill or contract, a security warning about an account the company uses. That comes to your own
-direct chat with the Chief of staff, for you alone: no one else, no group and no company summary sees
-it. Mail about your private life, such as your insurance, a school or a doctor, is left alone, and so
-is another reminder of something you were already told. Where Avalon Flow can't tell, no agent brings
-it up; your notifications list names the sender, without a ring. Ask an agent to look in your mailbox,
-or to remind you of something private, and it will. Nothing is read from it while it's paused or
-signed out, or once you leave the company.
+No agent brings up mail in your own mailbox (below) by itself, whatever the mail is about, and
+Avalon Flow doesn't check it for news to tell you. Ask an agent in your own direct chat to look for
+something in it, or to remind you of something, and it will. The one thing you hear unasked is that
+the mailbox signed out.
 
 Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
@@ -814,11 +810,10 @@ agents reach that limit, only your urgent messages run, on the agent's usual mod
 while they are stopped is skipped, automatic mail reading, digests and bill reading wait, held
 agent posts and pending agent reminders wait, and nothing an agent prepared can be sent until an
 owner resumes. Something already being sent may still go out. A waiting send card needs a new tap
-after Resume and can still expire while agents are stopped. After a long stop, your own mail
-summary starts again from the newest mail, as it does after the computer was off. Messages to
-agents wait until an owner resumes (unattended background events expire after a day), and every
-chat with an agent says the agents are stopped. Your team's own messages, reminders people set,
-repeating records and notifications carry on. If some work can't be stopped, Settings and those
+after Resume and can still expire while agents are stopped. Messages to agents wait until an owner
+resumes (unattended background events expire after a day), and every chat with an agent says the
+agents are stopped. Your team's own messages, reminders people set, repeating records and
+notifications carry on. If some work can't be stopped, Settings and those
 chats name what is still running until it ends; **Try again** stops it again. **Resume** starts
 them again.
 
