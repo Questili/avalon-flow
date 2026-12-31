@@ -5,13 +5,13 @@ import { avalonClearChatBody } from "./avalonClearChat.ts";
 describe("clear chat confirm copy", () => {
   it("discloses quote retention only when the chat keeps memory", () => {
     expect(avalonClearChatBody("group")).toBe(
-      "This deletes every message here for good. What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+      "This deletes every message here for good. What the agents remember is kept, except quotes from these messages.",
     );
     expect(avalonClearChatBody("group", undefined, "none")).toBe(
-      "This deletes every message here for good. What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+      "This deletes every message here for good. What the agents remember is kept, except quotes from these messages.",
     );
     expect(avalonClearChatBody("Chief of staff", 1, "none")).toBe(
-      "This deletes every message here for good. What Chief of staff remembers is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub. 1 file stays because a document uses it.",
+      "This deletes every message here for good. What Chief of staff remembers is kept, except quotes from these messages. 1 file stays because a document uses it.",
     );
     expect(avalonClearChatBody(null, undefined, "none")).toBe(
       "This deletes every message here for good.",
@@ -20,10 +20,10 @@ describe("clear chat confirm copy", () => {
 
   it("says pins are unpinned when the chat has at least one pin", () => {
     expect(avalonClearChatBody("group", undefined, "some")).toBe(
-      "This deletes every message here for good and unpins what is pinned here. What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+      "This deletes every message here for good and unpins what is pinned here. What the agents remember is kept, except quotes from these messages.",
     );
     expect(avalonClearChatBody("Chief of staff", 2, "some")).toBe(
-      "This deletes every message here for good and unpins what is pinned here. What Chief of staff remembers is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub. 2 files stay because documents use them.",
+      "This deletes every message here for good and unpins what is pinned here. What Chief of staff remembers is kept, except quotes from these messages. 2 files stay because documents use them.",
     );
     expect(avalonClearChatBody(null, undefined, "some")).toBe(
       "This deletes every message here for good and unpins what is pinned here.",
@@ -32,10 +32,10 @@ describe("clear chat confirm copy", () => {
 
   it("uses the conditional sentence when the screen cannot know the pin count", () => {
     expect(avalonClearChatBody("group", undefined, "unknown")).toBe(
-      "This deletes every message here for good, and unpins anything pinned here. What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+      "This deletes every message here for good, and unpins anything pinned here. What the agents remember is kept, except quotes from these messages.",
     );
     expect(avalonClearChatBody("Chief of staff", undefined, "unknown")).toBe(
-      "This deletes every message here for good, and unpins anything pinned here. What Chief of staff remembers is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+      "This deletes every message here for good, and unpins anything pinned here. What Chief of staff remembers is kept, except quotes from these messages.",
     );
     expect(avalonClearChatBody(null, 1, "unknown")).toBe(
       "This deletes every message here for good, and unpins anything pinned here. 1 file stays because a document uses it.",

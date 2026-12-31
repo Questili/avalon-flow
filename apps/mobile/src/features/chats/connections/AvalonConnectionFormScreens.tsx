@@ -299,6 +299,21 @@ function AddForm(props: {
                   />
                 </Field>
               )}
+              {custom ? (
+                <Field label={m(COPY.headerLabel)} hint={m(COPY.headerHint)}>
+                  <TextInput
+                    accessibilityLabel={m(COPY.headerLabel)}
+                    value={shown.header}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={m(COPY.headerPlaceholder)}
+                    placeholderTextColorClassName="accent-placeholder"
+                    onChangeText={(header) => setDraft({ ...shown, header })}
+                    className="min-h-8 font-sans text-base text-foreground"
+                  />
+                </Field>
+              ) : null}
               {service?.fields.includes("org") === true ? (
                 <Field input={orgInput} label={m(COPY.orgLabel)}>
                   <TextInput

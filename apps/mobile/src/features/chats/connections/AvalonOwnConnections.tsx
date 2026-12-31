@@ -461,6 +461,24 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
                   onSubmitEditing={(key) => void connect(key)}
                 />
               </Field>
+              {custom ? (
+                <Field
+                  label={m(AVALON_CONNECTIONS_COPY.headerLabel)}
+                  hint={m(AVALON_CONNECTIONS_COPY.headerHint)}
+                >
+                  <TextInput
+                    accessibilityLabel={m(AVALON_CONNECTIONS_COPY.headerLabel)}
+                    value={shown.header}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={m(AVALON_CONNECTIONS_COPY.headerPlaceholder)}
+                    placeholderTextColorClassName="accent-placeholder"
+                    onChangeText={(header) => setDraft({ ...shown, header })}
+                    className="min-h-8 font-sans text-base text-foreground"
+                  />
+                </Field>
+              ) : null}
             </>
           )}
         </AvalonScrollView>

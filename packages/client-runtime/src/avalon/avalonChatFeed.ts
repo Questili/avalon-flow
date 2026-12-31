@@ -1146,6 +1146,12 @@ export function avalonWithdrawnLine(row: MessageRow): string | null {
 export const avalonChangedAfterReading = (sources: string) =>
   msg`Changed after reading: ${{ source: readShort(sources) }}`;
 
+/** Under a message whose question nobody answered by its day; null for any other. */
+export const avalonLapsedQuestionLine = ({ lapsedQuestion, status }: AvalonMessage) =>
+  lapsedQuestion === undefined || status === "deleted"
+    ? null
+    : msg("Not answered in time, so this question is no longer waiting.");
+
 /** Whether the viewer may edit or delete this message: their own posted plain human message only. */
 export function avalonCanModifyOwnMessage(
   message: AvalonMessage,
@@ -1340,7 +1346,6 @@ export const AVALON_CHAT_COPY = {
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   startTalking: "Say hello to get started",
-  awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,
   unseen: (count: number) =>
     `${count} new ${count === 1 ? "message" : "messages"}. Scroll to the latest.`,
   suggestion: "Suggestion, not sent yet",

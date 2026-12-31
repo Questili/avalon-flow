@@ -8,7 +8,7 @@ import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { msg } from "gt-i18n";
 
 import { AVALON_CHECK_CONNECTION, avalonFailureText } from "./avalonAnswers.ts";
-import { AVALON_PERSON_GONE_LINE, avalonLeadOwnerSeesLine } from "./avalonLeadPresentation.ts";
+import { AVALON_AGENT_CHAT_PRIVACY, AVALON_PERSON_GONE_LINE } from "./avalonLeadPresentation.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
 
 /**
@@ -35,6 +35,10 @@ export const AVALON_PEOPLE_CHAT = {
   /** At the chat's top, beside the other person's name: the host's rule, not a promise of ours. */
   privacy: "Only you two can read this.",
 };
+
+/** The line under a pair chat's name: when the other person is away, that first. */
+export const avalonPairLine = (away: string | null) =>
+  away === null ? AVALON_PEOPLE_CHAT.privacy : `${away}. ${AVALON_PEOPLE_CHAT.privacy}`;
 
 export const AVALON_PEOPLE_PICKER_PAGE_SIZE = 25;
 
@@ -187,7 +191,7 @@ const avalonNewChatAgent = (agent: {
 
 /**
  * Everyone the viewer can start a chat with: people first, then every agent they may message.
- * Each kind is headed only when both show. `agentsNote` says who else reads a chat with an agent
+ * Each kind is headed only when both show. `agentsNote` says who can read a chat with an agent
  * that isn't the viewer's own.
  */
 export function avalonNewChatList<
@@ -201,17 +205,12 @@ export function avalonNewChatList<
   const own = new Set((leads?.leads ?? []).map((lead) => lead.agentId));
   const listed = avalonListedAgents(leads);
   const agents = listed.map(avalonNewChatAgent);
-  const owners = new Set(
-    listed.filter((agent) => !own.has(agent.agentId)).map((agent) => agent.ownerName),
-  );
-  const [owner] = owners;
   const headed = persons.length > 0 && agents.length > 0;
   return {
     people: persons,
     agents,
     peopleTitle: headed ? AVALON_PEOPLE_CHAT.people : null,
     agentsTitle: headed ? AVALON_PEOPLE_CHAT.agents : null,
-    agentsNote:
-      owners.size === 0 ? null : avalonLeadOwnerSeesLine(owners.size === 1 ? owner : undefined),
+    agentsNote: listed.some((agent) => !own.has(agent.agentId)) ? AVALON_AGENT_CHAT_PRIVACY : null,
   };
 }

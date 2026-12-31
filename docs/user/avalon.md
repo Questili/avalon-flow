@@ -362,6 +362,13 @@ no name typed, it is named after them. Anyone can start a plain group and run th
 (shown as **Runs this group**). A teammate can add only people and agents they may message, and
 never a pair an owner restricted from messaging each other. A teammate who runs a group can clear it only when no owner is
 in it and no Confirm card is waiting, and can delete it only when no owner is in it.
+
+Someone you add later sees only messages sent after they join. To let them read what came before,
+turn on **Show earlier messages** as you add them. They then see earlier messages, files and
+agents' answers, amounts included, even if an agent wouldn't have shown them that itself. They
+never see messages from when only owners were in the group, more than you can see there yourself, or
+a card that isn't for them.
+
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
@@ -448,8 +455,6 @@ records, steps, rules, totals and roles. Ask your Chief of staff for one in your
 [Spaces](./avalon-spaces.md) for how to try one, publish it, give teammates roles, change it, go
 back to an earlier version, pause or archive it, and [Bringing records into a
 Space](./avalon-import.md) for spreadsheets and bank statements.
-
-When you open a record, Avalon Flow says what changed since you last opened it.
 
 In **Settings → Appearance & chats → Open details in**, choose **Side panel** to keep the list or chat
 beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
@@ -739,9 +744,9 @@ to its own posts, and a mention of you doesn't call it unless you tell it in cha
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
 Avalon Flow_"). Routine reviews and triage stay on GitHub by default: the agent posts there, writes any lasting finding
 to shared memory, and messages you only when it stopped to ask or hit a blocker, in one line with the link.
-You can choose per repo, in chat, that each update waits for your next check-in or goes to a group or
-channel chat, and that a dedicated agent handles that repo's automated GitHub work; an agent applies it
-with `avalon_github_watch`. During quiet hours a message arrives silently.
+Each watched repo's row in **Settings → Connections → GitHub** says which agent handles it and where its
+news goes. Change either there, or ask an agent: news can stay on GitHub, wait for the agent's next
+check-in, or go to a chat that agent is in and only owners read. During quiet hours a message arrives silently.
 Two limits keep an agent from looping on a thread: it
 works on one issue or pull request at most five times an hour, then posts one comment saying it has
 stopped until the hour is up; and on a new issue it answers people at most three times after its
@@ -765,9 +770,9 @@ check-in** around 18:30 on weekdays (what got done, what moved, what carries to 
 whichever of the morning and weekly check-ins comes first carries the week's figures, written by
 Avalon Flow from its records, and the other isn't sent. In a chat only owners read, they end with the
 promises nobody is being reminded of: those with no date, and those past their date that no reminder
-covers, such as one made by somebody outside the company. On the other mornings, the morning check-in
-carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
-three of each at most, until it is settled.
+covers, such as one made by somebody outside the company. Something late, such as an unpaid invoice or
+a quote past its last day, is told when it becomes late, again after 3 days and 7 days, then once a
+week until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a

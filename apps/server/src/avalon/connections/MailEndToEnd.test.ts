@@ -16411,7 +16411,7 @@ describe("large files, as each provider takes them", () => {
   );
 
   it.effect(
-    "a person's own Outlook mailbox without Mail.ReadWrite points to Your mailboxes, at Confirm and at the send",
+    "a person's own Outlook mailbox without Mail.ReadWrite points to Your own mail, at Confirm and at the send",
     () =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -16434,7 +16434,7 @@ describe("large files, as each provider takes them", () => {
           const held = yield* tap(card.widgetId, member).pipe(Effect.flip);
           assert.strictEqual(
             held.message,
-            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes. Nothing was sent; send it again once it's back.`,
+            `${MEERA} needs signing in again in Settings › Connections › Your own mail. Nothing was sent; send it again once it's back.`,
           );
           assert.strictEqual(yield* askState(card.widgetId), "open");
           // Lost between the tap and the send: nothing leaves, and the line says the same place.
@@ -16458,7 +16458,7 @@ describe("large files, as each provider takes them", () => {
           assert.strictEqual(outcome.state, "failed");
           assert.include(
             outcome.reason ?? "",
-            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes, so nothing was sent.`,
+            `${MEERA} needs signing in again in Settings › Connections › Your own mail, so nothing was sent.`,
           );
           assert.deepStrictEqual(asked, []);
           assert.lengthOf(fake.sent(), 0);

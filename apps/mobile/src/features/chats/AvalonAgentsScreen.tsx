@@ -18,19 +18,25 @@ import { avalonCount } from "@t3tools/client-runtime/avalon/avalonCount";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import {
+  AVALON_COMPANY_CHAT_COPY,
   AVALON_TEAM_AGENT_COPY,
   avalonTeamAgentChoices,
   avalonTeamAgentLabel,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonTeamAgentDetail } from "@t3tools/client-runtime/avalon/avalonReach";
-import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AvalonOrgId, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type { ComponentProps } from "react";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -154,7 +160,7 @@ function AvalonAgentsBody(props: {
     : undefined;
   return (
     <AvalonAgentsFrame onAdd={add}>
-      {canAdd ? <AvalonTeamAgentRow environmentId={environmentId} orgId={orgId} /> : null}
+      {canAdd ? <AvalonTalkToRows environmentId={environmentId} orgId={orgId} /> : null}
       {agents === null ? (
         AsyncResult.isFailure(result) ? (
           <AvalonLoadFailed
@@ -233,65 +239,99 @@ function AvalonAgentsBody(props: {
   );
 }
 
-/** Which agent every teammate can chat with, or Off: the first choice on the Agents page. */
-function AvalonTeamAgentRow(props: {
+/**
+ * The agent every teammate can chat with, and the one that answers in the company chat, or Off:
+ * the first choices on the Agents page, as in Settings › Team on a computer.
+ */
+function AvalonTalkToRows(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
 }) {
-  const m = useMessages();
-  const leadsAtom = avalonClient.leads({
-    environmentId: props.environmentId,
-    input: { orgId: props.orgId },
-  });
-  const result = useAtomValue(leadsAtom);
+  const { environmentId, orgId } = props;
+  const leadsAtom = avalonClient.leads({ environmentId, input: { orgId } });
+  const list = Option.getOrNull(AsyncResult.value(useAtomValue(leadsAtom)));
   const refresh = useAtomRefresh(leadsAtom);
-  const canSet = useAtomValue(avalonClient.teamAgentSet.permissionAtom(props.environmentId));
-  const set = useAtomCommand(avalonClient.teamAgentSet, { reportFailure: false });
-  const list = Option.getOrNull(AsyncResult.value(result));
-  const reach = useAtomValue(
-    avalonClient.reach({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
-  );
-  const leads = list?.leads ?? [];
-  const current = list?.teamAgentId ?? null;
-  const choices = avalonTeamAgentChoices(leads);
+  const canSetTeam = useAtomValue(avalonClient.teamAgentSet.permissionAtom(environmentId));
+  const canSetCompany = useAtomValue(avalonClient.groupSetCompany.permissionAtom(environmentId));
+  const setTeam = useAtomCommand(avalonClient.teamAgentSet, { reportFailure: false });
+  const setCompany = useAtomCommand(avalonClient.groupSetCompany, { reportFailure: false });
+  const reach = useAtomValue(avalonClient.reach({ environmentId, input: { orgId } }));
+  const leads = list?.leads ?? null;
+  const teamAgent = list?.teamAgentId ?? null;
   return (
-    <SettingsSection
-      footer={avalonTeamAgentDetail(Option.getOrNull(AsyncResult.value(reach)), current)}
-    >
+    <>
+      <AvalonTalkToRow
+        icon="bubble.left.and.bubble.right"
+        copy={AVALON_TEAM_AGENT_COPY}
+        footer={avalonTeamAgentDetail(Option.getOrNull(AsyncResult.value(reach)), teamAgent)}
+        leads={leads}
+        current={teamAgent}
+        suggest
+        canSet={canSetTeam}
+        set={(agentId) => setTeam({ environmentId, input: { orgId, agentId } })}
+        refresh={refresh}
+      />
+      {canSetCompany ? (
+        <AvalonTalkToRow
+          icon="person.2"
+          copy={AVALON_COMPANY_CHAT_COPY}
+          footer={AVALON_COMPANY_CHAT_COPY.detail}
+          leads={leads}
+          current={list?.companyChat?.leadAgentId ?? null}
+          canSet
+          set={(leadAgentId) => setCompany({ environmentId, input: { orgId, leadAgentId } })}
+          refresh={refresh}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AvalonTalkToRow(props: {
+  readonly icon: ComponentProps<typeof SettingsRow>["icon"];
+  readonly copy: { readonly label: string; readonly failed: string };
+  readonly footer: string;
+  /** Null until the host has answered. */
+  readonly leads: ReadonlyArray<AvalonLeadProfile> | null;
+  readonly current: AvalonAgentId | null;
+  readonly suggest?: boolean;
+  readonly canSet: boolean;
+  readonly set: (agentId: AvalonAgentId | null) => Promise<AtomCommandResult<unknown, unknown>>;
+  readonly refresh: () => void;
+}) {
+  const m = useMessages();
+  const { copy, current, leads } = props;
+  const choices = avalonTeamAgentChoices(leads ?? []);
+  return (
+    <SettingsSection footer={props.footer}>
       <Menu
         actions={choices.map((choice) => ({
           id: choice.agentId ?? "off",
           title: choice.label,
-          ...(choice.suggested ? { subtitle: AVALON_TEAM_AGENT_COPY.suggested } : {}),
+          ...(props.suggest === true && choice.suggested
+            ? { subtitle: AVALON_TEAM_AGENT_COPY.suggested }
+            : {}),
           state: choice.agentId === current ? ("on" as const) : ("off" as const),
         }))}
         onPressAction={({ nativeEvent }) => {
           const picked = choices.find((choice) => (choice.agentId ?? "off") === nativeEvent.event);
           if (picked === undefined || picked.agentId === current) return;
-          void set({
-            environmentId: props.environmentId,
-            input: { orgId: props.orgId, agentId: picked.agentId },
-          }).then((outcome) => {
+          void props.set(picked.agentId).then((outcome) => {
             if (AsyncResult.isFailure(outcome))
               Dialog.alert(
-                avalonFailureText(
-                  squashAtomCommandFailure(outcome),
-                  AVALON_TEAM_AGENT_COPY.failed,
-                  undefined,
-                  m,
-                ),
+                avalonFailureText(squashAtomCommandFailure(outcome), copy.failed, undefined, m),
               );
-            refresh();
+            props.refresh();
           });
         }}
       >
         <SettingsRow
           labelWholeWords
-          icon="bubble.left.and.bubble.right"
-          label={AVALON_TEAM_AGENT_COPY.label}
-          value={list === null ? "…" : avalonTeamAgentLabel(leads, current)}
+          icon={props.icon}
+          label={copy.label}
+          value={leads === null ? "…" : avalonTeamAgentLabel(leads, current)}
           valuePosition="trailing"
-          disabled={!canSet || list === null}
+          disabled={!props.canSet || leads === null}
         />
       </Menu>
     </SettingsSection>

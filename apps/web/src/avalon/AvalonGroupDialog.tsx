@@ -34,6 +34,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { ScrollArea } from "../components/ui/scroll-area";
+import { Switch } from "../components/ui/switch";
 import { announce } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -124,9 +125,11 @@ function AvalonGroupDialog(props: { readonly target: AvalonGroupFormTarget }) {
   // In the order picked: the first agent answers messages that name none.
   const [pickedKeys, setPickedKeys] = useState<ReadonlyArray<string>>([]);
   const [query, setQuery] = useState("");
+  const [showEarlier, setShowEarlier] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
+  const earlierId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
 
   const group = membersResult === null ? null : Option.getOrNull(AsyncResult.value(membersResult));
@@ -161,7 +164,7 @@ function AvalonGroupDialog(props: { readonly target: AvalonGroupFormTarget }) {
   const found = avalonGroupChoicesFound(choices, query);
   const maker = people?.people.find((person) => me.has(person.personId))?.displayName ?? null;
   const autoName = avalonGroupAutoName(picked, maker);
-  const words = creating ? null : avalonGroupAddWords(group, resolve);
+  const words = creating ? null : avalonGroupAddWords(group, resolve, showEarlier);
   const canSave = !busy && picked.length > 0;
   const discard = useAvalonFormDiscard(name.trim() !== "" || picked.length > 0, closeGroupForm);
 
@@ -209,7 +212,7 @@ function AvalonGroupDialog(props: { readonly target: AvalonGroupFormTarget }) {
       return;
     }
     for (const principal of principals) {
-      const result = await add({ environmentId, input: { chatId, principal } });
+      const result = await add({ environmentId, input: { chatId, principal, showEarlier } });
       if (result._tag === "Success") continue;
       setBusy(false);
       // Those already added stay added; the list drops them so a second try adds only the rest.
@@ -342,6 +345,17 @@ function AvalonGroupDialog(props: { readonly target: AvalonGroupFormTarget }) {
                     </ScrollArea>
                   )}
                 </div>
+                {group?.canShowEarlier === true ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor={earlierId}>{resolve(AVALON_GROUP_FORM.showEarlier)}</Label>
+                    <Switch
+                      id={earlierId}
+                      checked={showEarlier}
+                      disabled={busy}
+                      onCheckedChange={setShowEarlier}
+                    />
+                  </div>
+                ) : null}
               </>
             )}
             {error === null ? null : (

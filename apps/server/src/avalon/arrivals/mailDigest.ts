@@ -899,7 +899,7 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
           id: `${about}:${since}`,
           about,
           title: `Sign in to ${name} again`,
-          line: "Avalon Flow can't read your mailbox until you do. It's in Settings › Connections › Your mailboxes.",
+          line: "Avalon Flow can't read your mailbox until you do. It's in Settings › Connections › Your own mail.",
           to: { _tag: "settings" },
         },
       ],

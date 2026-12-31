@@ -26,24 +26,7 @@ const options = [
 ];
 
 describe("an open question on Home", () => {
-  it("says what the agent does on which day", () => {
-    const now = new Date(2026, 10, 16, 11, 30).getTime();
-    const view = avalonWaitingAskView(
-      item({
-        agent: "Finance",
-        default: "Draft it",
-        by: new Date(2026, 10, 18, 19, 30).toISOString(),
-        revision: 1,
-        options,
-      }),
-      now,
-    );
-    expect(view?.line).toBe("Finance goes with “Draft it” on Wednesday unless you say otherwise.");
-    expect(view?.target).toEqual({ widgetId: "widget-1", revision: 1 });
-  });
-
   it("says plainly when nothing happens without them, and is absent for other items", () => {
-    const now = new Date(2026, 10, 16, 11, 30).getTime();
     const view = avalonWaitingAskView(
       item({
         agent: "Finance",
@@ -52,25 +35,22 @@ describe("an open question on Home", () => {
         revision: 2,
         options,
       }),
-      now,
     );
     expect(view?.line).toBe("Finance won't act on this without you.");
-    expect(avalonWaitingAskView(item(undefined), now)).toBeNull();
+    expect(avalonWaitingAskView(item(undefined))).toBeNull();
   });
 
   it("a waiting row carries the host's status line", () => {
-    const now = new Date(2026, 10, 16, 11, 30).getTime();
     const by = new Date(2026, 10, 16, 8, 0).toISOString();
     const row = {
       ...item({ agent: "Finance", default: null, by, revision: 1, options }),
       askId: "ask-14",
       status: "Owners",
     } as AvalonWaitingItem;
-    expect(avalonWaitingAskView(row, now)?.status).toBe("Owners");
-    expect(avalonWaitingAskView(item(undefined), now)).toBeNull();
+    expect(avalonWaitingAskView(row)?.status).toBe("Owners");
+    expect(avalonWaitingAskView(item(undefined))).toBeNull();
     const plain = avalonWaitingAskView(
       item({ agent: "Finance", default: null, by, revision: 1, options }),
-      now,
     );
     expect(plain?.status).toBeNull();
   });

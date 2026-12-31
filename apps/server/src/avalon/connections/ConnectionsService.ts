@@ -414,7 +414,7 @@ const offered = (label: string) =>
   `Connecting it is the owner's tap: ${label === "GitHub" ? "Settings › Connections › GitHub › Connect" : `in Settings › Connections they add ${label}`}. Tell them that in one line, once; nothing is connected until they do.`;
 /** A shared turn's refusal when the one person it is for has no mailbox of their own connected. */
 export const NO_OWN_MAILBOX =
-  "No mailbox of theirs is connected, so nothing can be read or sent from one here. They can connect their own in Settings › Connections › Your mailboxes; until then, write the mail as a doc under the client with draft kind mail.";
+  "No mailbox of theirs is connected, so nothing can be read or sent from one here. They can connect their own in Settings › Connections › Your own mail; until then, write the mail as a doc under the client with draft kind mail.";
 /** A card from a person's own mailbox: theirs alone to Confirm. */
 export const ASKED_OWN =
   "Nothing was sent. Avalon Flow posted a card with exactly this from the person's own mailbox. Only their tap on it sends it. Tell them in one short line to check the card. A typed yes doesn't send it.";
@@ -1641,11 +1641,11 @@ const make = Effect.gen(function* () {
       return `${first} The owner can sign in again in Settings to allow sending.`;
     const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
       WHERE org_id = ${orgId} AND person_id = ${row.personId}`;
-    return `${first} It is ${person?.name ?? "a teammate"}'s own mailbox: only they can sign it in again, in Settings › Connections › Your mailboxes, to allow sending.`;
+    return `${first} It is ${person?.name ?? "a teammate"}'s own mailbox: only they can sign it in again, in Settings › Connections › Your own mail, to allow sending.`;
   });
-  /** Where a mailbox is signed in again: a person's own one is under Your mailboxes. */
+  /** Where a mailbox is signed in again: a person's own one is under Your own mail. */
   const signInWhere = (row: ConnectionRow) =>
-    row.personId != null ? "Settings › Connections › Your mailboxes" : "Settings › Connections";
+    row.personId != null ? "Settings › Connections › Your own mail" : "Settings › Connections";
   /** A lapsed sign-in, or one without what sending needs: either is told as needing a sign-in. */
   const signInLapsed = Effect.fnUntraced(function* (row: ConnectionRow) {
     return row.state === "needs_sign_in" || (yield* sendSignInNeeded(row));
