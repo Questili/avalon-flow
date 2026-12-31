@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "En prenumeration visar vem som betalar och om personen får tillbaka pengarna. Den förnyas när betalningen finns där och frågar en gång när inget kom.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
   "fb3692e31c480e22": "Spela in ljud",
@@ -3021,6 +3022,7 @@
   "ee3d9f83f7b1f447": "Kopiera filsökväg",
   "f0f10661820bdfea": "Kopierat",
   "66b19af80a8e8194": "Det gick inte att kopiera texten.",
+  "bb33e10a3a294852": "Företaget startade",
   "3ca50086601d8df1": "Kopiera sökväg",
   "9698567b5b6edd9d": ["Fäll ut ", ["path"]],
   "9bb84864bf7631b3": ["Fäll ihop ", ["path"]],

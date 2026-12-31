@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Originalaudio",
+  "574cce558b68ac1a": "Ein Abo zeigt, wer es bezahlt und ob die Person das Geld zurückbekommt. Es verlängert sich, sobald die Zahlung da ist, und fragt einmal nach, wenn nichts kam.",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
@@ -9540,6 +9541,7 @@
   "f670159808c7f0d6": "Dieses Bild konnte nicht geladen werden.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Ändern"],
   "66b19af80a8e8194": "Text konnte nicht kopiert werden.",
+  "bb33e10a3a294852": "Firma gegründet am",
   "80fadefb65d2df0a": "Diese Nachricht löschen?",
   "370d73a0111aaefc": "Sie wurde nie gesendet.",
   "0d0cf2e667feac96": "Noch keine Bereiche",

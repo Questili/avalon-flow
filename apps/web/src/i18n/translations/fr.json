@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "Un abonnement indique qui le paie et si cette personne est remboursée. Il se renouvelle quand son paiement est là et pose la question une fois si rien n’est arrivé.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
   "fb3692e31c480e22": "Enregistrer un son",
@@ -3271,6 +3272,7 @@
   "ee3d9f83f7b1f447": "Copier le chemin du fichier",
   "f0f10661820bdfea": "Copié",
   "66b19af80a8e8194": "Impossible de copier le texte.",
+  "bb33e10a3a294852": "Création de l’entreprise",
   "3ca50086601d8df1": "Copier le chemin",
   "9698567b5b6edd9d": ["Développer ", ["path"]],
   "9bb84864bf7631b3": ["Réduire ", ["path"]],

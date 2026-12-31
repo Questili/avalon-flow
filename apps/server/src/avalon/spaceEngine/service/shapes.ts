@@ -11,6 +11,7 @@ import type { AvalonEngineFile } from "@t3tools/contracts/avalonEngineFiles";
 import { avalonDayName } from "@t3tools/contracts/avalonWhen";
 
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
+import { directReads } from "../sight.ts";
 import {
   ANY,
   inside,
@@ -1196,14 +1197,18 @@ export const fitting = (
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
     // A role that isn't shown the stage may still take the step: the act itself answers.
     return (row.stage === null || kind.d.moves?.[id]?.from.includes(row.stage)) &&
-      !refusedNow(c, kind, id, row, asker)
+      !refusedNow(c, rights, kind, id, row, asker)
       ? [id]
       : [];
   });
 };
-/** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
+/**
+ * Whether a move's own `only_if` or the kind's rules already say no, from what they are shown. A
+ * worked out value counts when nothing of it is hidden and the move changes nothing it goes by.
+ */
 const refusedNow = (
   c: C,
+  rights: Rights,
   kind: CKind,
   move: string,
   row: RawRow,
@@ -1219,19 +1224,40 @@ const refusedNow = (
         name in kind.fields &&
         !asks.includes(name) &&
         (!after || !(sets.has(name) || clears.includes(name))));
+  const stays = (name: string) => {
+    const value = kind.values[name];
+    return (
+      value !== undefined &&
+      name in row.cells &&
+      rights.whole(kind.name, name) &&
+      !allReads(c, value.node, kind.name).some(
+        (read) =>
+          read.kind === kind.name &&
+          (asks.includes(read.name) || (read.name === "stage" && to !== row.stage)),
+      )
+    );
+  };
   const rec = {
     ...plainRecord(row.id, kind.name, to),
     cur: row.currency ?? "",
     f: amountsIn(kind, row.cells),
   };
-  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
+  const day = { ...empty(c, now.slice(0, 10)), now };
+  const at = cx(c, day, me);
+  const shown = cx(c, day, me);
+  standOn(shown, kind, rec);
   const blocked = (node: Node, after: boolean) => {
     const reads = allReads(c, node, kind.name);
     if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
+    if (asksCompany(node)) return false;
+    if (reads.every((read) => !read.steps.length && told(read.name, after)))
+      return run(at, node, rec) === false;
     return (
-      reads.every((read) => !read.steps.length && told(read.name, after)) &&
-      !asksCompany(node) &&
-      run(at, node, rec) === false
+      !after &&
+      directReads(c, node, kind.name).every(
+        (read) => !read.steps.length && (told(read.name, after) || stays(read.name)),
+      ) &&
+      run(shown, node, rec) === false
     );
   };
   return (
@@ -1473,6 +1499,15 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   });
   return known;
 };
+/** Takes a record's worked out values as they were shown: what they count isn't here to count again. */
+const standOn = (at: ReturnType<typeof cx>, kind: CKind, record: Rec) => {
+  const worked: Array<Raw> = [];
+  for (const value of Object.values(kind.values)) {
+    const cell = record.f[value.name];
+    if (cell !== undefined) worked[value.i] = cell;
+  }
+  at.memo.set(record, worked);
+};
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
 export const answering = (c: C, row: RawRow, me: string, now: string) => {
   const cells = amountsIn(c.kinds[row.kind]!, row.cells);
@@ -1486,12 +1521,7 @@ export const answering = (c: C, row: RawRow, me: string, now: string) => {
     since: String(cells.stage_since ?? ""),
   };
   const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
-  const worked: Array<Raw> = [];
-  for (const value of Object.values(c.kinds[row.kind]!.values)) {
-    const cell = cells[value.name];
-    if (cell !== undefined) worked[value.i] = cell;
-  }
-  at.memo.set(record, worked);
+  standOn(at, c.kinds[row.kind]!, record);
   return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
 export const standing = (

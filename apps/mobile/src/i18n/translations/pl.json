@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Oryginalne audio",
+  "574cce558b68ac1a": "Subskrypcja pokazuje, kto za nią płaci i czy dostaje zwrot. Odnawia się, gdy jest płatność, i pyta raz, gdy nic nie przyszło.",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
@@ -10042,6 +10043,7 @@
   "f670159808c7f0d6": "Nie udało się wczytać tego obrazu.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Zmień"],
   "66b19af80a8e8194": "Nie udało się skopiować tekstu.",
+  "bb33e10a3a294852": "Data założenia firmy",
   "80fadefb65d2df0a": "Usunąć tę wiadomość?",
   "370d73a0111aaefc": "Wiadomość nigdy nie została wysłana.",
   "0d0cf2e667feac96": "Nie ma jeszcze Przestrzeni",

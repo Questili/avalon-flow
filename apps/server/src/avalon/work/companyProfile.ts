@@ -714,6 +714,7 @@ const LABELS: Record<
   legalName: "Legal name",
   tradeName: "Trade name",
   address: "Address",
+  startedOn: "Company started on",
 };
 const BANK_LABELS: Record<keyof AvalonCompanyProfileData["bank"], string> = {
   accountName: "Bank account name",

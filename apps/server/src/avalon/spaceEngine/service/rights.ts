@@ -1,7 +1,7 @@
 import { canHave, grantsOf, listOpen, maySet, mayRead } from "../engine.ts";
 import type { C, CGrant, CList, Node } from "../lang.ts";
 import { isKeptIn } from "../promises/builtIn.ts";
-import { knows, leavesOut } from "../sight.ts";
+import { isWholeValue, knows, leavesOut } from "../sight.ts";
 import type { RawRow, Who } from "../types.ts";
 
 /** The person fields a role's `see` holds to whoever is asking: "funded_by = me and hidden = 'no'". */
@@ -74,6 +74,8 @@ export const rightsOf = (c: C, who: Who) => {
         Object.hasOwn(c.figures, name) && figure !== undefined && mayRead(c, who, figure.node, "")
       );
     },
+    /** Whether a value they are shown is the one everything is judged by, and not their part of it. */
+    whole: (kind: string, name: string) => isWholeValue(c, who, kind, name),
     leavesOut: (name: string) => leavesOut(c, who, c.figures[name]!.node),
   };
 };

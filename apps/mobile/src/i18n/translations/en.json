@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Raw audio",
+  "574cce558b68ac1a": "A subscription says who pays for it and whether they get it back. It renews when its payment is there, and asks once when nothing came.",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
   "86e2b95d33827ca8": "Voice settings",
@@ -8863,6 +8864,7 @@
   "f670159808c7f0d6": "This picture couldn't be loaded.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Change"],
   "66b19af80a8e8194": "Couldn't copy the text.",
+  "bb33e10a3a294852": "Company started on",
   "80fadefb65d2df0a": "Delete this message?",
   "370d73a0111aaefc": "It was never sent.",
   "0d0cf2e667feac96": "No Spaces yet",

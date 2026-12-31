@@ -131,6 +131,7 @@ export const ProfileInput = Schema.Struct({
       sac: Schema.optional(Schema.NullOr(AvalonSacCode)),
       lutNumber: AvalonCompanyProfileSetInput.fields.lutNumber,
       lutDate: AvalonCompanyProfileSetInput.fields.lutDate,
+      startedOn: AvalonCompanyProfileSetInput.fields.startedOn,
       daysOff: Schema.optional(Schema.Array(Schema.Literals(WEEK)).check(Schema.isMaxLength(6))),
       openHours: AvalonCompanyProfileSetInput.fields.openHours,
       holidays: AvalonCompanyProfileSetInput.fields.holidays,

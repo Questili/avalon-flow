@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Originalljud",
+  "574cce558b68ac1a": "En prenumeration visar vem som betalar och om personen får tillbaka pengarna. Den förnyas när betalningen finns där och frågar en gång när inget kom.",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
@@ -9121,6 +9122,7 @@
   "f670159808c7f0d6": "Det gick inte att läsa in den här bilden.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Ändra"],
   "66b19af80a8e8194": "Det gick inte att kopiera texten.",
+  "bb33e10a3a294852": "Företaget startade",
   "80fadefb65d2df0a": "Ta bort det här meddelandet?",
   "370d73a0111aaefc": "Det skickades aldrig.",
   "0d0cf2e667feac96": "Inga utrymmen än",

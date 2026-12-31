@@ -147,7 +147,7 @@ function Profile(
   const [company, tax, bank] = avalonCompanyRead(profile);
   const facts = (section: typeof company) =>
     (section?.rows ?? []).map((row) => ({
-      label: row.label,
+      label: m(row.label),
       ...(row.missing && row.id === "country" && waiting
         ? { attention: m(AVALON_COMPANY.countryRequired) }
         : row.missing && row.id === "legalName" && !avalonCompanyNamed(profile)
@@ -334,7 +334,7 @@ function ProfileDialog(
               return (
                 <AvalonCompanyChoice
                   key={field.id}
-                  label={field.label}
+                  label={m(field.label)}
                   checked={draft[field.id] !== ""}
                   disabled={saving}
                   onChange={(checked) => setDraft(avalonCompanyDraftEdit(draft, field.id, checked))}
@@ -354,7 +354,7 @@ function ProfileDialog(
                 <span className="text-destructive-foreground">{fieldProblem}</span>
               );
             return (
-              <AvalonSettingsField key={field.id} label={field.label} help={help}>
+              <AvalonSettingsField key={field.id} label={m(field.label)} help={help}>
                 {(ids) => {
                   const shared = {
                     id: ids.control,

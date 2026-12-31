@@ -150,10 +150,11 @@ export function holdersOf(
     always(
       of,
       kind,
+      // Who first: it is short, and one that is always there spares working out the rest.
       (p) =>
+        p.ev(w.who!, "r", 0) !== null ||
         (!!of.kinds[kind]!.done && p.isDone("r", 0)) ||
-        (!!w.while && p.ev(w.while, "r", 0) !== true) ||
-        p.ev(w.who!, "r", 0) !== null,
+        (!!w.while && p.ev(w.while, "r", 0) !== true),
     );
   return (kind, w) => {
     if (!w.who) return canLeaveAllOut(c, w) ? "unless left out" : "always";
