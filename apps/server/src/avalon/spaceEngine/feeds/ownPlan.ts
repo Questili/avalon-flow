@@ -648,7 +648,7 @@ export const makeOwnPlan = (deps: Deps) => {
       ...(unread === 0
         ? []
         : [
-            `${many(unread, "mail")} from these senders couldn't be read: ${unread === 1 ? "it waits" : "they wait"} in ${target.spaceName}, under What I paid.`,
+            `${many(unread, "mail")} from these senders ${unread === 1 ? "needs a look: it waits" : "need a look: they wait"} in ${target.spaceName}, under What I paid.`,
           ]),
       ...(words.some((one) => one.isShort)
         ? ["For what wasn't found, send your agent a card statement or a file."]

@@ -164,7 +164,7 @@ describe("all of a person's subscriptions on one card", () => {
         assert.deepStrictEqual(yield* spent, ["2026-09-05 USD 1500 -"]);
         const [pro, org] = shown.picks.rows;
         assert.include(pro!.lines.join("\n"), "3 old payments");
-        assert.include(pro!.lines.join("\n"), "No receipt was found in your mail for Oct 2026.");
+        assert.include(pro!.lines.join("\n"), "No payment was found in your mail for Oct 2026.");
         assert.include(pro!.lines.join("\n"), "1 payment already there goes under it");
         assert.include(pro!.lines.join("\n"), RECEIPTS);
         assert.include(shown.picks.after, "1 other payment in this mail is left out.");
@@ -353,11 +353,11 @@ describe("all of a person's subscriptions on one card", () => {
       mail("box-zoya", RECEIPTS, "Hello", "Amount $15.00", { vendor: "Figma" }, "2026-12-05");
       const shown = yield* plan(zoya, { lines: [PRO] });
       assert.include(shown.detail, "1 old payment,");
-      // Their role adds payments and changes none.
-      assert.include(shown.detail, "1 payment already there stays as it is and isn't added again");
+      // Of a payment of theirs that is there, their role changes only what it goes under.
+      assert.include(shown.detail, "1 payment already there goes under it and isn't added again");
       assert.include(shown.detail, "1 payment may be there already");
-      assert.include(shown.detail, "1 mail from these senders couldn't be read");
-      assert.notInclude(shown.detail, "No receipt was found");
+      assert.include(shown.detail, "1 mail from these senders needs a look");
+      assert.notInclude(shown.detail, "No payment was found");
       const hidden = (who: Person, isOwner: boolean) =>
         cardHiddenFrom({
           orgId,

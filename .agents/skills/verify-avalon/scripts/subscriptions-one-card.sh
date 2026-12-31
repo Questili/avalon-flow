@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zoya tells her agent once what she pays for each month. With no first day of the company it asks for
 # one and adds nothing. Then her old mail is read, still adding nothing, and one card in her own chat
-# has every subscription, its old payments, the month with no receipt and the shops to follow. She
+# has every subscription, its old payments, the month with no payment and the shops to follow. She
 # unticks one and taps: exactly the rest is there, under its subscription and owed to her. A payment
 # she had put in by hand isn't there twice, the next receipt adds itself, and Stop makes the one after
 # it ask. Nobody else's reads show her mail.
@@ -23,7 +23,7 @@ receipt() { # who shop amount day [when it came]
   local domain="${1#*@}"
   fake deliver --to "$ME" --from "$2 <$1>" --subject "Your $2 receipt, $(said "$4")" --at "${5:-$4T06:00:00Z}" \
     --auth "mx.google.com; dkim=pass header.i=@$domain; spf=pass smtp.mailfrom=$domain; dmarc=pass header.from=$domain" \
-    --body "$(printf 'Vendor: %s\nAmount: %s\nBought on: %s\nWhether the shop was paid or gave money back: Paid\n' "$2" "$3" "$(said "$4")")" >/dev/null
+    --body "$(printf 'Vendor: %s\nAmount: %s\nBought on: %s\nWhether the shop was paid, gave money back, or is still to be paid: Paid\n' "$2" "$3" "$(said "$4")")" >/dev/null
 }
 fake add-account google "$ME" "Zoya's own" >/dev/null
 start="$(kv as zoya rpc avalon.connections.mineSignInStart '{"service":"google","returnTo":"web","another":true}')"
@@ -59,8 +59,8 @@ for _ in 1 2 3 4 5 6; do
   contains "$answer" '\"asked\":true' && break
   [[ "$(expenses)" == 1 ]] || fail "something was added before her tap"
 done
-expect_in "$answer" "1 payment already there stays as it is" "her hand-written payment isn't seen: $answer"
-expect_in "$answer" "No receipt was found in your mail for" "the card doesn't say what is missing: $answer"
+expect_in "$answer" "1 payment already there goes under it" "her hand-written payment isn't seen: $answer"
+expect_in "$answer" "No payment was found in your mail for" "the card doesn't say what is missing: $answer"
 [[ "$(expenses)" == 1 ]] || fail "something was added before her tap"
 card="$(card_id "Add 2 subscriptions")"
 [[ -n "$card" ]] || fail "no card was posted: $answer"

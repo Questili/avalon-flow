@@ -278,7 +278,7 @@ own chat ("add what I pay to Figma to Spending"), and tap its card.
   answer settles every other receipt with that price. **None of these** adds it on its own.
 - **All at once:** in your own chat, ask your agent to find what you pay for each month, say which the
   company pays back, and ask for the old payments too. It reads your mail, then shows one card with each
-  subscription, its old payments, the months with no receipt, and the senders and shops it will follow.
+  subscription, its old payments, the months with no payment, and the senders and shops it will follow.
   Untick what you don't want, or say what to change for a new card. One tap adds all that is ticked.
   Afterwards **Added without asking**, under **What I paid**, lists the shops, each with **Stop**.
 - **Shops that send no receipt:** a paid invoice or a mail saying your subscription has renewed counts
