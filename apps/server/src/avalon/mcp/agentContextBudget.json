@@ -245,11 +245,11 @@
       "schema": 152
     },
     "avalon_send": {
-      "desc": 81,
+      "desc": 109,
       "schema": 782
     },
     "avalon_skip": {
-      "desc": 94,
+      "desc": 125,
       "schema": 57
     },
     "avalon_take_private": {
