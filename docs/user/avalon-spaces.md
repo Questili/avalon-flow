@@ -249,6 +249,7 @@ expense, choose the **Subscription** it is a receipt for: who paid and the repay
   keep their dates. One whose day has passed then says **Nothing yet** until you add its payment or
   tap **It renewed**.
 - **Who sees it:** a teammate with the **Team** role sees and keeps only the subscriptions they pay.
+  They can put a payment of their own that is already there under one, and change nothing else of it.
 
 ### What you paid yourself
 

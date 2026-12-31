@@ -1116,7 +1116,7 @@ kinds:
             with: { what: "Figma, November", amount: 15, bought: "2026-11-23", ...mine },
           },
         ]);
-        const figma = added.wrote[0]!.id;
+        const [figma, november] = added.wrote.map(({ id }) => id) as [string, string];
         const reminded = (day: number, hour = 10) =>
           Effect.map(sweepOrg(orgId, Date.UTC(2026, 11, day, hour, 0)), (out) => out.reminded);
         yield* TestClock.setTime(Date.UTC(2026, 11, 25, 10, 0));
@@ -1144,6 +1144,33 @@ kinds:
         yield* actAs(dev, [{ do: "move", id: figma, by: "renewed" }]);
         assert.deepStrictEqual(yield* bellOf(dev), []);
         assert.strictEqual(yield* reminded(32), 0);
+
+        // The one thing a teammate may change of a payment already there is what it goes under.
+        const who = yield* store.who(orgId, { id: dev, owner: false });
+        const put = (fields: Record<string, string | number>) =>
+          store.act(orgId, who, {
+            requestId: `put-${JSON.stringify(fields)}`,
+            via: "test",
+            commands: [{ do: "edit", id: november, with: fields }],
+          });
+        for (const fields of [
+          { amount: 1500 },
+          { bought: "2026-12-23" },
+          { payback: "not reimbursable" },
+          { subscription: figma, what: "Figma" },
+        ])
+          assert.deepInclude(yield* put(fields), { rule: "role" });
+        assert.property(yield* put({ subscription: figma }), "ok");
+        // Someone else's payment stays closed to them.
+        const theirs = yield* store.who(orgId, { id: zoya, owner: false });
+        assert.notProperty(
+          yield* store.act(orgId, theirs, {
+            requestId: "not-mine",
+            via: "test",
+            commands: [{ do: "edit", id: november, with: { subscription: null } }],
+          }),
+          "ok",
+        );
       }).pipe(Effect.provide(makeLayer())),
   );
 

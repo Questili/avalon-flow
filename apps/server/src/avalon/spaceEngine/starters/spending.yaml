@@ -396,6 +396,11 @@ roles:
           ]
         fixed: [repeat_every]
         in_full: [owed_back, status]
+      # Of one already there they change one thing: the subscription it goes under.
+      - see: "funded_by = me and hidden = 'no'"
+        do: [edit]
+        show: [funded_by, subscription]
+        fixed: [funded_by]
     # What they pay for themselves each month, and no other.
     subscriptions:
       {
