@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "Subskrypcja pokazuje, kto za nią płaci i czy dostaje zwrot. Odnawia się, gdy jest płatność, i pyta raz, gdy nic nie przyszło.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
   "fb3692e31c480e22": "Nagraj dźwięk",
@@ -2741,7 +2742,6 @@
   "4da2db15a9e50a6a": "Projekt zachowuje klienta z transakcji. Z poziomu projektu możesz wystawić fakturę lub dodać wydatek.",
   "2984438f2b505baf": "Możesz dodać zadanie, wybierając tylko kamień milowy.",
   "79d460f1ec2c6e35": "Projekt pyta o stawki, godziny i odnowienie dopiero, gdy podasz sposób rozliczania.",
-  "152403f3bc4c4634": "Subskrypcja pokazuje, kto za nią płaci i czy dostaje zwrot. Odnawia się, gdy przyjdzie rachunek, i pokazuje, gdy go brakuje.",
   "89dfc620d508cbca": "Subskrypcje ukrytego projektu są teraz ukryte także przed osobą, która go prowadzi.",
   "7085c695d6e1e37c": "Przy zwrocie kosztów zapisywane są dane osoby, która otrzymała pieniądze.",
   "6ea0e66f021b7514": "Gdy wydatek jest opłacony, cofnij płatność, zanim zmienisz, kto zapłacił.",

@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Originalljud",
+  "574cce558b68ac1a": "En prenumeration visar vem som betalar och om personen får tillbaka pengarna. Den förnyas när betalningen finns där och frågar en gång när inget kom.",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
@@ -5028,7 +5029,6 @@
   "4da2db15a9e50a6a": "Projekt behåller kunden från affären. Du kan skapa en faktura eller lägga till en utgift från ett projekt.",
   "2984438f2b505baf": "Du kan lägga till en uppgift genom att bara välja milstolpen.",
   "79d460f1ec2c6e35": "Ett projekt frågar om priser, timmar och förnyelse först när du sagt hur det faktureras.",
-  "152403f3bc4c4634": "En prenumeration visar vem som betalar och om personen får tillbaka pengarna. Den förnyas när kvittot kommer och visar när det saknas.",
   "89dfc620d508cbca": "Prenumerationer i ett dolt projekt är nu dolda även för projektledaren.",
   "7085c695d6e1e37c": "Vid återbetalning sparas namnet på den som fick pengarna.",
   "6ea0e66f021b7514": "När en utgift är betald, ta tillbaka betalningen innan du ändrar vem som betalade.",

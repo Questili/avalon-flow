@@ -1095,6 +1095,58 @@ kinds:
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  it.effect(
+    "asks once whether a renewal nothing came for happened, and again only on the day they choose",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        const store = yield* SpaceRecords.SpaceRecords;
+        const all = { space: "spending", person: null, roles: ["team"], by: rhea };
+        assert.isTrue(yield* store.setRoles(orgId, all));
+        const mine = { funded_by: dev, payback: "owed" };
+        const added = yield* actAs(dev, [
+          {
+            do: "add",
+            kind: "subscriptions",
+            with: { what: "Figma", amount: 15, cycle: "monthly", renews: "2026-12-23", ...mine },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Figma, November", amount: 15, bought: "2026-11-23", ...mine },
+          },
+        ]);
+        const figma = added.wrote[0]!.id;
+        const reminded = (day: number, hour = 10) =>
+          Effect.map(sweepOrg(orgId, Date.UTC(2026, 11, day, hour, 0)), (out) => out.reminded);
+        yield* TestClock.setTime(Date.UTC(2026, 11, 25, 10, 0));
+        yield* reminded(25);
+        assert.deepStrictEqual(yield* bellOf(dev), []);
+
+        // Not at night. Then once, in its own words, to whoever pays for it and nobody else.
+        assert.strictEqual(yield* reminded(26, 3), 0);
+        assert.strictEqual(yield* reminded(26), 1);
+        const asked = ["Figma · Spending · Nothing came for its last renewal. Did it renew?"];
+        assert.deepStrictEqual(yield* bellOf(dev, Date.UTC(2026, 11, 26, 11, 0)), asked);
+        assert.deepStrictEqual(yield* bellOf(rhea), []);
+        for (const day of [27, 28, 30, 40]) assert.strictEqual(yield* reminded(day), 0);
+
+        // "Look again" takes it away until that day, and asks once more then.
+        yield* TestClock.setTime(Date.UTC(2026, 11, 28, 10, 0));
+        yield* actAs(dev, [
+          { do: "move", id: figma, by: "later", with: { look_again: "2026-12-31" } },
+        ]);
+        assert.deepStrictEqual(yield* bellOf(dev), []);
+        assert.strictEqual(yield* reminded(30), 0);
+        assert.strictEqual(yield* reminded(31), 1);
+        assert.strictEqual(yield* reminded(31, 12), 0);
+        assert.deepStrictEqual(yield* bellOf(dev, Date.UTC(2026, 11, 31, 11, 0)), asked);
+        yield* actAs(dev, [{ do: "move", id: figma, by: "renewed" }]);
+        assert.deepStrictEqual(yield* bellOf(dev), []);
+        assert.strictEqual(yield* reminded(32), 0);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect("calls a time of day late for everyone at once, in words right where they are", () =>
     Effect.gen(function* () {
       yield* seedOrg();
@@ -1732,7 +1784,7 @@ roles:
         {
           do: "add",
           kind: "subscriptions",
-          with: { what: "Renewal", currency: "USD", amount: usd(900), renews: DUE },
+          with: { what: "Renewal", currency: "USD", amount: usd(900), renews: "2026-12-18" },
         },
         {
           do: "add",
