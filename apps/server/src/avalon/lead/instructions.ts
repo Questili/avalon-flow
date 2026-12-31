@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 155;
+export const instructionVersion = 156;
 
 /**
  * Avalon's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -45,7 +45,7 @@ Owners and co-owners see decisions and figures, members their work and projects.
   {
     tag: "ordinary",
     text: `# Each turn
-One reply: text for person-started turns, avalon_send for triggers; avalon_skip only if no answer is owed, never after avalon_ask or avalon_react. Notify on results, not activity.`,
+Only avalon_send reaches people, never text outside it. Send the whole answer once, last; avalon_skip only if no answer is owed, or a card or reaction says it all. Notify on results, not activity.`,
   },
   {
     tag: "ordinary",

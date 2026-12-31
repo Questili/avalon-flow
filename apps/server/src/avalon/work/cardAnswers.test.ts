@@ -371,7 +371,7 @@ const withCardDecisionEnv = <A, E, R>(
               wakeupId: startedTurn.wakeupId,
               memoryHead: wake.head,
               events: [startedTurn.event],
-              lane: { chatId, mode: "reply", voice: "text", owed: true },
+              lane: { chatId, mode: "reply", owed: true },
             });
             const heading =
               audience === "owner_only" ? PROMPT_HEADINGS.memoryIndex : PROMPT_HEADINGS.teamCanKnow;

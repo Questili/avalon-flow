@@ -1,9 +1,9 @@
 ---------------------------- MODULE Reply ----------------------------
 (* One person's chat with a lead: their messages, the wake-ups that answer them, the reply, the
    failure lines, a relay or nudge the lead sends them mid-turn, "Working…", Stop, and restarts.
-   Each action names the code it stands for (paths under apps/server/src/avalon). The reply is the
-   text the lead writes, wherever it falls among its tool calls. The bridge holds it while the run
-   works and posts it once the run has ended, as one group of bubbles in one transaction. *)
+   Each action names the code it stands for (paths under apps/server/src/avalon). The reply is what
+   the lead sends with avalon_send, as one group of bubbles in one transaction. Text it writes
+   outside a tool reaches no one, but for words it was asked to send and didn't (`RunCompletes`). *)
 EXTENDS Naturals
 
 CONSTANTS Broken, Msgs, PerChat,
@@ -12,7 +12,7 @@ CONSTANTS Broken, Msgs, PerChat,
   Quiet,     \* messages that may go unanswered: another agent's answer
              \* coming back, a message this agent handed off (AvalonReplyBridge quietAllowed)
   Triggers   \* events that may arrive from a trigger instead (a check-in, GitHub, a pulse fact):
-             \* reply/turnVoice.ts startedBy reads no person's act among them
+             \* no person waits on it (replyLane.ts laneFor)
 
 VARIABLES
   ev,        \* avalon_events.state per message: none, queued, steering (claimed but unheard), claimed (heard), done, failed, expired
@@ -36,8 +36,7 @@ VARIABLES
   redone,    \* work a turn had already done elsewhere (a change on a service, a saved record) was
              \* put back to run again
   shown,     \* a chart, visual or file card is all the message got this wake-up, no words
-  asked,     \* the turn's end asked the lead once for the words it owed (rescue or caption)
-  twice,     \* the person read the same answer twice in one reply
+  asked,     \* the turn's end asked the lead once for the words it owed (the nudge)
   diagnostic, \* a terminal provider diagnostic reached the posted reply
   joined,    \* someone joined the chat, or the asker lost co-owner access, after this wake-up's
              \* private prompt was built: it may post nowhere it was built for
@@ -48,30 +47,27 @@ VARIABLES
   heldBack,  \* the chat was told the message's reply was held back for the join
   toOld,     \* a reply posted to the audience the turn's prompt was built for, after the join
   demoted,   \* the asker was made a member (one access change in the bound)
-  held,      \* reply text the lead wrote for the message this wake-up, held, not yet posted
+  held,      \* the lead wrote words for the message outside a tool this wake-up; no one has them
   ended,     \* how the wake-up's run ended: "no" (still working), "completed", "failed",
              \* "interrupted" (a person's Stop); completion runs after it
   stopping,  \* the messages a person's Stop on the running wake-up ended (AvalonStop.interrupt)
   sent,      \* an avalon_send succeeded this wake-up: the turn's one message
   stopped,   \* the person's Stop ended the message (AvalonStop marked its event done)
-  stopPosted, \* reply text was posted for a message its person had stopped
+  stopPosted, \* something was posted for a message its person had stopped
   partial,   \* part of a reply group showed in the chat without the rest
   twoRings,  \* one reply group rang (pushed or counted unread) more than once
-  early,     \* reply text posted while the run was still working
   letGo,     \* an accepted avalon_skip ended the turn with nothing posted for the message
   trig,      \* the Triggers event arrived from a trigger, not from the person
-  voice,     \* the wake-up's voice as it started (Wake.startingVoice): "send" when it claimed only
-             \* triggers with avalonTriggerSendOnly on, so only avalon_send reaches anyone; else "text"
-  nudges,    \* follow-ups this wake-up sent for unsent text (turnVoice.ts followUpFor "nudge")
-  plain,     \* a triggered turn's plain text reached the chat in send voice
+  nudges,    \* follow-ups this wake-up sent for what it owed or wrote and never sent (`needsNudge`)
+  plain,     \* words outside a tool reached the chat as if they were the answer
   pageOwed,  \* the slots a send sent back for its page would answer (`pageAsked`), or {}
   session
 
 audience == <<joined, joins, noticed, aborted, moves, heldBack, toOld, demoted>>
-turn == <<held, ended, stopping, sent, voice, nudges, pageOwed>>
-marks == <<stopped, stopPosted, partial, twoRings, early, letGo, trig, plain>>
+turn == <<held, ended, stopping, sent, nudges, pageOwed>>
+marks == <<stopped, stopPosted, partial, twoRings, letGo, trig, plain>>
 replyVars == <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
-          worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn, marks>>
+          worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn, marks>>
 
 vars == <<replyVars, session>>
 
@@ -81,27 +77,11 @@ SessionStep == session.checking /\ UNCHANGED replyVars
 Claimed == {m \in Msgs : ev[m] = "claimed"}
 TrigMsg(m) == m \in Triggers /\ trig
 QuietMsg(m) == m \in Quiet /\ ~TrigMsg(m)
-\* Held text no group has posted yet: what the flush at the run's end owes the chat.
-Pending == {m \in Msgs : held[m] /\ ~covered[m]}
-(* AvalonReplyBridge.flushReplies drops the slot a send-voice wake-up started with (`startingVoice`),
-   and any slot covered by a genuine silent skip (`no completed answer to retain`, notice or
-   quietAllowed): its text is journalled "Not sent". The variant posts trigger text, as plain text
-   did before the switch. A failed run gets no nudge, so what it had written posts (`failed`),
-   unless it had skipped. *)
-\* The old global cutoff also silenced a different slot heard after a skip.
-LostAfterSkip(m) == Broken = "skip-loses-later" /\ voice = "send" /\ ~TrigMsg(m) /\ held[m] /\ ~letGo[m]
-                    /\ (\E k \in Claimed : letGo[k])
-\* A queued delivery doesn't make a notice into a request. The broken lane treats
-\* a private draft as a finished answer when a question is on its way to the agent.
+\* A message heard only after the turn's one send went out, or after a nudge that brought no send:
+\* no send can answer it, or none was asked for it, so the turn's end gives it back to the queue
+\* (AvalonReplyBridge.recordEnding: `sentThrough`, `nudgedThrough`, returnUnheard).
+Late == {m \in Claimed : ~covered[m] /\ ~letGo[m] /\ ~TrigMsg(m) /\ (sent \/ (nudges > 0 /\ ~asked[m]))}
 Dispatched == Claimed \cup {m \in Msgs : ev[m] = "steering"}
-ReplyLane == IF Broken = "pending-leaks-draft" THEN Dispatched ELSE Claimed
-OwesWords == \E m \in ReplyLane : ~TrigMsg(m) /\ ~QuietMsg(m)
-Dropped(end) == {m \in Msgs : ~(letGo[m] /\ OwesWords /\ ReplyLane # Claimed)
-                             /\ ((TrigMsg(m) /\ voice = "send" /\ Broken # "trigger-text-posts"
-                               /\ (end # "failed" \/ letGo[m]))
-                             \/ ((QuietMsg(m) \/ TrigMsg(m)) /\ letGo[m]) \/ LostAfterSkip(m))}
-UnpostedAt(end) == Pending \ Dropped(end)
-Unposted == UnpostedAt(ended)
 \* AvalonEventQueue RUN_ATTEMPTS, scaled from four: a retry, then the last.
 StartAttempts == IF Wide THEN 3 ELSE 2
 Fresh == [n |-> 0, alone |-> FALSE]
@@ -114,21 +94,21 @@ ReplyInit ==
   /\ answered = [m \in Msgs |-> FALSE] /\ promise = "none" /\ notes = [m \in Msgs |-> 0]
   /\ thought = FALSE /\ nudged = FALSE /\ lost = FALSE /\ worked = FALSE
   /\ floor = "open" /\ presence = "off" /\ restarts = 0 /\ retries = 0 /\ redone = FALSE
-  /\ shown = [m \in Msgs |-> FALSE] /\ asked = [m \in Msgs |-> FALSE] /\ twice = FALSE
+  /\ shown = [m \in Msgs |-> FALSE] /\ asked = [m \in Msgs |-> FALSE]
   /\ diagnostic = FALSE
   /\ joined = FALSE /\ joins = 0 /\ noticed = FALSE /\ aborted = FALSE
   /\ moves = [m \in Msgs |-> 0] /\ heldBack = [m \in Msgs |-> FALSE] /\ toOld = FALSE
   /\ demoted = FALSE
   /\ held = [m \in Msgs |-> FALSE] /\ ended = "no" /\ stopping = {} /\ sent = FALSE
   /\ stopped = [m \in Msgs |-> FALSE] /\ stopPosted = FALSE /\ partial = FALSE
-  /\ twoRings = FALSE /\ early = FALSE /\ letGo = [m \in Msgs |-> FALSE]
-  /\ trig = FALSE /\ voice = "text" /\ nudges = 0 /\ plain = FALSE /\ pageOwed = {}
+  /\ twoRings = FALSE /\ letGo = [m \in Msgs |-> FALSE]
+  /\ trig = FALSE /\ nudges = 0 /\ plain = FALSE /\ pageOwed = {}
 
 (* The wake-up is over: what lived in its memory goes with it. What only a running wake-up reads,
    and Claim sets afresh, is cleared too, so idle states that differ only in a finished turn's
    leftovers are one state; no step, rule or fairness condition reads it while idle. *)
 TurnOver == held' = [m \in Msgs |-> FALSE] /\ ended' = "no" /\ stopping' = {} /\ sent' = FALSE
-  /\ voice' = "text" /\ nudges' = 0 /\ pageOwed' = {}
+  /\ nudges' = 0 /\ pageOwed' = {}
   /\ covered' = [m \in Msgs |-> FALSE] /\ worked' = FALSE /\ promise' = "none"
   /\ joined' = FALSE /\ noticed' = FALSE /\ aborted' = FALSE
 \* The part of the audience's record that outlives the wake-up.
@@ -136,7 +116,7 @@ lasting == <<joins, moves, heldBack, toOld, demoted>>
 
 (* An event's new states. A settled event (done, failed, expired) is never claimed again, so its
    attempt count is never read again: it is cleared, which merges states that differ only there. *)
-Returned(m) == IF ev[m] = "steering" THEN [tries[m] EXCEPT !.alone = TRUE] ELSE tries[m]
+Returned(m) == IF ev[m] = "steering" \/ m \in Late THEN [tries[m] EXCEPT !.alone = TRUE] ELSE tries[m]
 Ev(e) == ev' = e /\ tries' = [m \in Msgs |-> IF e[m] = "queued" THEN Returned(m)
                                ELSE IF e[m] \in {"steering", "claimed"} THEN tries[m] ELSE Fresh]
 
@@ -147,7 +127,7 @@ PersonSends(m) ==
   /\ ev' = [ev EXCEPT ![m] = "queued"]
   /\ floor' = "open"
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
-                 worked, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn, marks>>
+                 worked, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn, marks>>
 
 (* A trigger's event for the lead's own chat (a check-in, a GitHub event, a pulse fact), queued
    with no person's act and no floor (pulse/checkIn.ts, github/GitHubWatch.ts and the others). *)
@@ -156,8 +136,8 @@ TriggerFires(m) ==
   /\ m \in Triggers /\ ev[m] = "none"
   /\ ev' = [ev EXCEPT ![m] = "queued"] /\ trig' = TRUE
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn,
-                 stopped, stopPosted, partial, twoRings, early, letGo, plain>>
+                 worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn,
+                 stopped, stopPosted, partial, twoRings, letGo, plain>>
 
 (* AvalonEventQueue.claim takes every queued event of the chat, but one that runs alone (`solo`)
    by itself and never with the rest; bridge.preparing/begin: the line. Its prompt is built for the
@@ -177,11 +157,9 @@ Claim ==
        /\ asked' = [m \in Msgs |-> IF m \in take \/ Closed(m) THEN FALSE ELSE asked[m]]
        /\ joined' = FALSE /\ noticed' = FALSE /\ aborted' = FALSE
        /\ letGo' = [m \in Msgs |-> IF m \in take \/ Closed(m) THEN FALSE ELSE letGo[m]]
-       \* replyLane.ts laneFor: voiceFor over the claimed tags, with the switch on (its default).
-       /\ voice' = IF \A m \in take : TrigMsg(m) THEN "send" ELSE "text"
-       /\ UNCHANGED <<tries, replies, answered, notes, fails, thought, lost, floor, restarts, retries, redone, twice, diagnostic,
+       /\ UNCHANGED <<tries, replies, answered, notes, fails, thought, lost, floor, restarts, retries, redone, diagnostic,
                       joins, moves, heldBack, toOld, demoted, held, ended, stopping, sent, nudges, pageOwed,
-                      stopped, stopPosted, partial, twoRings, early, trig, plain>>
+                      stopped, stopPosted, partial, twoRings, trig, plain>>
 
 (* Claim is not delivery. A send, skip, interruption or restart may win while the runner
    prepares the prompt. No slot covers this message until the thread actually hears it. *)
@@ -195,7 +173,7 @@ Steer(m) ==
   /\ ~Stopping \/ Broken = "steer-after-stop"
   /\ ev' = [ev EXCEPT ![m] = "steering"]
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic,
+                 worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic,
                  audience, turn, marks>>
 
 Hear(m) ==
@@ -210,53 +188,51 @@ Hear(m) ==
   /\ stopping' \in {stopping, {}}
   /\ letGo' = [letGo EXCEPT ![m] = FALSE]
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, twice, diagnostic, audience, held, ended, sent,
-                 voice, nudges, pageOwed, stopped, stopPosted, partial, twoRings, early, trig, plain>>
+                 worked, floor, presence, restarts, retries, redone, diagnostic, audience, held, ended, sent,
+                 nudges, pageOwed, stopped, stopPosted, partial, twoRings, trig, plain>>
 
-(* reply/AvalonReplyBridge.ts decide: the lead's text is held by slot (`outcome: "held"`) and
-   nothing posts; its streaming draft is gone too. isAnswer keeps Claude thinking items out (only
-   the variant posts them). Held text is no visible work (DID_VISIBLE_WORK reads posted rows, tool
-   calls and pending actions). The reply may promise a card or a hand-over later work has to do. *)
+(* The lead writes words outside a tool: a note, or an answer it forgot to send. Nothing tells the
+   two apart and nothing posts them. *)
 LeadWrites ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ \E m \in Claimed : ~covered[m] /\ ~held[m]
   /\ held' = [m \in Msgs |-> held[m] \/ (m \in Claimed /\ ~covered[m])]
-  /\ promise' \in IF promise = "none" THEN {"none", "open"} ELSE {promise}
-  /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, notes, fails, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, ended,
-                 stopping, sent, voice, nudges, pageOwed, marks>>
+  /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
+                 worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, ended,
+                 stopping, sent, nudges, pageOwed, marks>>
 
-(* lead/mcp/handlers.ts avalon_send → AvalonReplyBridge.send: the agent's own message is the turn's one
-   message for every slot it covers: text held for them is journalled "Not sent" at the flush.
-   A person's turn sends now; a trigger may send now, quietly or at the owner's next check-in.
-   The model does not distinguish levels. In a send-voice wake-up it is the only way the
-   trigger's words reach anyone. One transaction checks the person's Stop (`wasStopped`), posts or
-   holds the message and writes the receipt (`avalon_lead_tool_calls`, its request hash and steer
-   cutoff), so a Stop committed first refuses it and a retry or a resumed bridge returns the same
-   message (`storedSend`). A slot steered in after it posts as its own. A second, different send
-   is refused. A skip closes only its own slots. The gate withholds a send after a join. The model sends
-   before visible work, with a steer in flight, or after the nudge; after a tool
-   call it is the same step, as is the send after making the page a `PageOwed` asked for. The
-   variant lets a send through after the Stop committed. *)
+(* lead/mcp/handlers.ts avalon_send → AvalonReplyBridge.send: the only way the lead's words reach
+   anyone, and the turn's one message for every slot it covers. A trigger's turn may send now,
+   quietly or at the owner's next check-in; the model does not distinguish levels. One transaction
+   checks the person's Stop (`wasStopped`), posts every bubble or holds the message, marks
+   replied_at (`repliedBy`) and writes the receipt (`avalon_lead_tool_calls`, its request hash and
+   steer cutoff), so a Stop committed first refuses it and a retry or a resumed bridge returns the
+   same message (`storedSend`). A second, different send is refused, so a message heard after it is
+   `Late`. The gate withholds a send after a join (`ReplyHeldBack`). The reply may promise a card or
+   a hand-over later work has to do. The model sends before visible work, with a steer in flight, or
+   after the nudge; after a tool call it is the same step, as is the send after making the page a
+   `PageOwed` asked for. *)
 Sendable == {m \in Msgs : ~letGo[m] /\ ~covered[m] /\ (ev[m] = "claimed" \/
                (Broken = "send-after-stop" /\ Stopping /\ stopped[m] /\ ev[m] = "done"))}
 LeadSends ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent
+  /\ wake = "running" /\ ended = "no" /\ ~sent /\ (~joined \/ Broken = "reply-after-join")
   /\ ~worked \/ nudges > 0 \/ pageOwed # {} \/ (\E m \in Msgs : ev[m] = "steering")
   /\ ~Stopping \/ Broken = "send-after-stop"
   /\ Sendable # {}
   /\ replies' = [m \in Msgs |-> IF m \in Sendable THEN replies[m] + 1 ELSE replies[m]]
   /\ answered' = [m \in Msgs |-> answered[m] \/ m \in Sendable]
-  \* The variant forgets the receipt, so the flush posts the text held beside the send.
-  /\ covered' = IF Broken = "text-after-send" THEN covered
-                ELSE [m \in Msgs |-> covered[m] \/ m \in Sendable]
+  /\ covered' = [m \in Msgs |-> covered[m] \/ m \in Sendable]
   /\ worked' = TRUE /\ sent' = TRUE
+  /\ promise' \in IF promise = "none" THEN {"none", "open"} ELSE {promise}
+  /\ toOld' = (toOld \/ joined)
+  \* The variants post bubble 1 on its own commit, or ring for bubble 2.
+  /\ partial' = (partial \/ Broken = "bubble-first")
   /\ twoRings' = (twoRings \/ Broken = "bubble-two-rings")
   /\ stopPosted' = (stopPosted \/ \E m \in Sendable : stopped[m])
-  /\ UNCHANGED <<ev, tries, wake, promise, notes, fails, thought, nudged, lost, floor, presence,
-                 restarts, retries, redone, shown, asked, twice, diagnostic, audience, held, ended, stopping, voice,
-                 nudges, pageOwed, stopped, partial, early, letGo, trig, plain>>
+  /\ UNCHANGED <<ev, tries, wake, notes, fails, thought, nudged, lost, floor, presence,
+                 restarts, retries, redone, shown, asked, diagnostic, joined, joins, noticed, aborted, moves,
+                 heldBack, demoted, held, ended, stopping, nudges, pageOwed, stopped, letGo, trig, plain>>
 
 (* AvalonReplyBridge.send, a schedule's text with no page (`SEND_REFUSALS` "page owed"): in a turn
    no person started, the first avalon_send with no page and no file is refused once, after the same
@@ -264,28 +240,18 @@ LeadSends ==
    (`pageAsked`: the steer boundary, ordinal, words said and parts). Nothing posts and nothing is
    answered. The agent may make the page and send again (`LeadSends`), the turn's one message, or
    end, and RunEnds sends the kept text as first written; an avalon_skip is refused while it waits.
-   The model may send back any send-voice turn's first send; the code only a scheduled turn's,
+   The model may send back any triggered turn's first send; the code only a scheduled turn's,
    with no page yet and no failed avalon_visual. *)
 PageOwed ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent /\ (~worked \/ nudges > 0)
-  /\ ~Stopping /\ voice = "send" /\ pageOwed = {}
+  /\ ~Stopping /\ pageOwed = {} /\ \A m \in Claimed : TrigMsg(m)
   /\ \A m \in Claimed : ~letGo[m]
   /\ \E m \in Claimed : ~covered[m]
   /\ pageOwed' = {m \in Claimed : ~covered[m]}
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience,
-                 held, ended, stopping, sent, voice, nudges, marks>>
-
-(* After a tool call, the lead writes its answer again, word for word. flushReplies keeps each
-   exact paragraph once per slot (classify.ts uniqueParagraphs); the variant posts it twice. *)
-LeadRepeats ==
-  /\ ReplyStep
-  /\ wake = "running" /\ ended = "no" /\ \E m \in Claimed : held[m]
-  /\ twice' = (twice \/ Broken = "repeat-posted")
-  /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn,
-                 marks>>
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience,
+                 held, ended, stopping, sent, nudges, marks>>
 
 (* avalon_chart, avalon_visual or a file's doc card: it shows something and says nothing, so the
    bridge's `answered` doesn't count it (SHOWS_ONLY). The variant counts it as the answer. *)
@@ -297,7 +263,7 @@ LeadShows ==
                 ELSE covered
   /\ worked' = TRUE
   /\ UNCHANGED <<ev, tries, wake, replies, answered, promise, notes, fails, thought, nudged, lost,
-                 floor, presence, restarts, retries, redone, asked, twice, diagnostic, audience, turn, marks>>
+                 floor, presence, restarts, retries, redone, asked, diagnostic, audience, turn, marks>>
 
 (* The card that the reply promised is posted. *)
 LeadKeepsPromise ==
@@ -305,7 +271,7 @@ LeadKeepsPromise ==
   /\ wake = "running" /\ ended = "no" /\ promise = "open" /\ ~joined
   /\ promise' = "kept"
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, notes, fails, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn,
+                 worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn,
                  marks>>
 
 (* Thinking, even a summary that reads like the reply: it never posts (only the variant). *)
@@ -317,7 +283,7 @@ LeadThinks ==
             /\ covered' = [m \in Msgs |-> covered[m] \/ m \in Claimed]
        ELSE UNCHANGED <<thought, covered>>
   /\ UNCHANGED <<ev, tries, wake, replies, answered, promise, notes, fails, nudged, lost, worked, floor,
-                 presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn, marks>>
+                 presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn, marks>>
 
 (* AvalonReplyBridge.settle checks a failed run's final answer against its provider error
    (classify.ts isProviderErrorText). The diagnostic leaves no posted reply or answered mark. *)
@@ -326,7 +292,7 @@ TerminalDiagnostic ==
   /\ wake = "running"
   /\ diagnostic' = (diagnostic \/ Broken = "diagnostic-posted")
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought,
-                 nudged, lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, audience, turn,
+                 nudged, lost, worked, floor, presence, restarts, retries, redone, shown, asked, audience, turn,
                  marks>>
 
 (* lead/Handoff.ts relay, pulse nudge → LevelGate.postTo → AvalonFloor.admitToPerson: the hourly
@@ -340,13 +306,13 @@ LeadNudgesAsker ==
   /\ covered' = IF Broken = "relay-counts" THEN [m \in Msgs |-> covered[m] \/ m \in Claimed]
                 ELSE covered
   /\ UNCHANGED <<ev, tries, wake, replies, answered, promise, notes, fails, thought, floor, presence,
-                 restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn, marks>>
+                 restarts, retries, redone, shown, asked, diagnostic, audience, turn, marks>>
 
 LeadWorks ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ ~worked /\ worked' = TRUE
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn,
+                 lost, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn,
                  marks>>
 
 (* A newer human message elsewhere, or six agent turns, closes this floor run. Only a relay
@@ -355,7 +321,7 @@ FloorCloses ==
   /\ ReplyStep
   /\ Broken = "relay-through-floor" /\ floor = "open" /\ floor' = "closed"
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience, turn,
+                 lost, worked, presence, restarts, retries, redone, shown, asked, diagnostic, audience, turn,
                  marks>>
 
 (* lead/AvalonStop.ts interrupt, a person's Stop: this wake-up's claimed events are marked done,
@@ -368,8 +334,8 @@ PersonStops ==
   /\ stopped' = [m \in Msgs |-> stopped[m] \/ m \in Claimed]
   /\ stopping' = Claimed
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience,
-                 held, ended, sent, voice, nudges, pageOwed, stopPosted, partial, twoRings, early,
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience,
+                 held, ended, sent, nudges, pageOwed, stopPosted, partial, twoRings,
                  letGo, trig, plain>>
 
 (* AvalonStop.clearStopRequest: the run had already completed when the Stop reached it. The Stop is
@@ -382,96 +348,56 @@ StopTooLate ==
   /\ ev' = [m \in Msgs |-> IF m \in stopping THEN "claimed" ELSE ev[m]]
   /\ stopped' = [m \in Msgs |-> stopped[m] /\ m \notin stopping]
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice,
-                 diagnostic, audience, held, ended, sent, voice, nudges, pageOwed, stopPosted,
-                 partial, twoRings, early, letGo, trig, plain>>
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked,
+                 diagnostic, audience, held, ended, sent, nudges, pageOwed, stopPosted,
+                 partial, twoRings, letGo, trig, plain>>
 
 (* lead/mcp/handlers.ts avalon_skip → AvalonReplyBridge.skip: the agent ends its turn with nothing to
    send, its note kept in its journal only. Accepted when every message the wake-up claimed may go
-   unanswered (`quietAllowed`) or already has held text (`replyBoundary`), which still posts at the
-   end; then `answered` counts the skip and `complete` asks no rescue. Refused ("someone here is
-   waiting on your answer") it changes nothing: the turn goes on, and its reply posts as usual. The
-   variant accepts it, and counts it as the answer, for a message owed words. *)
-(* On a quiet or trigger slot it is accepted and persisted as a silent skip receipt, dropping
-   held text before and after the call (`no completed answer to retain`). After an accepted send it
-   changes nothing. After a person's Stop it is refused. While a send sent back for its page waits
-   (`PageOwed`) it is refused ("page owed"); the variant accepts it, and the kept text is dropped
-   with it. *)
-LetsGo(m) == ~covered[m] /\ (~held[m] \/ QuietMsg(m) \/ TrigMsg(m))
+   unanswered (`quietAllowed`, a trigger) or has its answer already (a card or a reaction, not in
+   the model); then `complete` asks nothing and shows none of its words. Refused ("someone here is
+   waiting on your answer") it changes nothing. After an accepted send it changes nothing. After a
+   person's Stop, or while a send sent back for its page waits (`PageOwed`), it is refused; the
+   variants accept it. *)
+LetsGo(m) == ~covered[m] /\ (QuietMsg(m) \/ TrigMsg(m) \/ Broken = "skip-silences")
 Skip ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ ~sent /\ ~Stopping
   /\ pageOwed = {} \/ Broken = "skip-drops-page"
-  \* Exercise the old cutoff specifically when a dispatch is already in flight.
-  /\ Broken # "pending-leaks-draft" \/ (OwesWords /\ ReplyLane # Claimed /\ (\E m \in Claimed : held[m]))
-  /\ Broken # "skip-loses-later" \/ (\E m \in Msgs : ev[m] = "steering")
   /\ \E m \in Claimed : LetsGo(m) /\ ~letGo[m]
-  /\ \A m \in Claimed : QuietMsg(m) \/ TrigMsg(m) \/ held[m] \/ covered[m]
-                         \/ Broken = "skip-silences"
+  /\ \A m \in Claimed : LetsGo(m) \/ covered[m]
   /\ letGo' = [m \in Msgs |-> letGo[m] \/ (m \in Claimed /\ LetsGo(m))]
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience,
-                 turn, stopped, stopPosted, partial, twoRings, early, trig, plain>>
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, audience,
+                 turn, stopped, stopPosted, partial, twoRings, trig, plain>>
 
-(* AvalonReplyBridge.complete → flushReplies, after a completed or failed run: each slot's held
-   text, joined, its exact repeats gone, split by avalonReplyBubbles (or into parts past 16,000
-   characters), posts through one AvalonLevelGate.postReply: every row, the floor grant, the figures
-   and replied_at (`repliedBy`) in one transaction, published after commit. Bubble 1 rings as the
-   reply's level says; bubbles 2..N are `silent`. Bubble 1 keeps the slot's key and the rest take
-   `~b2`.., so a retried flush finds its rows. A refused bubble rolls the group back
-   (ReplyHeldBack after a join). Slots post in order, each its own transaction; the model posts
-   them in one step, as nothing else it counts happens between them. *)
-\* K: the slots of a send that was sent back for its page and goes now (RunEnds), not reply text.
-PostsWith(P, K, mid, end) ==
-  /\ toOld' = (toOld \/ (joined /\ P \cup K # {}))
-  /\ replies' = [m \in Msgs |-> IF m \in P \cup K THEN replies[m] + 1 ELSE replies[m]]
-  /\ answered' = [m \in Msgs |-> answered[m] \/ m \in P \cup K]
-  /\ covered' = [m \in Msgs |-> covered[m] \/ m \in P \cup K]
-  /\ worked' = (worked \/ P \cup K # {})
-  /\ stopPosted' = (stopPosted \/ \E m \in P \cup K : stopped[m])
-  /\ early' = (early \/ (P # {} /\ mid))
-  \* The variant posts bubble 1 on its own commit, before the rest of the group.
-  /\ partial' = (partial \/ (P # {} /\ Broken = "bubble-first"))
-  /\ twoRings' = (twoRings \/ (P \cup K # {} /\ Broken = "bubble-two-rings"))
-  /\ plain' = (plain \/ (end # "failed" /\ \E m \in P : TrigMsg(m) /\ voice = "send"))
-Posts(P, mid) == PostsWith(P, {}, mid, ended)
-
-\* After the join, LevelGate's destination is "moved" (or "aborted"): see ReplyHeldBack.
-PostableAt(end) == IF ~joined \/ Broken = "reply-after-join" THEN UnpostedAt(end) ELSE {}
-Postable == PostableAt(ended)
-
-(* The wake-up's run ends: completed, failed or timed out, and the flush posts what it held; or,
-   after a Stop, interrupted, and nothing posts (WakeupRunner: `status`,
-   `stopped: status === "interrupted"`). A send sent back for its page with nothing sent since
-   goes first, as the agent first wrote it (`complete`'s `unanswered` → `send(asked)`): its kept
-   steer boundary and ordinal mark what it answers, the flush then posts nothing held for those
-   slots, and it is the turn's one send, so no nudge follows. Not after a skip (`skipped`) or a
-   join (the gate withholds it). *)
+(* The wake-up's run ends: completed, failed or timed out, or after a Stop, interrupted
+   (WakeupRunner: `status`, `stopped: status === "interrupted"`). Nothing written outside a tool
+   posts here. A send sent back for its page with nothing sent since goes, as the agent first wrote
+   it (`complete`'s `unanswered` → `send(asked)`): its kept steer boundary and ordinal mark what it
+   answers, and it is the turn's one send, so no nudge follows. Not after a skip (`skipped`) or a
+   join (the gate withholds it). However the nudge's own run ends, completion goes on. *)
 RunEnds ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no"
-  /\ IF Stopping
-       THEN ended' = "interrupted" /\ Posts({}, FALSE) /\ UNCHANGED sent
-       ELSE LET K == IF ~sent /\ ~joined /\ ~(\E m \in Claimed : letGo[m]) THEN pageOwed ELSE {}
-            IN /\ ended' \in {"completed", "failed"}
-               /\ PostsWith(PostableAt(ended') \ K, K, FALSE, ended')
-               /\ sent' = (sent \/ K # {})
+  /\ LET K == IF ~Stopping /\ ~sent /\ ~joined /\ ~(\E m \in Claimed : letGo[m]) THEN pageOwed ELSE {}
+         \* The variants post what was written outside a tool: alone, beside a send, or after a Stop.
+         P == CASE Broken = "text-posts" /\ ~Stopping -> {m \in Claimed : held[m] /\ ~covered[m]}
+                [] Broken = "text-after-send" /\ ~Stopping -> {m \in Claimed : held[m] /\ covered[m]}
+                [] Broken = "stop-shows-words" /\ Stopping -> {m \in stopping : held[m]}
+                [] OTHER -> {}
+     IN /\ ended' \in (IF Stopping THEN {"interrupted"}
+                       ELSE IF nudges > 0 THEN {"completed"} ELSE {"completed", "failed"})
+        /\ replies' = [m \in Msgs |-> IF m \in P \cup K THEN replies[m] + 1 ELSE replies[m]]
+        /\ answered' = [m \in Msgs |-> answered[m] \/ m \in P \cup K]
+        /\ covered' = [m \in Msgs |-> covered[m] \/ m \in P \cup K]
+        /\ worked' = (worked \/ P \cup K # {})
+        /\ sent' = (sent \/ K # {})
+        /\ plain' = (plain \/ P # {})
+        /\ stopPosted' = (stopPosted \/ \E m \in P \cup K : stopped[m])
   /\ UNCHANGED <<ev, tries, stopped, stopping, wake, promise, notes, fails, thought, nudged, lost, floor, presence,
-                 restarts, retries, redone, shown, asked, twice, diagnostic, joined, joins, noticed,
-                 aborted, moves, heldBack, demoted, held, voice, nudges, pageOwed, letGo, trig>>
-
-(* The flush again, for held text RunEnds left: after a resumed restart (only the variant forgets
-   what it posted), mid-turn (variant `posts-mid-turn`), or after a Stop (`stop-flushes`). *)
-Flush ==
-  /\ ReplyStep
-  /\ wake = "running" /\ Postable # {}
-  /\ \/ ended \in {"completed", "failed"}
-     \/ Broken = "posts-mid-turn" /\ ended = "no"
-     \/ Broken = "stop-flushes" /\ ended = "interrupted"
-  /\ Posts(Postable, ended = "no")
-  /\ UNCHANGED <<ev, tries, wake, promise, notes, fails, thought, nudged, lost, floor, presence,
-                 restarts, retries, redone, shown, asked, twice, diagnostic, joined, joins, noticed, aborted, moves,
-                 heldBack, demoted, turn, stopped, letGo, trig>>
+                 restarts, retries, redone, shown, asked, diagnostic, audience, held, nudges, pageOwed,
+                 partial, twoRings, letGo, trig>>
 
 Owed == {m \in Claimed : ~covered[m]}
 
@@ -509,7 +435,7 @@ SomeoneJoins ==
   /\ joined' = TRUE /\ joins' = joins + 1
   /\ Expire({m \in Msgs : Asked(m)})
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic,
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic,
                  noticed, aborted, moves, heldBack, toOld, demoted, turn, marks>>
 
 (* Someone joins who is not the lead's owner: abortChatTurns marks the running turn aborted
@@ -527,7 +453,7 @@ JoinStops ==
         /\ fails' = Told(exp)
   /\ IF wake = "running" THEN joined' = TRUE /\ aborted' = TRUE ELSE UNCHANGED <<joined, aborted>>
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic,
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic,
                  noticed, moves, heldBack, toOld, demoted, turn, marks>>
 
 (* people/AvalonPeople.ts setAccess: the asker, a co-owner, is made a member while the turn works.
@@ -540,11 +466,12 @@ MadeMember ==
   /\ wake = "running" /\ ~aborted /\ ~demoted
   /\ joined' = TRUE /\ aborted' = TRUE /\ demoted' = TRUE
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, joins,
+                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, diagnostic, joins,
                  noticed, moves, heldBack, toOld, turn, marks>>
 
-(* reply/AvalonReplyBridge.ts flushReplies → refusedReply: the held reply is withheld for the join
-   (`moved`), first time this wake-up. lead/AvalonEventQueue.ts requeueForAudience, in one
+(* AvalonReplyBridge.send or showUnsent → refusedReply: words for the old audience are withheld for the
+   join (`moved`), first time this wake-up: the lead's own send, a send kept for its page, or words
+   it was asked to send and didn't. lead/AvalonEventQueue.ts requeueForAudience, in one
    transaction: a turn that did nothing visible (DID_VISIBLE_WORK, the model's `worked`) and whose
    claimed events carry no `_audienceMoved` is marked aborted and its events flagged; `finish` then
    hands them to a fresh wake-up. Otherwise the chat hears one line ("didn't reply" / "didn't
@@ -554,13 +481,17 @@ MadeMember ==
    says nothing here. *)
 ReplyHeldBack ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended \in {"completed", "failed"}
-  /\ joined /\ ~noticed /\ ~aborted /\ Unposted # {}
+  /\ wake = "running" /\ joined /\ ~noticed /\ ~aborted /\ ~sent /\ ~Stopping
+  /\ \/ ended = "no"
+     \/ ended = "completed" /\ (pageOwed # {} \/ nudges > 0)
+     \/ ended = "failed" /\ pageOwed # {}
+  /\ \E m \in Owed : ~letGo[m]
   /\ noticed' = TRUE
   /\ IF (~worked \/ Broken = "requeue-after-work")
         /\ (\A m \in Claimed : moves[m] = 0 \/ Broken = "requeue-again")
        THEN /\ aborted' = TRUE
             /\ moves' = [m \in Msgs |-> IF m \in Claimed THEN moves[m] + 1 ELSE moves[m]]
+            /\ redone' = (redone \/ worked)
             /\ UNCHANGED <<ev, tries, fails, heldBack>>
        \* A trigger's event asked nothing in the chat: no line for it, and `finish` ends it.
        ELSE /\ fails' = [m \in Msgs |-> IF m \in Owed /\ ~TrigMsg(m) THEN fails[m] + 1 ELSE fails[m]]
@@ -568,25 +499,25 @@ ReplyHeldBack ==
             /\ Ev([m \in Msgs |-> IF m \in Claimed /\ ~TrigMsg(m) /\ ~answered[m]
                                         /\ Broken # "line-not-ended"
                                      THEN "done" ELSE ev[m]])
-            /\ UNCHANGED <<aborted, moves>>
+            /\ UNCHANGED <<aborted, moves, redone>>
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, thought, nudged, lost,
-                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, joined, joins,
+                 worked, floor, presence, restarts, retries, shown, asked, diagnostic, joined, joins,
                  toOld, demoted, turn, marks>>
 
 (* AvalonEventQueue.finish, first branch: an aborted wake-up is released, its claimed events with
    replied_at are done and the rest go back to the queue, no attempt spent and nothing posted
    (WakeupRunner.finishWakeup gets no outcome). The flag stays in each event's stored data.
-   `aborted-requeues-replied` requeues a replied one too (the code before `cb67994eb4`); so does
-   `requeue-after-work`, whose early requeue after a posted reply this step now also undoes. *)
+   `aborted-requeues-replied` requeues a replied one too (the code before `cb67994eb4`). *)
 \* Only confirmed steers join Claimed. Work done for another request cannot close an unheard one.
 Return(m) == IF ev[m] = "steering" THEN "queued" ELSE ev[m]
 Requeued == [m \in Msgs |-> IF m \in Claimed
-                            THEN IF answered[m]
-                                    /\ Broken \notin {"aborted-requeues-replied", "requeue-after-work"}
+                            THEN IF answered[m] /\ Broken # "aborted-requeues-replied"
                                  THEN "done" ELSE "queued"
                             ELSE Return(m)]
 
-Ended == [m \in Msgs |-> IF m \in Claimed \/ (Broken = "finish-unheard" /\ ev[m] = "steering"
+\* The variant closes a message the turn heard only after its send, unanswered.
+Ended == [m \in Msgs |-> IF m \in Late /\ Broken # "late-dropped" THEN "queued" ELSE
+                         IF m \in Claimed \/ (Broken = "finish-unheard" /\ ev[m] = "steering"
                             /\ worked /\ ~sent /\ (\A k \in Claimed : ~answered[k] /\ ~shown[k])) THEN "done" ELSE Return(m)]
 
 (* A turn cut off before its end (an audience abort, a shutdown, a run found interrupted) goes back
@@ -604,65 +535,63 @@ CutOff(queue) ==
      /\ fails' = [m \in Msgs |-> IF m \in Dispatched /\ ~answered[m] THEN fails[m] + 1 ELSE fails[m]]
      /\ UNCHANGED redone
 
-\* The flush is done: every held slot posted, or was withheld for the join and handled.
-Flushed == Unposted = {} \/ (joined /\ (noticed \/ aborted))
+Due == {m \in Owed \ Late : ~TrigMsg(m) /\ (~letGo[m] \/ Broken = "skip-leaks-words")}
 
-(* AvalonReplyBridge.complete, after the flush, for a completed run: a message still owed words gets
-   one turn asking for them (RESCUE_PROMPT, or CAPTION_PROMPT for one that only got a chart or
-   file), whose text posts the same way, then "{Lead} didn't reply." when none came, except under
-   a chart or file, which stands. One an accepted avalon_skip let go is owed nothing (`answered`
-   reads the skip). Events done (AvalonEventQueue.finish). settleLine clears the line. The variant
-   ends without asking. *)
-Due == {m \in Owed : ~letGo[m] /\ ~TrigMsg(m) /\ ~LostAfterSkip(m)}
-
-(* AvalonReplyBridge.complete, a send-voice turn that ended with text after its last tool, no send and
-   no avalon_skip: one queued follow-up in the same thread (`rescue(…, "nudge")`, NUDGE_PROMPT), whose
-   adopted run (`nudgeMessageId`, AvalonIdentity.isAdoptedRunMessage) may send, skip or write again;
-   whatever follows stands. Only a completed run, never an empty ending, never once a person's act
-   joined the turn. A recovered nudge run is recognized (`settle` → `nudged`), not sent again. The
-   variant asks again after the first. *)
+(* AvalonReplyBridge.complete → needsNudge: a completed run that sent nothing, and either owes
+   someone words or wrote some after its last tool, is asked once in the same thread
+   (`nudgeMessageId`, AvalonIdentity.isAdoptedRunMessage). The follow-up may send, skip or write
+   again. Never after a send or a skip, or once a reply was withheld. A recovered nudge run is
+   recognized (`settle` → `nudged`), not sent again. The variants never ask, or ask again. *)
 NudgeDue ==
-  /\ voice = "send" /\ ~sent /\ ~Stopping /\ ~aborted /\ ~noticed
-  /\ nudges < (IF Broken = "nudge-loops" THEN 2 ELSE 1)
-  /\ Claimed # {} /\ \A m \in Claimed : TrigMsg(m)
-  /\ \E m \in Claimed : held[m] /\ ~covered[m] /\ ~letGo[m]
+  /\ Broken # "no-rescue" /\ nudges < (IF Broken = "nudge-loops" THEN 2 ELSE 1)
+  /\ ~sent /\ ~Stopping /\ ~aborted /\ ~noticed
+  /\ \E m \in Owed : ~letGo[m] /\ (~TrigMsg(m) \/ held[m])
 Nudge ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "completed" /\ Flushed /\ NudgeDue
+  /\ wake = "running" /\ ended = "completed" /\ NudgeDue
   /\ ended' = "no" /\ nudges' = nudges + 1
+  /\ asked' = [m \in Msgs |-> asked[m] \/ (m \in Owed /\ ~TrigMsg(m))]
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
-                 lost, worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic, audience,
-                 held, stopping, sent, voice, pageOwed, marks>>
+                 lost, worked, floor, presence, restarts, retries, redone, shown, diagnostic, audience,
+                 held, stopping, sent, pageOwed, marks>>
 
+(* AvalonReplyBridge.complete, with nothing left to ask. A message still owed words after the nudge
+   gets the words the lead wrote after its last tool, under a line saying they weren't sent
+   (`showUnsent`), or "{Lead} didn't reply." when it wrote none or only before a tool, except under
+   a chart or file, which stands. After a join those words are withheld (`ReplyHeldBack`). One an
+   accepted avalon_skip let go is owed nothing. Events done, `Late` ones back in the queue
+   (AvalonEventQueue.finish). settleLine clears the line. *)
 RunCompletes ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "completed" /\ Flushed /\ ~NudgeDue
+  /\ wake = "running" /\ ended = "completed" /\ (~NudgeDue \/ Broken = "shows-before-asking")
   /\ IF noticed \/ aborted
        \* A held-back reply, or a turn aborted for its audience (WakeupRunner skips `complete`
-       \* for it, and its every post goes nowhere): no rescue, no other line.
+       \* for it, and its every post goes nowhere): no nudge, no other line.
        THEN /\ IF aborted THEN CutOff(Requeued) ELSE Ev(Ended) /\ UNCHANGED <<fails, redone>>
-            /\ UNCHANGED <<asked, replies, answered>>
-       ELSE /\ asked' = [m \in Msgs |-> asked[m] \/ (m \in Due /\ Broken # "no-rescue")]
-            /\ \/ /\ replies' = [m \in Msgs |-> IF m \in Due THEN replies[m] + 1 ELSE replies[m]]
+            /\ UNCHANGED <<replies, answered, plain, stopPosted>>
+       ELSE /\ \/ /\ ~sent /\ ~joined /\ \E m \in Due : held[m]
+                  /\ replies' = [m \in Msgs |-> IF m \in Due THEN replies[m] + 1 ELSE replies[m]]
                   /\ answered' = [m \in Msgs |-> answered[m] \/ m \in Due]
+                  /\ plain' = (plain \/ \E m \in Due : ~asked[m] /\ ~letGo[m])
+                  /\ stopPosted' = (stopPosted \/ \E m \in Msgs : held[m] /\ stopped[m])
                   /\ UNCHANGED fails
                \/ /\ fails' = [m \in Msgs |-> IF m \in Due /\ ~shown[m] THEN fails[m] + 1 ELSE fails[m]]
-                  /\ UNCHANGED <<replies, answered>>
+                  /\ UNCHANGED <<replies, answered, plain, stopPosted>>
             /\ Ev(Ended)
             /\ UNCHANGED redone
   /\ wake' = "idle"
   /\ presence' = IF Broken = "line-stays" THEN presence ELSE "off"
   /\ TurnOver
-  /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, retries, shown, twice, diagnostic, lasting,
-                 marks>>
+  /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, retries, shown, asked, diagnostic, lasting,
+                 stopped, partial, twoRings, letGo, trig>>
 
 (* A reaction answers the original batch. The model abstracts it as a nonempty subset of
    the claim; any other messages are human steers, queued again without spending a try. *)
 ReactionCompletes ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "completed" /\ ~joined /\ ~aborted /\ ~noticed /\ ~sent
-  /\ Claimed # {} /\ \A m \in Claimed : ~held[m] /\ ~covered[m] /\ ~shown[m]
-  /\ \E batch \in (SUBSET Claimed) \ {{}} :
+  /\ Claimed # {} /\ \A m \in Claimed : ~held[m] /\ ~covered[m] /\ ~shown[m] /\ ~letGo[m]
+  /\ \E batch \in (SUBSET (Claimed \ Late)) \ {{}} :
      LET steered == Claimed \ batch IN
      /\ \A m \in steered : ~TrigMsg(m)
      /\ Ev([m \in Msgs |-> IF m \in steered THEN "queued" ELSE Ended[m]])
@@ -673,7 +602,7 @@ ReactionCompletes ==
   /\ wake' = "idle" /\ presence' = "off"
   /\ TurnOver
   /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, retries, redone, shown, asked,
-                 twice, diagnostic, lasting, marks>>
+                 diagnostic, lasting, marks>>
 
 (* The final line is stored in the step that ends its messages (WakeupRunner.finishWakeup). The
    variant stores it after, so a restart between the two loses it. *)
@@ -683,8 +612,8 @@ Tell(who) ==
   \/ /\ Broken = "fail-then-tell" /\ restarts < 1 /\ who # {}
      /\ restarts' = restarts + 1 /\ UNCHANGED fails
 
-(* WakeupRunner.finishWakeup after a failed or timed-out run, once the flush posted what it held
-   (`rescue: false`, so no rescue): something visible → each message with its reply posted is
+(* WakeupRunner.finishWakeup after a failed or timed-out run (`rescue: false`, so no nudge, and
+   words it never sent stay in its journal): something visible → each message with its reply posted is
    done, the others failed with "{Lead} stopped partway." (AvalonEventQueue.finish `stranded` /
    `replied`). With every message replied, a line follows only for what the reply promised and
    the turn left undone (AvalonReplyBridge.failed "replied": missingCard); otherwise it
@@ -693,18 +622,19 @@ Tell(who) ==
    RunCompletes. *)
 RunFails ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "failed" /\ Flushed
+  /\ wake = "running" /\ ended = "failed"
   /\ IF aborted
        THEN CutOff(Requeued) /\ UNCHANGED <<notes, restarts>>
      ELSE IF Claimed # {} /\ (\A m \in Claimed : letGo[m])
        THEN Ev(Ended) /\ UNCHANGED <<fails, notes, redone, restarts>>
      ELSE IF worked
        THEN LET mark(m) == answered[m] /\ Broken # "partway-after-reply"
-                stranded == {m \in Claimed : ~mark(m)}
-            IN /\ Ev([m \in Msgs |-> IF m \in Claimed THEN IF mark(m) THEN "done" ELSE "failed"
+                stranded == {m \in Claimed \ Late : ~mark(m)}
+            IN /\ Ev([m \in Msgs |-> IF m \in Late THEN "queued"
+                                         ELSE IF m \in Claimed THEN IF mark(m) THEN "done" ELSE "failed"
                                          ELSE Return(m)])
                /\ Tell(stranded)
-               /\ notes' = [m \in Msgs |-> IF stranded = {} /\ m \in Claimed /\ promise = "open"
+               /\ notes' = [m \in Msgs |-> IF stranded = {} /\ m \in Claimed /\ covered[m] /\ promise = "open"
                                            THEN notes[m] + 1 ELSE notes[m]]
                /\ UNCHANGED redone
      \* Several messages failed together and nothing shows whose fault it was: no try is spent,
@@ -726,7 +656,7 @@ RunFails ==
   /\ wake' = "idle"
   /\ presence' = IF Broken = "line-stays" THEN presence ELSE "off"
   /\ TurnOver
-  /\ UNCHANGED <<replies, answered, thought, nudged, lost, floor, retries, shown, asked, twice,
+  /\ UNCHANGED <<replies, answered, thought, nudged, lost, floor, retries, shown, asked,
                  diagnostic, lasting, marks>>
 
 (* The person presses Try again under the failure line, or writes just that (lead/typedRetry.ts,
@@ -740,33 +670,31 @@ PersonRetries(m) ==
   /\ tries' = [tries EXCEPT ![m] = [n |-> StartAttempts - 1, alone |-> TRUE]]
   /\ fails' = IF Broken = "retry-keeps-line" THEN fails ELSE [fails EXCEPT ![m] = 0]
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, thought, nudged, lost, worked,
-                 floor, presence, restarts, redone, shown, asked, twice, diagnostic, audience, turn,
+                 floor, presence, restarts, redone, shown, asked, diagnostic, audience, turn,
                  marks>>
 
-(* The run a person stopped ends interrupted: complete(stopped) journals each held slot "Not sent"
-   and drops it, before any page, figure, promise, rescue or follow-up; `finish` marks what is
-   still claimed done (`interrupted`), never retried or told as failed. The variant posts instead
-   (Flush). An aborted wake-up skips `complete` and goes back to the queue, as in RunCompletes. *)
+(* The run a person stopped ends interrupted: complete(stopped) journals what it never sent, before
+   any page, figure, promise or nudge; `finish` marks what is still claimed done (`interrupted`),
+   never retried or told as failed. An aborted wake-up skips `complete` and goes back to the queue,
+   as in RunCompletes. *)
 RunStopped ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "interrupted"
-  /\ Broken = "stop-flushes" => Flushed
   /\ IF aborted THEN CutOff(Requeued) ELSE Ev(Ended) /\ UNCHANGED <<fails, redone>>
   /\ wake' = "idle"
   /\ presence' = IF Broken = "line-stays" THEN presence ELSE "off"
   /\ TurnOver
   /\ UNCHANGED <<replies, answered, notes, thought, nudged, lost, floor, restarts, retries, shown,
-                 asked, twice, diagnostic, lasting, marks>>
+                 asked, diagnostic, lasting, marks>>
 
 (* Avalon shuts down mid-turn. Run gone: WakeupRunner.cleanup(interrupted) →
    AvalonEventQueue.requeueUnfinished marks done the claimed events whose reply posted (replied_at)
-   and puts the rest back; the line and the held text live in memory and are gone. Run still in
-   the thread: start-up recovery begins the bridge again and waits on it (WakeupRunner recovery,
-   `bridge.begin`, `wait`); `settle` rebuilds the held text from the projection, and the flush
-   posts no group twice: `saidBodies` drops what this wake-up stored and a re-sent key returns
-   its stored row (`findClientMessage`). The variant re-posts. Resuming before the run ended is
-   the same turn going on, so the model resumes only after it. A send's receipt is stored with it,
-   so a resumed wake-up after a send still holds it (`sentThrough`). *)
+   and puts the rest back; the line lives in memory and is gone. Run still in the thread: start-up
+   recovery begins the bridge again and waits on it (WakeupRunner recovery, `bridge.begin`, `wait`);
+   `settle` reads the turn's words and nudge again from the projection. Resuming before the run
+   ended is the same turn going on, so the model resumes only after it. A send's receipt is stored
+   with it (`storedSend`), so a resumed wake-up after a send still holds it; the variant forgets it,
+   and the turn sends again. *)
 Restart ==
   /\ ReplyStep
   /\ restarts < 1 /\ (Wide \/ retries = 0) /\ wake = "running"
@@ -787,14 +715,11 @@ Restart ==
         /\ wake' = "idle" /\ presence' = "off"
         /\ TurnOver
      \/ /\ ended # "no"
-        \* The receipt is read back (`storedSend`); the variant forgets it, so the flush posts the
-        \* text held beside the send.
-        /\ covered' = IF Broken = "requeue-reposts" \/ (Broken = "send-forgotten-on-restart" /\ sent)
-                      THEN [m \in Msgs |-> FALSE] ELSE covered
+        /\ covered' = IF Broken = "send-forgotten-on-restart" /\ sent THEN [m \in Msgs |-> FALSE] ELSE covered
         /\ sent' = (sent /\ Broken # "send-forgotten-on-restart")
-        /\ UNCHANGED <<ev, tries, wake, presence, held, ended, stopping, voice, nudges, pageOwed, worked, promise,
+        /\ UNCHANGED <<ev, tries, wake, presence, held, ended, stopping, nudges, pageOwed, worked, promise,
                        joined, noticed, aborted, fails, redone>>
-  /\ UNCHANGED <<replies, answered, notes, thought, nudged, lost, floor, retries, shown, asked, twice,
+  /\ UNCHANGED <<replies, answered, notes, thought, nudged, lost, floor, retries, shown, asked,
                  diagnostic, lasting, marks>>
 
 ------------------------------------------------------------------------------------------------
@@ -1046,16 +971,16 @@ SessionOnlyToEntitled ==
 Init == ReplyInit /\ session \in {ReplyBranch, SessionInit}
 Next ==
   \/ \E m \in Msgs : PersonSends(m) \/ TriggerFires(m) \/ Steer(m) \/ Hear(m) \/ PersonRetries(m)
-  \/ Claim \/ LeadWrites \/ LeadSends \/ LeadRepeats \/ LeadShows \/ LeadKeepsPromise \/ LeadThinks
+  \/ Claim \/ LeadWrites \/ LeadSends \/ LeadShows \/ LeadKeepsPromise \/ LeadThinks
   \/ PageOwed
   \/ LeadNudgesAsker \/ LeadWorks \/ TerminalDiagnostic
   \/ FloorCloses \/ SomeoneJoins \/ JoinStops \/ MadeMember \/ PersonStops \/ StopTooLate
-  \/ Skip \/ RunEnds \/ Flush \/ ReplyHeldBack
+  \/ Skip \/ RunEnds \/ ReplyHeldBack
   \/ Nudge \/ RunCompletes \/ ReactionCompletes \/ RunFails \/ RunStopped \/ Restart
   \/ ClaimSession \/ ReadOutside \/ CompleteSession \/ AbortSession
   \/ JoinSessionChat \/ ReturnSessionReader \/ DemoteSessionReader \/ WidenSessionVisibility \/ AgeOwnerSession \/ CompactOwnerSession
 
-Fair == WF_replyVars(Claim) /\ WF_replyVars(RunEnds) /\ WF_replyVars(Flush) /\ WF_replyVars(ReplyHeldBack)
+Fair == WF_replyVars(Claim) /\ WF_replyVars(RunEnds)
         /\ WF_replyVars(Nudge)
         /\ WF_replyVars(RunCompletes \/ RunFails \/ RunStopped)
 
@@ -1063,15 +988,14 @@ Spec == Init /\ [][Next]_vars /\ Fair
 
 ------------------------------------------------------------------------------------------------
 \* One reply group or one plain line per message: a group of bubbles counts once.
-SkippedDraftPrivate == \A m \in Msgs : held[m] /\ letGo[m] => replies[m] = 0
 NeverTwo == \A m \in Msgs : replies[m] + fails[m] <= 1
+\* Words a turn wrote and then closed with avalon_skip stay in its journal.
+SkippedWordsPrivate == \A m \in Msgs : letGo[m] => replies[m] = 0
 \* The one exception to a single answer: a short line naming what the reply promised and a later
 \* failure left undone, at most once, and only after a reply.
 NoteOnlyForBrokenPromise == \A m \in Msgs : notes[m] <= 1 /\ (notes[m] = 1 => replies[m] = 1)
 NeverReasoning == ~thought
 NeverDiagnostic == ~diagnostic
-\* The reply says its answer once, even when the lead writes it again after a tool call.
-SaidOnce == ~twice
 RelayLands == ~lost
 \* A turn that ended without the words a message waited for asked the lead for them once: a
 \* thinking-only end, and a chart or file with no line beside it.
@@ -1085,11 +1009,12 @@ AskedBeforeSilence ==
 MovedOnce == \A m \in Msgs : moves[m] <= 1
 \* Nothing posts to the chat a private prompt was built for once someone else can read it.
 NeverToOldAudience == ~toOld
-\* Reply text posts only once the run has ended; a send is the agent's own message and posts then.
-HeldToTheEnd == ~early
+\* Only avalon_send speaks. Words outside a tool never post as the answer; they show, under a line
+\* that says they weren't sent, only to someone still waiting after the lead was asked to send them.
+OnlySendsSpeak == ~plain
 \* A reply group shows whole or not at all, whatever restarts.
 AllOrNone == ~partial
-\* After a person's Stop, nothing that run held for their message ever posts. A Stop that came
+\* After a person's Stop, nothing that run wrote for their message ever posts. A Stop that came
 \* after the run had completed is taken back and is no Stop (`StopTooLate`).
 StopPostsNothing == ~stopPosted
 \* A reply group rings (push, unread) at most once: bubble 1, or none for a quiet one.
@@ -1101,10 +1026,7 @@ EveryMessageAnswered ==
   \A m \in Msgs : ev[m] # "none" ~> (replies[m] + fails[m] >= 1 \/ (shown[m] /\ asked[m])
                                      \/ stopped[m] \/ (ev[m] = "done" /\ LetGoQuietly(m))
                                      \/ (ev[m] \in {"done", "failed"} /\ TrigMsg(m)))
-\* A turn a trigger started speaks only through avalon_send: its plain text never posts, unless its
-\* run failed, when what it had written stands in for the nudge it can't be given.
-TriggerOnlySends == ~plain
-\* A send-voice turn that wrote and didn't send is asked once, and never again.
+\* A turn that ends without the send it owes, or with words it never sent, is asked once.
 NudgeOnce == nudges <= 1
 \* What a turn already did elsewhere is never done again by running it again.
 DoneOnce == ~redone

@@ -2062,7 +2062,6 @@ describe("WakeupRunner (recovery)", () => {
         yield* Effect.gen(function* () {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const projections = yield* ProjectionStore.ProjectionStoreV2;
-          const bridge = yield* ReplyBridge.AvalonReplyBridge;
           const sql = yield* SqlClient.SqlClient;
           let child: ThreadId | undefined;
           let turns = 0;
@@ -2100,18 +2099,7 @@ describe("WakeupRunner (recovery)", () => {
                 });
                 child = (yield* threads.getThreadProjection(threadId)).subagents[0]!.childThreadId!;
               }
-              // The question's own turn wrote plain text, so Avalon asks for it with avalon_send.
               if (turns === 3) {
-                const [turn] = yield* sql<{ wakeupId: AvalonWakeupId }>`
-                  SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups WHERE status = 'running'`;
-                yield* bridge.send({
-                  orgId,
-                  wakeupId: turn!.wakeupId,
-                  text: question,
-                  level: "now",
-                });
-              }
-              if (turns === 4) {
                 assert.isUndefined(
                   yield* outsideWorkRefusal(threadId, "t3_pending_request", { threadId: child }),
                 );
@@ -2237,8 +2225,7 @@ describe("WakeupRunner (recovery)", () => {
                     : ordinal === 2 && ownerAnswers
                       ? asks
                       : undefined,
-                replyText: (ordinal) =>
-                  ["On it.", question, undefined, "Archiving them."][ordinal - 1],
+                replyText: (ordinal) => ["On it.", question, "Archiving them."][ordinal - 1],
               },
               Layer.merge(
                 ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
@@ -2631,10 +2618,8 @@ describe("WakeupRunner (recovery)", () => {
         assert.deepStrictEqual(
           yield* sql`SELECT author_kind, body FROM avalon_messages
             WHERE org_id = ${orgId} AND chat_id = 'direct' AND author_kind <> 'human' ORDER BY seq`,
-          [
-            { author_kind: "agent", body: initialReply },
-            { author_kind: "agent", body: followupReply },
-          ],
+          // The Stop was pressed before the first answer was sent, so only the follow-up's posts.
+          [{ author_kind: "agent", body: followupReply }],
         );
         assert.deepStrictEqual(
           yield* sql`SELECT state, wakeup_id, replied_at IS NOT NULL AS answered FROM avalon_events

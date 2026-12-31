@@ -5,7 +5,6 @@ import {
   type AvalonAgentId,
   type AvalonWakeupId,
 } from "@t3tools/contracts/avalonChat";
-import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -16,18 +15,16 @@ import { CHAT_ANSWER_TAGS } from "../lead/Audience.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
-import { PERSON_TAGS, voiceFor } from "./turnVoice.ts";
+import { PERSON_TAGS } from "./turnVoice.ts";
 
 /**
- * Where a wake-up's text goes. One wake-up answers one chat: the chat of its highest-priority
+ * Where a wake-up's messages go. One wake-up answers one chat: the chat of its highest-priority
  * human message, card tap or reported work, else (a notice wake-up) the lead's direct chat with
- * its owner. `owed`: someone is waiting on words, so silence gets a rescue and then a plain line.
+ * its owner. `owed`: someone is waiting on words, so silence gets a nudge and then a plain line.
  */
 export type Lane = {
   readonly chatId: AvalonChatId;
   readonly mode: "reply" | "notice";
-  readonly voice: "text" | "send";
   readonly owed: boolean;
   readonly leadName: string;
   readonly direct?: true;
@@ -107,20 +104,6 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
       ORDER BY priority, received_at, event_id LIMIT 1`;
     const chatId = first?.chatId ?? lead?.ownerChatId;
     if (chatId === undefined) return Option.none<Lane>();
-    const settings = yield* Effect.serviceOption(ServerSettingsService);
-    const sendOnly = Option.isSome(settings)
-      ? yield* settings.value.getSettings.pipe(
-          Effect.map((value) => value.avalonTriggerSendOnly),
-          Effect.orElseSucceed(() => false),
-        )
-      : false;
-    const tags = sendOnly
-      ? (yield* sql<{ tag: AvalonEvent["_tag"] }>`SELECT tag FROM avalon_events
-          WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
-            AND ${forReply(sql, input.wakeupId)}
-            AND wakeup_id = ${input.wakeupId} ORDER BY event_id`).map(({ tag }) => tag)
-      : [];
-    const voice = voiceFor({ tags, sendOnly });
     // Avalon's own review of an outsider's: nothing the model writes reaches a chat, so no reply can
     // become a question either. One someone asked for answers them.
     const outside = yield* outsideReview(input);
@@ -128,7 +111,6 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
       return Option.some<Lane>({
         chatId: AvalonChatId.make(chatId),
         mode: "notice",
-        voice,
         owed: false,
         leadName: lead?.name ?? "Agent",
         quiet: true,
@@ -138,7 +120,6 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
       return Option.some<Lane>({
         chatId: AvalonChatId.make(chatId),
         mode: "notice",
-        voice,
         owed: false,
         leadName: lead?.name ?? "Agent",
         quiet: true,
@@ -154,7 +135,6 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
       ...(chat?.kind === "direct" ? { direct: true } : {}),
       chatId: AvalonChatId.make(chatId),
       mode,
-      voice,
       owed: mode === "reply" || waiting.length > 0,
       leadName: lead?.name ?? "Agent",
     });

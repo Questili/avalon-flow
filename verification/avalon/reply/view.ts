@@ -12,28 +12,26 @@ const first = (vars: Vars, name: string) => list(vars[name])[0];
 export const title = "Your message to an agent, and what comes back";
 
 export const guide =
-  "Each box is where your message to an agent stands, as you would see it in your chat. Each arrow is something that happens: you send, a trigger (a check-in, a GitHub event, a pulse fact) queues an event instead, the agent starts on it, writes (held until its turn ends), writes the same answer again, sends its message itself, ends its turn quietly with avalon_skip, posts a chart, thinks, sends you a message for someone else (a nudge or relay), you press Stop, its run ends and what it held posts, its turn ends or fails, a turn a trigger started is asked once to send what it wrote, someone joins the chat while it works, you are made a member while it works, or Avalon Flow restarts. Red boxes are where a rule below breaks. The model covers two messages from you, four tries at starting, one restart (the turn lost or picked up again), a floor that can close, a Stop, and up to two people joining mid-turn; it follows your first message, a question or request; your second is a reaction or another agent's answer, which may need no reply, or a trigger's event, whose turn speaks only through avalon_send. “Working…” shows while the agent works on it and clears when the turn ends.";
+  "Each box is where your message to an agent stands, as you would see it in your chat. Each arrow is something that happens: you send, a trigger (a check-in, a GitHub event, a pulse fact) queues an event instead, the agent starts on it, writes words outside a tool (no one gets them), sends you its message with avalon_send, ends its turn quietly with avalon_skip, posts a chart, thinks, sends you a message for someone else (a nudge or relay), you press Stop, its run ends or fails, it is asked once to send what it owes or wrote and never sent, its turn ends, someone joins the chat while it works, you are made a member while it works, or Avalon Flow restarts. Red boxes are where a rule below breaks. The model covers two messages from you, four tries at starting, one restart (the turn lost or picked up again), a floor that can close, a Stop, and up to two people joining mid-turn; it follows your first message, a question or request; your second is a reaction or another agent's answer, which may need no reply, or a trigger's event, which waits on no words. “Working…” shows while the agent works on it and clears when the turn ends.";
 
 export const rules: Record<string, string> = {
-  SkippedDraftPrivate:
-    "A draft the agent chose not to send stays private, even with another question on its way.",
+  SkippedWordsPrivate:
+    "Words the agent wrote in a turn it then closed with avalon_skip stay in its journal: they never show in your chat.",
   NeverTwo:
     "Each message you send gets at most one reply or one plain failure line, never two. A reply in several bubbles is one reply.",
   NoteOnlyForBrokenPromise:
     "After a reply, a failure adds at most one short line, and only to name something the reply promised that did not happen.",
   NeverReasoning: "The agent's private reasoning never shows up as its reply.",
   NeverDiagnostic: "A failed run’s terminal provider error never becomes the agent’s posted reply.",
-  SaidOnce:
-    "The agent's reply says its answer once, even when it writes the answer again after using a tool.",
   RelayLands: "A nudge or relay the agent sends you always lands in your chat, whatever the floor.",
   AskedBeforeSilence:
-    "When an agent's turn ends without the words your message waited for (it only thought them, or only posted a chart or file), it is asked for them once, unless Avalon Flow held its reply back because someone joined and said so in the chat, you pressed Stop, or your message was a reaction or another agent's answer the agent ended quietly with avalon_skip.",
+    "When an agent's turn ends without the words your message waited for (it only thought them, wrote them outside avalon_send, or only posted a chart or file), it is asked for them once, unless Avalon Flow held its reply back because someone joined and said so in the chat, you pressed Stop, or your message was a reaction or another agent's answer the agent ended quietly with avalon_skip.",
   MovedOnce:
     "When someone joins while the agent works and its reply is held back, your message goes to a fresh turn at most once.",
   NeverToOldAudience:
     "Once someone else joined the chat, nothing the agent wrote for you alone posts there.",
-  HeldToTheEnd:
-    "The agent's reply appears only once its turn has ended, never piece by piece while it still works. A message the agent sends itself goes out when it sends it.",
+  OnlySendsSpeak:
+    "Only what the agent sends with avalon_send reaches you as its answer. Words it wrote and never sent show only if you are still waiting after it was asked to send them, under a line that says so.",
   AllOrNone:
     "A reply in several bubbles appears whole or not at all, even if Avalon Flow restarts while posting it.",
   StopPostsNothing:
@@ -43,14 +41,12 @@ export const rules: Record<string, string> = {
   EveryMessageAnswered:
     "Every message you send ends in a reply, a plain failure line, a chart or file whose agent was asked for its line, or your own Stop, never silence, even when the agent sent you a nudge or relay meanwhile. Only a reaction or another agent's answer that needs no reply may end with the agent's avalon_skip.",
   LineClears: '"Working…" (the agent\'s line) always clears.',
-  TriggerOnlySends:
-    "In a turn a trigger started, only the agent's avalon_send reaches the chat; text it writes without sending posts nothing, unless its run failed.",
   DoneOnce:
     "Work a turn already did (a change on a connected service, a saved record) is never done again because the turn was cut off: it ends, and you are told it stopped partway.",
   SessionOnlyToEntitled:
     "A turn's request only reuses text its audience may see, in its own chat: outside text an earlier wake read stays there for the same readers, and never a hand-off answer or another chat's lines from an earlier wake, or a transcript from an aborted turn.",
   NudgeOnce:
-    "A turn a trigger started that wrote text and sent nothing is asked once to send it or end with avalon_skip, never twice.",
+    "A turn that ends owing you words, or with words it never sent, is asked once to send them, never twice.",
   PageOwedPosts:
     "A scheduled post the agent was asked once to send again with its page still arrives: as its next send, or as first written when its turn ends. Only your Stop or someone joining ends it first.",
 };
@@ -59,19 +55,29 @@ export const bounds = { wide: { Wide: "TRUE" } };
 
 export const variants = [
   {
-    name: "pending-leaks-draft",
-    breaks: "SkippedDraftPrivate",
-    what: "a follow-up the agent has not heard makes a quiet turn publish its skipped draft",
-  },
-  {
     name: "finish-unheard",
     breaks: "AskedBeforeSilence",
     what: "earlier work closes a question the runner claimed but the agent never heard",
   },
   {
-    name: "skip-loses-later",
+    name: "late-dropped",
     breaks: "AskedBeforeSilence",
-    what: "a skip discards the answer to a message heard afterwards",
+    what: "a question the agent heard only after its one send is closed as answered (no `returnUnheard` for it)",
+  },
+  {
+    name: "skip-leaks-words",
+    breaks: "SkippedWordsPrivate",
+    what: "the words of a turn that ended with avalon_skip show under the line for words never sent",
+  },
+  {
+    name: "text-posts",
+    breaks: "OnlySendsSpeak",
+    what: "words written outside a tool post as the answer when the run ends (the code before this change)",
+  },
+  {
+    name: "shows-before-asking",
+    breaks: "OnlySendsSpeak",
+    what: "words never sent show without the agent being asked to send them first",
   },
   {
     name: "fail-then-tell",
@@ -129,11 +135,6 @@ export const variants = [
     what: "a provider run interrupted before recovery settles an unanswered person's message as done",
   },
   {
-    name: "repeat-posted",
-    breaks: "SaidOnce",
-    what: "an answer written again after a tool call extends the reply (no `repeats` check)",
-  },
-  {
     name: "chart-is-answer",
     breaks: "AskedBeforeSilence",
     what: "a chart or file alone counts as the reply, so nobody asks for its line (the code before this change)",
@@ -155,8 +156,8 @@ export const variants = [
   },
   {
     name: "requeue-after-work",
-    breaks: "NeverTwo",
-    what: "a held-back reply moves its messages to a fresh turn even after the turn did something visible, and the turn's end requeues the one it already replied to",
+    breaks: "DoneOnce",
+    what: "a held-back reply moves its messages to a fresh turn even after the turn did something visible",
   },
   {
     name: "reply-after-join",
@@ -184,24 +185,19 @@ export const variants = [
     what: "a join stops the running turn and expires its claimed ask without a failure line",
   },
   {
-    name: "posts-mid-turn",
-    breaks: "HeldToTheEnd",
-    what: "reply text posts as the agent writes it, while its run still works (the code before this change)",
-  },
-  {
     name: "bubble-first",
     breaks: "AllOrNone",
-    what: "the flush posts bubble 1 on its own commit, before the transaction holding the rest",
+    what: "a send posts bubble 1 on its own commit, before the transaction holding the rest",
   },
   {
-    name: "stop-flushes",
+    name: "stop-shows-words",
     breaks: "StopPostsNothing",
-    what: "a run the person stopped still posts what it held (the code before `85cc2bbd3c`)",
+    what: "a run the person stopped still shows the words it never sent",
   },
   {
     name: "steer-after-stop",
     breaks: "StopPostsNothing",
-    what: "a message sent after Stop is steered into the stopped wake-up, whose adopted run then posts what the stopped run held (the code at `85cc2bbd3c`)",
+    what: "a message sent after Stop is steered into the stopped wake-up, whose adopted run then shows what the stopped run wrote",
   },
   {
     name: "bubble-two-rings",
@@ -209,24 +205,14 @@ export const variants = [
     what: "bubble 2 of a reply group is not silent, so it pushes and counts unread too",
   },
   {
-    name: "requeue-reposts",
-    breaks: "NeverTwo",
-    what: "a restart that picks the turn up again posts its reply group a second time (no per-bubble key or stored-body check)",
-  },
-  {
     name: "text-after-send",
     breaks: "NeverTwo",
     what: "after a successful send, the text the agent also wrote posts as a second message",
   },
   {
-    name: "trigger-text-posts",
-    breaks: "TriggerOnlySends",
-    what: "a turn a trigger started posts its plain text at the end, as before the switch (no `dropText`)",
-  },
-  {
     name: "send-forgotten-on-restart",
     breaks: "NeverTwo",
-    what: "a restart after a send forgets its receipt, so the resumed wake-up posts the text held beside the send as a second message (no stored `sentThrough`)",
+    what: "a restart after a send forgets its receipt, so the resumed wake-up is asked for its answer and sends a second one (no `storedSend`)",
   },
   {
     name: "send-after-stop",
@@ -236,7 +222,7 @@ export const variants = [
   {
     name: "nudge-loops",
     breaks: "NudgeOnce",
-    what: "a turn a trigger started is asked to send again after the first nudge (no `nudged` mark)",
+    what: "a turn is asked to send again after the first nudge (no `nudged` mark)",
   },
   {
     name: "skip-drops-page",
@@ -358,10 +344,7 @@ export const state = (vars: Vars) => {
   if (ev === "steering") return "Waiting for the agent to read it";
   if (ev === "queued")
     return Number(record(first(vars, "tries"))["n"]) > 0 ? "Waiting to try again" : "Sent, waiting";
-  if (ev === "claimed")
-    return first(vars, "held") === true && vars["ended"] !== "no"
-      ? "Turn over, its reply about to post"
-      : "Agent working on it (Working…)";
+  if (ev === "claimed") return "Agent working on it (Working…)";
   return "No answer";
 };
 
@@ -394,7 +377,7 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "TriggerFires":
       return "A trigger queues an event for the agent";
     case "Nudge":
-      return "The turn ends with text no one got; the agent is asked once to send it or skip";
+      return "The turn ends without its send; the agent is asked once to send or skip";
     case "Claim":
       return "The agent starts on it";
     case "Steer":
@@ -402,9 +385,9 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "Hear":
       return "Your next message joins the running turn";
     case "LeadWrites":
-      return "The agent writes its reply (held until the turn ends)";
+      return "The agent writes words outside a tool; no one gets them";
     case "LeadSends":
-      return "The agent sends you its message itself";
+      return "The agent sends you its message";
     case "PageOwed":
       return "The agent sends its scheduled post without a page; it is asked once to add one";
     case "Skip":
@@ -421,12 +404,8 @@ export const step = (action: string, from: Vars, to: Vars) => {
         : to["ended"] === "failed"
           ? "Its run fails"
           : "Its run ends";
-    case "Flush":
-      return "Its reply posts, all bubbles at once";
     case "RunStopped":
-      return "The stopped turn ends; nothing it held is posted";
-    case "LeadRepeats":
-      return "The agent writes its answer again after using a tool";
+      return "The stopped turn ends; nothing it wrote is posted";
     case "LeadShows":
       return "The agent posts a chart or file and says nothing";
     case "TerminalDiagnostic":
@@ -462,10 +441,10 @@ export const step = (action: string, from: Vars, to: Vars) => {
           : "The aborted turn ends; nothing more is said";
       if (from["noticed"] === true) return "The turn ends; nothing more is said";
       return Number(first(to, "fails")) > Number(first(from, "fails"))
-        ? "The turn ends; asked once more, no reply: “didn't reply”"
+        ? "The turn ends; asked once, it sent nothing: “didn't reply”"
         : Number(first(to, "replies")) > Number(first(from, "replies"))
-          ? "The turn ends; asked once more, the agent replies"
-          : first(to, "asked") === true && first(from, "asked") !== true
+          ? "The turn ends; asked once, it sent nothing: its words show, marked as not sent"
+          : first(from, "shown") === true && first(from, "covered") === false
             ? "The turn ends; asked for a line, the agent leaves its chart as it is"
             : "The turn ends";
     case "RunFails":

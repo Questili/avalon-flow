@@ -2049,11 +2049,12 @@ describe("AvalonChatService", () => {
             received_at, queued_at, state, wakeup_id)
           VALUES ('tap-event', ${orgId}, ${agentId}, 'widget.action', 'P1',
             ${JSON.stringify({ chatId, messageId: tapped.messageId })}, 0, 0, 'claimed', 'tap-turn')`;
-        assert.isTrue(
+        assert.strictEqual(
           yield* service.setChoiceOutcome(
             { ...agent, wakeupId: AvalonWakeupId.make("tap-turn") },
             { chatId, text: "Sent it to clients:1." },
           ),
+          asked.messageId,
         );
 
         // The chat list's last message is another such line.

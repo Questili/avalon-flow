@@ -32,15 +32,12 @@ import { AvalonBillToolkit } from "../bills/mcp/billTools.ts";
 import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
 import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import {
-  classifySegment,
   PHASE_LABELS,
   resolveToolItem,
   setupFailure,
   setupFailureIn,
   toolLabel,
   toolNameLabel,
-  toolNext,
-  uniqueParagraphs,
   withoutAsked,
 } from "./classify.ts";
 
@@ -102,9 +99,6 @@ it("unwraps proxied tool_call items so question cards and presence labels see th
       toolName: "mcp__t3-code__tool_call",
       input: args === undefined ? { name } : { name, arguments: args },
     }) as OrchestrationV2TurnItem;
-  expect(toolNext(proxied("avalon_ask", { question: "Which?" }))).toBe("ask");
-  expect(toolNext(proxied("avalon_skip"))).toBe("end");
-  expect(toolNext(proxied("doc_create", { title: "Plan" }))).toBe("tool");
   expect(toolLabel(proxied("avalon_ask", { question: "Which?" }))).toBe("Writing a question");
   expect(toolLabel(proxied("doc_create", { title: "Plan" }))).toBe("Making a doc");
   expect(
@@ -140,107 +134,6 @@ it("unwraps proxied tool_call items so question cards and presence labels see th
   expect(unwrapped.type === "dynamic_tool" ? unwrapped.input : undefined).toEqual({
     repo: "acme/app",
   });
-});
-
-it("keeps short text before the question card only when a person started the turn", () => {
-  const answer = "The inventory is ready. We can ship the first batch today.";
-  expect(classifySegment(answer, "ask", true)).toBe("post");
-  expect(classifySegment(answer, "ask", false)).toBe("note");
-  expect(classifySegment(answer, "tool", true)).toBe("note");
-});
-
-it.each([
-  "The invoice is paid.\n\nEverything is up to date now.",
-  "The invoice is paid.\n\nI'll leave it there for now.",
-  "The review is still open.\n\nI'll put Orbit first.",
-  "- Pull request #2275 approved\n- CI green",
-  "- Search console up 40%",
-  "- Open invoices 2\n- Paid invoices 7",
-])("keeps an answer whose last line or first bullet only looks like a step (%s)", (body) => {
-  expect(classifySegment(body, "tool", true)).toBe("post");
-});
-
-it.each([
-  "The invoice is paid.\n\nI'll check the refund now.",
-  "The invoice is paid.\n\nI'll read the refunds first.",
-  "- Check CI\n- Merge",
-  "- Check if CI is green",
-  "- Fetch PR 2275\n- Read the diff",
-  "- Pull the records\n- Compare them",
-])("keeps a real step before a tool out of the answer (%s)", (body) => {
-  expect(classifySegment(body, "tool", true)).toBe("note");
-});
-
-it.each(["silent", "(no reply needed)"])("classifies %s as reply text", (body) => {
-  expect(classifySegment(body, "end")).toBe("post");
-});
-
-it("leaves blank lines and repeated text inside fenced code intact", () => {
-  const code = "```text\nPickup is at noon.\n\nPickup is at noon.\n```";
-  expect(
-    uniqueParagraphs(`Pickup is at noon.\n\n${code}\n\nPickup is  at noon.\n\nBring the labels.`),
-  ).toBe(`Pickup is at noon.\n\n${code}\n\nBring the labels.`);
-});
-
-it("scopes paragraph deduplication within headings so later sections with matching bodies survive", () => {
-  const report = [
-    "## Group A",
-    "",
-    "No updates.",
-    "",
-    "No updates.",
-    "",
-    "## Group B",
-    "",
-    "No updates.",
-  ].join("\n");
-  expect(uniqueParagraphs(report)).toBe(
-    ["## Group A", "", "No updates.", "", "## Group B", "", "No updates."].join("\n"),
-  );
-
-  const nested = [
-    "## Group A",
-    "",
-    "### Status",
-    "",
-    "All clear.",
-    "",
-    "## Group B",
-    "",
-    "### Status",
-    "",
-    "All clear.",
-  ].join("\n");
-  expect(uniqueParagraphs(nested)).toBe(nested);
-
-  const nestedBold = [
-    "**Group A**",
-    "",
-    "**Status**",
-    "",
-    "No updates.",
-    "",
-    "**Group B**",
-    "",
-    "**Status**",
-    "",
-    "No updates.",
-  ].join("\n");
-  expect(uniqueParagraphs(nestedBold)).toBe(nestedBold);
-
-  const headingBeforeFence = [
-    "## Group A",
-    "",
-    "No updates.",
-    "",
-    "## Group B",
-    "```txt",
-    "log line",
-    "```",
-    "",
-    "No updates.",
-  ].join("\n");
-  expect(uniqueParagraphs(headingBeforeFence)).toBe(headingBeforeFence);
 });
 
 it("keeps negated warnings and changed figures or dates when stripping card-question restatements", () => {

@@ -207,7 +207,8 @@ export const AvalonLeadToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("avalon_send", {
     ...shared,
-    description: "Post the reply to this turn’s chat and end the turn, or show a progress update.",
+    description:
+      "Post your reply to this turn’s chat and end the turn, or show a progress update. Other text reaches no one.",
     parameters: Schema.Struct({
       text: AvalonAgentMessageBody.annotate({
         description: "The whole message, written exactly as a reply: a bubble or a page.",
@@ -237,7 +238,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_skip", {
     ...shared,
     description:
-      "End without a new message when nobody is waiting on an answer. The note stays in your journal.",
+      "End without a new message when nobody is waiting on an answer, or a card or reaction gave it. The note stays in your journal.",
     parameters: Schema.Struct({
       note: Schema.optionalKey(TrimmedNonEmptyString),
     }),
@@ -250,7 +251,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_react", {
     ...chat,
     description:
-      "React to a message in the chat your reply goes to, as a person would; a new one replaces yours. If it says enough, end the turn without text. Never an approval.",
+      "React to a message in the chat your reply goes to, as a person would; a new one replaces yours. If it says enough, send nothing more. Never an approval.",
     parameters: Schema.Struct({ messageId: AvalonMessageId, emoji: AvalonReactionEmoji }),
     success: AvalonReaction,
   }).annotate(McpSchema.EnabledWhen, enabled),

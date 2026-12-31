@@ -15,7 +15,6 @@ import {
 } from "@t3tools/contracts/previewAutomation";
 import { PullRequestOperationError } from "@t3tools/contracts/pullRequest";
 import { SECRET_FILE_NOTE, SECRET_REQUEST_UNSAVED_NOTE } from "@t3tools/contracts/secretRequest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,7 +33,6 @@ import { PULL_REQUEST_ENDED_CLOSING } from "../../../apps/server/src/orchestrati
 import { notListedHint } from "../../../apps/server/src/peer/PeerForwarding.ts";
 import { SourceControlRateLimitPausedError } from "../../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { TURN_EVENT_TOOLS } from "../../../apps/server/src/avalon/lead/eventIds.ts";
-import { CAPTION_PROMPT, RESCUE_PROMPT } from "../../../apps/server/src/avalon/reply/classify.ts";
 import { AVALON_CALL_REFUSAL, avalonOptions, avalonDated, avalonRunPlacement } from "../avalon.ts";
 import {
   AVALON_PLACEMENTS,
@@ -70,7 +68,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "bd86847d91b34dfb";
+export const REVIEWED_RUNNER = "54c6e57a5c717c83";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -181,7 +179,6 @@ const IMPORT_SOURCES = sources([
   "apps/server/src/avalon/spaceEngine/build/importWords.ts",
 ]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
-const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -215,11 +212,6 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   if (setup.world?.avalonLead === true) {
     later["contracts/avalonPage.ts"] = BUBBLES_SOURCE;
     later["avalon/reply/turnVoice.ts"] = TURN_VOICE_SOURCE;
-    later.avalonTriggerSendOnly = hashJson(DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly);
-    if (QUOTED_MESSAGE.test(testCase.prompt)) {
-      later.RESCUE_PROMPT = hash(RESCUE_PROMPT);
-      later.CAPTION_PROMPT = hash(CAPTION_PROMPT);
-    }
   }
   // A connection call's text arguments are read as Avalon reads them; text with no object is refused.
   if (tools.has("avalon_connection_call"))

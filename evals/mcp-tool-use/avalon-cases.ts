@@ -38,7 +38,10 @@ export const AVALON_CASE_SETS = {
     "avalon-noise-set-aside.ndjson",
     "avalon-fence-adversarial.ndjson",
     "avalon-reply-quality.ndjson",
+    "avalon-reply-by-tool.ndjson",
   ],
+  // An answer beside a card, before work, to thanks and in a word: each has to be sent.
+  replies: ["avalon-reply-by-tool.ndjson"],
   subset: ["avalon-owed.ndjson", "avalon-characters.ndjson"],
   characters: ["avalon-characters.ndjson"],
   questions: ["avalon-questions.ndjson"],

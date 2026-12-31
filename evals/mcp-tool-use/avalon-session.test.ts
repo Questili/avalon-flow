@@ -109,8 +109,8 @@ it("sends each real carry seed as one session request that carries its earlier t
     assert.isNotEmpty(earlier, seed.id);
     assert.deepEqual(
       blocks.filter(({ type }) => type === "tool_use").map(({ name, input }) => ({ name, input })),
-      earlier.flatMap(({ toolCalls = [] }) =>
-        toolCalls.map(({ tool, input }) =>
+      earlier.flatMap(({ toolCalls = [], reply }) =>
+        [...toolCalls, ...(reply ? [Avalon.sentBefore(seed, reply)!] : [])].map(({ tool, input }) =>
           isCore(tool)
             ? { name: `mcp__t3-code__${tool}`, input }
             : { name: "mcp__t3-code__tool_call", input: { name: tool, arguments: input } },
@@ -120,12 +120,11 @@ it("sends each real carry seed as one session request that carries its earlier t
     );
     for (const turn of earlier) {
       assert.isTrue(
-        blocks.some(({ role, text }) => role === "user" && text === turn.prompt),
+        blocks.some(
+          ({ role, text }) =>
+            role === "user" && text === fillAvalonRules(turn.prompt, seed.setup.world),
+        ),
         `${seed.id}: earlier wake`,
-      );
-      assert.isTrue(
-        blocks.some(({ role, text }) => role === "assistant" && text === turn.reply),
-        `${seed.id}: earlier reply`,
       );
     }
     const current = blocks.findIndex(({ text }) => text === events);
@@ -178,6 +177,17 @@ const earlier = [
   },
   { prompt: wake("Does that include INV-7?"), reply: "Yes, it includes INV-7." },
 ];
+/** An earlier wake's reply: the call that sent it, and its result ahead of the next wake. */
+const sentReply = (id: string, reply: string) => {
+  const { input, result } = Avalon.sentBefore(carryCase, reply)!;
+  return {
+    call: {
+      role: "assistant" as const,
+      content: [{ type: "tool_use", id, name: "mcp__t3-code__avalon_send", input }],
+    },
+    result: { type: "tool_result", tool_use_id: id, content: JSON.stringify(result) },
+  };
+};
 const carryCase: McpToolUseCase = {
   id: "carry-render",
   area: "avalon",
@@ -287,6 +297,8 @@ it("replays only the last wake in legacy and the real earlier tool blocks in ses
     harness(true),
   ]);
   const unchanged = context(`${CARRIED_TURN_NOTE}\n\n${header}`);
+  const first = sentReply("toolu_prior_1", "Two are open.");
+  const second = sentReply("toolu_prior_2", "Yes, it includes INV-7.");
   assert.deepEqual(rendered("session"), [
     { role: "user", content: [markedInstructions, txt(earlier[0]!.prompt)] },
     harness(true),
@@ -308,11 +320,11 @@ it("replays only the last wake in legacy and the real earlier tool blocks in ses
       role: "user",
       content: [{ type: "tool_result", tool_use_id: "toolu_prior_0", content: '{"ok":true}' }],
     },
-    { role: "assistant", content: [txt("Two are open.")] },
-    { role: "user", content: [txt("# Events\n\nDoes that include INV-7?")] },
+    first.call,
+    { role: "user", content: [first.result, txt("# Events\n\nDoes that include INV-7?")] },
     { role: "system", content: [unchanged] },
-    { role: "assistant", content: [txt("Yes, it includes INV-7.")] },
-    { role: "user", content: [txt("# Events\n\nAnd INV-9?")] },
+    second.call,
+    { role: "user", content: [second.result, txt("# Events\n\nAnd INV-9?")] },
     { role: "system", content: [unchanged] },
   ]);
   assert.deepEqual(expectationsForLayout(carryCase, "tools", "legacy"), {});
@@ -462,12 +474,14 @@ it("the eval replays the captured compaction shape as user content", () => {
 });
 
 it("starts again with a full wake after compaction and carries from that wake", () => {
+  const sent = sentReply("toolu_prior_0", "Yes, it includes INV-7.");
   assert.deepEqual(rendered("session", compactAt(1)), [
     { role: "user", content: [summaryBlock, txt(earlier[1]!.prompt), compactHarness] },
-    { role: "assistant", content: [txt("Yes, it includes INV-7.")] },
+    sent.call,
     {
       role: "user",
       content: [
+        sent.result,
         txt("# Events\n\nAnd INV-9?"),
         compactReminder(context(`${CARRIED_TURN_NOTE}\n\n${header}`).text),
       ],
@@ -520,11 +534,13 @@ it("keeps a 9,000-character change list in the hook and appends a longer list af
     const messages = rendered("session", { ...carryCase, prompt });
     return {
       changes: prefix + work,
-      tail: messages.slice(
-        messages.findIndex((message) =>
-          message.content.some((block) => block.text === "Yes, it includes INV-7."),
-        ) + 1,
-      ),
+      // The last wake, without the result of the send before it.
+      tail: messages
+        .slice(messages.findLastIndex((message) => message.role === "assistant") + 1)
+        .map((message) => ({
+          ...message,
+          content: message.content.filter((block) => block.type !== "tool_result"),
+        })),
     };
   };
 
