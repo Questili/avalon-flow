@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { settleKept } from "../promises/keepOn.ts";
 import { sweepDone } from "./done.ts";
 import { sweepReminders } from "./remind.ts";
 import { reachable } from "./tell.ts";
@@ -27,6 +28,11 @@ export const sweepOrg = Effect.fn("SpaceWaits.sweepOrg")(function* (
   // First, so whoever a new one waits on hears of it in the same look.
   yield* sweepRounds(orgId, zone, companyMoment).pipe(
     Effect.catch((error) => Effect.logWarning("Repeating records weren't added", { orgId, error })),
+  );
+  yield* settleKept(orgId, companyMoment).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Promises and dates wasn't kept in step", { orgId, error }),
+    ),
   );
   const input = {
     orgId,

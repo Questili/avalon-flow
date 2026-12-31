@@ -460,6 +460,21 @@ In **Settings → Appearance & chats → Open details in**, choose **Side panel*
 beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
 screens show one view at a time.
 
+### Promises and dates
+
+Every company has one list of promises, contracts and dates that have no Space of their own, so
+nothing owed is forgotten whichever Spaces you use. Open it from **Settings → Company details →
+Promises and dates**, which says how many are open and when the next one is.
+
+- What is due shows under **Waiting on you** for whoever looks after it. A contract with notice asks
+  on the last day to give it.
+- You can keep dates in any Space instead. An entry about a record in a Space leaves the reminding to
+  that record.
+- Teammates see what they look after, added or were promised. Owners see every entry, but never the
+  chat it came from. **Owners only** hides one from teammates.
+- When someone leaves, what they looked after moves with the rest of their work.
+- It stays on and can't be changed, but a Space you ask for can link to it or add to it.
+
 ## Bills
 
 A new company chooses its country first: an owner picks it on a card in their chat once an agent

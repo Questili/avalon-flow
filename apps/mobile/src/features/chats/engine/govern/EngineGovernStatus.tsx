@@ -66,11 +66,12 @@ export function EngineGovernStatus(props: {
   const held = governHeld(people.value);
   const blocked = governBlocked({ online, may, busy });
 
-  const runPause = async (nextPaused: boolean) => {
+  const runPause = async (nextPaused: boolean, letGo = false) => {
     if (busy) return;
-    const done = await pause(space, nextPaused);
+    const done = await pause(space, nextPaused, letGo);
     if (done !== null) {
       avalonHaptics.success();
+      refresh();
       notesState.refresh();
     } else {
       avalonHaptics.error();
@@ -78,10 +79,10 @@ export function EngineGovernStatus(props: {
     }
   };
 
-  const runArchive = async () => {
+  const runArchive = async (letGo = false) => {
     if (busy) return;
     setPending("archive");
-    const done = await archive(space);
+    const done = await archive(space, letGo);
     setPending(null);
     refresh();
     if (done !== null) {
@@ -93,34 +94,59 @@ export function EngineGovernStatus(props: {
     }
   };
 
+  /** With something still due that can go on elsewhere, letting its reminders go is a third answer. */
+  const confirm = (
+    ask: Parameters<typeof Dialog.confirm>[0] & { readonly message: string },
+    letGo: { readonly text: string; readonly onPress: () => void },
+  ) => {
+    if (quiet?.goesOn !== true) return void Dialog.confirm(ask);
+    Dialog.alert(ask.title, ask.message, [
+      { text: m(AVALON_ENGINE_MANAGE_COPY.keepItRunning), style: "cancel" },
+      { ...letGo, style: "destructive" },
+      { text: ask.confirmText, onPress: ask.onConfirm },
+    ]);
+  };
+
   const askPause = () => {
     clear();
     if (paused) return void runPause(false);
-    void Dialog.confirm({
-      title: gt`Pause ${{ name: spaceName }}?`,
-      message: together(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail), stops, stay),
-      ...cancel,
-      confirmText: gt({ context: "button, pauses a Space" })`Pause`,
-      onConfirm: () => void runPause(true),
-    });
+    confirm(
+      {
+        title: gt`Pause ${{ name: spaceName }}?`,
+        message: together(m(AVALON_ENGINE_MANAGE_COPY.pauseDetail), stops, stay),
+        ...cancel,
+        confirmText: gt({ context: "button, pauses a Space" })`Pause`,
+        onConfirm: () => void runPause(true),
+      },
+      {
+        text: m(AVALON_ENGINE_MANAGE_COPY.pauseLetGo),
+        onPress: () => void runPause(true, true),
+      },
+    );
   };
 
   const askArchive = () => {
     clear();
-    void Dialog.confirm({
-      title: gt`Archive ${{ name: spaceName }}?`,
-      message: together(
-        !held
-          ? m(AVALON_ENGINE_MANAGE_COPY.archiveDetailAllSpaces)
-          : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailAllSpaces),
-        stops,
-        stay,
-      ),
-      ...cancel,
-      confirmText: gt({ context: "button, archives a Space" })`Archive`,
-      destructive: true,
-      onConfirm: () => void runArchive(),
-    });
+    confirm(
+      {
+        title: gt`Archive ${{ name: spaceName }}?`,
+        message: together(
+          !held
+            ? m(AVALON_ENGINE_MANAGE_COPY.archiveDetailAllSpaces)
+            : m(AVALON_ENGINE_MANAGE_COPY.archiveRolesDetailAllSpaces),
+          stops,
+          stay,
+        ),
+        ...cancel,
+        confirmText: gt({ context: "button, archives a Space" })`Archive`,
+        destructive: true,
+        onConfirm: () => void runArchive(),
+      },
+      {
+        text: m(AVALON_ENGINE_MANAGE_COPY.archiveLetGo),
+        onPress: () => void runArchive(true),
+      },
+    );
   };
 
   return (

@@ -1,0 +1,186 @@
+# Promises and dates: what is owed and has nowhere else to live. Part of the app, in every company.
+# An entry that names another record leaves the reminding to it for as long as that one can.
+space: promises_and_dates
+name: Promises and dates
+icon: flag
+kinds:
+  promises_and_dates:
+    title: what
+    words: { one: Promise or date, many: Promises and dates, add: Add a promise or date }
+    asks: [what, due, holder, sort]
+    tick: finish
+    fields:
+      what: { words: What, type: text, need: true }
+      sort:
+        { words: Kind, type: choice, of: [promise, contract, filing, other], start: "'promise'" }
+      side: { words: Who owes it, type: choice, of: [ours, theirs], start: "'ours'" }
+      holder: { words: Looked after by, type: person, need: true, start: "me" }
+      other_side: { words: With, type: text }
+      teammate: { words: Promised to, type: person }
+      due: { words: Due or ends, type: date, time: true }
+      notice_days: { words: Notice, type: number, unit: days, applies: { sort: [contract] } }
+      renews_itself:
+        { words: Renews by itself, type: choice, of: ["yes", "no"], applies: { sort: [contract] } }
+      repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
+      # The message it was said in, never its words, so the same one isn't kept twice.
+      source: { words: Where it was said, type: text, auto: true }
+      record: { words: Kept in, type: text }
+      checked_on: { words: Last checked, type: date }
+      checked_at: { words: Checked against, type: text }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      ending: { words: How it ended, type: text }
+    stages:
+      open: { words: Open }
+      done: { words: Done }
+      called_off: { words: No longer owed }
+      mistake: { words: Never promised }
+    moves:
+      finish: { words: Mark done, from: [open], to: done, offers: [ending] }
+      call_off: { words: No longer owed, from: [open], to: called_off, offers: [ending] }
+      wrong: { words: Never promised, from: [open], to: mistake }
+      reopen: { words: Reopen, from: [done, called_off, mistake], to: open }
+    unique:
+      {
+        fields: [source, side, holder, due],
+        where: "stage = 'open' and not blank(source)",
+        say: "This was already kept from the same message.",
+      }
+    values:
+      act_by: "if(sort = 'contract' and not blank(notice_days), due - notice_days, due)"
+    rules:
+      repeat_needs_date:
+        { say: "Set a date before making it repeat.", is: "blank(repeat_every) or not blank(due)" }
+    done: "stage != 'open'"
+    waits:
+      notice:
+        {
+          on: holder,
+          by: act_by,
+          while: "sort = 'contract' and not blank(notice_days)",
+          say: "Last day to give notice",
+        }
+      due: { on: holder, by: due }
+    repeats: { on: due, every: repeat_every, when: "stage = 'done'" }
+roles:
+  team:
+    promises_and_dates:
+      {
+        see: "private = 'no' and (holder = me or added_by = me or teammate = me)",
+        show: all,
+        do: [add, edit, finish, call_off, wrong, reopen],
+      }
+screens:
+  home:
+    do: { buttons: [add promises_and_dates] }
+    open:
+      {
+        words: Open,
+        list: promises_and_dates,
+        where: "stage = 'open'",
+        show: [what, sort, act_by, holder, other_side],
+        sort: act_by,
+      }
+    closed:
+      {
+        words: Closed,
+        list: promises_and_dates,
+        where: "stage != 'open'",
+        show: [what, stage, due, holder, ending],
+        sort: -changed_at,
+      }
+examples:
+  - say: The same message can't be kept twice. A lease that ends on 31 March with 60 days' notice asks for an answer by 30 January. A date that repeats needs a day.
+    today: 2027-01-05
+    me: rhea
+    steps:
+      - {
+          add: promises_and_dates,
+          as: drawings,
+          with: { what: Send the drawings, due: 2027-01-08, source: "message:1" },
+        }
+      - {
+          refuse:
+            {
+              add: promises_and_dates,
+              with: { what: Send drawings to Alder, due: 2027-01-08, source: "message:1" },
+            },
+          because: unique,
+        }
+      - {
+          add: promises_and_dates,
+          as: lease,
+          with: { what: Studio lease, sort: contract, due: 2027-03-31, notice_days: 60 },
+        }
+      - { expect: { lease.act_by: 2027-01-30, drawings.act_by: 2027-01-08 } }
+      - {
+          add: promises_and_dates,
+          as: return,
+          with: { what: Monthly return, sort: filing, due: 2027-01-20, repeat_every: month },
+        }
+      - {
+          add: promises_and_dates,
+          as: levy,
+          with: { what: Yearly levy, sort: filing, due: 2027-01-20, repeat_every: year },
+        }
+      - { move: return, by: finish }
+      - { move: levy, by: call_off }
+      - { expect: { return.done: true, levy.done: true } }
+      - { add: promises_and_dates, as: vague, with: { what: Look at the portfolio } }
+      - { edit: vague, with: { due: 2027-01-11 } }
+      - {
+          refuse: { edit: vague, with: { due: null, repeat_every: month } },
+          because: repeat_needs_date,
+        }
+      - { edit: lease, with: { due: 2027-06-30 } }
+      - { expect: { lease.act_by: 2027-05-01 } }
+      - { move: lease, by: call_off, with: { ending: Ended by both sides in writing } }
+      - { move: drawings, by: finish }
+      - { move: drawings, by: reopen }
+      - { expect: { drawings.done: false, lease.done: true } }
+  - say: Only a contract is answered ahead of its day, and only when it says how long ahead. What was never promised is closed too.
+    today: 2027-01-05
+    me: rhea
+    steps:
+      - {
+          add: promises_and_dates,
+          as: plain,
+          with: { what: Lease with no notice, sort: contract, due: 2027-03-31 },
+        }
+      - {
+          add: promises_and_dates,
+          as: said,
+          with: { what: Send the deck, due: 2027-03-31, notice_days: 60 },
+        }
+      - {
+          add: promises_and_dates,
+          as: filed,
+          with: { what: Yearly return, sort: filing, due: 2027-03-31, notice_days: 60 },
+        }
+      - {
+          add: promises_and_dates,
+          as: odd,
+          with: { what: Passport runs out, sort: other, due: 2027-03-31, notice_days: 60 },
+        }
+      - {
+          expect:
+            {
+              plain.act_by: 2027-03-31,
+              said.act_by: 2027-03-31,
+              filed.act_by: 2027-03-31,
+              odd.act_by: 2027-03-31,
+            },
+        }
+      - { move: said, by: wrong }
+      - { expect: { said.done: true, odd.done: false } }
+  - say: Dev keeps what he promised, looks after it and finishes it.
+    today: 2027-01-05
+    me: dev
+    people: { dev: team, zoya: team }
+    steps:
+      - {
+          add: promises_and_dates,
+          as: numbers,
+          with: { what: Send Zoya the numbers, teammate: zoya, due: 2027-01-07 },
+        }
+      - { edit: numbers, with: { due: 2027-01-08 }, who: zoya }
+      - { move: numbers, by: finish }

@@ -12,6 +12,7 @@ import {
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
+import { AVALON_PROMISES_SPACE } from "@t3tools/contracts/avalonEngine";
 import type { AvalonChatOpensIn } from "@t3tools/contracts/avalonPeople";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -171,7 +172,8 @@ function ViewerPage(
     saved: () => setSaves((count) => count + 1),
     saves,
     letIn: useAvalonTaskAccessCalls(target, owner),
-    Manage: EngineManageMenu,
+    // The list every company has stays as it is, so there is nothing to manage.
+    ...(space === AVALON_PROMISES_SPACE ? {} : { Manage: EngineManageMenu }),
     WhatIPaid: EngineWhatIPaid,
     open: (row, how) => onOpen(row?.id ?? null, how),
     leave: props.onLeave,

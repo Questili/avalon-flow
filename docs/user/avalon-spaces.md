@@ -376,10 +376,10 @@ a phone), or ask your Chief of staff in chat to bring the Space up to date.
 - **Archive** hides it from everyone while keeping its records, versions and roles. A Space that has
   records can't be archived while another live Space uses its kinds—archive that one first, or pause
   this one. An empty one can, unless another can't do without it.
-- **Reminders** stop for whatever is still open in a paused or archived Space. Before you confirm, you
-  are told how many things that is and the first few by name, and can keep it running. Afterwards
-  **Status** still lists them while it is paused, and an archived Space says how many there are. A
-  change that would stop reminders says the same on its card before you publish it.
+- **Reminders** go on for whatever is still open there, from [Promises and dates](./avalon.md#promises-and-dates).
+  Before you confirm, you are told how many things that is and the first few by name. Turn off **Keep
+  reminding people** (on a phone, choose **Pause and stop reminders**) to let them go. Then **Status**
+  still lists them while it is paused, and an archived Space says how many there are.
 - **Bring back** restores records and roles (naming who gets which role back). If nothing beside it
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
   it is checked first and waits for you to publish it.

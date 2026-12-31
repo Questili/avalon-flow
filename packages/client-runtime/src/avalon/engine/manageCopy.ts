@@ -80,6 +80,10 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   ),
   /** The way out of pausing or archiving one with something open in it. */
   keepItRunning: msg({ context: "button, leaves a Space on" })`Keep it running`,
+  /** The switch, on until an owner turns it off, when what is still due there can go on elsewhere. */
+  keepReminding: msg("Keep reminding people"),
+  pauseLetGo: msg({ context: "button, pauses a Space" })`Pause and stop reminders`,
+  archiveLetGo: msg({ context: "button, archives a Space" })`Archive and stop reminders`,
   /** On an archived Space: what went with it still open. */
   quietSince: (count: number) =>
     msg`${plural(
@@ -141,6 +145,16 @@ export function avalonQuietSays(
     locale,
     m,
   );
+  if (when === "asking" && quiet.goesOn === true)
+    return m(
+      msg`${plural(
+        { count },
+        {
+          one: part`Reminders go on from Promises and dates for ${{ count }} open thing: ${{ names }}.`,
+          other: part`Reminders go on from Promises and dates for ${{ count }} open things: ${{ names }}.`,
+        },
+      )}`,
+    );
   return when === "asking"
     ? m(
         msg`${plural(

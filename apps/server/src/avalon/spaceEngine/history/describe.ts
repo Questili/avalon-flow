@@ -58,6 +58,7 @@ const SOURCES = new Map([
   ["mail", "Mail"],
   ["adjust", "Settings"],
   ["repeats", "Repeats"],
+  ["promises", "Promises and dates"],
   ["bill", "Bills"],
   ["bills.check", "Bills"],
 ]);

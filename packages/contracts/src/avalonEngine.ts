@@ -326,6 +326,8 @@ export const AvalonEngineBlockView = Schema.Union([
 ]);
 export type AvalonEngineBlockView = typeof AvalonEngineBlockView.Type;
 
+/** The list of promises, contracts and dates every company has. In no list of Spaces: Company opens it. */
+export const AVALON_PROMISES_SPACE = "promises_and_dates";
 export const AvalonEngineCard = Schema.Struct({
   readyMade: Schema.optional(Schema.Boolean),
   space: Name,
@@ -755,7 +757,14 @@ export const AvalonEnginePeople = Schema.Struct({
    * What is open here that people are reminded of while it is on: how many, and the first few by
    * name. Absent when nothing is, and from older hosts.
    */
-  quiet: Schema.optional(Schema.Struct({ count: NonNegativeInt, first: Schema.Array(Words) })),
+  quiet: Schema.optional(
+    Schema.Struct({
+      count: NonNegativeInt,
+      first: Schema.Array(Words),
+      /** Promises and dates goes on reminding of them, unless told not to. */
+      goesOn: Schema.optional(Schema.Boolean),
+    }),
+  ),
 });
 export type AvalonEnginePeople = typeof AvalonEnginePeople.Type;
 
@@ -843,6 +852,8 @@ const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 const OneSpace = Schema.Struct({ orgId: AvalonOrgId, space: Name });
 /** There is a draft that was never published, and going back would write over it. */
 const overDraft = Schema.optional(Schema.Boolean);
+/** Its reminders stop with it. Left out, what is still due goes on from Promises and dates. */
+const letGo = Schema.optional(Schema.Boolean);
 const Draft = Schema.Struct({ orgId: AvalonOrgId, draftId: Schema.String });
 export const AvalonEngineRpcs = [
   Rpc.make("avalon.engine.spaces", {
@@ -902,7 +913,7 @@ export const AvalonEngineRpcs = [
     error,
   }),
   Rpc.make("avalon.engine.pause", {
-    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name, paused: Schema.Boolean }),
+    payload: Schema.Struct({ ...OneSpace.fields, paused: Schema.Boolean, letGo }),
     success: AvalonEngineCard,
     error,
   }),
@@ -992,7 +1003,11 @@ export const AvalonEngineRpcs = [
     error,
   }),
   /** Takes a Space out of everyone's way. Refused, naming them, while other Spaces stand on it. */
-  Rpc.make("avalon.engine.archive", { payload: OneSpace, success: AvalonEngineArchived, error }),
+  Rpc.make("avalon.engine.archive", {
+    payload: Schema.Struct({ ...OneSpace.fields, letGo }),
+    success: AvalonEngineArchived,
+    error,
+  }),
   /** Live again at once if nothing beside it changed; otherwise a draft to check first. */
   Rpc.make("avalon.engine.bringBack", {
     payload: Schema.Struct({ ...OneSpace.fields, overDraft }),

@@ -1370,8 +1370,6 @@ const HOLDS_SOMEONE: Record<string, string> = {
   avalon_chat_members: "agent_id member_id person_id",
   // Who pinned a card, shown like a message's author; any writable member unpins, readers' access decides.
   avalon_chat_pins: "pinned_by_person_id",
-  // Never handed over: only the active author with current source access can read or change it.
-  avalon_chat_promises: "person_id",
   avalon_chats: "lead_agent_id",
   // Who a phone in the owner's builds list belongs to; a leaver's revoked phone ages out of it in 30 days.
   avalon_client_builds: "person_id",
@@ -1506,7 +1504,6 @@ const HOLDS_SOMEONE: Record<string, string> = {
   avalon_visual_seal: "sealed_by",
   avalon_waiting: "person_id",
   avalon_wakeups: "agent_id",
-  avalon_watches: "agent_id closed_by_id for_person_id latest_by set_by_id",
   avalon_worker_attempts: "agent_id approved_by declined_by",
   avalon_worker_network: "changed_by",
   avalon_workers: "agent_id",

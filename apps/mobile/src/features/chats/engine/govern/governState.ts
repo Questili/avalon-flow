@@ -1,4 +1,5 @@
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { AVALON_PROMISES_SPACE } from "@t3tools/contracts/avalonEngine";
 import type {
   AvalonEngineArchived,
   AvalonEngineCard,
@@ -101,7 +102,7 @@ export const governMenuEntries = (
   owner: boolean,
   space: Pick<AvalonEngineCard, "space"> | null,
 ): ReadonlyArray<GovernMenuEntry> =>
-  !owner || space === null
+  !owner || space === null || space.space === AVALON_PROMISES_SPACE
     ? []
     : [
         { id: "govern:people", part: "people", icon: "person.2", kind: "people" },

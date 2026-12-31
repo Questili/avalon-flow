@@ -5,6 +5,7 @@ import { tellOwners } from "../bell/bell.ts";
 import { awakeSources } from "../spaceEngine/asleep.ts";
 import { readBody } from "../spaceEngine/build/body.ts";
 import { listed } from "../spaceEngine/build/words.ts";
+import { PROMISES } from "../spaceEngine/promises/builtIn.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 
 /** What the news that someone joined is about: over once an owner opens a Space to them. */
@@ -18,7 +19,8 @@ export const tellJoined = Effect.fn("AvalonPeople.tellJoined")(function* (input:
 }) {
   const { orgId, personId, name } = input;
   const store = yield* spaceStore();
-  const awake = awakeSources(yield* store.company(orgId));
+  // The list everyone has is no news.
+  const awake = awakeSources(yield* store.company(orgId)).filter((one) => one.space !== PROMISES);
   const everyones = new Set(
     (yield* store.held(orgId)).flatMap((one) => (one.person === null ? [one.space] : [])),
   );

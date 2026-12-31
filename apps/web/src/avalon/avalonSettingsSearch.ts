@@ -26,6 +26,7 @@ import { AVALON_HOST_COPY } from "@t3tools/client-runtime/avalon/avalonHostCare"
 import { AVALON_MAIL_RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { AVALON_MESSAGE_ALERTS } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
 import { AVALON_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
+import { AVALON_PROMISES } from "@t3tools/client-runtime/avalon/avalonPromises";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { AVALON_TEAM_ADD, AVALON_TEAM_PAGE } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { AVALON_TEMPLATES } from "@t3tools/client-runtime/avalon/avalonTemplates";
@@ -194,6 +195,12 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_COMPANY_SETTINGS.exportRow,
     to: "/settings/company",
     searchTerms: ["avalon export your data download everything copy archive zip"],
+  },
+  {
+    id: "avalon-promises",
+    title: AVALON_PROMISES.title,
+    to: "/settings/company",
+    searchTerms: ["avalon promises contracts dates due owed renewals notice reminders"],
   },
   {
     id: "avalon-company-changes",

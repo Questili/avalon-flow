@@ -25,7 +25,7 @@ export const spaceEnginePlugins = (input: { readonly needsStarters: boolean }) =
         if (NodePath.resolve(id) !== here("starters/bodies.ts")) return;
         isInlined = true;
         const bodies = Object.fromEntries(
-          [...STARTERS, ...BEFORE].map((one) => [one, bodyOf(one)]),
+          [...STARTERS, ...BEFORE, "promises"].map((one) => [one, bodyOf(one)]),
         );
         const packed = NodeZlib.brotliCompressSync(JSON.stringify(bodies)).toString("base64");
         return [

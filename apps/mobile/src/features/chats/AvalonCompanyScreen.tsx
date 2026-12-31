@@ -18,6 +18,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import { AVALON_PROMISES, avalonPromisesLine } from "@t3tools/client-runtime/avalon/avalonPromises";
 import {
   AVALON_WAITS_FOR_OWNER,
   avalonWaitsForOwner,
@@ -29,7 +30,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -58,6 +59,7 @@ import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
 import { sayAvalonEngineDone } from "./engine/engineDone";
 import { EngineDoneToast } from "./engine/EngineDoneToast";
+import { useAvalonEnginePage } from "./engine/useAvalonEngine";
 import { avalonClient } from "./state/avalonClient";
 import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./state/useAvalonMoney";
@@ -289,6 +291,7 @@ function Profile(
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
+      <PromisesRow environmentId={environmentId} orgId={orgId} />
       <ListSection footer={m(AVALON_COMPANY_CHANGES.detail)}>
         <SettingsRow
           labelWholeWords
@@ -307,6 +310,31 @@ function Profile(
       </ListSection>
       <AvalonCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </AvalonWorkFrame>
+  );
+}
+
+/** How many promises and dates are open, and the way in. An older host has no such list. */
+function PromisesRow(props: AvalonWorkTarget) {
+  const m = useMessages();
+  const locale = useLocale();
+  const navigation = useNavigation();
+  const page = useAvalonEnginePage(props, { space: AVALON_PROMISES.space });
+  if (page._tag !== "ready") return null;
+  return (
+    <ListSection footer={m(avalonPromisesLine(page.value, locale))}>
+      <SettingsRow
+        labelWholeWords
+        icon="flag"
+        label={m(AVALON_PROMISES.title)}
+        onPress={() =>
+          navigation.navigate("AvalonEngine", {
+            environmentId: props.environmentId,
+            orgId: props.orgId,
+            space: AVALON_PROMISES.space,
+          })
+        }
+      />
+    </ListSection>
   );
 }
 

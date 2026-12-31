@@ -59,6 +59,8 @@ import {
 import * as AvalonPersistence from "./AvalonPersistence.ts";
 import { renameKinTables } from "./kinRename.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
+import ChatPromises from "./migrations/K299_ChatPromises.ts";
+import Watches from "./migrations/K203_Watches.ts";
 
 const migrateThrough = (version: number) =>
   Migrator.make({})({
@@ -595,10 +597,6 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_wakeups_running_thread" },
           { name: "idx_avalon_wakeups_started" },
           { name: "idx_avalon_wakeups_unretired_agent" },
-          { name: "idx_avalon_watch_looks_at" },
-          { name: "idx_avalon_watch_looks_watch" },
-          { name: "idx_avalon_watches_due" },
-          { name: "idx_avalon_watches_record" },
           ...whyIndexes.map((name) => ({ name })),
           { name: "idx_avalon_widgets_chat_message" },
           { name: "idx_avalon_widgets_type_closed_at" },
@@ -2214,44 +2212,45 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  it.effect(
-    "K203 gives a host on K202 the watch tables and the background model, keeps its defaults, and reruns",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const tables = sql<{ name: string }>`SELECT name FROM sqlite_master
-          WHERE type = 'table' AND name IN ('avalon_watches', 'avalon_watch_looks') ORDER BY name`;
-        const defaults = sql`SELECT * FROM avalon_agent_defaults ORDER BY org_id`;
-        yield* runAvalonMigrations();
-        // A host on K202: no watch tables, a company default model and no background one.
-        yield* sql`DROP TABLE avalon_watch_looks`;
-        yield* sql`DROP TABLE avalon_watches`;
-        yield* sql`ALTER TABLE avalon_agent_defaults DROP COLUMN scout_model_json`;
-        yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 203`;
-        yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', 1)`;
-        yield* sql`INSERT INTO avalon_agent_defaults (org_id, models_json)
+  it.effect("K203 gives a host on K202 the background model, keeps its defaults, and reruns", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const defaults = sql`SELECT * FROM avalon_agent_defaults ORDER BY org_id`;
+      yield* runAvalonMigrations();
+      yield* sql`ALTER TABLE avalon_agent_defaults DROP COLUMN scout_model_json`;
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 203`;
+      yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', 1)`;
+      yield* sql`INSERT INTO avalon_agent_defaults (org_id, models_json)
           VALUES ('org', '{"default":"invented-model"}')`;
-        assert.deepStrictEqual(yield* tables, []);
-        assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(203));
-        assert.deepStrictEqual(
-          (yield* tables).map(({ name }) => name),
-          ["avalon_watch_looks", "avalon_watches"],
-        );
-        assert.deepStrictEqual(yield* defaults, [
-          { org_id: "org", models_json: '{"default":"invented-model"}', scout_model_json: null },
-        ]);
-        // A look must name its watch, and only a round's summary row has no watch.
-        const look = (watch: string | null, counts: string | null) =>
-          sql`INSERT INTO avalon_watch_looks (org_id, look_id, round_id, watch_id, at, counts_json)
-            VALUES ('org', ${`l-${watch ?? "round"}-${counts ?? "none"}`}, 'r', ${watch}, 1, ${counts})`;
-        assert.isTrue(Exit.isFailure(yield* Effect.exit(look(null, null))));
-        assert.isTrue(Exit.isFailure(yield* Effect.exit(look("w", "{}"))));
-        yield* look(null, "{}");
-        yield* look("w", null);
-        yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 203`;
-        assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(203));
-        assert.lengthOf(yield* defaults, 1);
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(203));
+      assert.deepStrictEqual(yield* defaults, [
+        { org_id: "org", models_json: '{"default":"invented-model"}', scout_model_json: null },
+      ]);
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 203`;
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(203));
+      assert.lengthOf(yield* defaults, 1);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("K340 drops the unused promise and watch tables, and messages still change", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runAvalonMigrations();
+      // A host on K339, with a promise the old code wrote down.
+      yield* Watches;
+      yield* ChatPromises;
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 340`;
+      yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', 1)`;
+      yield* sql`INSERT INTO avalon_chat_promises (org_id, person_id, message_id, position, title)
+        VALUES ('org', 'rhea', 'm1', 0, 'Send the drawings')`;
+      const left = sql`SELECT name FROM sqlite_master WHERE name LIKE 'avalon_watch%'
+        OR name LIKE 'avalon_chat_promises%' OR sql LIKE '%avalon_chat_promises%'`;
+      assert.isAbove((yield* left).length, 0);
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(340));
+      assert.deepStrictEqual(yield* left, []);
+      yield* sql`UPDATE avalon_messages SET body = 'x' WHERE org_id = 'org'`;
+      yield* sql`DELETE FROM avalon_messages WHERE org_id = 'org'`;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect(
