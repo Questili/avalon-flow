@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { claudeThinkingItemId } from "./claudeThinkingItem.ts";
@@ -16,6 +17,7 @@ import {
   type AvalonMessage,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonMemoryItemId, type AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { AVALON_SCOPE_COMPANY } from "@t3tools/contracts/avalonScopes";
 import {
   AuthSessionId,
   EventId,
@@ -58,7 +60,12 @@ import {
 import * as Avalon from "../layer.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import * as Memory from "../memory/Memory.ts";
+import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import { MemoryWriter } from "../memory/MemoryWriter.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as ToolStarts from "./ToolBlockStarts.ts";
@@ -274,6 +281,8 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   readonly afterExtend?: Effect.Effect<void>;
   readonly journalLines?: Array<string>;
   readonly journalInTransaction?: Array<string>;
+  /** A promise the company's memory holds, as its file. */
+  readonly promise?: string;
   /** T3's secret requests whose values the bridge deleted, by turn item. */
   readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
@@ -451,6 +460,50 @@ export const setup = Effect.fn("test.setup")(function* (input: {
               Effect.asVoid,
             ),
         });
+  const { promise } = input;
+  const memory =
+    promise === undefined
+      ? Layer.empty
+      : Layer.effect(
+          Memory.Memory,
+          Effect.gen(function* () {
+            yield* (yield* ScopedMemoryStore.ScopedMemoryStore).writeBatch(
+              [
+                {
+                  slot: {
+                    orgId: owner.orgId,
+                    scopeId: AVALON_SCOPE_COMPANY,
+                    path: "commitments/promise.md",
+                  },
+                  content: promise,
+                  by: "agent",
+                },
+              ],
+              { admitted: new Set([AVALON_SCOPE_COMPANY]) },
+            );
+            const real = yield* Memory.Memory;
+            // Memory's lock comes before the database's: a read in a transaction could deadlock.
+            return {
+              ...real,
+              query: (...args) =>
+                Effect.serviceOption(sql.transactionService).pipe(
+                  Effect.flatMap((open) =>
+                    Option.isSome(open)
+                      ? Effect.die("Memory.query ran inside a transaction")
+                      : real.query(...args),
+                  ),
+                ),
+            };
+          }),
+        ).pipe(
+          Layer.provide(Memory.layer),
+          Layer.provide(MemoryConfig.layer([{ orgId: owner.orgId, repoUrl: "local" }])),
+          Layer.provide(ScopedMemoryStore.layer),
+          Layer.provide(ScopedMarkdownMemory.layer),
+          Layer.provide(Layer.succeedContext(bridgeServices)),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-bridge-memory-" })),
+          Layer.provide(NodeServices.layer),
+        );
   const settings = Layer.mock(ServerSettingsService)({
     getSettings: Effect.succeed({
       ...DEFAULT_SERVER_SETTINGS,
@@ -468,6 +521,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
           Layer.succeedContext(bridgeServices),
           fakeThreads(fake, wakeupId),
           journal,
+          memory,
           settings,
           input.removedSecrets === undefined
             ? Layer.empty

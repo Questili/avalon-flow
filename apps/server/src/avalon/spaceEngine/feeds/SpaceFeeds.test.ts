@@ -1213,6 +1213,7 @@ describe("mail read by what it means", () => {
     };
     const cut = "may be only part of the amount.";
     const below = "may be below zero.";
+    const refund = "looks like a refund, so it wasn't added.";
     for (const [text, printed, want] of [
       ["Monthly hosting - ₹1,200.00", "₹1,200.00", "₹1,200.00"],
       ["Your order (₹1,200.00) has shipped", "₹1,200.00", "₹1,200.00"],
@@ -1230,6 +1231,13 @@ describe("mail read by what it means", () => {
       ["Paid by credit card (₹500.00)", "₹500.00", "₹500.00"],
       ["1,000 API credits - $20.00", "$20.00", "$20.00"],
       ["Your order (₹500.00). Refunds take a week.", "₹500.00", "₹500.00"],
+      ["Paid ₹500 by credit, no refunds", "₹500", "₹500"],
+      ["Non-refundable deposit ₹500", "₹500", "₹500"],
+      ["Refund policy: 7 days\nTotal\n₹500", "₹500", "₹500"],
+      ["Refund of -₹500", "₹500", "-₹500"],
+      ["Refund of ₹1,500/-", "₹1,500", refund],
+      ["Your order\nRefund amount\n₹500.00", "₹500.00", refund],
+      ["Credit note total ₹500", "₹500", refund],
       ["Total ₹-500.00", "500.00", "₹-500.00"],
       ["Total (- ₹500.00)", "₹500.00", "-₹500.00"],
       ["Summe 1 250,00", "1", "isn't in the mail."],
@@ -1269,8 +1277,13 @@ describe("mail read by what it means", () => {
       yield* mail("Minus", "Books (-501) on 14-DEC-26", receipt("501"));
       yield* mail("Receipt", "Books (₹1,500.00) sent on 14-DEC-26", receipt("₹1,500.00"));
       yield* mail("Money back", "Refund - ₹1,600.00 for Books on 14-DEC-26", receipt("₹1,600.00"));
+      yield* mail("Your refund", "Refund of ₹500 for Books on 14-DEC-26", receipt("₹500"));
       for (let pass = 0; pass < 3; pass++) yield* feeds.tick();
       assert.strictEqual((yield* item("Money back")).state, "held");
+      assert.deepInclude(yield* item("Your refund"), {
+        state: "held",
+        why: "Amount: “₹500” looks like a refund, so it wasn't added.",
+      });
       const rows = yield* everyRow(Asks.orgId, systemWho(), { kind: "expenses" });
       assert.strictEqual(rows.find((row) => row.cells.amount === 12_300)?.currency, "USD");
       assert.strictEqual(rows.find((row) => row.cells.amount === -50_000)?.currency, "TRY");

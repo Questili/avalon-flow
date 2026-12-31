@@ -306,7 +306,8 @@ says), and typing "yes" in the chat doesn't count:
   you use goes ahead when its tool is set to **Allowed**);
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
-- changing the company's bank details, tax ids or document footer, since they go on every invoice;
+- changing the company's legal name, country, currency, start of the financial year, bank details, tax
+  ids or document footer, since they go on every invoice;
 - publishing a Space, changing who holds a role in it, pausing or resuming it, archiving it or
   bringing it back (see [Spaces](./avalon-spaces.md)).
 
@@ -725,7 +726,7 @@ the page. On your repos and your organizations' repos, these start an agent on t
   agent's name and a comma ("Tech lead, rename this"), which goes to that agent. On an issue the
   agent says what it will do, works on a branch and opens a pull request that closes the issue. On a
   pull request it pushes a commit to that pull request's branch and replies in the thread, or says it
-  can't push there and offers a pull request instead.
+  can't push there and offers a pull request instead. A call you quote or show as code starts nothing.
 - **The `avalon` label** on an issue or pull request, which starts work the same way.
   If the repo doesn't have that label, add it in GitHub or use `/avalon` instead.
 - **A review requested from you**, and **failing checks on an agent's own pull request**, which it
@@ -762,9 +763,11 @@ Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekd
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
 **Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
 whichever of the morning and weekly check-ins comes first carries the week's figures, written by
-Avalon Flow from its records, and the other isn't sent. Something late, such
-as an unpaid invoice or a quote past its last day, is told when it becomes late, again after 3 days
-and 7 days, then once a week until it is settled.
+Avalon Flow from its records, and the other isn't sent. In a chat only owners read, they end with the
+promises nobody is being reminded of: those with no date, and those past their date that no reminder
+covers, such as one made by somebody outside the company. Something late, such as an unpaid invoice or
+a quote past its last day, is told when it becomes late, again after 3 days and 7 days, then once a
+week until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a
@@ -887,7 +890,12 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Manages agents**           | Create and change agents, their check-ins and the team rules                 | What agents remember                                                  |
 | **Manages connections**      | Connect company services and approve their tools, including GitHub           | Everyone's mail rules and the calls agents made                       |
 | **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash | Document templates and **What we sell**                               |
-| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export                        |
+| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export; the details below     |
+
+Some changes wait for an owner even when a teammate holds the switch: the legal name, country,
+currency, start of the financial year, tax ids, bank details, document footer, and what people and
+agents can open. Owners get a card with the old and new values, and nothing changes until one of
+them taps **Change**. The rest of what the teammate saved goes through at once.
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Send** on its card in their own
@@ -896,6 +904,12 @@ company calendar, and adds or changes an event once the teammate who asked taps 
 turns on **Can see money papers**, and turning that off turns the books off.
 
 When a chat has several people in it, an agent does only what every one of them may do.
+
+### Seeing and undoing changes
+
+**Settings → Company details → Changes** lists who changed company details, people's access and
+services, when, and what it was before. **Undo** puts an entry back. Anything changed again since
+stays as it is now, and someone who was removed has to be invited again.
 
 ## Running Avalon Flow on your own host
 

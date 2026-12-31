@@ -331,6 +331,8 @@ export const meantFields = (
     readonly bank?: boolean;
     /** The reader is also asked whether it was paid or given back. */
     readonly own?: boolean;
+    /** The record says itself when its money is a refund. */
+    readonly refunds?: boolean;
   },
 ): ReadonlyMap<string, Found> => {
   const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
@@ -358,7 +360,7 @@ export const meantFields = (
               source: company.bank && field.signed ? "bank" : "file",
               decimalMark: plan.decimalMark,
             },
-            company.own || company.bank ? undefined : mail.subject,
+            company.own || company.bank || company.refunds ? undefined : mail.subject,
           );
         if (figure === "day")
           return dayIn(tidy(printed), means, {

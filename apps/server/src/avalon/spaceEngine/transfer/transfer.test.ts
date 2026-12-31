@@ -354,7 +354,33 @@ describe("SpaceTransfer", () => {
         assert.isTrue(padded.ready);
         assert.deepStrictEqual(padded.notices, []);
       }
-      assert.isTrue((yield* read("Lamp,1,200")).ready);
+      // As many cells as headings: the headings say whether it is one amount, else it is asked.
+      for (const [row, headers, fits] of [
+        ["Lamp,1,200", undefined, ["1,200", "1"]],
+        ["Lamp,₹1,200", undefined, ["₹1,200", "₹1"]],
+        ["Lamp,1,20,000", "What for,Amount,Notes,Shop", ["1,20,000", "1"]],
+        ["Lamp,12,50", undefined, ["12,50", "12"]],
+        ["Lamp,1,200", "What for,Amount,Ref no", undefined],
+        ["Lamp,1,200\nPen,5,45000", "What for,Amount,Shelf", undefined],
+        ["Lamp,1.00,200", undefined, undefined],
+        ["Lamp;1;200", "What for;Amount;Notes", undefined],
+      ] as const) {
+        const check = yield* read(row, headers);
+        assert.deepStrictEqual(check.problems[0]?.fits, fits, `${row} ${headers ?? ""}`);
+        assert.strictEqual(check.ready, fits === undefined);
+      }
+      for (const amount of ["1,200", "1"]) {
+        const said = yield* checkPaste(
+          "rhea",
+          "spending",
+          "expenses",
+          "What for,Amount,Notes\nLamp,1,200",
+          { edits: { "1": { amount } } },
+        );
+        assert.isTrue(said.ready);
+        const notes = amount === "1" ? "200" : "";
+        assert.deepInclude(said.preview[0]!.values, { amount, notes });
+      }
       for (const [rows, line] of [
         ['Lamp,40,"Office\nBook,55,Desk', 2],
         ['"Desk\nlamp",40,"Office', 3],

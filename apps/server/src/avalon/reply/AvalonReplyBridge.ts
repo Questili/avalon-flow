@@ -21,7 +21,7 @@ import {
 } from "@t3tools/contracts/avalonChat";
 import { AVALON_FIGURE_SCHEME } from "@t3tools/contracts/avalonEmbed";
 import { AVALON_TROUBLE_WHY, type AvalonTroubleCause } from "@t3tools/contracts/avalonHostCare";
-import { AvalonEventId, AvalonEvent } from "@t3tools/contracts/avalonLead";
+import { AvalonEventId, AvalonEvent, type MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import { avalonIsStructured, avalonReplyBubbles } from "@t3tools/contracts/avalonPage";
 import {
   AVALON_SECRET_REQUEST_CARD,
@@ -137,6 +137,7 @@ import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
 import { turnRecords } from "../lead/wakeupRuns.ts";
+import * as Memory from "../memory/Memory.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import {
   CAPTION_PROMPT,
@@ -170,6 +171,7 @@ import {
 import { briefLinesForChat } from "../spaceEngine/brief/index.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { reservedByFailures, settleCheckInTold } from "../pulse/told.ts";
+import { openPromises } from "../pulse/quietPromises.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
@@ -774,6 +776,7 @@ const make = Effect.gen(function* () {
   const secretRequests = yield* Effect.serviceOption(SecretRequests.SecretRequests);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
+  const memory = yield* Effect.serviceOption(Memory.Memory);
   const scope = yield* Effect.scope;
   const toolStarts = yield* Effect.serviceOption(ToolBlockStarts.ToolBlockStarts);
   const wakes = new Map<ThreadId, Wake>();
@@ -1201,12 +1204,22 @@ const make = Effect.gen(function* () {
           AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)`;
     return row?.count ?? 0;
   });
+  // Read before the transaction the page settles in: memory's lock comes before the database's.
+  const weeksPromises = Effect.fn("AvalonReplyBridge.weeksPromises")(
+    function* (wake: Wake) {
+      if (Option.isNone(memory)) return [];
+      const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
+      if (brief?.figures !== 1) return [];
+      return yield* openPromises(memory.value, wake.orgId, wake.agentId);
+    },
+    Effect.orElseSucceed(() => []),
+  );
   // What a finished morning or weekly check-in still owes: a turn that drew its own page was given
   // Avalon's lines for it (`pulse.page-lines`), so nothing follows that page. Otherwise Avalon posts
   // its quiet line when the turn wrote nothing, and its Space lines or the week's figures end the
   // message, or follow it when it has no room. A failed turn posts nothing.
   const settlePage = Effect.fn("AvalonReplyBridge.settlePage")(
-    function* (wake: Wake, finished: boolean) {
+    function* (wake: Wake, finished: boolean, promises: ReadonlyArray<MemoryItemHead>) {
       if (!finished || wake.withheld !== null) return;
       if (yield* postedPage(wake)) {
         // A schedule's page drawn with nothing said after it still goes as one message that
@@ -1284,6 +1297,7 @@ const make = Effect.gen(function* () {
             orgId: wake.orgId,
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
+            promises,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           if (figures === "") return;
           if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
@@ -3144,10 +3158,11 @@ const make = Effect.gen(function* () {
       if (wake === undefined || wake.orgId !== input.orgId || wake.done) return;
       let stopped = input.stopped === true;
       const settleDelivery = Effect.gen(function* () {
+        const promises = yield* weeksPromises(wake);
         const finished = yield* sql.withTransaction(
           Effect.gen(function* () {
             if (yield* wasStopped(wake)) return false;
-            yield* settlePage(wake, input.rescue);
+            yield* settlePage(wake, input.rescue, promises);
             yield* settleFigures(wake);
             yield* reportRelayFailure(wake).pipe(
               Effect.catchCause((cause) =>

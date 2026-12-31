@@ -70,6 +70,7 @@ import { withLinks } from "./sameName.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
+import { quietWith } from "../waits/goingQuiet.ts";
 import { withUnasked } from "../waits/unasked.ts";
 import { activePersonIn } from "./chatRefs.ts";
 
@@ -499,7 +500,9 @@ const make = Effect.gen(function* () {
       const has = (cards: ReadonlyArray<AvalonEngineCard>) =>
         cards.find((card) => card.space === input.space);
       yield* theirs(has(yield* drawSpaces(one)));
-      if (!(yield* store.pause(one.org, input.space, input.paused, one.person.personId)))
+      const quiet = input.paused ? yield* quietWith(one.org, input.space) : undefined;
+      const { personId } = one.person;
+      if (!(yield* store.pause(one.org, input.space, input.paused, personId, quiet?.count)))
         return yield* ownersOnly;
       return yield* theirs(has(yield* drawSpaces(one)));
     },

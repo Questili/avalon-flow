@@ -135,7 +135,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
   const chatId = AvalonChatId.make(chat.chatId);
-  const { version, question, detail, yes, beside, also = [] } = shown;
+  const { version, question, detail, yes, no, beside, also = [] } = shown;
   const giving = (roles: NonNullable<Proposed["also"]>) =>
     "role" in change && roles.length > 0 ? { ...change, beside: roles } : change;
   const taps =
@@ -160,7 +160,9 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
       detail,
       options: [
         ...taps.map(({ label }) => ({ label, kind: "yes" as const })),
-        { label: "Not now", kind: "no" as const },
+        no === undefined
+          ? { label: "Not now", kind: "no" as const }
+          : { label: no, kind: "no" as const, refusal: "own_words" as const },
       ],
     },
     (widget) =>

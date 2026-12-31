@@ -99,3 +99,7 @@ refusal).
    `pausedStep` outside the transaction before `store.act` checked `avalon_engine_requests`, falsely
    refusing an idempotent retry of an already-committed write after the Space was paused; the client
    (`act.ts`) then dropped the `requestId` and could double-apply the write after resume.
+
+**Read again on 2026-12-31** for naming whose reminders stop: the cards for pausing, archiving and
+publishing a change count open records first, and the count is kept in the history note. It is a read
+that blocks nothing, so no draft, check, tap, swap or pause step changes.

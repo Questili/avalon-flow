@@ -16,6 +16,7 @@ import {
   AvalonConnectionToolHold,
   AvalonConnectionToolMarks,
 } from "./avalonDecisionModel.ts";
+import { AvalonWaitsForOwner } from "./avalonCompanyFile.ts";
 
 /**
  * Connections: an owner's sign-in to an outside service, reached by Avalon's server as an MCP client.
@@ -325,6 +326,7 @@ export const AvalonConnectionDetail = Schema.Struct({
    * `pinDigest`. `tools` holds their current definitions to show before marking again.
    */
   refused: Schema.optional(Schema.Array(Schema.String)),
+  ...AvalonWaitsForOwner,
 });
 export type AvalonConnectionDetail = typeof AvalonConnectionDetail.Type;
 

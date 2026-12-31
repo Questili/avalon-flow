@@ -336,7 +336,17 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       targets[index] === "skip" &&
       numbersRecord(header, kindWords(input.kind, kind.d as { words?: unknown })),
   );
-  const rows = csv.rows.map(({ cells, line }, at) => ({ row: at + 1, line, cells }));
+  const rows = csv.rows.map(({ cells, line, parted }, at) => ({
+    row: at + 1,
+    line,
+    // An amount put back together takes its last figures out of the column beside it.
+    cells: (parted ?? [])
+      .filter(({ from, whole }) => edits[String(at + 1)]?.[targets[from]!]?.trim() === whole)
+      .reduce<ReadonlyArray<string>>(
+        (kept, { from, to }) => kept.map((cell, i) => (i > from && i <= to ? "" : cell)),
+        cells,
+      ),
+  }));
   const holdsOf = (one: GroupRow) =>
     new Set(
       usedSides.flatMap((side) =>
@@ -783,6 +793,15 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       zone,
     };
   };
+  /** The whole amount its cell may be only the start of, unless the next column takes numbers too. */
+  const partedFrom = (at: Reading, name: string) => {
+    const { row } = sourceRow(at, name);
+    if (edits[String(row)]?.[name] !== undefined) return undefined;
+    return csv.rows[row - 1]!.parted?.find(({ from }) => {
+      const beside = fieldByName.get(targets[from + 1] ?? "")?.kind ?? "";
+      return targets[from] === name && !["money", "number"].includes(beside);
+    })?.whole;
+  };
   // What the rows that name a new record say of it: each thing once, and never two ways.
   for (const { of, rows: naming, values, name: called } of newLinks.values())
     for (const field of of.fields) {
@@ -863,6 +882,14 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         continue;
       }
       const def = defOf(field.name)!;
+      const whole = field.kind === "money" ? partedFrom(at, field.name) : undefined;
+      if (whole !== undefined) {
+        refuse(at, field.name, raw, {
+          say: `This may be ${whole}, split at its comma. Choose the right amount.`,
+          fits: [whole, raw],
+        });
+        continue;
+      }
       const from =
         def.ty.t === "money" ? currencyFrom(field.name, def.ty.cur) : { side: undefined, cur: "" };
       const mine = from.cur === "@";

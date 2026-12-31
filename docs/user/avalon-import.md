@@ -27,6 +27,7 @@ hold the message it came in.
 3. **Answer what the file can't say.** You are asked only when it matters:
    - **Date order**, when a day like 03/04/2026 could be read two ways.
    - **Decimal mark**, when an amount like 1.250 could be read two ways.
+   - **An amount with a comma**, when `1,200` in a CSV file or paste could also be two columns.
    - **Currency**, when amounts have none.
    - **Choose which record each link means**, when a name fits more than one record.
 4. **Settle look-alikes.** Rows under **These may be here already** look like records you have.

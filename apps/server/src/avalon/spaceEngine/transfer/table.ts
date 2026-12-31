@@ -7,6 +7,12 @@ export type CsvRow = {
   readonly numeric?: ReadonlyArray<number> | undefined;
   readonly line: number;
   readonly cells: ReadonlyArray<string>;
+  /** Cells that may be one amount, parted at its commas: "1" and "200". */
+  readonly parted?: ReadonlyArray<{
+    readonly from: number;
+    readonly to: number;
+    readonly whole: string;
+  }>;
 };
 
 export type Csv = {

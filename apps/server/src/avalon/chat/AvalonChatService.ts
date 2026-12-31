@@ -159,8 +159,7 @@ import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
-import { setCompanyZone } from "../triggers/routines.ts";
-import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
+import { savedCompanyName } from "../work/companyProfile.ts";
 import { AvalonRefreshHub, AvalonRefreshObserver } from "./AvalonRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
@@ -2141,7 +2140,8 @@ const make = Effect.gen(function* () {
           (sealed.plan.kind === "space_publish" ||
             sealed.plan.kind === "space_act" ||
             sealed.plan.kind === "space_import" ||
-            sealed.plan.kind === "agent_create") &&
+            sealed.plan.kind === "agent_create" ||
+            sealed.plan.kind === "company_change") &&
           sealed.plan.more === true
         )) ||
       (choice !== null &&
@@ -2371,26 +2371,19 @@ const make = Effect.gen(function* () {
             now: yield* Clock.currentTimeMillis,
             emoji: reaction?.emoji ?? null,
           });
-    // A profile or shell change a lead asked for lands only here, from the owner's own answer on its card.
-    const asked =
-      choice === null
-        ? undefined
-        : {
-            orgId: identity.orgId,
-            widgetId: widget.widgetId,
-            personId: identity.personId,
-            confirmed: choice.option.kind === "yes",
-            via: reaction === null ? ("tap" as const) : ("reaction" as const),
-            now: yield* Clock.currentTimeMillis,
-          };
-    const changed =
-      asked === undefined
-        ? undefined
-        : yield* answerChange({ ...asked, setZone: setCompanyZone }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(AvalonRefreshObserver, refresh),
+    // One the company tool posted before it sealed its changes: saying yes can't save it any more.
+    const unsealed =
+      choice?.option.kind !== "yes"
+        ? []
+        : yield* sql`SELECT 1 FROM avalon_profile_changes WHERE org_id = ${identity.orgId}
+            AND widget_id = ${widget.widgetId} AND substr(change_id, 1, 3) = 'pc_'`.pipe(
             Effect.mapError(cardTapError),
           );
+    if (unsealed.length > 0)
+      return yield* new AvalonChatError({
+        reason: "widget_changed",
+        message: "This card is from before Avalon Flow was updated. Ask for the change again.",
+      });
     if (sealed !== undefined && onChoice === undefined)
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -2445,7 +2438,7 @@ const make = Effect.gen(function* () {
         personId: identity.personId,
         ...(yield* tapper((yield* requireRecord(repo.getPerson(identity))).displayName)),
       };
-      const outcome = changed ?? handled;
+      const outcome = handled;
       // Compare-and-set on the revision the tap saw: the first answer settles the card.
       const answered = yield* repo.updateWidget({
         ...widget,
@@ -2468,7 +2461,7 @@ const make = Effect.gen(function* () {
         hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: answered }),
       );
       // A refused tap chose nothing: the card it replaced reads only as replaced.
-      const settled = changed ?? handled;
+      const settled = handled;
       if (choice !== null && !(settled !== undefined && "refused" in settled && settled.refused))
         yield* tellReplaced(answered, { name: decidedBy.name, label: choice.option.label });
     }
