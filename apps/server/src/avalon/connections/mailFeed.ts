@@ -112,7 +112,7 @@ export const makeMailFeed = <LiveError, ToolsError, TokenError>({
     orgId: AvalonOrgId,
     connectionId: string,
     own?: string,
-    from?: MailCursor,
+    from?: MailCursor | null,
   ) {
     const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
@@ -131,7 +131,9 @@ export const makeMailFeed = <LiveError, ToolsError, TokenError>({
         ? undefined
         : Option.getOrUndefined(readMailCursor(stored.mailCursor));
     const cursor =
-      from ?? (kept === undefined ? undefined : { position: kept.position, at: kept.at });
+      from === null
+        ? undefined
+        : (from ?? (kept === undefined ? undefined : { position: kept.position, at: kept.at }));
     const now = yield* Clock.currentTimeMillis;
     const mailbox = mailboxOf(row);
     const read = {

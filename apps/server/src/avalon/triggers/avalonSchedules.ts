@@ -36,9 +36,12 @@ import { Memory } from "../memory/Memory.ts";
 import { ensureLeadProject, leadProjectId } from "../lead/leadProject.ts";
 import { LOOSE_BEFORE_MINUTES, type OwnClock, windowStart } from "./ownClock.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
+import { HOUR_MS } from "../durations.ts";
+import { encodeWish, type OnMail, tendWishes, wishOf } from "./mailWish.ts";
 import { isStrayAvalonTask, AVALON_COMMAND_PREFIX, AVALON_TASK_PREFIX } from "./taskIds.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
+import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -130,6 +133,8 @@ export interface AvalonSchedule {
   readonly ownerTime: string | null;
   /** Set in a turn private to this person: anyone else reads only that it exists. */
   readonly privateTo: string | null;
+  /** New mail in their own mailbox starts it, not a time: `MailWish` as JSON, with its words. */
+  readonly ownMail: string | null;
   readonly createdAt: number;
 }
 
@@ -138,7 +143,8 @@ const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "schedul
   audience, content_sha256 AS "contentSha256", inbox_thread_id AS "inboxThreadId",
   asked_sha256 AS "askedSha256", pending_enabled AS "pendingEnabled", run_now_at AS "runNowAt",
   deleted_at AS "deletedAt", loose_at AS "looseAt", check_in AS "checkIn",
-  owner_time_json AS "ownerTime", private_to AS "privateTo", created_at AS "createdAt"`;
+  owner_time_json AS "ownerTime", private_to AS "privateTo",
+  own_mail_json AS "ownMail", created_at AS "createdAt"`;
 
 const directSource = (orgId: AvalonOrgId, itemId: string) =>
   `${STORED_ID.settings}scheduled:${orgId}:${itemId}`;
@@ -334,7 +340,8 @@ export interface SaveInput {
   readonly saidBy: string;
   readonly title: string;
   readonly prompt: string;
-  readonly every: MemoryItemEvery;
+  /** When it runs, or that new mail in its person's own mailbox starts it (`mailWish.ts`). */
+  readonly every: MemoryItemEvery | OnMail;
   /** Fires once somewhere around `every.at`, a different minute each day. */
   readonly around?: boolean | undefined;
   readonly checkIn?: boolean | undefined;
@@ -448,27 +455,43 @@ const make = Effect.gen(function* () {
       Effect.catch(failed("The schedule could not be saved.")),
     );
     // Before the task: a tick may apply a waiting pause between the two reads.
-    const waiting = input.existing
-      ? (yield* readScheduleByTask(sql, taskId))?.pendingEnabled
-      : undefined;
+    const before = input.existing ? yield* readScheduleByTask(sql, taskId) : undefined;
+    const waiting = before?.pendingEnabled;
+    const every = "onMail" in input.every ? undefined : input.every;
+    const heard = before === undefined ? undefined : wishOf(before);
+    const wish =
+      "onMail" in input.every
+        ? yield* encodeWish({
+            title: input.title,
+            words: input.prompt,
+            ...(input.every.when === undefined ? {} : { when: input.every.when }),
+            read: heard?.read ?? {},
+          })
+        : null;
+    // A wish's words stay out of the native task, which T3's own screens list.
+    const { title, prompt } =
+      wish === null ? input : { title: PRIVATE_SCHEDULE_TITLE, prompt: PRIVATE_SCHEDULE_TITLE };
     const existing = input.existing ? yield* readNativeTask(sql, taskId) : undefined;
     // Unbound, plan mode and approval-required: if the sink were ever bypassed, a run is harmless.
     const upsert = yield* decodeUpsert({
       ...(existing === undefined
         ? { commandId: commandIdOf(input.orgId, input.scheduleId) }
         : { id: taskId, requireExisting: true }),
-      title: input.title,
-      prompt: input.prompt,
+      title,
+      prompt,
       // A change keeps a pause, set here or in the Scheduled tasks screen.
       enabled:
         existing === undefined
           ? !input.startPaused
           : input.resume === true || (waiting ?? existing.enabled) === 1,
-      schedule: {
-        type: "fixed_time",
-        timeOfDay: input.around === true ? windowStart(input.every.at) : input.every.at,
-        weekdays: input.every.days,
-      },
+      schedule:
+        every === undefined
+          ? { type: "interval", everyMs: HOUR_MS }
+          : {
+              type: "fixed_time",
+              timeOfDay: input.around === true ? windowStart(every.at) : every.at,
+              weekdays: every.days,
+            },
       projectId,
       threadId: null,
       threadMode: "new_thread",
@@ -479,19 +502,22 @@ const make = Effect.gen(function* () {
       createdBy: "system",
       creationSource: "server",
     }).pipe(Effect.catch(failed("The schedule could not be saved.")));
-    const hash = yield* promptSha256(input.prompt);
+    const hash = yield* promptSha256(prompt);
     const keep = input.keepWording === true && existing !== undefined ? 1 : 0;
     yield* tasks.upsert(upsert).pipe(Effect.catch(failed("The schedule could not be saved.")));
     // After the task: a crash between leaves a task with no row, which the sink refuses.
     yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
         source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-        loose_at, check_in, owner_time_json, scheduled_zone, private_to)
+        loose_at, check_in, owner_time_json, scheduled_zone, private_to,
+        own_mail_json, run_now_at)
       VALUES (${taskId}, ${input.orgId}, ${input.scheduleId}, ${input.agentId}, ${input.chatId},
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
-        ${input.now}, ${input.around === true ? input.every.at : null},
+        ${input.now}, ${input.around === true && every !== undefined ? every.at : null},
         ${input.checkIn === true ? 1 : 0},
-        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()},
-        ${input.privateTo ?? null})
+        ${input.ownerTime === undefined || every === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: every })}, ${hostTimeZone()},
+        ${input.privateTo ?? null}, ${wish},
+        -- Its first check, at once, takes its place in the mailbox: it hears of mail from now on.
+        ${wish !== null && heard === undefined ? input.now : null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
           ELSE pending_enabled END,
@@ -503,6 +529,8 @@ const make = Effect.gen(function* () {
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
         private_to = COALESCE(avalon_schedules.private_to, excluded.private_to),
+        own_mail_json = excluded.own_mail_json,
+        run_now_at = COALESCE(excluded.run_now_at, run_now_at),
         asked_sha256 = CASE WHEN ${keep} THEN asked_sha256 ELSE NULL END,
         updated_at = excluded.updated_at`.pipe(
       Effect.catch((cause) =>
@@ -533,6 +561,10 @@ const make = Effect.gen(function* () {
   }, Effect.mapError(asChatError));
 
   const applyTaps = Effect.fn("AvalonSchedules.applyTaps")(function* (orgId: AvalonOrgId) {
+    yield* tendWishes(orgId, yield* Clock.currentTimeMillis).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError),
+    );
     const rows = yield* listSchedules(sql, orgId).pipe(Effect.mapError(sqlError));
     for (const row of rows) {
       const logged = (what: string) =>

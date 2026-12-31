@@ -21,6 +21,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import * as AvalonSchedules from "./avalonSchedules.ts";
+import { encodeWish } from "./mailWish.ts";
 import * as AvalonTriggerSink from "./AvalonTriggerSink.ts";
 import { projection } from "./threadProjection.testkit.ts";
 
@@ -30,21 +31,28 @@ export const recordingSchedules = (saves: AvalonSchedules.SaveInput[], cancels: 
     AvalonSchedules.AvalonSchedules,
     Effect.map(SqlClient.SqlClient, (sql) =>
       AvalonSchedules.AvalonSchedules.of({
-        save: (input) =>
-          sql`INSERT OR REPLACE INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+        save: Effect.fnUntraced(function* (input) {
+          const wish =
+            "onMail" in input.every
+              ? yield* encodeWish({
+                  title: input.title,
+                  words: input.prompt,
+                  read: {},
+                  ...(input.every.when === undefined ? {} : { when: input.every.when }),
+                })
+              : null;
+          yield* sql`INSERT OR REPLACE INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
               source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at,
-              pending_enabled)
+              private_to, own_mail_json, pending_enabled)
             VALUES (${AvalonSchedules.scheduleTaskId(input.orgId, input.scheduleId)}, ${input.orgId},
               ${input.scheduleId}, ${input.agentId}, ${input.chatId}, ${input.sourceEvent},
               ${input.saidBy}, ${input.audience ?? "owner_only"}, 'hash', 'inbox', ${input.now},
-              ${input.now}, CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
+              ${input.now}, ${input.privateTo ?? null}, ${wish}, CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL
                 ELSE (SELECT pending_enabled FROM avalon_schedules
                   WHERE task_id = ${AvalonSchedules.scheduleTaskId(input.orgId, input.scheduleId)})
-                END)`.pipe(
-            Effect.tap(() => Effect.sync(() => saves.push(input))),
-            Effect.asVoid,
-            Effect.orDie,
-          ),
+                END)`;
+          saves.push(input);
+        }, Effect.orDie),
         cancel: (orgId, scheduleId) =>
           sql`DELETE FROM scheduled_tasks
             WHERE task_id = ${AvalonSchedules.scheduleTaskId(orgId, scheduleId)}`.pipe(

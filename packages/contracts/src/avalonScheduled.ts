@@ -10,6 +10,7 @@ import {
   AvalonPersonId,
 } from "./avalonChat.ts";
 import { CanonicalUtcTimestamp, MemoryItemEvery } from "./avalonLead.ts";
+import { AvalonWorkHours } from "./avalonPeople.ts";
 import { avalonEntityId } from "./avalonSchemas.ts";
 import { TimeZone } from "./avalonTime.ts";
 import { AvalonTriggerSchedule } from "./avalonTriggers.ts";
@@ -36,6 +37,11 @@ export const AvalonScheduledRow = Schema.Struct({
   destination: Schema.NullOr(Schema.Struct({ chatId: AvalonChatId, name: Schema.String })),
   createdAt: Instant,
   schedule: AvalonTriggerSchedule,
+  /**
+   * New mail in its person's own mailbox starts it, on the days and hours they said; `schedule` is
+   * only how often that is looked for. Sent to that person alone.
+   */
+  onMail: Schema.optional(Schema.Struct({ when: Schema.optional(AvalonWorkHours) })),
   /** The fixed time is a target; nextAt is the window opening unless waiting for allowance. */
   around: Schema.optional(Schema.Boolean),
   timeZone: TimeZone,
@@ -94,7 +100,8 @@ export const AvalonScheduledEdit = AvalonScheduledKey.mapFields((fields) => ({
   ...fields,
   title: Text.check(Schema.isMaxLength(200)),
   words: Text.check(Schema.isMaxLength(8_000)),
-  every: MemoryItemEvery,
+  /** Left out for one that new mail starts (`onMail`): it keeps the days and hours it has. */
+  every: Schema.optional(MemoryItemEvery),
   around: Schema.optional(Schema.Boolean),
 }));
 export type AvalonScheduledEdit = typeof AvalonScheduledEdit.Type;
