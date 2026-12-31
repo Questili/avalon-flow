@@ -25,7 +25,7 @@ import {
 } from "../../../assets/AttachmentUpload.testkit.ts";
 import { AvalonChatHub } from "../../chat/AvalonChatHub.ts";
 import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
-import { AvalonConnections } from "../../connections/ConnectionsService.ts";
+import { AvalonConnections, confirmRefusal } from "../../connections/ConnectionsService.ts";
 import { privateRefusal, privateTo } from "../../connections/privateTurn.ts";
 import { askTurnText } from "../../questions/AvalonAsks.ts";
 import { started } from "../../questions/AvalonAsks.testkit.ts";
@@ -57,6 +57,7 @@ import {
   supplierPage,
   type Call,
 } from "./journeys.testkit.ts";
+import { vendorUrl } from "./journeyFakes.testkit.ts";
 
 const choiceState = Schema.decodeUnknownSync(AvalonChoiceCardState);
 const page: Call = { name: "web_page", arguments: { url: supplierPage } };
@@ -823,6 +824,7 @@ const vendorCall = (
   arguments: { connection, tool, arguments: args, reason: "Check" },
   ...(before === undefined ? {} : { before }),
 });
+const OUT_OF_REACH = "not_allowed";
 const harmless = {
   sendsMoney: "no",
   sendsMail: "no",
@@ -895,6 +897,130 @@ journey(
       ]);
       assert.include(JSON.stringify(listed), "Confirm");
       assert.include(JSON.stringify(closed), "No connection you can use here");
+    }),
+  { vendors: true },
+);
+
+journey(
+  "a service a teammate connects is theirs and the owners' until an owner opens it to everyone",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, chat, connections, vendors, orgId, rhea, meera, zoya, sql } = ctx;
+      const arjun = { ...zoya, personId: AvalonPersonId.make("arjun") };
+      const lead = yield* agent("Operations", "operations");
+      yield* connections.attachDecisionModel(vendors.decisionModel);
+      vendors.update("ledger", {
+        tools: [{ name: "books_list", description: "Lists books.", verdicts: harmless }],
+        modelDown: false,
+      });
+      yield* ctx.handover(zoya, "connections", true);
+      yield* ctx.handover(arjun, "connections", true);
+      const connect = (who: typeof zoya) =>
+        connections.add([who], {
+          orgId,
+          service: "custom",
+          label: "Ledgerline",
+          url: vendorUrl("ledger"),
+          auth: "none",
+        });
+      const shown = yield* connect(zoya);
+      const { connectionId } = shown.connection;
+      const zoyaNamed = { personId: zoya.personId, name: "Zoya" };
+      assert.deepInclude(shown.connection, {
+        teammatesAllowed: false,
+        openTo: zoyaNamed,
+        openAskedBy: zoyaNamed,
+      });
+
+      const shared = yield* ctx.confine(lead, "shared");
+      const answers = Effect.fnUntraced(function* (who: typeof zoya, tool = "books_list") {
+        const direct = yield* chat.createDirect(who, { orgId, agentId: lead.agentId });
+        yield* ask(shared, "What's in the books?", who, direct.chatId);
+        const [answer] = yield* play(shared.threadId, [vendorCall(connectionId, tool)]);
+        return JSON.stringify(answer);
+      });
+      assert.include(yield* answers(zoya), "books_list: done");
+      assert.include(yield* answers(arjun), OUT_OF_REACH);
+      // With anyone else reading, it is out of reach, whoever asks.
+      const group = AvalonChatId.make("books");
+      yield* ctx.repo.createChat({
+        orgId,
+        chatId: group,
+        kind: "team_group",
+        title: "Books",
+        directKey: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: "2026-11-27T12:00:00.000Z",
+        archivedAt: null,
+      });
+      for (const one of [zoya, arjun, { _tag: "agent", agentId: lead.agentId } as const])
+        yield* ctx.join(group, one);
+      yield* ask(shared, "What's in the books?", zoya, group);
+      const [inGroup] = yield* play(shared.threadId, [vendorCall(connectionId, "books_list")]);
+      assert.include(JSON.stringify(inGroup), OUT_OF_REACH);
+
+      // A call that waits is theirs to confirm, as on any open service, and nobody else's but an owner's.
+      const digest = shown.tools[0]!.pinDigest;
+      yield* connections.setToolModes([zoya], {
+        orgId,
+        connectionId,
+        modes: [{ tool: "books_list", mode: "ask", digest }],
+      });
+      assert.include(yield* answers(zoya), "Confirm");
+      const [held] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId"
+        FROM avalon_connection_asks WHERE connection_id = ${connectionId}`;
+      const refusal = (who: typeof zoya) =>
+        confirmRefusal(
+          orgId,
+          { personId: null, connectionId },
+          who.personId,
+          { _tag: "call" } as never,
+          held!.askId,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      assert.isNull(yield* refusal(zoya));
+      assert.isNull(yield* refusal(meera));
+      assert.isString(yield* refusal(arjun));
+      yield* connections.setToolModes([zoya], {
+        orgId,
+        connectionId,
+        modes: [{ tool: "books_list", mode: "read", digest }],
+      });
+
+      // Without the hand-over it is the owners' alone; with it back, theirs again.
+      yield* ctx.handover(zoya, "connections", false);
+      assert.include(yield* answers(zoya), OUT_OF_REACH);
+      yield* ctx.handover(zoya, "connections", true);
+      assert.include(yield* answers(zoya), "books_list: done");
+
+      yield* connections.setTeammatesAllowed([meera], {
+        orgId,
+        connectionId,
+        teammatesAllowed: true,
+      });
+      assert.include(yield* answers(arjun), "books_list: done");
+
+      // Brought back by a teammate, it waits again. Once an owner closed it, it stays closed.
+      const ref = { orgId, connectionId };
+      yield* connections.remove([zoya], ref);
+      const { connection: again } = yield* connect(zoya);
+      assert.deepInclude(again, { teammatesAllowed: false, openAskedBy: zoyaNamed });
+      yield* connections.setTeammatesAllowed([rhea], {
+        orgId,
+        connectionId: again.connectionId,
+        teammatesAllowed: true,
+      });
+      yield* connections.setTeammatesAllowed([rhea], {
+        orgId,
+        connectionId: again.connectionId,
+        teammatesAllowed: false,
+      });
+      yield* connections.remove([zoya], { orgId, connectionId: again.connectionId });
+      const { connection: closed } = yield* connect(zoya);
+      assert.isFalse(closed.teammatesAllowed);
+      assert.notProperty(closed, "openTo");
+      assert.notProperty(closed, "openAskedBy");
+      yield* connections.remove([rhea], { orgId, connectionId: closed.connectionId });
     }),
   { vendors: true },
 );

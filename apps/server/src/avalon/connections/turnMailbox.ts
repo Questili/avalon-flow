@@ -9,6 +9,7 @@ import {
   CHAT_ANSWER_TAGS,
   effectiveAudience,
   peopleBehind,
+  turnAmong,
   turnAskerIsOwnerLevel,
   turnHolds,
 } from "../lead/Audience.ts";
@@ -19,6 +20,7 @@ import { helperAsker, AvalonResearchHelper } from "../lead/helperTurn.ts";
 import { holds } from "../people/handoverRows.ts";
 import { wokenByGiving } from "../spaceEngine/triggers/wake.ts";
 import {
+  closedServiceUsers,
   connectionAllowsTeammates,
   liveConnections,
   personConnections,
@@ -109,9 +111,9 @@ export const readingPerson = Effect.fn("AvalonConnections.readingPerson")(functi
 
 /**
  * Which connections a turn may use, by stored rows alone; every connection tool goes through it.
- * Company mailboxes where everyone behind the turn holds them (`held`, read as theirs by
- * `Operations`); any other closed to teammates only where the owner level alone reads. A
- * person's own only in a turn that is theirs alone and they asked or set (`readingPerson`).
+ * Company mailboxes everyone behind the turn holds (`held`, theirs to `Operations`). Services not
+ * open to everyone where the owner level alone reads, or as `openedHere` says. A person's own only
+ * in a turn that is theirs alone and they asked or set (`readingPerson`).
  */
 export const turnMailboxes = Effect.fn("AvalonConnections.turnMailboxes")(function* (turn: Turn) {
   if (yield* aborted(turn))
@@ -132,7 +134,9 @@ export const turnMailboxes = Effect.fn("AvalonConnections.turnMailboxes")(functi
   const outside =
     !company &&
     ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
-  const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
+  const live: ReadonlyArray<ConnectionRow> = outside
+    ? []
+    : yield* openedHere(turn, yield* liveConnections(turn.orgId));
   const held = company ? new Set<string>() : yield* heldMailboxes(turn, live);
   const companyRows = live.flatMap((row): ReadonlyArray<ConnectionRow> =>
     row.kind === "builtin"
@@ -153,12 +157,24 @@ export const turnMailboxes = Effect.fn("AvalonConnections.turnMailboxes")(functi
   return { company, person: own.length === 0 ? null : person, alone, rows, held };
 });
 
+/** `live`, with each service not open to everyone marked where all behind the turn may use it. */
+const openedHere = Effect.fnUntraced(function* (turn: Turn, live: ReadonlyArray<ConnectionRow>) {
+  return yield* Effect.forEach(live, (row) =>
+    row.openToPerson == null
+      ? Effect.succeed(row)
+      : closedServiceUsers(turn.orgId, row).pipe(
+          Effect.flatMap((users) => turnAmong(turn, users)),
+          Effect.map((isOpen): ConnectionRow => (isOpen ? { ...row, openHere: true } : row)),
+        ),
+  );
+});
+
 /**
  * A helper started for one asker opens the company mailboxes that person holds, whoever else is
  * behind the turn; never anyone's own mailbox. Other connections are the turn's.
  */
 const askerMailboxes = Effect.fnUntraced(function* (turn: Turn, asker: AvalonPersonId) {
-  const live = yield* liveConnections(turn.orgId);
+  const live = yield* openedHere(turn, yield* liveConnections(turn.orgId));
   const held = new Set<string>();
   for (const row of live)
     if (

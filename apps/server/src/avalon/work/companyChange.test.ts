@@ -347,32 +347,117 @@ it.effect("a teammate's bank change waits for an owner, and an overtaken card sa
   ),
 );
 
-it.effect("services and who can message whom wait for an owner too", () =>
+it.effect("who can message whom waits for an owner too, and closing a service never does", () =>
   inCompany((at) =>
     Effect.gen(function* () {
       const { orgId, rhea, cards, tap, open, apart } = at;
       yield* at.hand(true, arjun, "connections");
       yield* at.hand(true, arjun, "people");
       const file = Effect.map(readCompanyFile(orgId, AVALON_OWNER_LEVEL), readBack);
-      assert.include(yield* open(arjun, false), { waitsForOwner: true });
+      assert.notProperty(yield* open(arjun, false), "waitsForOwner");
+      assert.strictEqual((yield* file).services?.["ledger-line"]?.open_to, "owners");
       yield* TestClock.adjust("1 second");
       assert.include(yield* apart(arjun, zoya, true), { waitsForOwner: true });
-      assert.strictEqual((yield* file).services?.["ledger-line"]?.open_to, "everyone");
       assert.isUndefined((yield* file).kept_apart);
       yield* tap(rhea, (yield* cards)[0]!.widget);
-      assert.strictEqual((yield* file).services?.["ledger-line"]?.open_to, "owners");
       assert.deepStrictEqual((yield* file).kept_apart?.people, { dev: ["zoya"] });
+      // Their Undo opens it again, so that waits as opening it does.
       assert.notProperty(yield* open(rhea, true), "waitsForOwner");
-      // Their Undo of what an owner did there waits the same way.
-      const opened = (yield* at.last()).number;
+      yield* open(rhea, false);
+      const closed = (yield* at.last()).number;
       yield* TestClock.adjust("1 second");
-      assert.deepStrictEqual(yield* at.undo(opened, arjun), { undone: 0, left: 0, waiting: 1 });
+      assert.deepStrictEqual(yield* at.undo(closed, arjun), { undone: 0, left: 0, waiting: 1 });
       yield* apart(rhea, zoya, false);
       const lifted = (yield* at.last()).number;
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(yield* at.undo(lifted, arjun), { undone: 0, left: 0, waiting: 1 });
     }),
   ),
+);
+
+it.effect(
+  "a teammate's service opens to everyone only on an owner's yes, once, and they hear",
+  () =>
+    inCompany((at) =>
+      Effect.gen(function* () {
+        const { orgId, rhea, sql, cards, tap, open, details } = at;
+        yield* at.hand(true, arjun, "connections");
+        yield* at.hand(true, arjun, "company");
+        const isOpen = Effect.map(
+          sql<{ open: number }>`SELECT teammates_allowed AS open FROM avalon_connections
+          WHERE connection_id = 'ledger'`,
+          ([row]) => row!.open === 1,
+        );
+        const heard = Effect.map(
+          sql<{
+            line: string;
+          }>`SELECT line FROM avalon_bell WHERE person_id = ${arjun} ORDER BY seq`,
+          (rows) => rows.map(({ line }) => line),
+        );
+        const asks = Effect.gen(function* () {
+          yield* TestClock.adjust("1 second");
+          const shown = yield* open(arjun, true);
+          assert.include(shown, { waitsForOwner: true });
+          assert.deepInclude(shown.connection, {
+            teammatesAllowed: false,
+            openAskedBy: { personId: arjun, name: "Arjun" },
+          });
+          return (yield* cards).find(({ card }) => card.question.startsWith("Open Ledger line"))!;
+        });
+        yield* open(rhea, false);
+
+        const asked = yield* asks;
+        assert.strictEqual(asked.card.question, "Open Ledger line to everyone?");
+        assert.include(asked.card.detail, "Arjun asks to open it.");
+        // Another change of theirs is another card, and a second ask is still one.
+        yield* details(arjun, { brand: { footer: "Pay in 15 days" } });
+        yield* asks;
+        assert.lengthOf(yield* cards, 2);
+        // Nobody but an owner answers, a yes or a no.
+        for (const option of ["option-1", "option-2"])
+          assert.isTrue(Exit.isFailure(yield* Effect.exit(tap(arjun, asked.widget, option))));
+        yield* tap(meera, asked.widget, "option-2");
+        assert.isFalse(yield* isOpen);
+        yield* tap(meera, (yield* asks).widget);
+        assert.isTrue(yield* isOpen);
+        assert.deepInclude(yield* at.last(), { by: "Meera", asked: "Arjun" });
+
+        // Taken back, its card is gone, and tapped all the same it opens nothing.
+        yield* open(arjun, false);
+        const back = yield* asks;
+        // Only whoever asked takes it back.
+        yield* at.hand(true, zoya, "connections");
+        assert.deepInclude((yield* open(zoya, false)).connection, {
+          openAskedBy: { personId: arjun, name: "Arjun" },
+        });
+        const { connection } = yield* open(arjun, false);
+        assert.notProperty(connection, "openAskedBy");
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(tap(rhea, back.widget))));
+        assert.isFalse(yield* isOpen);
+
+        // An owner's own switch is the yes.
+        yield* asks;
+        assert.notProperty(yield* open(rhea, true), "waitsForOwner");
+        assert.deepStrictEqual(yield* heard, [
+          "Meera said no, so it stays as it is.",
+          "Meera said yes.",
+          "Owner said yes.",
+        ]);
+
+        // Disconnected some other way under its card: a yes opens nothing.
+        yield* open(rhea, false);
+        const last = yield* asks;
+        yield* sql`UPDATE avalon_connections SET removed_at = 1 WHERE connection_id = 'ledger'`;
+        yield* tap(rhea, last.widget);
+        assert.isFalse(yield* isOpen);
+        const left = yield* cards;
+        assert.deepStrictEqual(
+          left.map(({ card }) => card.question),
+          ["Arjun asks to change company settings. Change them?"],
+        );
+        assert.strictEqual((yield* readProfile(orgId)).brand.footer, "Pay to 4821");
+      }),
+    ),
 );
 
 it.effect("undo puts back what still stands, and only that", () =>

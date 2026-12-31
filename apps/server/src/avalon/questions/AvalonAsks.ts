@@ -439,7 +439,7 @@ const mayAnswerRole = Effect.fn("AvalonAsks.mayAnswerRole")(function* (
     if (!(yield* holders(ask.orgId, ask.handover)).has(personId)) return false;
     return (
       ask.handover !== "connections" ||
-      (yield* connectionAskForHolders(ask.orgId, { widgetId: ask.widgetId }))
+      (yield* connectionAskForHolders(ask.orgId, { widgetId: ask.widgetId }, personId))
     );
   }
   if (ask.recipient !== "person") return false;
