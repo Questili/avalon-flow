@@ -17,6 +17,7 @@ import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { holds } from "../people/handoverRows.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import type * as Routines from "./routines.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 
 type TimeZoneError = AvalonChatError | PersistenceSqlError;
 
@@ -111,12 +112,14 @@ const make = Effect.gen(function* () {
     }, Effect.mapError(mapError)),
     set: Effect.fn("AvalonOwnerTimeZone.set")(function* (people, input) {
       const { orgId, timeZone, chosen } = yield* decodeInput(input);
+      const by = people.find((one) => one.orgId === orgId)?.personId ?? null;
       yield* requireCompany(people, orgId);
       // Apps from before `chosen` still send the owner's device zone each time they open.
       const now = yield* read(orgId);
       if (chosen !== true && now.fromHost !== true) return now;
       if (attached === undefined) return yield* unavailable;
-      yield* attached.setTimeZone(orgId, timeZone).pipe(
+      yield* changingCompany({ orgId, by }, attached.setTimeZone(orgId, timeZone)).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
         Effect.tapError((cause) =>
           Effect.logWarning("Avalon time zone not saved", { orgId, cause }),
         ),

@@ -336,7 +336,7 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
     if (/[&',!#%?]/.test(decodedPath)) return null;
     const firstSegment = withoutPosition.split("/", 1)[0] ?? withoutPosition;
     if (looksLikeHostname(firstSegment, hasPosition)) return null;
-    const path = withoutPosition.replace(/[/\\]+$/, "");
+    const path = withoutPosition.replace(/(?<![/\\])[/\\]+$/, "");
     const basename = path.slice(nameStart(path, true));
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
     if (!hasExtensionOrIsDotfile(basename)) {

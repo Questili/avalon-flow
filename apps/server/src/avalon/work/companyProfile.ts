@@ -1,9 +1,4 @@
-import {
-  AVALON_CHOICE_CARD_TTL_MS,
-  AvalonChatError,
-  type AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts/avalonChat";
+import { AvalonChatError, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AVALON_DEFAULT_HOME_CURRENCY,
   AVALON_NO_CURRENCY,
@@ -16,7 +11,6 @@ import {
   type AvalonCompanyTax,
 } from "@t3tools/contracts/avalonFinance";
 import { localeOf, regionOf, unregisteredTax, usualDaysOff } from "@t3tools/contracts/avalonRegion";
-import { AvalonOwnerTimeZone } from "@t3tools/contracts/avalonTriggers";
 import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -28,11 +22,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../durations.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
-import { holds } from "../people/handoverRows.ts";
-import type { setCompanyZone } from "../triggers/routines.ts";
 import { PrintLook } from "../spaceEngine/prints/look.ts";
+import { changingCompany } from "./companyHistory.ts";
 import { countryCurrency } from "./countryCurrency.ts";
-import { iso, requireOwnerZone } from "./recordRows.ts";
+import { iso } from "./recordRows.ts";
 import { homeMoneyKept, settleCurrency } from "./homeMoney.ts";
 
 /**
@@ -99,8 +92,6 @@ const EMPTY: AvalonCompanyProfileData = {
 export type ProfilePatch = Omit<AvalonCompanyProfileSetInput, "orgId" | "rev" | "logo"> & {
   readonly logo?: AvalonCompanyLogo | null | undefined;
 };
-/** `setCompanyZone`, handed in: its file reads this one while it loads. */
-type SetZone = typeof setCompanyZone;
 /** What an agent asks to change: the details, and the company's zone, which its clock keeps. */
 type ProfileAsk = ProfilePatch & { readonly timeZone?: string | undefined };
 export type ProfileWriter =
@@ -619,7 +610,9 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
   // It would save what the company said then over what it says now.
   if ((yield* CompanyAsOf) !== undefined)
     return yield* Effect.die(new Error("Company details can't be changed while read as of then."));
-  return yield* sql.withTransaction(
+  const by = writer._tag === "person" ? writer.personId : writer.agentId;
+  return yield* changingCompany(
+    { orgId, by },
     Effect.gen(function* () {
       const stored = yield* storedProfile(orgId);
       const { data, pending, waiting, countryAsk, rev: storedRev } = stored;
@@ -681,7 +674,6 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
           message: `The company profile changed since you read it; it is at revision ${storedRev} now.`,
         });
       const now = yield* Clock.currentTimeMillis;
-      const by = writer._tag === "person" ? writer.personId : writer.agentId;
       yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
           updated_by_kind, updated_by_id)
         VALUES (${orgId}, ${json}, 1, ${now}, ${writer._tag}, ${by})
@@ -694,22 +686,6 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
   );
 });
 
-const {
-  orgId: _orgId,
-  rev: _rev,
-  logo: _logo,
-  ...patchFields
-} = AvalonCompanyProfileSetInput.fields;
-const PatchJson = Schema.fromJsonString(
-  Schema.Struct({
-    ...patchFields,
-    logo: Schema.optional(Schema.NullOr(AvalonCompanyLogo)),
-    timeZone: Schema.optional(AvalonOwnerTimeZone.fields.timeZone),
-  }),
-);
-const encodePatch = Schema.encodeEffect(PatchJson);
-const decodePatch = Schema.decodeUnknownEffect(PatchJson);
-// Home currency, country, year and tax are the owner's own settings; no agent card proposes them.
 const LABELS: Record<
   Exclude<
     keyof ProfilePatch,
@@ -778,6 +754,39 @@ const holidayLines = (from: Holidays, to: Holidays | undefined) => {
     ...(dropped === "" ? [] : [`Holidays removed: ${dropped}`]),
   ];
 };
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
+const countryLine = (country: string | null) =>
+  country === null ? null : regionNames.of(country)!;
+const moneyLine = (currency: string) => (currency === AVALON_NO_CURRENCY ? null : currency);
+const taxLine = (
+  tax:
+    | (Pick<AvalonCompanyTax, "name" | "rate"> &
+        Partial<Pick<AvalonCompanyTax, "pricesInclude"> & { readonly number: string | null }>)
+    | null
+    | undefined,
+) =>
+  tax == null
+    ? null
+    : [
+        tax.name,
+        ...(tax.rate === null ? [] : [`${tax.rate}%`]),
+        ...(tax.pricesInclude === true ? ["included in prices"] : []),
+        ...(tax.number ? [tax.number] : []),
+      ].join(" ");
 const logoLine = (logo: AvalonCompanyLogo | null) =>
   logo === null
     ? "none"
@@ -803,6 +812,32 @@ export const changeLines = (
     ...(Object.keys(LABELS) as Array<keyof typeof LABELS>).flatMap((key) =>
       line(labels[key], current[key] ?? null, patch[key]),
     ),
+    ...line(
+      "Country",
+      countryLine(moneyOf(current).country),
+      patch.country && countryLine(patch.country),
+    ),
+    ...line("Currency", moneyLine(current.homeCurrency), patch.homeCurrency),
+    ...(patch.financialYearStartMonth === undefined
+      ? []
+      : line(
+          "Financial year starts",
+          MONTHS[moneyOf(current).financialYearStartMonth - 1]!,
+          MONTHS[patch.financialYearStartMonth - 1],
+        )),
+    ...(patch.tax === undefined
+      ? []
+      : line("Tax", taxLine(moneyOf(current).tax), taxLine(patch.tax))),
+    ...(patch.secondTax === undefined
+      ? []
+      : line("Second tax", taxLine(current.secondTax), taxLine(patch.secondTax))),
+    ...(patch.taxRegistered === undefined
+      ? []
+      : line(
+          "Registered for tax",
+          current.taxRegistered === false ? "no" : "yes",
+          patch.taxRegistered === false ? "no" : "yes",
+        )),
     ...(patch.daysOff === undefined
       ? []
       : line("Days off", daysLine(current.daysOff ?? []), daysLine(patch.daysOff))),
@@ -821,221 +856,3 @@ export const changeLines = (
     ),
   ];
 };
-
-/**
- * Whether the patch changes bank details, a tax id or the documents' footer: what every invoice,
- * quote and receipt prints, and where clients pay. Text an earlier turn read can sit unmarked in
- * chat or memory, so these always wait on a Confirm.
- */
-export const changesInvoiceFacts = (current: AvalonCompanyProfileData, patch: ProfileAsk) => {
-  const {
-    bank: _bank,
-    gstin: _gstin,
-    taxNumber: _taxNumber,
-    pan: _pan,
-    placeOfSupply: _placeOfSupply,
-    sac: _sac,
-    lutNumber: _lutNumber,
-    lutDate: _lutDate,
-    brand,
-    ...rest
-  } = patch;
-  const { footer: _footer, ...look } = brand ?? {};
-  const others = brand === undefined ? rest : { ...rest, brand: look };
-  return changeLines(current, others).length !== changeLines(current, patch).length;
-};
-
-/** An agent's change, stored as asked against the profile at `baseRev`; the same one twice is one. */
-export const proposeChange = Effect.fn("AvalonCompanyProfile.proposeChange")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly changeId: string;
-  readonly agentId: string;
-  readonly wakeupId: string;
-  readonly patch: ProfileAsk;
-  readonly baseRev: number;
-  readonly now: number;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id, patch_json,
-      base_rev, proposed_at)
-    VALUES (${input.orgId}, ${input.changeId}, ${input.agentId}, ${input.wakeupId},
-      ${yield* encodePatch(input.patch)}, ${input.baseRev}, ${input.now})
-    ON CONFLICT (org_id, change_id) DO NOTHING`;
-});
-
-// Shell, numbers and unconfirmed client details cards (`shell/changes.ts`, `numbers/watch.ts`,
-// `unconfirmedFacts.ts`) share this table under `sc_`, `nw_` and `uf_` ids; these skip them.
-/**
- * A newer change card replaces every older one still unanswered: they can never be confirmed, so
- * an emptier, older card can't overwrite what the newer one shows. Returns their cards to close.
- */
-export const replaceOlderChanges = Effect.fn("AvalonCompanyProfile.replaceOlderChanges")(function* (
-  orgId: AvalonOrgId,
-  changeId: string,
-  now: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const older = yield* sql<{ changeId: string; widgetId: string }>`
-    SELECT change_id AS "changeId", widget_id AS "widgetId" FROM avalon_profile_changes
-    WHERE org_id = ${orgId} AND change_id != ${changeId} AND widget_id IS NOT NULL
-      AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
-    ORDER BY change_id`;
-  if (older.length === 0) return [];
-  yield* sql`UPDATE avalon_profile_changes SET declined_at = ${now}
-    WHERE org_id = ${orgId} AND change_id IN ${sql.in(older.map((row) => row.changeId))}`;
-  return older.map((row) => row.widgetId);
-});
-
-/** What this agent already asked for on a card that can still be confirmed, for its newer card to carry along. */
-export const waitingPatch = Effect.fn("AvalonCompanyProfile.waitingPatch")(function* (
-  orgId: AvalonOrgId,
-  agentId: string,
-  rev: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const askedSince = iso((yield* Clock.currentTimeMillis) - AVALON_CHOICE_CARD_TTL_MS);
-  const [row] = yield* sql<{
-    patch: string;
-  }>`SELECT patch_json AS patch FROM avalon_profile_changes c
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND base_rev = ${rev}
-      AND EXISTS (SELECT 1 FROM avalon_widgets w WHERE w.org_id = c.org_id
-        AND w.widget_id = c.widget_id AND w.closed_at IS NULL AND w.updated_at > ${askedSince})
-      AND applied_at IS NULL AND declined_at IS NULL AND substr(change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')
-    ORDER BY proposed_at DESC, change_id LIMIT 1`;
-  return row === undefined ? undefined : yield* decodePatch(row.patch);
-});
-
-/** The older ask with the newer over it, field by field. */
-export const patchOver = (older: ProfileAsk, newer: ProfileAsk): ProfileAsk => ({
-  ...older,
-  ...newer,
-  ...(older.bank === undefined ? {} : { bank: { ...older.bank, ...newer.bank } }),
-  ...(older.brand === undefined ? {} : { brand: { ...older.brand, ...newer.brand } }),
-});
-
-export const attachChangeCard = Effect.fn("AvalonCompanyProfile.attachChangeCard")(function* (
-  orgId: AvalonOrgId,
-  changeId: string,
-  widgetId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE avalon_profile_changes SET widget_id = ${widgetId}
-    WHERE org_id = ${orgId} AND change_id = ${changeId} AND widget_id IS NULL`;
-});
-
-/**
- * The owner's answer on a profile change card: a tap on Confirm applies exactly the stored patch,
- * once, and only to the profile revision the card showed. A reaction answers nothing here. Any
- * other card is not this one's business.
- */
-export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly widgetId: string;
-  readonly personId: string;
-  readonly confirmed: boolean;
-  readonly via: "tap" | "reaction";
-  readonly now: number;
-  readonly setZone: SetZone;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    changeId: string;
-    patch: string;
-    baseRev: number;
-    done: number;
-  }>`SELECT c.change_id AS "changeId", c.patch_json AS patch, c.base_rev AS "baseRev",
-      (c.applied_at IS NOT NULL OR c.declined_at IS NOT NULL) AS done
-    FROM avalon_profile_changes c
-    WHERE c.org_id = ${input.orgId} AND c.widget_id = ${input.widgetId}
-      AND substr(c.change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')`;
-  if (row === undefined) return;
-  // Cancel changes nothing, so someone who no longer manages the company can still tap it.
-  if (
-    input.confirmed &&
-    !(yield* holds(input.orgId, AvalonPersonId.make(input.personId), "company").pipe(Effect.orDie))
-  )
-    return yield* new AvalonChatError({
-      reason: "not_allowed",
-      message:
-        "Only owners and teammates who manage company settings can change the company profile.",
-    });
-  if (input.via === "reaction")
-    return yield* new AvalonChatError({
-      reason: "not_allowed",
-      message: "Tap Change it or No on the card to answer a company profile change.",
-    });
-  if (row.done === 1)
-    return yield* new AvalonChatError({
-      reason: "widget_changed",
-      message: "This change was already answered or replaced by a newer one.",
-    });
-  if (!input.confirmed) {
-    yield* sql`UPDATE avalon_profile_changes SET declined_at = ${input.now}
-      WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
-    return { title: "Not changed", text: "You said no, so the company details stay as they were." };
-  }
-  const lines = yield* applyChange(
-    input.orgId,
-    row.changeId,
-    input.personId,
-    input.now,
-    input.setZone,
-  );
-  // The card above already lists each change, old beside new.
-  return {
-    title: "Company details changed",
-    text:
-      lines.length === 0
-        ? "Saved; nothing in the details was different."
-        : lines.every((line) => line.startsWith(ZONE_LINE))
-          ? "Saved. Check-ins and due days follow the new time zone from now on."
-          : "Saved. Documents made from now on use these details.",
-  };
-});
-
-/**
- * Confirm's writer: the stored change, as `personId`, only at the revision it was asked against,
- * marked applied. Returns each field it changed, old beside new.
- */
-export const applyChange = Effect.fn("AvalonCompanyProfile.applyChange")(function* (
-  orgId: AvalonOrgId,
-  changeId: string,
-  personId: string,
-  now: number,
-  setZone: SetZone,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ patch: string; baseRev: number }>`SELECT patch_json AS patch,
-      base_rev AS "baseRev" FROM avalon_profile_changes
-    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
-  if (row === undefined)
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "That change can no longer be read, so nothing was changed.",
-    });
-  const patch = yield* decodePatch(row.patch);
-  const current = yield* readProfile(orgId);
-  if (current.rev !== row.baseRev)
-    return yield* new AvalonChatError({
-      reason: "conflict",
-      message:
-        "The company profile changed since this change was asked for, so nothing was changed. Ask for the change again.",
-    });
-  const zone = yield* requireOwnerZone(orgId);
-  const { timeZone, ...details } = patch;
-  yield* setProfile(orgId, { _tag: "person", personId }, details, row.baseRev);
-  if (timeZone !== undefined && timeZone !== zone)
-    yield* setZone(orgId, timeZone).pipe(
-      Effect.tapError((cause) => Effect.logWarning("Avalon time zone not saved", { orgId, cause })),
-      Effect.mapError(
-        () =>
-          new AvalonChatError({
-            reason: "unavailable",
-            message: "The time zone couldn't be saved, so nothing was changed. Try again.",
-          }),
-      ),
-    );
-  yield* sql`UPDATE avalon_profile_changes SET applied_at = ${now}
-    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
-  return changeLines({ ...current, timeZone: zone }, patch);
-});

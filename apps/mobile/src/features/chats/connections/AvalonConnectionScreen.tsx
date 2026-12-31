@@ -3,6 +3,10 @@ import {
   AVALON_OFFLINE_PAGE,
   avalonFailureText,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_WAITS_FOR_OWNER,
+  avalonWaitsForOwner,
+} from "@t3tools/client-runtime/avalon/avalonWaitsForOwner";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -544,6 +548,10 @@ function ConnectionRecord(props: {
                     setTeammatesAllowed({
                       environmentId,
                       input: { ...ref, teammatesAllowed: allowed },
+                    }).then((sent) => {
+                      if (AsyncResult.isSuccess(sent) && avalonWaitsForOwner(sent.value))
+                        Dialog.alert(m(AVALON_WAITS_FOR_OWNER));
+                      return sent;
                     }),
                   )
                 }

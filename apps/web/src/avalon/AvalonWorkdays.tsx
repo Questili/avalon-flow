@@ -8,10 +8,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import {
-  AVALON_FORM_MERGED,
-  avalonFormTyped,
-} from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { useLocale, useMessages } from "gt-react";
@@ -107,7 +104,7 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
       setDraft(done.draft);
     }
     if (done._tag !== "saved") return setProblem(done.problem);
-    if (done.merged) toastManager.add({ type: "success", title: m(AVALON_FORM_MERGED) });
+    if (done.note !== null) toastManager.add({ type: "info", title: m(done.note) });
     props.onClose();
   };
   return (

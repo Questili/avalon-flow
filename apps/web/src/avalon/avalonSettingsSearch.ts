@@ -1,3 +1,4 @@
+import { AVALON_COMPANY_CHANGES } from "@t3tools/client-runtime/avalon/avalonCompanyChanges";
 import {
   AVALON_SETTINGS_PAGE_TITLES,
   type AvalonSettingsPage,
@@ -193,6 +194,12 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_COMPANY_SETTINGS.exportRow,
     to: "/settings/company",
     searchTerms: ["avalon export your data download everything copy archive zip"],
+  },
+  {
+    id: "avalon-company-changes",
+    title: AVALON_COMPANY_CHANGES.title,
+    to: "/settings/company",
+    searchTerms: ["avalon company history changes undo who changed bank tax access people"],
   },
   {
     id: "avalon-company-text",

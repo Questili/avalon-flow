@@ -55,6 +55,7 @@ import {
   AvalonReachListInput,
   AvalonReachListResult,
   AvalonReachSetInput,
+  AvalonReachSetResult,
 } from "./avalonLead.ts";
 import { AvalonLevelRpcs, AVALON_LEVEL_RPC_SCOPES } from "./avalonLevels.ts";
 import { AvalonMemoryRpcs, AVALON_MEMORY_RPC_SCOPES } from "./avalonMemory.ts";
@@ -146,7 +147,7 @@ const AvalonLeadRpcs = [
   }),
   Rpc.make("avalon.reach.set", {
     payload: AvalonReachSetInput,
-    success: AvalonReachListResult,
+    success: AvalonReachSetResult,
     error: AvalonError,
   }),
   Rpc.make("avalon.leads.list", {
@@ -517,9 +518,13 @@ const AVALON_RPC_ACCESS = {
   "avalon.work.companyProfile": avalonHandoverAccess("company"),
   // Anyone on the team: the text holds only what they may see (`AVALON_COMPANY_FILE_PLACES`).
   "avalon.work.companyFile": "person",
+  // Likewise each line of the history, and an undo only of what the caller may change themselves.
+  "avalon.work.companyHistory": "person",
+  "avalon.work.companyUndo": "person",
   "avalon.work.exportLink": "owner_level",
   "avalon.work.setCompanyProfile": avalonHandoverAccess("company"),
-  "avalon.work.answerCountryCard": avalonHandoverAccess("company"),
+  // A teammate's choice of country would wait for an owner, so only owners are asked.
+  "avalon.work.answerCountryCard": "owner_level",
   // Records and pages are each reader's own; building, publishing and pausing are the owners'.
   "avalon.engine.spaces": "person",
   "avalon.engine.page": "person",
@@ -897,6 +902,8 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.work.looked": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
   "avalon.work.companyFile": "avalon-work",
+  "avalon.work.companyHistory": "avalon-work",
+  "avalon.work.companyUndo": "avalon-work",
   "avalon.work.exportLink": "avalon-work",
   "avalon.work.setCompanyProfile": "avalon-work",
   "avalon.work.answerCountryCard": "avalon-work",

@@ -9,6 +9,7 @@ import { liveScopes } from "../../access/liveScopes.ts";
 import { linksFrom } from "../../access/recordLinks.ts";
 import { readable, viewerOf } from "../../files/visibility.ts";
 import { isOwnerLevelSql } from "../../people/AvalonAccess.ts";
+import { changingCompany } from "../../work/companyHistory.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -103,6 +104,10 @@ const make = Effect.gen(function* () {
         "gone" in went && went.gone.length > 0 ? follow(org, went.gone) : Effect.void,
       ),
     );
+  const changing = <A, E>(org: string, by: string | undefined, change: Effect.Effect<A, E>) =>
+    changingCompany({ orgId: AvalonOrgId.make(org), by: by ?? null }, change).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
   return {
     ...store,
     act: (org, who, ask) =>
@@ -139,10 +144,14 @@ const make = Effect.gen(function* () {
       ),
     takeBack: (org, who, ask) => returning(store.takeBack(org, who, ask), org),
     putBack: (org, who, ask) => returning(store.putBack(org, who, ask), org),
+    // Who may open what: a role given, and a Space put live, put away or brought back.
     setRoles: (org, input) =>
-      sql.withTransaction(
+      changing(
+        org,
+        [input].flat()[0]?.by,
         Effect.tap(store.setRoles(org, input), (set) => (set ? follow(org) : Effect.void)),
       ),
+    publish: (org, ask) => changing(org, ask.by, store.publish(org, ask)),
     // Read before anything else, so a page never claims to have seen more than it has.
     company: Effect.fn("SpaceRecords.company")(function* (org) {
       const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq

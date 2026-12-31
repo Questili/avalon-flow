@@ -35,6 +35,9 @@ import * as Export from "./exportBundle.ts";
 import { ownTapOf } from "../files/rpcHandlers.ts";
 import { companyFile } from "./companyFile.ts";
 import * as Company from "./companyDetails.ts";
+import * as CompanyUndo from "./companyUndo.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
+import * as People from "../people/AvalonPeople.ts";
 import * as Bills from "../bills/bills.ts";
 
 // The lead runtime can prepare a new agent's project. Until it attaches, keep the
@@ -72,6 +75,7 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   const signer = yield* Effect.serviceOption(AssetSigner);
+  const sessions = yield* Effect.serviceOption(SessionStore);
   // Saving a check-in writes its native task; the socket's own services do that.
   const scheduling = Option.all({
     tasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
@@ -184,6 +188,20 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       }),
       "avalon.work.companyFile": Effect.fn("AvalonWork.rpc.companyFile")(function* (input) {
         return yield* call((people) => companyFile(people, input));
+      }),
+      "avalon.work.companyHistory": Effect.fn("AvalonWork.rpc.companyHistory")(function* (input) {
+        return yield* call((people) => CompanyUndo.companyHistory(people, input));
+      }),
+      "avalon.work.companyUndo": Effect.fn("AvalonWork.rpc.companyUndo")(function* (input) {
+        if (Option.isNone(sessions)) return yield* disabled;
+        return yield* call((people) =>
+          People.make.pipe(
+            Effect.provideService(SessionStore, sessions.value),
+            Effect.flatMap(({ setAccess }) =>
+              CompanyUndo.undoCompany(session, setAccess, people, input),
+            ),
+          ),
+        );
       }),
       "avalon.work.setCompanyProfile": Effect.fn("AvalonWork.rpc.setCompanyProfile")(
         function* (input) {

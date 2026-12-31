@@ -19,6 +19,7 @@ import { AvalonDay } from "@t3tools/contracts/avalonMoney";
 import { AvalonPeopleUpdateProfileInput } from "@t3tools/contracts/avalonPeople";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { PrintLook } from "../spaceEngine/prints/look.ts";
+import { ChangedLine } from "../work/companyFacts.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -47,6 +48,7 @@ export const AVALON_CARD_ACTIONS = {
   "files.filing": "filing",
   "space.which": "space_which",
   "space.open": "space_open",
+  "company.change": "company_change",
 } as const;
 
 /**
@@ -547,6 +549,22 @@ const SpaceOpenPlan = Schema.Struct({
 });
 export type SpaceOpenPlan = typeof SpaceOpenPlan.Type;
 
+/**
+ * A change to how the company is set up that waits for a tap (`work/companyChange.ts`): saved only
+ * while each value is still what the card said it was. Never drawn by an agent.
+ */
+const CompanyChangePlan = Schema.Struct({
+  kind: Schema.Literal("company_change"),
+  apply: Schema.Boolean,
+  /** The teammate or agent who asked. */
+  by: Schema.String,
+  byName: Schema.String,
+  lines: Schema.Array(ChangedLine),
+  /** Its agent waits for the answer, so the tap wakes it. */
+  more: Schema.optionalKey(Schema.Literal(true)),
+});
+export type CompanyChangePlan = typeof CompanyChangePlan.Type;
+
 /** Rows an agent checked, to add in one tap (`spaceEngine/build/importCard.ts`). */
 const ImportPlan = Schema.Struct({
   kind: Schema.Literal("space_import"),
@@ -702,6 +720,7 @@ export const CardPlan = Schema.Union([
   SpaceBuildPlan,
   SpaceWhichPlan,
   SpaceOpenPlan,
+  CompanyChangePlan,
   MailRulePlan,
   BillSenderPlan,
   DuplicateBillPlan,
