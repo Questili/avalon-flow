@@ -7,7 +7,6 @@ import {
   AvalonAgentId,
   AvalonChatId,
   AvalonMessageId,
-  AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
 } from "@t3tools/contracts/avalonChat";
@@ -37,7 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
-import { AvalonChatHub, type AvalonChatHubEvent } from "../chat/AvalonChatHub.ts";
+import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AvalonIdentity, wakeupMessageId } from "../chat/AvalonIdentity.ts";
@@ -46,7 +45,6 @@ import * as Avalon from "../layer.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import { cutLabel } from "./classify.ts";
 import { AvalonPresence } from "./AvalonPresence.ts";
 import * as ToolStarts from "./ToolBlockStarts.ts";
 import * as ReplyBridge from "./AvalonReplyBridge.ts";
@@ -57,6 +55,7 @@ import {
   fileLayer,
   layer,
   at,
+  sent,
   text,
   tool,
   itemEvent,
@@ -69,15 +68,20 @@ import {
 } from "./AvalonReplyBridge.testkit.ts";
 
 it.effect(
-  "posts the lead run's plain text to the chat it answers, as three bubbles in one agent turn",
+  "posts the lead's one message to the chat it answers, as three bubbles in one agent turn",
   () =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, message, sql, wakeupId } = yield* setup({
         ask: "Is CI green?",
       });
       fake.items = [
-        text("a", 1, "Yes, CI is green on main.", runId),
-        text("b", 2, "The flaky test passed twice.\n\nThe build passed too.", runId),
+        text("a", 1, "Checking CI.", runId),
+        sent(
+          "b",
+          2,
+          "Yes, CI is green on main.\n\nThe flaky test passed twice.\n\nThe build passed too.",
+          runId,
+        ),
       ];
       yield* complete;
       const rows = yield* posted;
@@ -101,9 +105,9 @@ it.effect(
         yield* sql`SELECT client_message_id AS key, silent FROM avalon_messages
         WHERE source_wakeup_id = ${wakeupId} ORDER BY seq`,
         [
-          { key: "send:reply:a", silent: 0 },
-          { key: "send:reply:a~b2", silent: 1 },
-          { key: "send:reply:a~b3", silent: 1 },
+          { key: `send:${STORED_ID.send}${wakeupId}`, silent: 0 },
+          { key: `send:${STORED_ID.send}${wakeupId}~b2`, silent: 1 },
+          { key: `send:${STORED_ID.send}${wakeupId}~b3`, silent: 1 },
         ],
       );
       assert.deepStrictEqual(
@@ -112,7 +116,7 @@ it.effect(
         [{ count: 1 }],
       );
       assert.strictEqual(fake.rescues, 0);
-      assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
+      assert.strictEqual(yield* endingOf(sql, wakeupId), "sent");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -134,7 +138,7 @@ it.effect.each(["messages", "characters"] as const)(
         post(lead, { chatId, body, clientMessageId: `shipping-update-${i}`, intent: "answer" });
       for (const [i, body] of earlier.entries()) yield* send(body, i);
       const reply = ["The shipment is ready.", "The cartons are sealed.", "Pickup is at noon."];
-      fake.items = [text("a", 1, reply.join("\n\n"), runId)];
+      fake.items = [sent("a", 1, reply.join("\n\n"), runId)];
       yield* complete;
       assert.deepStrictEqual(
         (yield* posted).map((row) => row.body),
@@ -162,7 +166,7 @@ it.effect(
         sql,
       } = yield* setup({ ask: "Walk me through all twelve steps." });
       const paragraphs = Array.from({ length: 12 }, (_, i) => `Step ${i + 1} is ready.`);
-      fake.items = [text("a", 1, paragraphs.join("\n\n"), runId)];
+      fake.items = [sent("a", 1, paragraphs.join("\n\n"), runId)];
       yield* complete;
 
       const rows = yield* posted;
@@ -186,7 +190,7 @@ it.effect(
       assert.lengthOf(stored, 12);
       assert.deepStrictEqual(
         stored.map((row) => row.key),
-        paragraphs.map((_, i) => (i === 0 ? "send:reply:a" : `send:reply:a~b${i + 1}`)),
+        paragraphs.map((_, i) => `send:${STORED_ID.send}${wakeupId}${i === 0 ? "" : `~b${i + 1}`}`),
       );
       // Only bubble 1 rings; bubbles 2..12 are silent.
       assert.deepStrictEqual(
@@ -267,7 +271,7 @@ it.effect.each([
 ] as const)("keeps a 12-paragraph reply with a %s whole", ([, body]) =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({ ask: "Show me the details." });
-    fake.items = [text("a", 1, body, runId)];
+    fake.items = [sent("a", 1, body, runId)];
     yield* complete;
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
@@ -464,246 +468,6 @@ it.effect("two concurrent 12-paragraph turns in the same chat never interleave t
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("drops only exact repeated paragraphs across held segments", () =>
-  Effect.gen(function* () {
-    const { fake, runId, complete, posted } = yield* setup({ ask: "How is shipping?" });
-    const first = "The shipment is ready.";
-    const second = "Pickup is at noon.";
-    const newParagraph = "The shipment is ready!";
-    fake.items = [
-      text("a", 1, `${first}\n\n${second}`, runId),
-      tool("t", 2, "mcp__avalon__record_get", runId),
-      text("b", 3, `The shipment   is ready.\n\n${newParagraph}`, runId),
-    ];
-    yield* complete;
-    assert.deepStrictEqual(
-      (yield* posted).map((row) => row.body),
-      [first, second, newParagraph],
-    );
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each(["person asks", "person asks live", "person reads", "trigger asks"] as const)(
-  "keeps the short pre-card answer only when a person started the turn (%s)",
-  (scenario) =>
-    Effect.gen(function* () {
-      const { fake, runId, complete, posted, chats, identity, owner, wakeupId, chatId, services } =
-        yield* setup(scenario === "trigger asks" ? {} : { ask: "Are we ready to ship?" });
-      const lead = Option.getOrThrow(
-        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
-      );
-      const card =
-        scenario === "person reads"
-          ? undefined
-          : yield* chats.ask(lead, {
-              chatId,
-              clientMessageId: "route-question",
-              question: "Which route should we choose?",
-              options: [{ label: "North" }, { label: "South" }],
-            });
-      const answer = "The inventory is ready. We can ship the first batch today.";
-      const last = "Pick one below.";
-      fake.items = [
-        text("a", 1, answer, runId),
-        tool(
-          "t",
-          2,
-          scenario === "person reads" ? "mcp__avalon__record_get" : "mcp__avalon__avalon_ask",
-          runId,
-        ),
-        text("b", 3, last, runId),
-      ];
-      if (scenario === "person asks live") {
-        const all = yield* Context.get(services, AvalonChatHub).subscribeAll;
-        const working = yield* all.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "presence.updated" && event.presence?.label === "Writing a question",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
-        yield* Queue.offer(fake.live, itemEvent(fake.items[0]!));
-        yield* Queue.offer(fake.live, itemEvent({ ...fake.items[1]!, status: "running" }));
-        yield* Fiber.join(working);
-      }
-      yield* complete;
-      const keptAnswer = scenario === "person asks" || scenario === "person asks live";
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => row.body).filter(Boolean),
-        keptAnswer ? [answer, last] : [last],
-      );
-      if (keptAnswer) {
-        const { messages } = yield* chats.history(owner, { chatId, beforeSeq: 99, limit: 20 });
-        assert.deepStrictEqual(
-          messages
-            .filter((message) => message.sourceWakeupId === wakeupId)
-            .map((message) => [message.body, message.widgetId]),
-          [
-            ["", card!.widgetId],
-            [answer, null],
-            [last, null],
-          ],
-        );
-      }
-    }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "keeps text before a proxied avalon_ask visible and shows each proxied tool's own presence line",
-  () =>
-    Effect.gen(function* () {
-      const { fake, runId, complete, posted, owner, wakeupId, services, direct } = yield* setup({
-        ask: "Ship it or wait?",
-      });
-      const chats = Context.get(services, AvalonChatService);
-      const identity = Context.get(services, AvalonIdentity);
-      const presence = Context.get(services, AvalonPresence);
-      const lead = Option.getOrThrow(
-        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
-      );
-      yield* chats.ask(lead, {
-        chatId: direct.chatId,
-        clientMessageId: "proxied-route-question",
-        question: "Which route should we choose?",
-        options: [{ label: "North" }, { label: "South" }],
-      });
-      const answer = "The inventory is ready. We can ship the first batch today.";
-      const last = "Pick one below.";
-      const proxiedDoc = tool("doc", 1, "mcp__t3-code__tool_call", runId, {
-        name: "doc_create",
-        arguments: { title: "Batch plan" },
-      });
-      const proxiedMail = tool("mail", 2, "mcp__t3-code__tool_call", runId, {
-        name: "avalon_connection_call",
-        arguments: { connection: "google", tool: "mail_send" },
-      });
-      const proxiedAsk = tool("ask", 4, "mcp__t3-code__tool_call", runId, {
-        name: "avalon_ask",
-        arguments: { question: "Which route should we choose?" },
-      });
-      fake.items = [
-        proxiedDoc,
-        proxiedMail,
-        text("a", 3, answer, runId),
-        proxiedAsk,
-        text("b", 5, last, runId),
-      ];
-      const all = yield* Context.get(services, AvalonChatHub).subscribeAll;
-      const waitLabel = (expected: string) =>
-        all.pipe(
-          Stream.filter(
-            (event) => event.type === "presence.updated" && event.presence?.label === expected,
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
-      const docLine = yield* waitLabel("Making a doc");
-      yield* Queue.offer(fake.live, itemEvent({ ...proxiedDoc, status: "running" }));
-      yield* Fiber.join(docLine);
-      assert.deepStrictEqual(
-        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
-        ["Making a doc"],
-      );
-      const mailLine = yield* waitLabel("Writing an email");
-      yield* Queue.offer(fake.live, itemEvent({ ...proxiedMail, status: "running" }));
-      yield* Fiber.join(mailLine);
-      assert.deepStrictEqual(
-        presence.lines(owner.orgId, direct.chatId).map((line) => line.label),
-        ["Writing an email"],
-      );
-      const askLine = yield* waitLabel("Writing a question");
-      yield* Queue.offer(fake.live, itemEvent(text("a", 3, answer, runId)));
-      yield* Queue.offer(fake.live, itemEvent({ ...proxiedAsk, status: "running" }));
-      yield* Fiber.join(askLine);
-      yield* complete;
-      assert.deepStrictEqual((yield* posted).map((row) => row.body).filter(Boolean), [
-        answer,
-        last,
-      ]);
-    }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each([
-  "complete",
-  "failed",
-  "paused",
-  "stopped",
-  "stopped before completion",
-  "recovered after Stop",
-] as const)("holds finished text while the turn works, then handles %s", (ending) =>
-  Effect.gen(function* () {
-    const journalLines: Array<string> = [];
-    const {
-      fake,
-      runId,
-      begin,
-      complete,
-      posted,
-      bridge,
-      owner,
-      wakeupId,
-      projectId,
-      services,
-      sql,
-    } = yield* setup({ ask: "Tell me everything", journalLines });
-    const body = "Here is the answer. " + "Every detail is ready. ".repeat(9).trim();
-    const all = yield* Context.get(services, AvalonChatHub).subscribeAll;
-    const working = yield* all.pipe(
-      Stream.filter(
-        (event) =>
-          event.type === "presence.updated" && event.presence?.label === "Setting a reminder",
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
-    );
-    const answer = text("a", 1, body, runId);
-    fake.items = [
-      answer,
-      { ...tool("t", 2, "mcp__avalon__avalon_defer", runId), status: "running" },
-    ];
-    for (const item of fake.items) yield* Queue.offer(fake.live, itemEvent(item));
-    yield* Fiber.join(working);
-    const before = yield* posted;
-    const persistedStop =
-      ending === "stopped before completion" || ending === "recovered after Stop";
-    const end = bridge.end({ orgId: owner.orgId, agentId, wakeupId });
-    if (ending === "paused") yield* end;
-    else if (ending === "failed" || ending === "stopped")
-      yield* bridge.complete({
-        orgId: owner.orgId,
-        wakeupId,
-        projectId,
-        rootRunId: runId,
-        rescue: false,
-        stopped: ending === "stopped",
-      });
-    else {
-      if (persistedStop)
-        yield* sql`UPDATE avalon_events SET state = 'done', json = json_set(json, '$._personStopped', 1)
-            WHERE org_id = ${owner.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'`;
-      if (ending === "recovered after Stop") {
-        yield* end;
-        yield* begin;
-      }
-      yield* complete;
-    }
-    const stopped = ending === "stopped" || persistedStop;
-    assert.deepStrictEqual(
-      { before: before.map((row) => row.body), after: (yield* posted).map((row) => row.body) },
-      { before: [], after: stopped || ending === "paused" ? [] : [body] },
-    );
-    if (stopped) {
-      assert.deepStrictEqual(journalLines, [`Not sent: ${cutLabel(body)}`]);
-      assert.strictEqual(yield* endingOf(sql, wakeupId), "none");
-      assert.strictEqual(fake.rescues, 0);
-    }
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect.each(["heading", "long page", "long line", "indented code"] as const)(
   "keeps the whole reply in the right shape for a %s",
   (scenario) =>
@@ -723,7 +487,7 @@ it.effect.each(["heading", "long page", "long line", "indented code"] as const)(
                     ? `## Work\n\n${first}\n\n${final}`
                     : `${first}\n\n${final}`,
                 ];
-      fake.items = [text("a", 1, page.join(scenario === "long line" ? "" : "\n\n"), runId)];
+      fake.items = [sent("a", 1, page.join(scenario === "long line" ? "" : "\n\n"), runId)];
       yield* complete;
       assert.deepStrictEqual(
         (yield* posted).map((row) => (scenario === "indented code" ? row.body : row.body.trim())),
@@ -740,7 +504,7 @@ it.effect("names a record in a reply part however long the name makes it", () =>
     yield* openStudio(owner.orgId);
     const id = yield* addRecord(owner.orgId, "tasks", { title: "Confirm Tidewater loading slot" });
     const body = `${"a".repeat(15_999 - id.length)} ${id}`;
-    fake.items = [text("a", 1, body, runId)];
+    fake.items = [sent("a", 1, body, runId)];
     yield* complete;
     const [stored] = yield* posted;
     assert.strictEqual(
@@ -769,7 +533,7 @@ it.effect("places a staged chart in a reply part the chart takes past 16,000 cha
     });
     assert.isTrue("figure" in staged);
     // Not named in the words, so it goes after them, past 16,000.
-    fake.items = [text("a", 1, "Signups doubled. ".repeat(940), runId)];
+    fake.items = [sent("a", 1, "Signups doubled. ".repeat(940), runId)];
     yield* complete;
     const rows = (yield* posted).filter((row) => row.authorKind === "agent");
     assert.lengthOf(rows, 1);
@@ -784,9 +548,9 @@ it.effect("rolls back every bubble and its answered mark if bubble two is refuse
       ask: "Is CI green?",
     });
     yield* sql`CREATE TRIGGER refuse_second BEFORE INSERT ON avalon_messages
-      WHEN NEW.client_message_id = 'send:reply:a~b2'
+      WHEN NEW.client_message_id LIKE '%~b2'
       BEGIN SELECT RAISE(ABORT, 'refused second bubble'); END`;
-    fake.items = [text("a", 1, "Yes.\n\nOn main too.\n\nThe build passed.", runId)];
+    fake.items = [sent("a", 1, "Yes.\n\nOn main too.\n\nThe build passed.", runId)];
     const live = yield* Context.get(services, AvalonChatHub).subscribeAll;
     const disclosed = yield* live.pipe(
       Stream.filter((event) => event.type === "message.posted"),
@@ -818,7 +582,7 @@ it.effect("rolls back every bubble and its answered mark if bubble two is refuse
 );
 
 // A teammate asked for reviews in their own chat (`reviewAsk.ts`): the agent's line is theirs,
-// the owner's chat gets nothing, and one ask's reviews read as one message.
+// the owner's chat gets nothing, and each review is a message of its own.
 it.effect.each([
   { name: "alone", earlier: undefined, notices: 0 },
   {
@@ -826,169 +590,100 @@ it.effect.each([
     earlier: "Reviewed acme/app#6: nothing blocking.",
     notices: 0,
   },
-  {
-    name: "two paragraphs after another of the same ask",
-    earlier: "Reviewed acme/app#6: nothing blocking.",
-    notices: 0,
-    variant: "paragraphs",
-  },
-  {
-    name: "a later figure after someone writes following the join",
-    earlier: "Reviewed acme/app#6: nothing blocking.",
-    notices: 0,
-    variant: "figure",
-  },
   // Owed to the person who asked: never held back by the hourly room for unprompted notices.
   { name: "past the hourly notice limit", earlier: undefined, notices: 10 },
-  // Mate writes as the line is joined: it no longer reads as one message, so it is a new one.
-  {
-    name: "after another of the same ask, Mate writing as it joins",
-    earlier: "Reviewed acme/app#6: nothing blocking.",
-    notices: 0,
-    cutIn: true,
-  },
 ])("a review someone asked for answers in their chat: $name", (scenario) =>
   Effect.gen(function* () {
-    const { earlier, notices, cutIn, variant } = scenario;
+    const { earlier, notices } = scenario;
     const line =
-      variant === "paragraphs"
-        ? "Reviewed acme/app#7: one blocking bug.\n\nThe date parser rejects leap days."
-        : "Reviewed acme/app#7: one blocking bug in the date parser. https://github.com/acme/app/pull/7#pullrequestreview-9";
+      "Reviewed acme/app#7: one blocking bug in the date parser. https://github.com/acme/app/pull/7#pullrequestreview-9";
     let mateChat = AvalonChatId.make("unset");
-    let cutInOnce = cutIn === true;
-    let orgId = AvalonOrgId.make("unset");
-    let mateChats: AvalonChatService["Service"] | undefined;
-    let stageLater: Effect.Effect<void> = Effect.void;
-    const { fake, runId, complete, posted, sql, services, identity, owner, wakeupId } =
-      yield* setup({
-        afterExtend: Effect.suspend(() => {
-          const stage = stageLater;
-          stageLater = Effect.void;
-          return stage;
-        }),
-        beforeExtend: Effect.gen(function* () {
-          if (!cutInOnce) return;
-          cutInOnce = false;
-          yield* mateChats!
-            .send(
-              { _tag: "person", orgId, personId: AvalonPersonId.make("mate") },
-              { chatId: mateChat, body: "Also #8?", clientMessageId: "mate-cut-in" },
+    const { fake, runId, complete, posted, sql } = yield* setup({
+      event: ({ owner }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const chats = Context.get(
+            Option.getOrThrow((yield* Avalon.AvalonServer).services),
+            AvalonChatService,
+          );
+          yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at) VALUES ('mate', ${owner.orgId}, 'mate', 'Mate', '1970-01-01T00:00:00.000Z')`.pipe(
+            Effect.orDie,
+          );
+          mateChat = (yield* chats
+            .createDirect(
+              { _tag: "person", orgId: owner.orgId, personId: AvalonPersonId.make("mate") },
+              { orgId: owner.orgId, agentId },
             )
-            .pipe(Effect.orDie);
-        }).pipe(Effect.orDie),
-        event: ({ owner }) =>
-          Effect.gen(function* () {
-            orgId = owner.orgId;
-            const sql = yield* SqlClient.SqlClient;
-            const chats = Context.get(
-              Option.getOrThrow((yield* Avalon.AvalonServer).services),
-              AvalonChatService,
-            );
-            mateChats = chats;
-            yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at) VALUES ('mate', ${owner.orgId}, 'mate', 'Mate', '1970-01-01T00:00:00.000Z')`.pipe(
-              Effect.orDie,
-            );
-            mateChat = (yield* chats
-              .createDirect(
-                { _tag: "person", orgId: owner.orgId, personId: AvalonPersonId.make("mate") },
-                { orgId: owner.orgId, agentId },
-              )
-              .pipe(Effect.orDie)).chatId;
-            const now = yield* Clock.currentTimeMillis;
-            for (let index = 0; index < notices; index++) {
-              yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            .pipe(Effect.orDie)).chatId;
+          const now = yield* Clock.currentTimeMillis;
+          for (let index = 0; index < notices; index++) {
+            yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
                 author_agent_id, author_owner_person_id, author_member_id, author_thread_id,
                 author_role, kind, body, mentions_json, status, created_at)
               SELECT ${`notice-${index}`}, ${owner.orgId}, ${mateChat}, ${500 + index}, 'agent',
                 ${agentId}, ${owner.personId}, member_id, ${threadId}, 'member', 'text',
                 'A notice.', '[]', 'posted', '1970-01-01T00:00:00.000Z'
               FROM avalon_chat_members WHERE chat_id = ${mateChat} AND agent_id = ${agentId}`.pipe(
-                Effect.orDie,
-              );
-              yield* sql`INSERT INTO avalon_floor_notices (org_id, message_id, chat_id, agent_id, posted_at)
+              Effect.orDie,
+            );
+            yield* sql`INSERT INTO avalon_floor_notices (org_id, message_id, chat_id, agent_id, posted_at)
               VALUES (${owner.orgId}, ${`notice-${index}`}, ${mateChat}, ${agentId}, ${now})`.pipe(
-                Effect.orDie,
-              );
-            }
-            if (earlier !== undefined) {
-              yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              Effect.orDie,
+            );
+          }
+          if (earlier !== undefined) {
+            yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
                 started_at, status, event_ids, audience)
               VALUES ('earlier', ${owner.orgId}, ${agentId}, ${threadId}, 'test', 0, 'completed',
                 '["review-6"]', 'shared')`.pipe(Effect.orDie);
-              yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
                 received_at, queued_at, state, wakeup_id)
               VALUES ('review-6', ${owner.orgId}, ${agentId}, 'github', 'P2',
                 ${JSON.stringify({ askedIn: ["ask-turn"], chatId: mateChat })}, 0, 0, 'done',
                 'earlier')`.pipe(Effect.orDie);
-              yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
                 author_agent_id, author_owner_person_id, author_member_id, author_thread_id,
                 author_role, kind, body, mentions_json, status, created_at, source_wakeup_id)
               SELECT 'earlier-line', ${owner.orgId}, ${mateChat}, 1000, 'agent', ${agentId},
                 ${owner.personId}, member_id, ${threadId}, 'member', 'text', ${earlier}, '[]',
                 'posted', '1970-01-01T00:00:00.000Z', 'earlier'
               FROM avalon_chat_members WHERE chat_id = ${mateChat} AND agent_id = ${agentId}`.pipe(
-                Effect.orDie,
-              );
-            }
-            // Rows written by hand: the chat's next message comes after them.
-            yield* sql`UPDATE avalon_chats SET last_seq = MAX(last_seq, COALESCE((SELECT MAX(seq)
-              FROM avalon_messages WHERE chat_id = ${mateChat}), 0)) WHERE chat_id = ${mateChat}`.pipe(
               Effect.orDie,
             );
-            return (base: WakeupEventBase): AvalonEvent => ({
-              ...base,
-              _tag: "github",
-              provenance: { _tag: "system" },
-              deliveryId: "poll:review:acme/app#7:abc",
-              dedupeKey: "poll:review:acme/app#7:abc",
-              eventName: "review_request",
-              repo: "acme/app",
-              summary: "review_request on acme/app#7 by mate-gh",
-              trigger: {
-                key: "review:acme/app#7:abc",
-                kind: "review_request",
-                item: "pull",
-                number: 7,
-                url: "https://github.com/acme/app/pull/7",
-                title: "Parse dates",
-                author: "mate-gh",
-                association: "MEMBER",
-                inside: true,
-                text: "",
-              },
-              askedBy: AvalonPersonId.make("mate"),
-              chatId: mateChat,
-              askedIn: [AvalonWakeupId.make("ask-turn")],
-            });
-          }),
-      });
-    const published: Array<AvalonChatHubEvent> = [];
-    yield* Stream.runForEach(yield* Context.get(services, AvalonChatHub).subscribeAll, (event) =>
-      Effect.sync(() => published.push(event)),
-    ).pipe(Effect.forkScoped);
-    if (variant === "figure") {
-      const author = Option.getOrThrow(
-        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
-      );
-      stageLater = Effect.gen(function* () {
-        yield* mateChats!.send(
-          { _tag: "person", orgId, personId: AvalonPersonId.make("mate") },
-          { chatId: mateChat, body: "Also #8?", clientMessageId: "after-review" },
-        );
-        const staged = yield* mateChats!.chart(author, {
-          chatId: mateChat,
-          clientMessageId: "late-figure",
-          intent: "evidence",
-          chart: "bar",
-          title: "Review counts",
-          unit: { kind: "count" },
-          labels: ["Mon", "Tue"],
-          series: [{ name: "Reviews", values: [1, 2] }],
-        });
-        assert.isTrue("figure" in staged);
-      }).pipe(Effect.orDie);
-    }
-    fake.items = [text("a", 1, line, runId)];
+          }
+          // Rows written by hand: the chat's next message comes after them.
+          yield* sql`UPDATE avalon_chats SET last_seq = MAX(last_seq, COALESCE((SELECT MAX(seq)
+              FROM avalon_messages WHERE chat_id = ${mateChat}), 0)) WHERE chat_id = ${mateChat}`.pipe(
+            Effect.orDie,
+          );
+          return (base: WakeupEventBase): AvalonEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "poll:review:acme/app#7:abc",
+            dedupeKey: "poll:review:acme/app#7:abc",
+            eventName: "review_request",
+            repo: "acme/app",
+            summary: "review_request on acme/app#7 by mate-gh",
+            trigger: {
+              key: "review:acme/app#7:abc",
+              kind: "review_request",
+              item: "pull",
+              number: 7,
+              url: "https://github.com/acme/app/pull/7",
+              title: "Parse dates",
+              author: "mate-gh",
+              association: "MEMBER",
+              inside: true,
+              text: "",
+            },
+            askedBy: AvalonPersonId.make("mate"),
+            chatId: mateChat,
+            askedIn: [AvalonWakeupId.make("ask-turn")],
+          });
+        }),
+    });
+    fake.items = [sent("a", 1, line, runId)];
     yield* complete;
     assert.deepStrictEqual(yield* posted, []);
     const inMate = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
@@ -996,19 +691,8 @@ it.effect.each([
       ORDER BY seq`;
     assert.deepStrictEqual(
       inMate.map((row) => row.body),
-      earlier === undefined ? [line] : cutIn === true ? [earlier, line] : [`${earlier}\n\n${line}`],
+      earlier === undefined ? [line] : [earlier, line],
     );
-    // Joined onto a message the phone already rang for: it changes in place and rings no more.
-    if (earlier !== undefined && cutIn !== true)
-      assert.deepStrictEqual(
-        published.flatMap((event) =>
-          (event.type === "message.posted" || event.type === "message.changed") &&
-          event.message.messageId === "earlier-line"
-            ? [event.type]
-            : [],
-        ),
-        ["message.changed"],
-      );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1040,7 +724,7 @@ it.effect("a stranger's pull request's review: nothing the model writes reaches 
           },
         })),
     });
-    fake.items = [text("a", 1, "Reviewed it. Shall I merge it for you too?", runId)];
+    fake.items = [sent("a", 1, "Reviewed it. Shall I merge it for you too?", runId)];
     yield* complete;
     assert.deepStrictEqual(yield* posted, []);
   }).pipe(Effect.provide(layer)),
@@ -1053,7 +737,7 @@ it.effect("a plan to send something later is not a failed send", () =>
     });
     yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
       VALUES ('finance', ${owner.orgId}, 'Finance', 'lead', ${owner.personId}, '1970-01-01T00:00:00.000Z')`;
-    fake.items = [text("plan", 1, "## Today\nFinance will send you its figures on Friday.", runId)];
+    fake.items = [sent("plan", 1, "## Today\nFinance will send you its figures on Friday.", runId)];
     yield* complete;
     assert.lengthOf(
       yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${owner.orgId}
@@ -1082,7 +766,7 @@ it.effect.each([false, true])(
       };
       yield* bridge.recordRelayAttempt({ ...attempt, sent: false });
       if (retried) yield* bridge.recordRelayAttempt({ ...attempt, sent: true });
-      fake.items = [text("answer", 1, "I'll check the loading slot.", runId)];
+      fake.items = [sent("answer", 1, "I'll check the loading slot.", runId)];
       yield* complete;
       yield* complete;
       assert.deepStrictEqual(
@@ -1136,13 +820,13 @@ it.effect.each<{
   {
     name: "plain prose that says something needs the reader",
     scheduleId: "checkin-morning",
-    written: ["The loading slot needs your approval.", "Nothing else today."],
+    written: ["The loading slot needs your approval.\n\nNothing else today."],
     stored: ["The loading slot needs your approval.\n\nNothing else today."],
   },
   {
     name: "headed",
     scheduleId: "checkin-morning",
-    written: ["## Needs you\nOne card waits.", "Nothing else today."],
+    written: ["## Needs you\nOne card waits.\n\nNothing else today."],
     stored: ["## Needs you\nOne card waits.\n\nNothing else today."],
   },
   {
@@ -1385,7 +1069,7 @@ it.effect.each<{
           ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "avalon-page-1", height: 360 })},
           ${`${STORED_ID.visual}page`}, 'avalon-page-1', 0)`;
       }
-      fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
+      fake.items = row.written.map((body, index) => sent(`t${index}`, index + 1, body, runId));
       if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
       yield* row.failed === undefined
         ? complete
@@ -1435,7 +1119,7 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
           });
         }),
     });
-    fake.items = [text("t0", 1, "Tasks: two of yours are late.\n\nWork: one review waits.", runId)];
+    fake.items = [sent("t0", 1, "Tasks: two of yours are late.\n\nWork: one review waits.", runId)];
     yield* complete;
     const bodies = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
       WHERE author_kind = 'agent' ORDER BY seq`;
@@ -1453,7 +1137,7 @@ it.effect.each([
     name: "the weekly brief",
     scheduleId: "checkin-weekly",
     measured: true,
-    written: ["## Needs you\nOne quote waits on your answer.", "The rest can wait."],
+    written: ["## Needs you\nOne quote waits on your answer.\n\nThe rest can wait."],
     words: "## Needs you\nOne quote waits on your answer.\n\nThe rest can wait.",
   },
   {
@@ -1491,7 +1175,7 @@ it.effect.each([
         VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
     }
     yield* lateInASpace(owner, ["Tripod"]);
-    fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
+    fake.items = row.written.map((body, index) => sent(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
     yield* complete;
     const rows = yield* sql<{ body: string }>`SELECT body
@@ -1557,7 +1241,7 @@ it.effect.each(["choice", "intervening item", "doc"] as const)(
             body: "## Kickoff\nReview the launch plan.",
           },
         ).pipe(Effect.provide(services));
-        fake.items = [text("a", 1, "Wrote the brief.", runId)];
+        fake.items = [sent("a", 1, "Wrote the brief.", runId)];
         yield* complete;
         const history = yield* chats.history(owner, { chatId, beforeSeq: 99, limit: 20 });
         const card = history.widgets.find((widget) => widget.type === AVALON_DOC_CARD);
@@ -1588,7 +1272,7 @@ it.effect.each(["choice", "intervening item", "doc"] as const)(
           audience: "chat",
           body: "A new update arrived.",
         });
-      fake.items = [text("a", 1, "Friday won't hold.", runId)];
+      fake.items = [sent("a", 1, "Friday won't hold.", runId)];
       yield* complete;
       const rows = (yield* posted).filter((row) => row.authorKind === "agent");
       assert.deepStrictEqual(
@@ -1631,7 +1315,7 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
         placement === "standalone"
           ? []
           : [
-              text(
+              sent(
                 "a",
                 1,
                 placement === "reply"
@@ -1653,7 +1337,7 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
         assert.include(rows[1]?.body, "## Signups\n\n```avalon_chart");
         const [placed] = yield* sql`SELECT client_message_id AS key FROM avalon_messages
           WHERE message_id = (SELECT message_id FROM avalon_turn_figures)`;
-        assert.deepStrictEqual(placed, { key: "send:reply:a~b2" });
+        assert.deepStrictEqual(placed, { key: `send:${STORED_ID.send}${wakeupId}~b2` });
       } else if (placement === "reply") {
         assert.include(rows[0]?.body, "Signups doubled.\n\n```avalon_chart");
         assert.isNull(rows[0]?.widgetId);
@@ -1689,7 +1373,7 @@ it.effect("a card tapped while its turn still writes keeps the turn's line above
       clientActionId: "confirmed",
     });
     fake.items = [
-      text("a", 1, "The card is up; nothing is recorded until you tap Confirm.", runId),
+      sent("a", 1, "The card is up; nothing is recorded until you tap Confirm.", runId),
     ];
     yield* complete;
     const rows = yield* posted;
@@ -1720,7 +1404,7 @@ it.effect("charts past what the reply holds follow it as messages, never dropped
         labels: ["Mon", "Tue"],
         series: [{ name: "Signups", values: [at, at + 1] }],
       });
-    fake.items = [text("a", 1, "Signups doubled.", runId)];
+    fake.items = [sent("a", 1, "Signups doubled.", runId)];
     yield* complete;
     const rows = (yield* posted).filter((row) => row.authorKind === "agent");
     assert.include(rows[0]?.body, "Signups doubled.");
@@ -1766,7 +1450,7 @@ it.effect.each(["once", "always"] as const)(
           labels: ["Mon", "Tue"],
           series: [{ name: "Signups", values: [at, at + 1] }],
         });
-      fake.items = [text("a", 1, "Signups doubled.", runId)];
+      fake.items = [sent("a", 1, "Signups doubled.", runId)];
       yield* complete;
       const rows = yield* posted;
       const charts = rows.filter((row) => (row.widgetId ?? "").startsWith("chart:"));
@@ -1895,7 +1579,7 @@ it.effect.each([
         docKey = made.key;
         yield* bridge.update({ orgId: owner.orgId, wakeupId, text: "Checking the launch plan." });
       }
-      fake.items = [text("a", 1, reply, runId)];
+      fake.items = [sent("a", 1, reply, runId)];
       yield* complete;
       const rows = yield* posted;
       assert.deepStrictEqual(
@@ -2015,9 +1699,8 @@ it.effect("labels each phase of a wake-up once per change and clears when the re
     const note = text("a", 1, "Checking your reminders", runId);
     const call = tool("b", 2, "mcp__avalon__avalon_defer", runId);
     const calling = { ...call, status: "running" } as OrchestrationV2TurnItem;
-    const answer = text("c", 3, "Done: I'll remind you Friday at 9:00.", runId);
-    const streaming = (body: string) =>
-      ({ ...answer, text: body, streaming: true }) as OrchestrationV2TurnItem;
+    const answer = sent("c", 3, "Done: I'll remind you Friday at 9:00.", runId);
+    const composing = { ...answer, status: "running" } as OrchestrationV2TurnItem;
     // Repeats of a phase (a second turn update, the tool's progress, each text delta) send nothing.
     for (const event of [
       turnEvent("1"),
@@ -2026,8 +1709,8 @@ it.effect("labels each phase of a wake-up once per change and clears when the re
       itemEvent(calling),
       itemEvent(calling),
       itemEvent(call),
-      itemEvent(streaming("Done:")),
-      itemEvent(streaming("Done: I'll remind")),
+      itemEvent(composing),
+      itemEvent(composing),
     ])
       yield* Queue.offer(fake.live, event);
     // The model's own note before the call is never the label: the table's words are.

@@ -438,7 +438,7 @@ const DID_VISIBLE_WORK = `(
   OR EXISTS (SELECT 1 FROM avalon_lead_tool_calls c WHERE c.org_id = w.org_id
     AND c.wakeup_id = w.wakeup_id AND c.call_key != 'end'))`;
 
-// A skip carries the last answer ordinal to retain (-1 for silence) on the events it covers.
+// A skip marks the events it covers with -1; older builds stored an answer's ordinal instead.
 // It is not a tool write, a posted reply, or evidence of a non-repeatable action.
 const terminalReply = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, wakeupId: AvalonWakeupId) =>
   sql`(EXISTS (SELECT 1 FROM avalon_events r WHERE r.org_id = ${orgId}

@@ -1,11 +1,15 @@
 import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
-import { type AvalonAttachment, AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import {
+  type AvalonAttachment,
+  AvalonAgentId,
+  AvalonOrgId,
+  type AvalonWakeupId,
+} from "@t3tools/contracts/avalonChat";
 import { AvalonEvent } from "@t3tools/contracts/avalonLead";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   type ThreadId,
   EnvironmentId,
-  MessageId,
   ProjectId,
   ProviderThreadId,
   ProviderTurnId,
@@ -54,6 +58,7 @@ import * as Budget from "./AvalonBudget.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Hub from "../chat/AvalonChatHub.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
+import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { fingerprintPrompt } from "./sessionCarry.ts";
 import * as AvalonStop from "./AvalonStop.ts";
@@ -300,6 +305,7 @@ type HarnessOptions = {
   readonly entered?: Deferred.Deferred<void>;
   readonly failed?: boolean;
   readonly beforeTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"];
+  /** What the agent sends with avalon_send, when the harness holds a reply bridge. */
   readonly replyText?: string | ((runOrdinal: number, threadId: ThreadId) => string | undefined);
   readonly toolOutputs?:
     | ReadonlyArray<{ readonly tool: string; readonly output: string }>
@@ -409,24 +415,51 @@ export function harnessWith<A, E, R>(
       ),
     })),
   );
+  const replies: { send?: SendReply } = {};
+  const sending = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const bridge = yield* Effect.serviceOption(AvalonReplyBridge);
+      const sql = yield* SqlClient.SqlClient;
+      if (Option.isSome(bridge))
+        replies.send = (threadId, text) =>
+          Effect.gen(function* () {
+            const [wake] = yield* sql<{ orgId: AvalonOrgId; wakeupId: AvalonWakeupId }>`SELECT
+                org_id AS "orgId", wakeup_id AS "wakeupId" FROM avalon_wakeups
+              WHERE thread_id = ${threadId} AND status = 'running'`;
+            if (wake !== undefined) yield* bridge.value.send({ ...wake, text, level: "now" });
+            // Sends again when told a person wrote meanwhile; a turn already ended hears a refusal.
+          }).pipe(Effect.retry({ times: 1 }), Effect.ignore);
+    }),
+  );
   return WakeupRunner.layer.pipe(
     Layer.provide(counted),
-    Layer.provideMerge(extra),
-    Layer.provideMerge(orchestrationHarness(options, fixtureDatabase)),
+    Layer.provideMerge(sending.pipe(Layer.provideMerge(extra))),
+    Layer.provideMerge(
+      orchestrationHarness(options, fixtureDatabase, (threadId, text) =>
+        Effect.suspend(() => replies.send?.(threadId, text) ?? Effect.void),
+      ),
+    ),
   );
 }
 
 /** The fake-provider orchestration stack without the wake-up runner. */
-export function orchestrationHarness(options: HarnessOptions = {}, fixtureDatabase?: Database) {
+export function orchestrationHarness(
+  options: HarnessOptions = {},
+  fixtureDatabase?: Database,
+  sendReply: SendReply = () => Effect.void,
+) {
   const database = options.database ?? fixtureDatabase ?? defaultDatabase;
-  const { stack, avalon } = parts(options, database);
+  const { stack, avalon } = parts(options, database, sendReply);
   return Layer.mergeAll(avalon, stack).pipe(
     Layer.provideMerge(database),
     Layer.provide(NodeCrypto.layer),
   );
 }
 
-function parts(options: HarnessOptions, database: Database) {
+/** Sends as the thread's running agent would, by avalon_send. */
+type SendReply = (threadId: ThreadId, text: string) => Effect.Effect<void>;
+
+function parts(options: HarnessOptions, database: Database, sendReply: SendReply) {
   let nativeOrdinal = 0;
   const claude = options.claude ?? true;
   const driver = ProviderDriverKind.make(claude ? "claudeAgent" : "codex");
@@ -647,31 +680,7 @@ function parts(options: HarnessOptions, database: Database) {
                 typeof options.replyText === "function"
                   ? options.replyText(input.runOrdinal, input.threadId)
                   : options.replyText;
-              if (replyText !== undefined)
-                yield* Queue.offer(events, {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: {
-                    id: TurnItemId.make(`reply:${id}`),
-                    threadId: input.threadId,
-                    runId: input.runId,
-                    nodeId: input.rootNodeId,
-                    providerThreadId: input.providerThread.id,
-                    providerTurnId: id,
-                    nativeItemRef: null,
-                    parentItemId: null,
-                    ordinal: input.runOrdinal * 100,
-                    status: "completed",
-                    title: null,
-                    startedAt: time,
-                    completedAt: time,
-                    updatedAt: time,
-                    type: "assistant_message",
-                    messageId: MessageId.make(`reply:${id}`),
-                    text: replyText,
-                    streaming: false,
-                  },
-                });
+              if (replyText !== undefined) yield* sendReply(input.threadId, replyText);
               yield* Queue.offer(events, {
                 type: "provider_turn.updated",
                 driver,

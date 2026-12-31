@@ -213,7 +213,7 @@ export class AvalonLevelGate extends Context.Service<
       agent: AgentIdentity,
       input: Parameters<AvalonChatService["Service"]["setChoiceOutcome"]>[1],
       bind: () => Effect.Effect<void, SqlError.SqlError>,
-    ) => Effect.Effect<boolean, AvalonChatError>;
+    ) => Effect.Effect<AvalonMessageId | undefined, AvalonChatError>;
     /** `avalon_react`: the lead's reaction, gated like a post since it can stand for its reply. */
     readonly react: (
       agent: AgentIdentity,
@@ -845,7 +845,7 @@ const make = Effect.gen(function* () {
         input.chatId,
         chat
           .setChoiceOutcome(agent, input)
-          .pipe(Effect.tap((saved) => (saved ? bind() : Effect.void))),
+          .pipe(Effect.tap((card) => (card === undefined ? Effect.void : bind()))),
       ),
     ),
     chart: Effect.fn("AvalonLevelGate.chart")(function* (agent, input) {

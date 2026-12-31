@@ -9,6 +9,7 @@ import {
   AVALON_SECRET_REQUEST_CARD,
   type AvalonSecretRequestCardState,
 } from "@t3tools/contracts/avalonSecretRequest";
+import { AVALON_FIGURE_SCHEME } from "@t3tools/contracts/avalonEmbed";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import {
   AuthSessionId,
@@ -1349,7 +1350,7 @@ it.effect("P15: a quiet morning is one check-in, with no page and no second brie
   Effect.gen(function* () {
     const { probes } = scenarioOf("P15");
     const { bridge, complete, direct, owner, posted, sql, wakeupId } = yield* bridgeTurn({
-      event: checkInEvent("morning"),
+      event: checkInEvent("checkin-morning"),
       opening: { quietMorning: true },
     });
     const { orgId } = owner;
@@ -1364,12 +1365,13 @@ it.effect("P15: a quiet morning is one check-in, with no page and no second brie
     assert.deepStrictEqual(yield* bridge.send(send), first);
     yield* complete;
     const { expectCheckIns, expectPages } = BLOCKER_REPLAYS.P15;
-    // The line waits for the check-in; the turn itself posts nothing.
+    // The line waits for the check-in; the turn itself posts no page.
     assert.deepStrictEqual(
       yield* sql`SELECT body FROM avalon_held_posts WHERE org_id = ${orgId}`,
       Array.from({ length: expectCheckIns }, () => ({ body: text })),
     );
-    assert.lengthOf(yield* posted, expectPages);
+    const paged = (yield* posted).filter(({ body }) => body.includes(AVALON_FIGURE_SCHEME));
+    assert.lengthOf(paged, expectPages);
   }).pipe(Effect.provide(bridgeLayer)),
 );
 

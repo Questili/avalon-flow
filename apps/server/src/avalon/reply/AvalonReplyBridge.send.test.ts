@@ -51,7 +51,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { leftOpen } from "../pulse/leftForCheckIn.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import { cutLabel, RESCUE_PROMPT } from "./classify.ts";
+import { cutLabel } from "./classify.ts";
 import { AvalonPresence } from "./AvalonPresence.ts";
 import { laneFor } from "./replyLane.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
@@ -65,6 +65,7 @@ import {
   fileLayer,
   at,
   base,
+  sent,
   text,
   tool,
   itemEvent,
@@ -242,9 +243,6 @@ const WAKE_KINDS: Record<AvalonEvent["_tag"] | "hand-over", WakeCase> = {
 };
 
 const reply = "Phase 2 is about three weeks: booking first, then reports.";
-// Run 4: Claude's summarised reasoning restating the answer, which its adapter shows as an
-// update (`ClaudeAdapter.test.ts` makes it from the same blocks). It posted in place of the
-// answer the model wrote after it. Its id is the adapter's own, so a new format still skips.
 it.effect.each([
   { how: "to each other", quiet: true },
   { how: "naming the agent", mentions: true, quiet: false },
@@ -342,7 +340,7 @@ it.effect.each(
   ),
 )(
   "every wake-up posts its one reply in its chat, or says it didn't ($kind, $order)",
-  ({ wake, order }) =>
+  ({ kind, wake, order }) =>
     Effect.gen(function* () {
       const { fake, runId, complete, sql, owner, direct } = yield* setup({
         ...(wake.ask === undefined ? {} : { ask: wake.ask }),
@@ -352,11 +350,11 @@ it.effect.each(
       const call = tool("t", 2, "mcp__avalon__avalon_journal", runId);
       fake.items =
         order === "reply"
-          ? [text("a", 1, reply, runId)]
+          ? [sent("a", 1, reply, runId)]
           : order === "a tool then the reply"
-            ? [{ ...call, ordinal: 1 }, text("a", 2, reply, runId)]
+            ? [{ ...call, ordinal: 1 }, sent("a", 2, reply, runId)]
             : order === "reasoning, a tool, then the reply"
-              ? [narration(1, runId), call, text("a", 3, reply, runId)]
+              ? [narration(1, runId), call, sent("a", 3, reply, runId)]
               : order === "reasoning and a tool only"
                 ? [narration(1, runId), call]
                 : [{ ...call, ordinal: 1 }];
@@ -372,10 +370,15 @@ it.effect.each(
         replied && wake.quiet !== true
           ? [`agent:${reply}`]
           : wake.owed
-            ? ["system:Ada didn't reply."]
+            ? [
+                kind === "record.changed" || kind === "task.finished"
+                  ? "system:Ada finished this and sent no word on it."
+                  : "system:Ada didn't reply.",
+              ]
             : [],
       );
-      assert.deepStrictEqual(fake.prompts, !replied && wake.owed ? [RESCUE_PROMPT] : []);
+      assert.lengthOf(fake.prompts, !replied && wake.owed ? 1 : 0);
+      if (!replied && wake.owed) assert.include(fake.prompts[0], "is waiting on this");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -616,7 +619,7 @@ it.effect.each(["hand-over", "record.changed", "task.finished", "github"] as con
         yield* sql`INSERT INTO avalon_floor_notices (org_id, message_id, chat_id, agent_id, posted_at)
           VALUES (${owner.orgId}, ${`earlier-${n}`}, ${direct.chatId}, ${agentId}, 0)`;
       }
-      fake.items = [text("a", 1, reply, runId)];
+      fake.items = [sent("a", 1, reply, runId)];
       yield* complete;
       const said = yield* sql<{ body: string; authorKind: string }>`
         SELECT body, author_kind AS "authorKind" FROM avalon_messages
@@ -635,7 +638,7 @@ it.effect("a reply Avalon refused is not an answer: the owner sees that none cam
     const { fake, runId, complete, posted } = yield* setup({ ask: "Is CI green?" });
     // The message's grant lapsed before the reply landed, so the floor refuses it.
     yield* TestClock.adjust("6 minutes");
-    fake.items = [text("a", 1, "Yes, CI is green on main.", runId)];
+    fake.items = [sent("a", 1, "Yes, CI is green on main.", runId)];
     yield* complete;
     assert.deepStrictEqual(
       (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
@@ -690,14 +693,14 @@ it.effect.each(["reply", "same reply", "rescue"] as const)(
         WHERE wakeup_id = ${wakeupId} AND replied_at IS NOT NULL`;
       assert.deepStrictEqual(yield* replied, []);
       assert.notEqual(line()?.since, before);
-      if (scenario === "rescue") fake.rescueItems = [text("rescue", 1, reply, runId)];
-      else fake.items = [text("reply", 1, reply, runId)];
+      if (scenario === "rescue") fake.rescueItems = [sent("rescue", 1, reply, runId)];
+      else fake.items = [sent("reply", 1, reply, runId)];
       yield* complete;
       assert.deepStrictEqual(
         fake.prompts,
         scenario === "rescue"
           ? [
-              "You ended with only updates, and an update is not your reply. Write your reply now as plain text.",
+              "Rhea has only your updates, and an update is not your answer. Send your whole answer now with avalon_send.",
             ]
           : [],
       );
@@ -729,11 +732,11 @@ it.effect.each([
   ["same", "Not shown: that update is already in the chat. Carry on with the work."],
   [
     "too long",
-    "Not shown: an update is a line or two. The whole answer goes in your reply at the end.",
+    "Not shown: an update is a line or two. The whole answer goes in your one avalon_send at the end.",
   ],
   [
     "page",
-    "Not shown: an update is a line or two. The whole answer goes in your reply at the end.",
+    "Not shown: an update is a line or two. The whole answer goes in your one avalon_send at the end.",
   ],
   ["not running", "Not shown: this turn is no longer running."],
 ] as const)("refuses a progress update in %j", ([scenario, words]) =>
@@ -782,7 +785,7 @@ it.effect("allows more than 8 progress updates in one turn without capping", () 
     for (let n = 1; n <= 12; n += 1)
       yield* bridge.update({ orgId, wakeupId, text: `Checked loading slot ${n}.` });
     const reply = "The last loading slot is booked.";
-    fake.items = [text("reply", 1, reply, runId)];
+    fake.items = [sent("reply", 1, reply, runId)];
     yield* complete;
     assert.strictEqual((yield* posted).length, 13);
     assert.strictEqual((yield* posted).at(-1)?.body, reply);
@@ -925,6 +928,7 @@ it.effect.each([
       posted,
       sql,
       fake,
+      play,
       owner,
       text: reply,
     } = yield* setupSend({ ...input, journalLines });
@@ -936,19 +940,19 @@ it.effect.each([
     if (kind === "answered question") {
       assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
       fake.items = [
-        { ...tool("early", 0, "mcp__avalon__avalon_skip", runId), status: "failed" },
-        text("answer", 1, reply, runId),
+        sent("answer", 1, reply, runId),
         tool("skip", 2, "mcp__avalon__avalon_skip", runId),
         text("after", 3, "Skipped — already answered.", runId),
       ];
+      yield* play(fake.items);
     }
     const refused = kind === "question" || kind === "tap";
     if (refused) {
       assert.strictEqual(
         (yield* Effect.flip(skip)).message,
-        "Not ended: someone here is waiting on your answer; write it as plain text.",
+        "Not ended: someone here is waiting on your answer; send it with avalon_send.",
       );
-      fake.items = [text("answer", 1, reply, runId)];
+      fake.items = [sent("answer", 1, reply, runId)];
     } else {
       yield* skip;
       if (kind === "trigger")
@@ -963,10 +967,10 @@ it.effect.each([
       (yield* posted).map((row) => row.body),
       spoken ? [reply] : [],
     );
-    assert.strictEqual(yield* endingOf(sql, wakeupId), spoken ? "text" : "skipped");
+    assert.strictEqual(yield* endingOf(sql, wakeupId), spoken ? "sent" : "skipped");
     assert.strictEqual(
       journalLines.includes("Skipped: No update."),
-      !refused && kind !== "private trigger",
+      !spoken && kind !== "private trigger",
     );
     if (kind === "private trigger") assert.deepStrictEqual(journalLines, []);
     if (kind === "trigger") assert.include(journalLines, `Not sent: ${cutLabel(reply)}`);
@@ -1007,81 +1011,84 @@ it.effect.each([
   { input: "final draft", close: "send", ending: "nudged_sent" },
   { input: "check-in", close: "send", ending: "nudged_sent" },
   { input: "skipped draft", ending: "skipped" },
-  { input: "owed with text", ending: "notice" },
-  { input: "owed without text", ending: "notice" },
-  { input: "owed without text", close: "send", ending: "rescued_sent" },
+  { input: "owed with text", ending: "nudged_shown" },
+  { input: "owed without text", ending: "nudged_neither" },
+  { input: "owed without text", close: "send", ending: "nudged_sent" },
   { input: "outside triage draft", ending: "none" },
-] as const)("settles send voice from the structure of the turn ($input, $ending)", (row) =>
-  Effect.gen(function* () {
-    const owed = row.input.startsWith("owed");
-    const {
-      bridge,
-      orgId,
-      wakeupId,
-      runId,
-      sql,
-      complete,
-      projectId,
-      posted,
-      fake,
-      text: body,
-    } = yield* setupSend({
-      sendOnly: row.input === "check-in" ? true : "default",
-      ...(owed ? { event: WAKE_KINDS["task.finished"].event! } : {}),
-      ...(row.input === "check-in" ? { event: checkInEvent("checkin-morning") } : {}),
-      ...(row.input === "outside triage draft" ? { event: outsideTriageEvent } : {}),
-    });
-    const reply = row.input === "check-in" ? `## Needs you\n\n${body}` : body;
-    if (row.input !== "empty" && row.input !== "owed without text")
-      fake.items = [text("draft", 1, reply, runId)];
-    if (row.input === "skipped draft") yield* bridge.skip({ orgId, wakeupId });
-    if (row.input === "check-in")
-      fake.onFollowUp = posted.pipe(
-        Effect.map((rows) => assert.deepStrictEqual(rows, [])),
-        Effect.orDie,
-      );
-    if (row.input === "before a tool")
-      fake.items = [...fake.items, tool("read", 2, "mcp__avalon__record_get", runId)];
-    if ("close" in row)
-      fake.onFollowUp =
-        row.close === "skip"
-          ? bridge.skip({ orgId, wakeupId }).pipe(Effect.orDie, Effect.asVoid)
-          : (fake.onFollowUp ?? Effect.void).pipe(
-              Effect.andThen(
-                bridge.send({ orgId, wakeupId, text: reply, level: "now" }).pipe(
-                  Effect.asVoid,
-                  // A check-in's text goes back once for its page; with none, it goes as written.
-                  Effect.catchIf(
-                    (back) => row.input === "check-in" && back.reason === "page owed",
-                    () => Effect.void,
+] as const)(
+  "a turn that ends without its send is asked once, and an owed one is never silent ($input, $ending)",
+  (row) =>
+    Effect.gen(function* () {
+      const owed = row.input.startsWith("owed");
+      const {
+        bridge,
+        orgId,
+        wakeupId,
+        runId,
+        sql,
+        complete,
+        projectId,
+        posted,
+        fake,
+        text: body,
+      } = yield* setupSend({
+        ...(owed ? { event: WAKE_KINDS["task.finished"].event! } : {}),
+        ...(row.input === "check-in" ? { event: checkInEvent("checkin-morning") } : {}),
+        ...(row.input === "outside triage draft" ? { event: outsideTriageEvent } : {}),
+      });
+      const reply = row.input === "check-in" ? `## Needs you\n\n${body}` : body;
+      if (row.input !== "empty" && row.input !== "owed without text")
+        fake.items = [text("draft", 1, reply, runId)];
+      if (row.input === "skipped draft") yield* bridge.skip({ orgId, wakeupId });
+      if (row.input === "check-in")
+        fake.onFollowUp = posted.pipe(
+          Effect.map((rows) => assert.deepStrictEqual(rows, [])),
+          Effect.orDie,
+        );
+      if (row.input === "before a tool")
+        fake.items = [...fake.items, tool("read", 2, "mcp__avalon__record_get", runId)];
+      if ("close" in row)
+        fake.onFollowUp =
+          row.close === "skip"
+            ? bridge.skip({ orgId, wakeupId }).pipe(Effect.ignore)
+            : (fake.onFollowUp ?? Effect.void).pipe(
+                Effect.andThen(
+                  bridge.send({ orgId, wakeupId, text: reply, level: "now" }).pipe(
+                    Effect.asVoid,
+                    // A check-in's text goes back once for its page; with none, it goes as written.
+                    Effect.catchIf(
+                      (back) => row.input === "check-in" && back.reason === "page owed",
+                      () => Effect.void,
+                    ),
                   ),
                 ),
-              ),
-              Effect.orDie,
-            );
-    if (row.input === "failed") {
-      yield* bridge.complete({ orgId, wakeupId, projectId, rootRunId: runId, rescue: false });
-      const lane = Option.getOrThrow(yield* bridge.lane({ orgId, agentId, wakeupId }));
-      yield* bridge.failed({ orgId, wakeupId, lane, outcome: "replied" });
-    } else yield* complete;
-    assert.strictEqual(yield* endingOf(sql, wakeupId), row.ending);
-    assert.deepStrictEqual(
-      (yield* posted).map((post) => post.body),
-      row.input === "failed" || ("close" in row && row.close === "send")
-        ? [reply]
-        : row.ending === "notice"
-          ? ["Ada finished this and sent no word on it."]
-          : [],
-    );
-    assert.lengthOf(fake.prompts, ["none", "failed", "skipped"].includes(row.ending) ? 0 : 1);
-    if (owed) assert.match(fake.prompts[0]!, /is waiting on this.*avalon_send\.$/);
-    else if (row.input === "final draft")
-      assert.match(fake.prompts[0]!, /what you just wrote reached no one/);
-  }).pipe(Effect.provide(layer)),
+                Effect.orDie,
+              );
+      if (row.input === "failed") {
+        yield* bridge.complete({ orgId, wakeupId, projectId, rootRunId: runId, rescue: false });
+        const lane = Option.getOrThrow(yield* bridge.lane({ orgId, agentId, wakeupId }));
+        yield* bridge.failed({ orgId, wakeupId, lane, outcome: "replied" });
+      } else yield* complete;
+      assert.strictEqual(yield* endingOf(sql, wakeupId), row.ending);
+      assert.deepStrictEqual(
+        (yield* posted).map((post) => post.body),
+        "close" in row && row.close === "send"
+          ? [reply]
+          : row.ending === "nudged_shown"
+            ? [`_Ada wrote this but didn't send it, so it may not be finished._\n\n${reply}`]
+            : owed
+              ? ["Ada finished this and sent no word on it."]
+              : [],
+      );
+      assert.lengthOf(fake.prompts, ["none", "failed", "skipped"].includes(row.ending) ? 0 : 1);
+      if (owed) assert.match(fake.prompts[0]!, /is waiting on this.*avalon_send\.$/);
+      else if (row.input === "final draft")
+        assert.match(fake.prompts[0]!, /what you just wrote reached no one/);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["mixed", "steered"] as const)(
-  "text reaches the lane once a person is part of a check-in (%s)",
+  "a check-in a person joins answers them, and is never sent back for a page (%s)",
   (kind) =>
     Effect.gen(function* () {
       const {
@@ -1098,9 +1105,7 @@ it.effect.each(["mixed", "steered"] as const)(
         begin,
         complete,
         text: body,
-      } = yield* setupSend({ sendOnly: "default", event: checkInEvent("checkin-afternoon") });
-      const lane = () =>
-        bridge.lane({ orgId, agentId, wakeupId }).pipe(Effect.map(Option.getOrThrow));
+      } = yield* setupSend({ event: checkInEvent("checkin-afternoon") });
       const message = yield* chats.send(owner, {
         chatId,
         clientMessageId: "loading-slot-ask",
@@ -1115,24 +1120,22 @@ it.effect.each(["mixed", "steered"] as const)(
       if (kind === "mixed") {
         yield* bridge.end({ orgId, agentId, wakeupId });
         yield* begin;
-        fake.items = [text("reply", 1, body, runId)];
+        fake.items = [sent("reply", 1, body, runId)];
       } else {
         yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds: [eventId] });
         fake.items = [
           text("before", 1, "Checking the gate.", runId),
           steered("steer", 2, wakeupId, runId),
-          text("reply", 3, body, runId),
+          sent("reply", 3, body, runId),
         ];
       }
-      assert.strictEqual((yield* lane()).voice, "text");
       yield* complete;
       assert.deepStrictEqual(
         (yield* posted).map((post) => post.body),
         [body],
       );
-      assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
+      assert.strictEqual(yield* endingOf(sql, wakeupId), "sent");
       assert.lengthOf(fake.prompts, 0);
-      // Someone spoke in it: the turn answers them, and isn't judged on a page.
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1151,7 +1154,6 @@ it.effect.each([
   (go) =>
     Effect.gen(function* () {
       const { bridge, orgId, wakeupId, complete, sql, posted, chatId, fake } = yield* setupSend({
-        sendOnly: "default",
         event: checkInEvent("checkin-afternoon"),
       });
       const text = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
@@ -1251,7 +1253,6 @@ it.effect.each([
   Effect.gen(function* () {
     const { bridge, orgId, owner, wakeupId, complete, sql, posted, chats, chatId, identity } =
       yield* setupSend({
-        sendOnly: "default",
         opening: { quietMorning: row.given !== "gathered facts" },
         event: checkInEvent(
           row.given === "an evening" ? "checkin-evening" : "checkin-morning",
@@ -1311,7 +1312,6 @@ it.effect.each([true, false])(
   (quiet) =>
     Effect.gen(function* () {
       const { orgId, wakeupId, complete, sql } = yield* setupSend({
-        sendOnly: "default",
         opening: { quietMorning: quiet },
         event: checkInEvent("checkin-morning"),
       });
@@ -1325,54 +1325,42 @@ it.effect.each([true, false])(
 );
 
 it.effect.each(["nothing more", "an answer"] as const)(
-  "a check-in's kept text posts as when it was sent, and a message after it keeps its own answer (%s)",
+  "a check-in's text kept for its page posts if nothing else is sent, and never answers a later message (%s)",
   (after) =>
     Effect.gen(function* () {
-      const { bridge, orgId, wakeupId, complete, sql, posted, fake, runId, chats, owner, chatId } =
-        yield* setupSend({ sendOnly: "default", event: checkInEvent("checkin-afternoon") });
+      const turn = yield* setupSend({ event: checkInEvent("checkin-afternoon") });
+      const { bridge, orgId, wakeupId, complete, sql, posted, fake, runId } = turn;
       const words = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
       assert.strictEqual(
         (yield* Effect.flip(bridge.send({ orgId, wakeupId, text: words, level: "now" }))).reason,
         "page owed",
       );
       // The person writes while the run goes on; the agent says nothing more.
-      const message = yield* chats.send(owner, {
-        chatId,
-        clientMessageId: "kept-text-ask",
-        body: "Is it booked?",
-      });
-      const eventId = AvalonEventId.make(`message:${message.messageId}:${agentId}`);
-      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-      VALUES (${eventId}, ${orgId}, ${agentId}, 'chat.message', 'P1',
-        ${JSON.stringify({ chatId, messageId: message.messageId, provenance: message.author })}, 0, 0, 'claimed', ${wakeupId})`;
-      yield* sql`UPDATE avalon_wakeups SET event_ids = json_insert(event_ids, '$[#]', ${eventId})
-      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
-      yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds: [eventId] });
+      const { eventIds } = yield* claimCorrection(turn);
+      const [eventId] = eventIds;
+      yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
       const answer = "Yes, the loading slot is booked for 11:00.";
       fake.items = [
         steered("steer", 2, wakeupId, runId),
-        ...(after === "an answer" ? [text("answer", 3, answer, runId)] : []),
+        ...(after === "an answer" ? [sent("answer", 3, answer, runId)] : []),
       ];
       yield* complete;
-      // One message, as the check-in would have posted it then; the answer to the question after
-      // it is its own, and only that answer marks the question answered.
+      // The agent was told its text didn't go, so an answer it sends after that is its one message.
       assert.deepStrictEqual(
         (yield* posted).map((post) => post.body),
-        [
-          "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.",
-          ...(after === "an answer" ? [answer] : []),
-        ],
+        [after === "an answer" ? answer : words],
       );
-      const [asked] = yield* sql<{ repliedAt: number | null }>`SELECT replied_at AS "repliedAt"
-      FROM avalon_events WHERE event_id = ${eventId}`;
+      // Unanswered, it goes back to the queue for a turn of its own.
+      const [asked] = yield* sql<{ repliedAt: number | null; state: string }>`SELECT
+        replied_at AS "repliedAt", state FROM avalon_events WHERE event_id = ${eventId}`;
       assert.strictEqual(asked?.repliedAt !== null, after === "an answer");
+      assert.strictEqual(asked?.state, after === "an answer" ? "claimed" : "queued");
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a turn a person typed is never sent back for a page", () =>
   Effect.gen(function* () {
     const { bridge, orgId, wakeupId, complete, posted, text } = yield* setupSend({
-      sendOnly: "default",
       ask: "How did the afternoon go?",
     });
     yield* bridge.send({ orgId, wakeupId, text, level: "now" });
@@ -1408,33 +1396,26 @@ it.effect.each([false, true])(
         );
         assert.deepStrictEqual(yield* bridge.send(request), sent);
       }
-      const reply = "There is another loading slot tomorrow.";
       fake.items = [
         text("final", 2, "The gate opens at 11:00.", runId),
-        ...(laterSteer
-          ? [steered("later", 3, wakeupId, runId), text("reply", 4, reply, runId)]
-          : []),
+        ...(laterSteer ? [steered("later", 3, wakeupId, runId)] : []),
       ];
       yield* complete;
       assert.deepStrictEqual(
         (yield* posted).map((post) => post.body),
-        laterSteer ? [body, reply] : [body],
+        [body],
       );
       assert.strictEqual(yield* endingOf(sql, wakeupId), "sent");
       assert.lengthOf(fake.prompts, 0);
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["group", "trigger", "answered question"] as const)(
+it.effect.each(["group", "trigger"] as const)(
   "an accepted skip holds across bridge recovery (%s)",
   (kind) =>
     Effect.gen(function* () {
       const turn = yield* setupSend(
-        kind === "group"
-          ? { lane: "own-group", ask: "I'll bring the samples at 4 then" }
-          : kind === "trigger"
-            ? {}
-            : { ask: "Is the loading slot booked?" },
+        kind === "group" ? { lane: "own-group", ask: "I'll bring the samples at 4 then" } : {},
       );
       const { bridge, orgId, wakeupId, fake, runId, text: body } = turn;
       const key = { orgId, wakeupId };
@@ -1452,10 +1433,7 @@ it.effect.each(["group", "trigger", "answered question"] as const)(
         "already skipped",
       );
       yield* turn.complete;
-      assert.deepStrictEqual(
-        (yield* turn.posted).map((post) => post.body),
-        kind === "answered question" ? [body] : [],
-      );
+      assert.deepStrictEqual(yield* turn.posted, []);
       assert.strictEqual(fake.rescues, 0);
     }).pipe(Effect.provide(layer)),
 );
@@ -1611,7 +1589,6 @@ it.effect.each([
         runId,
         posted,
       } = yield* setupSend({
-        sendOnly: "default",
         ...(kind === "trigger" ? {} : { ask: "Is the loading slot booked?" }),
         ...(kind === "mixed person and pulse"
           ? {
@@ -1729,7 +1706,7 @@ it.effect.each(["sent again", "forgotten", "forgotten once read", "dropped"] as 
   "a triggered send held for a person's words is never lost (%s)",
   (kind) =>
     Effect.gen(function* () {
-      const turn = yield* setupSend({ sendOnly: "default" });
+      const turn = yield* setupSend({});
       const { bridge, orgId, wakeupId, fake, runId, text: body, complete, posted, sql } = turn;
       const request = { orgId, wakeupId, text: body, level: "now" } as const;
       const { eventIds } =
@@ -1764,7 +1741,7 @@ it.effect.each(["sent again", "forgotten", "forgotten once read", "dropped"] as 
         {
           "sent again": "sent",
           forgotten: "nudged_sent",
-          "forgotten once read": "rescued_sent",
+          "forgotten once read": "nudged_sent",
           dropped: "nudged_skipped",
         }[kind],
       );
@@ -1775,7 +1752,7 @@ it.effect.each(["read by the model", "shown by a chat read", "sent by a key", "o
   "a send isn't held for words the turn needn't be handed (%s)",
   (kind) =>
     Effect.gen(function* () {
-      const turn = yield* setupSend({ sendOnly: "default" });
+      const turn = yield* setupSend({});
       const { bridge, orgId, wakeupId, fake, runId, text: body, posted, sql } = turn;
       if (kind === "read by the model") {
         const { eventIds } = yield* claimCorrection(turn);
@@ -1838,17 +1815,14 @@ it.effect.each(["sent", "held", "skipped"] as const)(
 
 it.effect.each([
   "send",
-  "plain",
+  "heard after the send",
   "restart",
   "deleted",
-  "later text",
-  "later after skip",
-  "later second skip",
   "aborted after action",
   "routine",
   "interrupted skip",
   "release",
-] as const)("only a confirmed correction belongs to this answer (%s)", (kind) =>
+] as const)("a correction the answer didn't read waits for a turn of its own (%s)", (kind) =>
   Effect.gen(function* () {
     const routine = kind === "routine" || kind === "interrupted skip" || kind === "release";
     const turn = yield* setupSend(routine ? {} : { ask: "April?" });
@@ -1877,12 +1851,8 @@ it.effect.each([
       ]);
       return;
     }
-    const april = text("april", 1, "April is 19.", runId);
-    const skips = kind.endsWith("skip");
-    if (kind === "routine" || skips)
-      fake.items = [april, tool("skip", 2, "mcp__avalon__avalon_skip", runId)];
-    if (routine || skips) yield* bridge.skip(key);
-    else if (kind !== "plain") {
+    if (routine) yield* bridge.skip(key);
+    else {
       const april = { ...key, text: "April is 19.", level: "now" } as const;
       // Held back once for the correction it hadn't read; the second try goes as written.
       assert.include(
@@ -1897,77 +1867,49 @@ it.effect.each([
       yield* bridge.end({ ...key, agentId });
       yield* turn.begin;
     }
-    const answered = kind.startsWith("later");
     if (kind === "interrupted skip")
       yield* queue.finish({ ...key, status: "interrupted", retryInterruptedMessages: true });
     else {
-      const correction = steered("correct", 3, wakeupId, runId);
-      if (kind === "plain") fake.items = [april, { ...correction, status: "pending" }];
-      if (answered)
-        fake.items = [...fake.items, correction, text("answer", 4, "May is 42.", runId)];
-      if (kind === "later second skip") {
-        fake.items = [...fake.items, tool("close", 5, "mcp__avalon__avalon_skip", runId)];
-        yield* bridge.skip(key);
-        fake.items = [...fake.items, text("closing", 6, "I already answered May.", runId)];
-      }
+      if (kind === "heard after the send")
+        fake.items = [
+          steered("correct", 3, wakeupId, runId),
+          text("answer", 4, "May is 42.", runId),
+        ];
       yield* turn.complete;
       yield* queue.finish({ ...key, status: "completed" });
     }
     assert.deepStrictEqual(
       (yield* turn.posted).map((row) => row.body),
-      routine ? [] : answered ? ["April is 19.", "May is 42."] : ["April is 19."],
+      routine ? [] : ["April is 19."],
     );
     assert.deepStrictEqual(
       yield* sql`SELECT state, replied_at IS NOT NULL AS replied, attempts
           FROM avalon_events WHERE event_id = 'may'`,
-      [
-        {
-          state: kind === "deleted" ? "expired" : answered ? "done" : "queued",
-          replied: answered ? 1 : 0,
-          attempts: 0,
-        },
-      ],
+      [{ state: kind === "deleted" ? "expired" : "queued", replied: 0, attempts: 0 }],
     );
     assert.strictEqual(fake.rescues, 0);
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([false, true])(
-  "a send suppresses held text before and after it, except a later steer (%s)",
-  (steer) =>
-    Effect.gen(function* () {
-      const {
-        bridge,
-        orgId,
-        wakeupId,
-        text: sent,
-        fake,
-        runId,
-        complete,
-        posted,
-        owner,
-      } = yield* setupSend({ ask: "How is the loading slot?" });
-      const before = text("before", 1, "The slot had been free.\n\nThe team checked it.", runId);
-      yield* Queue.offer(fake.live, itemEvent(before));
-      yield* bridge.send({ orgId, wakeupId, text: sent, level: "now" });
-      fake.items = [
-        before,
-        tool("send", 2, "mcp__avalon__avalon_send", runId),
-        text("after", 3, "The gate opens at 11:00.", runId),
-        ...(steer
-          ? [
-              steered("steer", 4, wakeupId, runId),
-              text("later", 5, "Pears are fine.\n\nWe have enough.", runId),
-            ]
-          : []),
-      ];
-      if (steer) yield* bridge.steered(owner.orgId, wakeupId, { n: 1, eventIds: [] });
-      yield* complete;
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => row.body),
-        steer ? [sent, "Pears are fine.", "We have enough."] : [sent],
-      );
-    }).pipe(Effect.provide(layer)),
+it.effect("words around a send never post beside it", () =>
+  Effect.gen(function* () {
+    const turn = yield* setupSend({ ask: "How is the loading slot?" });
+    const { bridge, orgId, wakeupId, text: body, fake, runId, complete, posted } = turn;
+    const before = text("before", 1, "The slot had been free.\n\nThe team checked it.", runId);
+    yield* Queue.offer(fake.live, itemEvent(before));
+    yield* bridge.send({ orgId, wakeupId, text: body, level: "now" });
+    fake.items = [
+      before,
+      tool("send", 2, "mcp__avalon__avalon_send", runId),
+      text("after", 3, "The gate opens at 11:00.", runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      [body],
+    );
+    assert.lengthOf(fake.prompts, 0);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("an explicit check-in send waits in the same queue as a relay", () =>
@@ -2179,7 +2121,6 @@ it.effect.each(["send", "split", "fallback"] as const)(
         complete,
       } = yield* setupSend({
         event: WAKE_KINDS["deferral.due"].event!,
-        sendOnly: "default",
       });
       const [event] = yield* sql<{
         id: AvalonEventId;
@@ -2247,7 +2188,7 @@ it.effect.each(["send", "split", "fallback"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a morning send makes the page, tells only named facts, and leaves text voice on", () =>
+it.effect("a morning send makes the page and tells only named facts", () =>
   Effect.gen(function* () {
     const keys = [1, 2].map((n) => `space_wait:kit:loans:${n}:waits:due=1969-12-18`);
     const { bridge, owner, orgId, wakeupId, chatId, sql, fake, runId, complete } = yield* setupSend(
@@ -2261,14 +2202,14 @@ it.effect("a morning send makes the page, tells only named facts, and leaves tex
       yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, event_id, fact_key, sig, told_at)
         SELECT ${orgId}, ${owner.personId}, event_id, ${key}, 'late', 0
         FROM avalon_events WHERE wakeup_id = ${wakeupId}`;
-    const lane = Option.getOrThrow(yield* bridge.lane({ orgId, agentId, wakeupId }));
-    assert.strictEqual(lane.voice, "text");
-    const sent = yield* bridge.send({
+    const morning = {
       orgId,
       wakeupId,
       level: "now",
       text: "## Needs you\n\nLoading slot is overdue.",
-    });
+    } as const;
+    assert.strictEqual((yield* Effect.flip(bridge.send(morning))).reason, "page owed");
+    const sentNow = yield* bridge.send(morning);
     fake.items = [text("final", 2, "## Coming up\n\nA call at 11:00.", runId)];
     yield* complete;
     assert.deepStrictEqual(
@@ -2276,7 +2217,7 @@ it.effect("a morning send makes the page, tells only named facts, and leaves tex
         WHERE chat_id = ${chatId} AND author_kind = 'agent' ORDER BY seq`,
       [{ body: "## Needs you\n\nLoading slot is overdue.", wakeup: wakeupId }],
     );
-    assert.isTrue("sent" in sent);
+    assert.isTrue("sent" in sentNow);
     assert.deepStrictEqual(
       yield* sql`SELECT fact_key AS key FROM avalon_pulse_told WHERE org_id = ${orgId}
         AND fact_key IN ${sql.in(keys)} ORDER BY fact_key`,
@@ -2312,7 +2253,7 @@ it.effect(
       WHERE org_id = ${owner.orgId} AND agent_id = ${agentId}`;
       yield* sql`UPDATE avalon_wakeups SET status = 'failed'
       WHERE org_id = ${owner.orgId} AND wakeup_id = ${wakeupId}`;
-      fake.items = [text("a", 1, failureReply, runId)];
+      fake.items = [sent("a", 1, failureReply, runId)];
       yield* complete;
       yield* expectWithheldNotice(
         turn,
@@ -2328,7 +2269,7 @@ it.effect("an ended lead thread tells the chat to send the message again", () =>
     const { fake, runId, complete, sql, owner } = turn;
     yield* sql`UPDATE avalon_agent_threads SET ended_at = ${DateTime.formatIso(at)}
       WHERE org_id = ${owner.orgId} AND agent_id = ${agentId} AND thread_id = ${threadId}`;
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete;
     yield* expectWithheldNotice(
       turn,
@@ -2344,7 +2285,7 @@ it.effect("a lead removed from a chat tells the chat to add Finance back", () =>
     const { fake, runId, complete, sql, owner, chatId } = turn;
     yield* sql`UPDATE avalon_chat_members SET left_at = ${DateTime.formatIso(at)}
       WHERE org_id = ${owner.orgId} AND chat_id = ${chatId} AND agent_id = ${agentId}`;
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete;
     yield* expectWithheldNotice(
       turn,
@@ -2354,7 +2295,7 @@ it.effect("a lead removed from a chat tells the chat to add Finance back", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a reply deleted while Finance writes gets a notice without Retry", () =>
+it.effect("a reply whose card was deleted meanwhile posts as its own message", () =>
   Effect.gen(function* () {
     let deleteReply = Effect.void;
     const turn = yield* setup({
@@ -2380,13 +2321,9 @@ it.effect("a reply deleted while Finance writes gets a notice without Retry", ()
       Effect.asVoid,
       Effect.orDie,
     );
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete;
-    yield* expectWithheldNotice(
-      turn,
-      STORED_ID.notPosted,
-      "Finance's reply couldn't be posted: someone deleted it while Finance was still writing.",
-    );
+    assert.deepStrictEqual((yield* turn.posted).at(-1)?.body, failureReply);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2397,7 +2334,7 @@ it.effect("a rejected database write tells the chat to send the message again", 
     yield* sql`CREATE TRIGGER refuse_agent_reply BEFORE INSERT ON avalon_messages
       WHEN NEW.author_kind = 'agent'
       BEGIN SELECT RAISE(ABORT, 'test write failure'); END`;
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete;
     yield* expectWithheldNotice(
       turn,
@@ -2407,44 +2344,31 @@ it.effect("a rejected database write tells the chat to send the message again", 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["retry", "replacement", "restart", "later question", "later replacement"] as const)(
-  "a refused send is explained unless its own question gets an answer (%s)",
+it.effect.each(["retry", "restart"] as const)(
+  "a refused send is explained unless the agent sends it again (%s)",
   (mode) =>
     Effect.gen(function* () {
       const turn = yield* setupSend({ ask: failureAsk, leadName: "Finance" });
-      const { bridge, orgId, wakeupId, complete, sql, fake, runId, posted } = turn;
+      const { bridge, orgId, wakeupId, complete, sql, fake, posted } = turn;
       const key = { orgId, wakeupId };
-      const later = mode.startsWith("later");
-      if (later) {
-        const { eventIds } = yield* claimCorrection(turn);
-        yield* bridge.steered(orgId, wakeupId, { n: 1, eventIds });
-        const april = {
-          ...text("april", 1, "April is 19.", runId),
-          phase: "final_answer" as const,
-        };
-        fake.items = [april, steered("may", 2, wakeupId, runId)];
-      }
       yield* sql`CREATE TRIGGER refuse_agent_send BEFORE INSERT ON avalon_messages
         WHEN NEW.author_kind = 'agent' BEGIN SELECT RAISE(ABORT, 'test send failure'); END`;
       const send = bridge.send({ ...key, text: failureReply, level: "now" });
       assert.strictEqual((yield* Effect.flip(send)).reason, "not posted");
       yield* sql`DROP TRIGGER refuse_agent_send`;
-      if (mode === "restart" || mode === "later question") {
+      if (mode === "retry") yield* send;
+      else {
         yield* bridge.end({ ...key, agentId });
         yield* turn.begin;
       }
-      if (mode === "retry") yield* send;
-      if (mode.endsWith("replacement"))
-        fake.items = [...fake.items, text("answer", 3, failureReply, runId)];
       yield* complete;
       assert.strictEqual(fake.rescues, 0);
       assert.deepStrictEqual(
         (yield* posted).map((row) => row.body),
         [
-          ...(later ? ["April is 19."] : []),
-          mode === "later question" || mode === "restart"
-            ? "Finance's reply couldn't be posted: Avalon Flow couldn't save it just now. Send your message again."
-            : failureReply,
+          mode === "retry"
+            ? failureReply
+            : "Finance's reply couldn't be posted: Avalon Flow couldn't save it just now. Send your message again.",
         ],
       );
     }).pipe(Effect.provide(layer)),
@@ -2489,7 +2413,7 @@ it.effect("a floor that already gave another agent a turn gets a notice without 
         intent: "answer",
       },
     );
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete;
     yield* expectWithheldNotice(
       turn,
@@ -2519,7 +2443,7 @@ it.effect("a deleted chat keeps the failure warning and receives no attempted no
         yield* sql`DELETE FROM avalon_chats WHERE org_id = ${owner.orgId} AND chat_id = ${chatId}`;
       }),
     );
-    fake.items = [text("a", 1, failureReply, runId)];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete.pipe(
       Effect.provide(Logger.layer([Logger.make((entry) => logs.push(entry.message))])),
     );
@@ -2539,8 +2463,12 @@ it.effect("NUL is removed from both the first and later parts of a reply", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({ ask: failureAsk });
     fake.items = [
-      text("a", 1, "Tidewater Freight paid the de\u0000posit on Tuesday.", runId),
-      text("b", 2, "The total was 420 eu\u0000ros.", runId),
+      sent(
+        "a",
+        1,
+        "Tidewater Freight paid the de\u0000posit on Tuesday.\n\nThe total was 420 eu\u0000ros.",
+        runId,
+      ),
     ];
     yield* complete;
     assert.deepStrictEqual(
@@ -2562,10 +2490,7 @@ it.effect("an unknown refusal shows Retry and logs the rejecting error once", ()
       postError: new AvalonChatError({ reason: "invalid_state", message: "Invalid chat input." }),
     });
     const { fake, runId, complete, owner, wakeupId, chatId } = turn;
-    fake.items = [
-      text("a", 1, failureReply, runId),
-      text("b", 2, "The total was 420 euros.", runId),
-    ];
+    fake.items = [sent("a", 1, failureReply, runId)];
     yield* complete.pipe(
       Effect.andThen(complete),
       Effect.provide(
@@ -2644,7 +2569,7 @@ describe("T3's secret request in a company chat", () => {
         const { fake, runId, services, chatId, wakeupId, owner } = yield* setup({
           ask: "File the GST return.",
         });
-        fake.items = [text("a", 3, "Filed.", runId)];
+        fake.items = [sent("a", 3, "Filed.", runId)];
         const presence = Context.get(services, AvalonPresence);
         const line = () =>
           presence.lines(owner.orgId, chatId).find((row) => row.wakeupId === wakeupId);
@@ -2673,7 +2598,7 @@ describe("T3's secret request in a company chat", () => {
           ask: "File the GST return.",
         });
         const secret = "Invented-Pa55-7731";
-        fake.items = [text("a", 3, "Filed.", runId)];
+        fake.items = [sent("a", 3, "Filed.", runId)];
         const opened = yield* settled(Context.get(services, AvalonChatHub), false);
         yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
         yield* Fiber.join(opened);
@@ -2722,7 +2647,7 @@ describe("T3's secret request in a company chat", () => {
   it.effect("a request still waiting when the turn ends says it ended, and waits on no one", () =>
     Effect.gen(function* () {
       const { fake, runId, complete, sql, services } = yield* setup({ ask: "Log in for me." });
-      fake.items = [text("a", 3, "I'll wait for it.", runId)];
+      fake.items = [sent("a", 3, "I'll wait for it.", runId)];
       const opened = yield* settled(Context.get(services, AvalonChatHub), false);
       yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
       yield* Fiber.join(opened);
@@ -2742,7 +2667,7 @@ describe("T3's secret request in a company chat", () => {
         lane: "teammate",
         removedSecrets,
       });
-      fake.items = [text("a", 3, "Booked.", runId)];
+      fake.items = [sent("a", 3, "Booked.", runId)];
       yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
       yield* complete;
       assert.lengthOf(yield* cardOf(sql), 0);
@@ -2758,7 +2683,7 @@ describe("T3's secret request in a company chat", () => {
           ask: "My ShipBob key expired.",
           lane: "teammate",
         });
-        fake.items = [text("a", 3, "Saved.", runId)];
+        fake.items = [sent("a", 3, "Saved.", runId)];
         const theirs = secretItem(runId, "pending");
         const use = {
           kind: "connection_key" as const,
@@ -2807,7 +2732,7 @@ describe("T3's secret request in a company chat", () => {
         const { fake, runId, services, sql, owner } = yield* setup({
           ask: "Renew the Ledgerline key.",
         });
-        fake.items = [text("a", 3, "Done.", runId)];
+        fake.items = [sent("a", 3, "Done.", runId)];
         const keyItem = secretItem(runId, "pending");
         const use = {
           kind: "connection_key" as const,
@@ -2886,7 +2811,7 @@ describe("T3's secret request in a company chat", () => {
           ask: "File the GST return.",
           removedSecrets,
         });
-        fake.items = [text("a", 3, "Filed.", runId)];
+        fake.items = [sent("a", 3, "Filed.", runId)];
         const done = yield* settled(Context.get(services, AvalonChatHub), true);
         yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
         yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
@@ -2920,7 +2845,7 @@ describe("T3's secret request in a company chat", () => {
         lane: "group",
         removedSecrets,
       });
-      fake.items = [text("a", 3, "Done.", runId)];
+      fake.items = [sent("a", 3, "Done.", runId)];
       yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
       yield* complete;
       assert.lengthOf(yield* cardOf(sql), 0);

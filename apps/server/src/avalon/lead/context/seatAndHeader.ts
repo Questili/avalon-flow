@@ -20,6 +20,7 @@ import {
   ownMailboxLine,
   ownMailboxUnreadLine,
   promptSectionPlaces,
+  REPLY_HEADER,
   sendHeader,
 } from "./constants.ts";
 import {
@@ -302,8 +303,8 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
               ...(pausedHere === undefined ? [] : [sharedPart("header", pausedHere)]),
               ...(setHere === undefined ? [] : [sharedPart("header", setHere)]),
               ...(ctx.input.lane.mode === "reply"
-                ? []
-                : ctx.input.lane.voice === "send" && ctx.input.lane.quiet !== true
+                ? [sharedPart("header", REPLY_HEADER)]
+                : ctx.input.lane.quiet !== true
                   ? [
                       sharedPart(
                         "header",

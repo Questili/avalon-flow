@@ -488,8 +488,6 @@ export type AvalonChatServiceShape = {
       readonly chatId: AvalonChatId;
       readonly messageId: AvalonMessageId;
       readonly body: string;
-      /** An earlier turn's message: joined only while nothing but Avalon's lines came after it. */
-      readonly onlyIfLast?: true;
     },
   ) => Effect.Effect<AvalonMessage, ServiceError>;
   /** Whether this person is in the chat whose message carries the stored file. */
@@ -775,7 +773,8 @@ export type AvalonChatServiceShape = {
   readonly setChoiceOutcome: (
     agent: AgentIdentity,
     input: { chatId: AvalonChatId; text: string },
-  ) => Effect.Effect<boolean, ServiceError>;
+    /** The answered card's message, when the text became its outcome. */
+  ) => Effect.Effect<AvalonMessageId | undefined, ServiceError>;
   /** What the route serving a chat's page needs: the org it belongs to and that chat's files. */
   readonly visualSources: (attachmentId: string) => Effect.Effect<
     Option.Option<{
@@ -2963,7 +2962,7 @@ const make = Effect.gen(function* () {
     agent: AgentIdentity,
     input: { chatId: AvalonChatId; text: string },
   ) {
-    if (agent.wakeupId === undefined) return false;
+    if (agent.wakeupId === undefined) return undefined;
     const member = yield* memberFor(agent, input.chatId);
     yield* canWrite(agent, member);
     const rows = yield* sql<{ widgetId: string; personId: AvalonPersonId }>`SELECT DISTINCT
@@ -2978,16 +2977,16 @@ const make = Effect.gen(function* () {
             AND h.agent_id = e.agent_id AND h.wakeup_id = e.wakeup_id AND h.tag = 'chat.message')
         LIMIT 2`.pipe(Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")));
     const row = rows.length === 1 ? rows[0] : undefined;
-    if (row === undefined) return false;
+    if (row === undefined) return undefined;
     const found = yield* repo.getWidget({
       orgId: agent.orgId,
       widgetId: AvalonWidgetId.make(row.widgetId),
     });
-    if (Option.isNone(found)) return false;
+    if (Option.isNone(found)) return undefined;
     const widget = found.value;
     const state = yield* decodeChoice(widget.state).pipe(Effect.mapError(cardTapError));
     if (state.answer === null || state.outcome !== undefined || state.send !== undefined)
-      return false;
+      return undefined;
     // A widget outcome has no reply message for the turn's receipt to attach to.
     const owner = yield* ownerLevel(agent.orgId, row.personId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -3002,9 +3001,9 @@ const make = Effect.gen(function* () {
         Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
       )
     )
-      return false;
+      return undefined;
     const label = state.options.find((option) => option.optionId === state.answer?.optionId)?.label;
-    if (label === undefined) return false;
+    if (label === undefined) return undefined;
     const text = yield* refsForNobody(agent.orgId, input.text).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
@@ -3029,7 +3028,7 @@ const make = Effect.gen(function* () {
     yield* sql.afterCommit(
       hub.publish({ type: "widget.updated", orgId: agent.orgId, widget: saved }),
     );
-    return true;
+    return widget.messageId;
   }, transaction);
 
   // Earlier versions posted Avalon's own notes (a memory change, a reminder it set) as system rows.
@@ -4927,10 +4926,9 @@ const make = Effect.gen(function* () {
           wakeupId: agent.wakeupId,
           audience: yield* authorAudience(agent),
         });
-        // A message already shown, and rung, grows in place: no second ring for it.
         yield* sql.afterCommit(
           hub.publish({
-            type: input.onlyIfLast === true ? "message.changed" : "message.posted",
+            type: "message.posted",
             orgId: agent.orgId,
             message,
           }),

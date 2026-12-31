@@ -220,6 +220,9 @@ const legacyServerFields = [
   "private_to",
   "orgId",
   "path",
+  // An earlier session's tools still offer these two; a person's hours are on their profile.
+  "tz",
+  "quiet_hours",
 ];
 export const WriteInput = Schema.Struct({
   op: Schema.Literals(["create", "update", "supersede", "invalidate"]),

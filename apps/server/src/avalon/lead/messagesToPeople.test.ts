@@ -349,7 +349,7 @@ it.effect.each(["avalon_skip", "avalon_send"] as const)(
         assert.deepStrictEqual(progress.content, [
           {
             type: "text",
-            text: "Shown in the chat without a notification. Carry on; write your reply when the work is done.",
+            text: "Shown in the chat without a notification. Carry on; send your answer with avalon_send when the work is done.",
           },
         ]);
         assert.deepInclude(progress.structuredContent, { shown: true });

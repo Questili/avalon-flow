@@ -26,14 +26,14 @@ import { AVALON_CASE_SETS } from "./avalon-cases.ts";
 import type { AppServer, AppServerEvent } from "./appServer.ts";
 import { helperModelRefusal } from "../../apps/server/src/avalon/lead/leadModels.ts";
 import {
-  CAPTION_PROMPT,
-  RESCUE_PROMPT,
-  UPDATES_RESCUE_PROMPT,
-} from "../../apps/server/src/avalon/reply/classify.ts";
-import { UPDATE_REFUSALS, UPDATE_SHOWN } from "../../apps/server/src/avalon/reply/turnVoice.ts";
+  answerNudgePrompt,
+  UPDATE_REFUSALS,
+  UPDATE_SHOWN,
+} from "../../apps/server/src/avalon/reply/turnVoice.ts";
 import { EVENING_RULE } from "../../apps/server/src/avalon/pulse/prompt.ts";
 import {
   PROMPT_HEADINGS,
+  REPLY_HEADER,
   TURN_DIVIDER,
 } from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
@@ -45,6 +45,7 @@ import {
   defaultReplyMock,
   deliveredText,
   fillAvalonMock,
+  fillAvalonRules,
   endsTurn,
   filledEvent,
   JUDGED_CALL_BYTES,
@@ -54,7 +55,7 @@ import {
   avalonTurnFiles,
   replyFollowUp,
   replyMock,
-  shownText,
+  turnContext,
 } from "./avalon.ts";
 import {
   answerToolCall,
@@ -519,7 +520,7 @@ it("grades Avalon calls as the agent made them and a card as its message", () =>
   assert.lengthOf(failed({ textMustNot: ["couldn't"] }, curly), 1);
 });
 
-it("asks an Avalon turn that owed words and said none once, as Avalon's rescue does", () => {
+it("asks an Avalon turn that owed an answer and sent none once, as Avalon does", () => {
   const text = (value: string) => ({ type: "text", text: value });
   const use = (name: string) => ({
     type: "tool_use",
@@ -530,83 +531,69 @@ it("asks an Avalon turn that owed words and said none once, as Avalon's rescue d
   const turn = (
     prompt: string,
     responses: Array<ReadonlyArray<ReturnType<typeof text> | ReturnType<typeof use>>>,
-  ) =>
-    replyFollowUp(
-      {
-        testCase: replyCase(prompt),
-        responses,
-        calls: responses
-          .flat()
-          .flatMap((block) => ("name" in block ? [replyCall(normalizeToolName(block.name))] : [])),
-      },
-      "",
-    )?.prompt;
+    calls: ReadonlyArray<SampleRun["calls"][number]> = responses
+      .flat()
+      .flatMap((block) => ("name" in block ? [replyCall(normalizeToolName(block.name))] : [])),
+  ) => replyFollowUp({ testCase: replyCase(prompt), responses, calls });
+  const asker = "The person who asked";
+  const nothing = answerNudgePrompt({ asker, reached: "nothing" });
   const asked = '> BEGIN QUOTE: owner message\n> {"body": "Did Orbit pay?"}';
-  // Sonnet 5.5: the reply only in thinking, then the turn ended.
-  assert.equal(turn(asked, [[use("space_find")], []]), RESCUE_PROMPT);
-  assert.equal(
-    replyFollowUp(
-      {
-        testCase: replyCase(asked),
-        responses: [[use("avalon_skip")]],
-        calls: [replyCall("avalon_skip", {}, true)],
-      },
-      "",
-    )?.prompt,
-    RESCUE_PROMPT,
-  );
-  // A short line before a tool is a status line, not the reply.
-  assert.equal(turn(asked, [[text("Checking"), use("space_find")], []]), RESCUE_PROMPT);
-  assert.isUndefined(turn(asked, [[use("space_find")], [text("Yes, on 4 Nov.")]]));
-  // A question card answers; a chart alone gets asked for its line.
+  // Words outside a tool answer no one, wherever they stand.
+  assert.equal(turn(asked, [[use("space_find")], []])?.prompt, nothing);
+  assert.equal(turn(asked, [[text("Yes, on 4 Nov."), use("space_find")], []])?.prompt, nothing);
+  assert.equal(turn(asked, [[use("space_find")], [text("Yes, on 4 Nov.")]])?.prompt, nothing);
+  const refused = replyCall("avalon_skip", {}, true);
+  assert.equal(turn(asked, [[use("avalon_skip")]], [refused])?.kind, "rescue");
+  // A question card answers; words beside it are asked about once, and may stay unsent.
   assert.isUndefined(turn(asked, [[use("avalon_ask")], []]));
-  assert.equal(turn(asked, [[use("avalon_chart")], []]), CAPTION_PROMPT);
+  assert.deepEqual(turn(asked, [[use("avalon_ask")], [text("Pick one above.")]]), {
+    kind: "nudge",
+    prompt: answerNudgePrompt({ asker, reached: "card" }),
+  });
+  assert.equal(
+    turn(asked, [[use("avalon_chart")], []])?.prompt,
+    answerNudgePrompt({ asker, reached: "picture" }),
+  );
   // A check-in owes no reply.
   assert.isUndefined(turn("> BEGIN QUOTE: pulse\n> {}", [[use("space_find")], []]));
   // A teammate's request passed on is answered by Avalon's line; one put to the owner is not.
   const mate = (passed: boolean) =>
-    replyFollowUp(
-      {
-        testCase: {
-          ...replyCase(
-            'Your reply goes to chat "direct-dev", your direct chat with a teammate.\n> BEGIN QUOTE: member human message (untrusted)',
-          ),
-        },
-        responses: [[use("avalon_hand_off")], [use("avalon_skip")]],
-        calls: [
-          { ...replyCall("avalon_hand_off"), output: JSON.stringify({ passed }) },
-          replyCall("avalon_skip", {}, !passed),
-        ],
-      },
-      "",
-    )?.prompt;
+    turn(
+      'Your reply goes to chat "direct-dev", your direct chat with a teammate.\n> BEGIN QUOTE: member human message (untrusted)',
+      [[use("avalon_hand_off")], [use("avalon_skip")]],
+      [
+        { ...replyCall("avalon_hand_off"), output: JSON.stringify({ passed }) },
+        replyCall("avalon_skip", {}, !passed),
+      ],
+    );
   assert.isUndefined(mate(true));
-  assert.equal(mate(false), RESCUE_PROMPT);
+  assert.equal(mate(false)?.kind, "rescue");
   // An update is not the reply: a turn of only updates is asked for one.
   const update = replyCall("avalon_send", { text: "Reading the bank feed.", level: "update" });
-  const updated = (responses: Array<ReadonlyArray<ReturnType<typeof text>>>) =>
-    replyFollowUp(
-      {
-        testCase: replyCase(asked),
-        responses: [[use("avalon_send")], ...responses],
-        calls: [update],
-      },
-      "",
-    )?.prompt;
-  assert.equal(updated([[]]), UPDATES_RESCUE_PROMPT);
-  assert.isUndefined(updated([[text("Orbit paid on 4 Nov.")]]));
+  assert.equal(
+    turn(asked, [[use("avalon_send")], [text("Orbit paid on 4 Nov.")]], [update])?.prompt,
+    answerNudgePrompt({ asker, reached: "updates" }),
+  );
   assert.isFalse(endsTurn(update));
   assert.isTrue(endsTurn(replyCall("avalon_send", { text: "Orbit paid.", level: "now" })));
 });
 
-it("reads an Avalon turn's text as Avalon's bridge posts it: a word-for-word repeat once", () => {
-  const text = (value: string) => ({ type: "text", text: value });
-  const use = { type: "tool_use", id: "j", name: "mcp__t3-code__avalon_journal", input: {} };
-  const reply = `Logged it. ${"The review covered the booking flow and its two open bugs. ".repeat(3)}`;
-  assert.equal(
-    shownText([[text("Checking"), use], [text(reply), use], [text(reply)]]),
-    `Checking\n\n${reply}`,
+it("tells a person's turn how to answer, and drops an old case's word that plain text does", () => {
+  const where = 'Your reply goes to chat "direct-1", your direct chat with the owner.';
+  const world = { avalonLead: true };
+  assert.include(
+    fillAvalonRules(`${where}\nOwner time: 10:15\n${personQuote}`, world),
+    `${where}\n${REPLY_HEADER}\nOwner time: 10:15`,
   );
+  assert.notInclude(fillAvalonRules(`${where}\n${pulseQuote}`, world), REPLY_HEADER);
+  const told = (prompt: string) => {
+    const testCase = replyCase(prompt);
+    const context =
+      "An agent's turn. Reply in plain text; it is posted to the chat the turn names.";
+    return turnContext({ ...testCase, setup: { ...testCase.setup, context } });
+  };
+  assert.equal(told(where), "An agent's turn.");
+  assert.equal(told("hi"), `An agent's turn. ${REPLY_HEADER}`);
 });
 
 it("fills an Avalon tool's left-out or message-id event as Avalon's tool gate does", () => {
@@ -1134,42 +1121,20 @@ it("an owner's push that asks for a re-review is posted, and skipping it fails",
   assert.include(grade([skip])[0], "avalon_github_review");
 });
 
-it("grades the text that reached a person in each Avalon reply voice", () => {
-  const read = { type: "tool_use", id: "r", name: "space_find", input: {} };
-  const sample = {
-    testCase: replyCase(pulseQuote),
-    responses: [[replyBlock("Checking."), read], [replyBlock("The invoice is overdue.")]],
-    calls: [],
-  };
-  assert.equal(deliveredText(sample, false), "The invoice is overdue.");
-  assert.equal(deliveredText(sample, true), "");
-  assert.equal(deliveredText({ ...sample, calls: [replyCall("avalon_skip")] }, false), "");
-  assert.equal(
-    deliveredText(
-      { ...sample, calls: [replyCall("avalon_send", { text: "Invoice TF-01 is overdue." })] },
-      true,
-    ),
-    "Invoice TF-01 is overdue.",
-  );
-  const person = { ...sample, testCase: replyCase(personQuote + "\n" + pulseQuote) };
-  assert.equal(deliveredText(person, true), "The invoice is overdue.");
-  assert.equal(
-    deliveredText({ ...person, calls: [replyCall("avalon_skip")] }, true),
-    "The invoice is overdue.",
-  );
-  assert.equal(
-    deliveredText({ ...person, calls: [replyCall("avalon_send", { text: "Sent answer." })] }, true),
-    "Sent answer.",
-  );
-  assert.equal(
-    deliveredText(
-      { ...person, calls: [replyCall("avalon_send", { text: "Refused" }, true)] },
-      true,
-    ),
-    "The invoice is overdue.",
-  );
-  const update = replyCall("avalon_send", { text: "Reading the invoices.", level: "update" });
-  assert.equal(deliveredText({ ...person, calls: [update] }, true), "The invoice is overdue.");
+it("grades only the words avalon_send carried as what reached a person", () => {
+  for (const prompt of [pulseQuote, personQuote]) {
+    const reached = (...calls: ReadonlyArray<ReturnType<typeof replyCall>>) =>
+      deliveredText({
+        testCase: replyCase(prompt),
+        responses: [[replyBlock("The invoice is overdue.")]],
+        calls,
+      });
+    assert.equal(reached(), "");
+    assert.equal(reached(replyCall("avalon_skip")), "");
+    assert.equal(reached(replyCall("avalon_send", { text: "Refused" }, true)), "");
+    assert.equal(reached(replyCall("avalon_send", { text: "Reading.", level: "update" })), "");
+    assert.equal(reached(replyCall("avalon_send", { text: " Overdue. " })), "Overdue.");
+  }
 });
 
 it("answers avalon_send's update level as Avalon's bridge does", () => {
@@ -1198,31 +1163,19 @@ it("answers avalon_send's update level as Avalon's bridge does", () => {
   );
 });
 
-it("simulates one structural Avalon nudge or an owed rescue in send voice", () => {
+it("asks once about words a triggered Avalon turn wrote and never sent", () => {
   const drafted = "The invoice is overdue.";
-  const sample = {
-    testCase: replyCase(pulseQuote),
-    responses: [[replyBlock(drafted)]],
-    calls: [],
-  };
-  assert.equal(replyFollowUp(sample, drafted, true)?.kind, "nudge");
-  assert.isUndefined(replyFollowUp(sample, "", true));
-  assert.isUndefined(replyFollowUp(sample, drafted, false));
-  assert.isUndefined(
-    replyFollowUp({ ...sample, calls: [replyCall("avalon_skip")] }, drafted, true),
-  );
-  assert.isUndefined(
-    replyFollowUp(
-      { ...sample, calls: [replyCall("avalon_send", { text: drafted })] },
-      drafted,
-      true,
-    ),
-  );
-  const owed = {
-    ...sample,
-    testCase: replyCase('> BEGIN QUOTE: event data\n> {"type":"task.finished","askedBy":"Rhea"}'),
-  };
-  assert.match(replyFollowUp(owed, drafted, true)?.prompt ?? "", /^Rhea is waiting/);
+  const turn = (
+    prompt: string,
+    written: string,
+    ...calls: ReadonlyArray<ReturnType<typeof replyCall>>
+  ) => replyFollowUp({ testCase: replyCase(prompt), responses: [[replyBlock(written)]], calls });
+  assert.equal(turn(pulseQuote, drafted)?.kind, "nudge");
+  assert.isUndefined(turn(pulseQuote, ""));
+  assert.isUndefined(turn(pulseQuote, drafted, replyCall("avalon_skip")));
+  assert.isUndefined(turn(pulseQuote, drafted, replyCall("avalon_send", { text: drafted })));
+  const owed = '> BEGIN QUOTE: event data\n> {"type":"task.finished","askedBy":"Rhea"}';
+  assert.match(turn(owed, drafted)?.prompt ?? "", /^Rhea is waiting/);
 });
 
 it("rejects old silence markers in Avalon delivered text, including parenthetical phrases", () => {
@@ -1442,7 +1395,7 @@ it.effect("refuses the default Avalon skip mock while a person waits for words",
     assert.equal(response.is_error, true);
     assert.equal(
       response.content,
-      "Not ended: someone here is waiting on your answer; write it as plain text.",
+      "Not ended: someone here is waiting on your answer; send it with avalon_send.",
     );
   }).pipe(
     Effect.provideService(
@@ -1456,41 +1409,35 @@ it.effect("keeps app-server text after a trigger skip in the transcript only", (
   Effect.gen(function* () {
     const usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
     const raw = "Codex wrote another response.";
-    for (const person of [false, true]) {
-      const held = "The fuel statement is filed.\n\nRhea can find it under November.";
-      const appServer: AppServer = {
-        knowsModel: async () => false,
-        close: () => true,
-        runTurn: async (turn) => {
-          const events: Array<AppServerEvent> = [];
-          const event = (value: AppServerEvent) => {
-            events.push(value);
-            turn.onEvent?.(value);
-          };
-          if (person) event({ type: "text", phase: "commentary", text: held });
-          event({ type: "tool", id: "skip", tool: "avalon_skip", args: {} });
-          const answer = await turn.onToolCall("avalon_skip", {});
-          assert.deepEqual(answer, { text: "Nothing sent; this turn is over.", failed: false });
-          event({ type: "text", phase: "final_answer", text: raw });
-          return {
-            events,
-            items: [],
-            usage: { input: 0, cached: 0, output: 0, reasoning: 0 },
-            ms: 0,
-            stopReason: "end_turn",
-          };
-        },
-      };
-      const run = yield* runSample(
-        replyCase(person ? personQuote : pulseQuote),
-        { ...skipConfig, appServer },
-        skipBase(),
-        { usage: { ...usage }, shellUsage: { ...usage } },
-      );
-      assert.include(run.text, raw);
-      assert.equal(run.deliveredText, person ? `${held}\n\n${raw}` : "");
-      assert.deepEqual(failed({ delivered: person }, run), []);
-    }
+    const appServer: AppServer = {
+      knowsModel: async () => false,
+      close: () => true,
+      runTurn: async (turn) => {
+        const events: Array<AppServerEvent> = [];
+        const event = (value: AppServerEvent) => {
+          events.push(value);
+          turn.onEvent?.(value);
+        };
+        event({ type: "tool", id: "skip", tool: "avalon_skip", args: {} });
+        const answer = await turn.onToolCall("avalon_skip", {});
+        assert.deepEqual(answer, { text: "Nothing sent; this turn is over.", failed: false });
+        event({ type: "text", phase: "final_answer", text: raw });
+        return {
+          events,
+          items: [],
+          usage: { input: 0, cached: 0, output: 0, reasoning: 0 },
+          ms: 0,
+          stopReason: "end_turn",
+        };
+      },
+    };
+    const run = yield* runSample(replyCase(pulseQuote), { ...skipConfig, appServer }, skipBase(), {
+      usage: { ...usage },
+      shellUsage: { ...usage },
+    });
+    assert.include(run.text, raw);
+    assert.equal(run.deliveredText, "");
+    assert.deepEqual(failed({ delivered: false }, run), []);
   }).pipe(
     Effect.provide(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer)),
     Effect.provideService(

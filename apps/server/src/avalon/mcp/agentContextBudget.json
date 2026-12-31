@@ -5,7 +5,7 @@
     "owner": 9978,
     "confined": 9967
   },
-  "avalonSharedInstructionsHash": "0aea3d80672bc11f03c94ee283bd4ff86ea25f00567a29776fa0b5da9e1fe92e",
+  "avalonSharedInstructionsHash": "eb535cb25781dc24343aab627bf6c0d1ae800fc9321fd9691080d4ba5c28bad1",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -245,11 +245,11 @@
       "schema": 152
     },
     "avalon_send": {
-      "desc": 81,
+      "desc": 109,
       "schema": 782
     },
     "avalon_skip": {
-      "desc": 94,
+      "desc": 125,
       "schema": 57
     },
     "avalon_take_private": {
@@ -358,13 +358,13 @@
     }
   },
   "avalonLeadPromptBytes": {
-    "ownerReply": 1709,
-    "setUp": 3112,
+    "ownerReply": 1795,
+    "setUp": 3128,
     "checkIn": 3490,
     "pulse": 3533,
     "scheduled": 3784,
     "reminder": 3183,
-    "groupReply": 2774
+    "groupReply": 2856
   },
   "avalonToolIndexBytes": 7222,
   "avalonTurnStartBytes": {

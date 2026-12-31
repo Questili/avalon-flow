@@ -57,6 +57,7 @@ export const hiddenModelPatch = <Fields extends Schema.Struct.Fields>(fields: Fi
 export const avalonServerSettingsFields = {
   /** @deprecated Decoded for older hosts and clients; supported agent providers need no switch. */
   avalonNonClaudeAgents: off,
+  /** @deprecated Decoded for older hosts and clients; every turn speaks through avalon_send. */
   avalonTriggerSendOnly: on,
   /** A turn's progress updates leave the chat once its reply is posted; nothing is deleted. */
   avalonClearUpdatesAfterReply: off,

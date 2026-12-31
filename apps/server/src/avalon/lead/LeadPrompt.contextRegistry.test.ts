@@ -108,7 +108,7 @@ it.effect(
       const event = yield* ownerTurnEvent;
       const given = {
         ...input,
-        lane: { chatId, mode: "reply" as const, voice: "text" as const },
+        lane: { chatId, mode: "reply" as const },
         events: [event],
       };
 
@@ -206,7 +206,7 @@ it.effect(
       const event = yield* ownerTurnEvent;
       const given = {
         ...input,
-        lane: { chatId, mode: "reply" as const, voice: "text" as const },
+        lane: { chatId, mode: "reply" as const },
         events: [event],
       };
 
