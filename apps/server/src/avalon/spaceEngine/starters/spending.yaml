@@ -402,6 +402,7 @@ roles:
             no_receipt_for,
             owed_back,
           ],
+        in_full: [receipts],
         do: [add, edit, renewed, cancel, not_cancelled],
       }
   project_lead:
@@ -535,6 +536,31 @@ screens:
         show: [paid_on, how, payee, amount, left_bank, proof],
         sort: -paid_on,
       }
+  subscription:
+    of: subscriptions
+    top:
+      {
+        record:
+          [
+            receipts,
+            missed,
+            amount,
+            cycle,
+            renews,
+            vendor,
+            funded_by,
+            payback,
+            last_receipt,
+            owed_back,
+            used_for,
+            used_by,
+            project,
+            paid_with,
+            notes,
+          ],
+        lead: [amount, receipts],
+      }
+    do: { buttons: [renewed, cancel, not_cancelled] }
 examples:
   - say: The company paid 120 for paint, so it can't turn into something Meera paid until that is taken back. Once she is paid back, it can't turn into the company's either. It counts once all along.
     today: 2026-12-22

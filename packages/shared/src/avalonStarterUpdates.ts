@@ -121,7 +121,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   spending: [
     [
-      "affdd390671ebb3b",
+      "48e67f215ab6cc94",
       msg(
         "A subscription says who pays for it and whether they get it back. It renews when its receipt comes, and says when one hasn't.",
       ),
