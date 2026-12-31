@@ -20,16 +20,32 @@ const HTML_TAGS: ReadonlySet<string> = new Set(
     "template textarea tfoot th thead time title tr track tt u ul var video wbr"
   ).split(" "),
 );
-const TAG = /<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9-]*)\b[^>]*>|<[^>]*>/g;
-/** Markup taken out; for a mail, only real tags and comments, so `<PO number>` stays as typed. */
-const withoutTags = (html: string, mail: Mail | undefined) =>
-  mail === undefined
-    ? html.replace(/<[^>]*>/g, "")
-    : html.replace(TAG, (tag, name: string | undefined) =>
-        tag.startsWith("<!--") || (name !== undefined && HTML_TAGS.has(name.toLowerCase()))
-          ? ""
-          : tag,
-      );
+const COMMENT_OR_TAG = /<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9-]*)\b[^>]*>|<[^>]*>/g;
+const TAG = /<\/?([A-Za-z][A-Za-z0-9-]*)\b[^>]*>|<[^>]*>/g;
+const endOfLast = (text: string, close: string) => {
+  const at = text.lastIndexOf(close);
+  return at < 0 ? 0 : at + close.length;
+};
+/**
+ * Markup taken out; for a mail, only real tags and comments, so `<PO number>` stays as typed.
+ * Nothing opens past the last close, and looking there from every `<` takes seconds on a long doc.
+ */
+const withoutTags = (html: string, mail: Mail | undefined) => {
+  const tags = endOfLast(html, ">");
+  if (mail === undefined) return html.slice(0, tags).replace(/<[^>]*>/g, "") + html.slice(tags);
+  const comments = endOfLast(html, "-->");
+  const strip = (part: string, markup: RegExp) =>
+    part.replace(markup, (tag, name: string | undefined) =>
+      tag.startsWith("<!--") || (name !== undefined && HTML_TAGS.has(name.toLowerCase()))
+        ? ""
+        : tag,
+    );
+  return (
+    strip(html.slice(0, comments), COMMENT_OR_TAG) +
+    strip(html.slice(comments, tags), TAG) +
+    html.slice(tags)
+  );
+};
 
 /** Words and the link's target, the target only where the words aren't it already. */
 const linked = (words: string, url: string, mail: Mail | undefined) => {
