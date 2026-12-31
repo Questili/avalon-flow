@@ -22,6 +22,7 @@ import { readNeeds } from "../triggers/needs.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { watchesOf } from "../triggers/lost.ts";
 import { quietUnder, quietWith } from "../waits/goingQuiet.ts";
+import { withoutPromises } from "../promises/builtIn.ts";
 import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
@@ -121,7 +122,7 @@ export const layer = Layer.effectContext(
       drafts,
       goingBacks,
       offers: yield* sqlOffers,
-      check: (ask, orgId) => checkSpaces(ask, { passes: passes(orgId) }),
+      check: (ask, orgId) => checkSpaces(withoutPromises(ask), { passes: passes(orgId) }),
       engine: ENGINE_ID,
       checks,
     });
@@ -192,7 +193,7 @@ export const layer = Layer.effectContext(
         build.archived(askerOf(asker)),
       ),
       archive: Effect.fn("SpaceBuilding.archive")((asker: SpaceAsker, input: Input<"archive">) =>
-        build.archive(askerOf(asker), input.space),
+        build.archive(askerOf(asker), input.space, input.letGo),
       ),
       newer: Effect.fn("SpaceBuilding.newer")((asker: SpaceAsker, input: Input<"newer">) =>
         build.newer(askerOf(asker), input.space, input.onPage),

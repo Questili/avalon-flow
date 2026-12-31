@@ -46,7 +46,8 @@ import { accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { companyName, readProfile } from "./companyProfile.ts";
 import { dayIn } from "./money.ts";
 import { iso, ownerZone, workFailure } from "./recordRows.ts";
-import { readCompanyFile } from "./companyFile.ts";
+import { promisesFile } from "../spaceEngine/promises/asText.ts";
+import { anyText, readCompanyFile } from "./companyFile.ts";
 import { agentsFor } from "./exportCompany.ts";
 import { changesFor, notesFor, recordFiles, spacesFor, spacesOf } from "./exportSpaces.ts";
 import {
@@ -706,6 +707,10 @@ const make = Effect.fn("AvalonExport.make")(function* (
   const { logo } = yield* readProfile(orgId);
   const company = yield* readCompanyFile(orgId, viewerOfPeople([personId]), true);
   const companyKept = yield* safeToWrite("company.json", company);
+  const promises = yield* promisesFile(orgId, personId, true);
+  const promisesText = promises === undefined ? undefined : yield* anyText(promises);
+  const promisesKept =
+    promisesText !== undefined && (yield* safeToWrite("promises.json", promisesText));
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
       if (!logo || !(yield* chat.attachmentReadable(viewer, logo.attachmentId)))
@@ -827,6 +832,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.json  How the company is set up, in the same form as Show as text in Company details gives it, without the bank details: its details, working time, tax, who holds what, which services teammates may use and who can't message whom. The current logo is in company/ if you can open it.",
+    "promises.json  Promises and dates: what is owed, contracts and filings you can see, open and over. Only there once something was kept.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
     "settings.txt and settings.jsonl  Settings that company.json doesn't hold: the model new agents start on, your own agent instructions and allowed visual hosts.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
@@ -873,6 +879,11 @@ const make = Effect.fn("AvalonExport.make")(function* (
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(
         companyKept ? Stream.make({ name: "company.json", data: text(company) }) : Stream.empty,
+      ),
+      Stream.concat(
+        promisesText !== undefined && promisesKept
+          ? Stream.make({ name: "promises.json", data: text(promisesText) })
+          : Stream.empty,
       ),
       Stream.concat(section("record-changes", changesFor(spaces), ["jsonl"])),
       Stream.concat(

@@ -302,6 +302,7 @@ import SharedHistory from "./migrations/K336_SharedHistory.ts";
 import ScheduleResumedAt from "./migrations/K337_ScheduleResumedAt.ts";
 import OwnQuietHours from "./migrations/K338_OwnQuietHours.ts";
 import CompanyHistory from "./migrations/K339_CompanyHistory.ts";
+import DropUnusedPromises from "./migrations/K340_DropUnusedPromises.ts";
 
 const table = "avalon_sql_migrations";
 const run = Migrator.make({});
@@ -603,6 +604,7 @@ const migrations = {
   "337_ScheduleResumedAt": ScheduleResumedAt,
   "338_OwnQuietHours": OwnQuietHours,
   "339_CompanyHistory": CompanyHistory,
+  "340_DropUnusedPromises": DropUnusedPromises,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -28,7 +28,8 @@ import { roleGlances } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
-import { quietSays, type Quiet } from "../waits/goingQuiet.ts";
+import { hasPromises, PROMISES, PROMISES_STAYS } from "../promises/builtIn.ts";
+import { quietSays, type GoingQuiet, type Quiet } from "../waits/goingQuiet.ts";
 import { defsOf, withoutSpace } from "./whole.ts";
 import { capital, either, listed, manyOf, roleWord } from "./words.ts";
 
@@ -75,6 +76,9 @@ export type Proposed = {
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const KEEP_ON = "Keep it running";
+/** Whether these reminders stop: they were let go, or there is no list for them to go on from. */
+export const isSilenced = (quiet: GoingQuiet | undefined, letGo?: boolean): quiet is GoingQuiet =>
+  quiet !== undefined && (letGo === true || quiet.goesOn !== true);
 const NO_SPACE = "There is no Space like that here any more.";
 
 /** Tells someone which Spaces they can open now, and whose tap it was. */
@@ -128,6 +132,7 @@ export const makeSpaceGovern = (deps: Governing) => {
     const source = awakeSources(company).find((one) => one.space === space);
     const def = source && defsOf([source]).get(space);
     if (source === undefined || def === undefined) return yield* invalid(NO_SPACE);
+    if (space === PROMISES && hasPromises(company)) return yield* invalid(PROMISES_STAYS);
     return { company, source, def };
   });
 
@@ -419,7 +424,8 @@ export const makeSpaceGovern = (deps: Governing) => {
     const them = (yield* deps.people(asker.orgId)).find((one) => one.id === person && one.here);
     if (them === undefined) return yield* invalid("They aren't in this company any more.");
     if (them.owner) return { spaces: [] };
-    const defs = defsOf(awakeSources(yield* store.company(asker.orgId)));
+    const awake = awakeSources(yield* store.company(asker.orgId));
+    const defs = defsOf(awake.filter((one) => one.space !== PROMISES));
     const kept = new Set([...defs.values()].flatMap((def) => def.holds ?? []));
     const all = yield* Effect.forEach(
       [...defs.keys()].filter((space) => !kept.has(space)),
@@ -680,7 +686,11 @@ export const makeSpaceGovern = (deps: Governing) => {
       : `Archive ${on.length === 1 ? "that one" : "those"} first, or pause this one.`;
     return `${own.name} can't be archived: ${listed(says)}. ${next}`;
   };
-  const archive = Effect.fn("SpaceGovern.archive")(function* (asker: Asker, space: string) {
+  const archive = Effect.fn("SpaceGovern.archive")(function* (
+    asker: Asker,
+    space: string,
+    letGo?: boolean,
+  ) {
     yield* owners(asker);
     const { orgId } = asker;
     const { company, source, def } = yield* liveSpace(orgId, space);
@@ -708,7 +718,7 @@ export const makeSpaceGovern = (deps: Governing) => {
           engine: deps.engine,
           paused: company.paused.has(space),
           ...(along.length ? { asleep: versions(along) } : {}),
-          ...(quiet === undefined ? {} : { quiet: quiet.count }),
+          ...(isSilenced(quiet, letGo) ? { quiet: quiet.count } : {}),
         };
     const done = yield* store.publish(orgId, {
       sources: left,
@@ -716,6 +726,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       checkId: "archive",
       by: asker.personId,
       notes: [note],
+      letGo,
     });
     if (!done.ok) return yield* invalid(done.say);
     const put = (yield* archivedOnes(orgId)).find((one) => one.space === space);
@@ -751,12 +762,15 @@ export const makeSpaceGovern = (deps: Governing) => {
       return card === undefined ? yield* invalid(NO_SPACE) : { _tag: "live" as const, space: card };
     }
     const was = (yield* store.notes(orgId, space)).find((one) => one.note.did === "archived")?.note;
+    const isTheirs = (one: string) => one !== PROMISES;
+    const beside = company.sources.filter((one) => isTheirs(one.space));
     const same =
       was?.did === "archived" &&
       was.engine === deps.engine &&
       was.version === away.version &&
-      Object.keys(was.beside).length === company.sources.length &&
-      company.sources.every((one) => was.beside[one.space] === one.version);
+      // One archived before every company had the list still comes back as it was.
+      Object.keys(was.beside).filter(isTheirs).length === beside.length &&
+      beside.every((one) => was.beside[one.space] === one.version);
     const along = Object.entries(was?.did === "archived" ? (was.asleep ?? {}) : {}).flatMap(
       ([one, version]) =>
         kept.flatMap(({ space, body, ...it }) =>
@@ -1157,7 +1171,13 @@ export const makeSpaceGovern = (deps: Governing) => {
       const quiet = paused ? yield* quietIn(asker.orgId, space) : undefined;
       if (
         company.paused.has(space) !== paused &&
-        !(yield* store.pause(asker.orgId, space, paused, asker.personId, quiet?.count))
+        !(yield* store.pause(
+          asker.orgId,
+          space,
+          paused,
+          asker.personId,
+          isSilenced(quiet) ? quiet.count : undefined,
+        ))
       )
         return yield* invalid("Only an owner can change Spaces, so nothing changed.");
       return paused

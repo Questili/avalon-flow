@@ -32,6 +32,11 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const { people, refresh } = useAvalonEnginePeople(target, space.space);
   const { may, busy, problem, archive, pause } = useAvalonEngineArchive(target);
   const [asking, setAsking] = useState<"pause" | "archive" | null>(null);
+  const [keeps, setKeeps] = useState(true);
+  const ask = (what: "pause" | "archive") => {
+    setKeeps(true);
+    setAsking(what);
+  };
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
   const { stays, roles, quiet } = people.value;
@@ -39,7 +44,13 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const blocked = busy || !online || !may;
   const { name } = space;
   const stay = avalonPartsStay(shown.spaces, space.space, locale, m);
-  const stops = avalonQuietSays(quiet, "asking", locale, m);
+  const goesOn = quiet?.goesOn === true;
+  const stops = avalonQuietSays(
+    quiet && { ...quiet, goesOn: goesOn && keeps },
+    "asking",
+    locale,
+    m,
+  );
   const withParts = (text: string) => [text, stops, stay].filter((one) => one !== null).join(" ");
   const cancel = stops === null ? {} : { cancel: m(AVALON_ENGINE_MANAGE_COPY.keepItRunning) };
   const asks = {
@@ -85,7 +96,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
             checked={!space.paused}
             disabled={blocked}
             aria-label={space.paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
-            onCheckedChange={(on) => (on ? void pause(space.space, false) : setAsking("pause"))}
+            onCheckedChange={(on) => (on ? void pause(space.space, false) : ask("pause"))}
           />
         </div>
         {space.paused ? (
@@ -108,7 +119,7 @@ export function EngineManageStatus(props: EngineManagePartProps) {
             className="self-start"
             disabled={blocked}
             aria-busy={busy}
-            onClick={() => setAsking("archive")}
+            onClick={() => ask("archive")}
           >
             {gt`Archive it`}
           </Button>
@@ -120,11 +131,19 @@ export function EngineManageStatus(props: EngineManagePartProps) {
       <AvalonConfirm
         ask={asking === null ? null : asks[asking]}
         onConfirm={() => {
-          if (asking === "archive") void archive(space.space).then(refresh);
-          else if (asking === "pause") void pause(space.space, true);
+          const letGo = goesOn && !keeps;
+          if (asking === "archive") void archive(space.space, letGo).then(refresh);
+          else if (asking === "pause") void pause(space.space, true, letGo).then(refresh);
         }}
         onClose={() => setAsking(null)}
-      />
+      >
+        {goesOn ? (
+          <label className="flex min-h-11 items-center justify-between gap-3 overflow-x-clip text-sm text-foreground">
+            {m(AVALON_ENGINE_MANAGE_COPY.keepReminding)}
+            <Switch size="sm" checked={keeps} onCheckedChange={setKeeps} />
+          </label>
+        ) : null}
+      </AvalonConfirm>
     </>
   );
 }

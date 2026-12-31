@@ -11,6 +11,7 @@ import { DECIMALS, kindOfId } from "../engine.ts";
 import { parseVia } from "../history/describe.ts";
 import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
+import { PROMISES } from "../promises/builtIn.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { formatMoneyValue, UNNAMED_FILE } from "../service/shapes.ts";
@@ -340,7 +341,10 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   const made = new Map<string, Made & { readonly kind: string }>();
   const reasons: string[] = [];
   const rights = rightsOf(c, who);
-  const allKinds = Object.keys(c.kinds).filter(rights.opens);
+  // The list every company has comes last, so an example names one of their own.
+  const allKinds = Object.keys(c.kinds)
+    .filter(rights.opens)
+    .toSorted((a, b) => Number(a === PROMISES) - Number(b === PROMISES));
 
   for (const [step, command] of asked.entries()) {
     const at = `Command ${step + 1}: `;
@@ -471,6 +475,12 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
     // Taking a record away is a person's to do.
     else if (command.do === "reverse" && !held.d.posted)
       reasons.push(`Removing ${many} waits for a person's tap.`);
+
+    // Words from outside never change or close what is owed by themselves.
+    if (readOutside && kind === PROMISES && existing !== undefined && command.do !== "reverse")
+      reasons.push(
+        `Changing ${many} waits for a person's tap, as this turn read text from outside.`,
+      );
 
     // 2. Moves marked tap: true or assigning a serial number wait for a tap.
     if (command.do === "move") {

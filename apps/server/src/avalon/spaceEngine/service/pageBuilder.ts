@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import { topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";
 import { periodLabel, periodSpan } from "../periods.ts";
+import { PROMISES } from "../promises/builtIn.ts";
 import { isStopped } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
@@ -671,7 +672,7 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
 export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing: Drawing) {
   const room = yield* begin(drawing);
   const cards = room.outlines
-    .filter((outline) => !room.holders.has(outline.space))
+    .filter((outline) => !room.holders.has(outline.space) && outline.space !== PROMISES)
     .flatMap((outline) => {
       const card = cardOf(room, outline);
       const parts = outline.holds.flatMap((space) => {

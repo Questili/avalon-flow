@@ -557,21 +557,22 @@ export function makeAvalonEngineGovernHooks<R, ER>(
       refresh,
       may,
       ...sending,
-      archive: async (space: string) => {
+      /** `letGo`: its reminders stop with it, instead of going on from Promises and dates. */
+      archive: async (space: string, letGo = false) => {
         const done = await run(() =>
           runAvalonCommand(app.registry, client.engineArchive, {
             environmentId,
-            input: { orgId, space },
+            input: { orgId, space, ...(letGo ? { letGo } : {}) },
           }),
         );
         refresh();
         return done;
       },
-      pause: (space: string, paused: boolean) =>
+      pause: (space: string, paused: boolean, letGo = false) =>
         run(() =>
           runAvalonCommand(app.registry, client.enginePause, {
             environmentId,
-            input: { orgId, space, paused },
+            input: { orgId, space, paused, ...(letGo ? { letGo } : {}) },
           }),
         ),
       /** `live` when it is open again; `draft` when it has to be checked and published first. */
