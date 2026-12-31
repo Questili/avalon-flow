@@ -110,20 +110,20 @@ const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: S
     everyone: people.map((one) => one.id),
   };
 });
-const roomFor = (orgId: string, store: SpaceStore) =>
+export const roomFor = (orgId: string, store: SpaceStore) =>
   onceInSession(`waits:${orgId}`, readRoom(orgId, store));
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
 
 export const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>, orgId: string) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => withReadSession(sql, orgId, effect, true));
 
-/** The live kinds whose records can wait on someone, leaving out paused Spaces. */
-const waitingKinds = (company: Company, catalog: Catalog) => {
+/** The live kinds whose records can wait on someone, leaving out paused Spaces unless told not to. */
+const waitingKinds = (company: Company, catalog: Catalog, evenPaused = false) => {
   const spaces = new Map(outlinesFor(company).map((outline) => [outline.space, outline.name]));
   return Object.values(company.c.kinds).flatMap((kind) =>
     kind.waits.length === 0 ||
     kind.done === undefined ||
-    company.paused.has(kind.space) ||
+    (!evenPaused && company.paused.has(kind.space)) ||
     !catalog.has(kind.name)
       ? []
       : [
@@ -358,7 +358,7 @@ const amountOf = (kind: CKind, wait: Wait) => {
   return rest.every((one) => one.name === first?.name) ? first : undefined;
 };
 /** What waits by one rule, whom on and until when, as `who` may know it. */
-const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
+export const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   room: Room,
   who: Who,
   moment: string,
@@ -576,6 +576,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly kinds?: ReadonlySet<string> | undefined;
   /** Also says what each is for: an invoice's client, a step's task, how much. */
   readonly withAbout?: boolean | undefined;
+  /** Also what is in paused Spaces, where nobody is reminded. */
+  readonly evenPaused?: boolean | undefined;
 }) {
   const { orgId, who, moment, clock, dueBy } = input;
   const store = yield* spaceStore();
@@ -592,7 +594,11 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
           readonly about: ReadonlyArray<Titled>;
         }
       > = [];
-      for (const { kind, spaceName, kindLabel } of waitingKinds(room.company, room.catalog)) {
+      for (const { kind, spaceName, kindLabel } of waitingKinds(
+        room.company,
+        room.catalog,
+        input.evenPaused,
+      )) {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
         if (asked !== undefined && !asked.has(kind.name)) continue;
         for (const wait of kind.waits) {

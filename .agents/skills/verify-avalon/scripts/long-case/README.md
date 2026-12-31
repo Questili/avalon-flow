@@ -22,7 +22,7 @@ node scripts/avalon-verify.ts --instance longcase down
 
 - `seed.mjs` writes the people and agents through owner RPCs and invite links, loads the mail into the
   fake mailbox without change records (so connecting starts no turns), and signs each person in to
-  their own mailbox the way Settings › Connections › Your mailboxes does.
+  their own mailbox the way Settings › Connections › Your own mail does.
 - `ask.sh` types one message as a person, waits until every wake-up it started has settled, and
   writes the turn's wake-ups (with token usage), every tool call, new messages and cards. Tap cards
   with `kv as owner rpc avalon.widgets.act` or `web click` before or after, not while it waits.

@@ -159,6 +159,9 @@ export function EngineArchivedBody(props: {
       />
       <ListSection title={gt`${{ name: away.name }} is archived`}>
         <ListRowLayout label={gt`Archived by ${{ by: away.by.name }}`} description={when} />
+        {away.quiet === undefined ? null : (
+          <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.quietSince(away.quiet))} />
+        )}
       </ListSection>
       <Button
         fullWidth

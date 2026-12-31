@@ -27,7 +27,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
-import { textLocale } from "../work/companyProfile.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine } from "../text.ts";
 import { personReads } from "../chat/sharing.ts";
@@ -41,14 +40,7 @@ import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { carryPrivacy } from "../connections/privateCarry.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
-import {
-  SHARED_REFUSAL,
-  aborted,
-  effectiveAudience,
-  turnAsker,
-  turnChat,
-  turnPeople,
-} from "./Audience.ts";
+import { SHARED_REFUSAL, aborted, effectiveAudience, turnAsker, turnPeople } from "./Audience.ts";
 import { AvalonEventQueue } from "./AvalonEventQueue.ts";
 import { resolveLead } from "./LeadMemory.ts";
 import { encoded, messageBodyLimit } from "./quote.ts";
@@ -68,7 +60,7 @@ import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
-import { isHeld, type AvalonLevelGate } from "./LevelGate.ts";
+import type { AvalonLevelGate } from "./LevelGate.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { signedIn } from "../people/signedIn.ts";
@@ -76,9 +68,8 @@ import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { cutText } from "../text.ts";
 import { answerMessage, relayPrefix, type RelayAttempt } from "../reply/promises.ts";
-import { arrivalNoteId } from "../chat/arrivalNotes.ts";
 import { queuePersonPush } from "../push/personPost.ts";
-import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
+import { holdLine, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { relayBurst } from "./relayBurst.ts";
 import { refuseFiles, refusedOverFiles, sendFiles } from "../files/chatFiles.ts";
@@ -383,49 +374,6 @@ export class AvalonHandoff extends Context.Service<
     }) => Effect.Effect<void>;
   }
 >()("t3/avalon/lead/Handoff/AvalonHandoff") {}
-
-/**
- * A held relay's or question's arrival, said by Avalon in the asking chat: every reader's client shows the time
- * on their own clock, naming the receiver's when it differs. Silent: they just asked.
- */
-const arrivesNote = Effect.fn("AvalonHandoff.arrivesNote")(function* (
-  chat: Pick<AvalonChatService["Service"], "notice">,
-  ctx: { readonly orgId: AvalonOrgId; readonly agentId: AvalonAgentId; readonly wakeupId: string },
-  name: string,
-  held: { readonly at: number; readonly zone: string; readonly why: "quiet" | "off" | "away" },
-  key: string,
-  audience: "owner" | "chat",
-) {
-  const here = yield* turnChat(ctx);
-  if (here === undefined) return;
-  const text = theirTime(held.at, held.zone, yield* textLocale(ctx.orgId));
-  const why =
-    held.why === "away"
-      ? `${name} is away`
-      : held.why === "off"
-        ? `Outside ${name}'s working hours`
-        : `In ${name}'s quiet hours`;
-  yield* chat
-    .notice({
-      orgId: ctx.orgId,
-      chatId: AvalonChatId.make(here.chatId),
-      messageId: arrivalNoteId(key),
-      audience,
-      body: `${why}: it arrives at ${text}.`,
-      silent: true,
-      when: {
-        at: DateTime.formatIso(DateTime.makeUnsafe(held.at)),
-        zone: held.zone,
-        text,
-        of: name,
-      },
-    })
-    .pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Avalon couldn't say when a relay arrives", cause),
-      ),
-    );
-});
 
 const SEND_AS_AGREED = (name: string, what: string) =>
   `Not sent: what goes to ${name} now is this reminder's own words, already agreed. Send them again saying only this, with nothing you looked up: "${what}"`;
@@ -1208,13 +1156,12 @@ const make = Effect.gen(function* () {
                 body: input.text,
                 intent: "answer",
                 urgent: input.urgent,
-                heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
                 ...sentBy,
                 ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
               },
               fileIds.length > 0 ? () => recordRelayFiles() : undefined,
             ),
-          (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
+          (posted) => posted.attachments ?? [],
         );
         return { _tag: "posted" as const, posted: result.posted };
       }).pipe(
@@ -1235,25 +1182,13 @@ const make = Effect.gen(function* () {
       );
       if (sent._tag === "replayed") return sent.result;
       const { posted } = sent;
-      if (isHeld(posted))
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const [kept] = yield* sql`SELECT 1 FROM avalon_held_posts
-              WHERE org_id = ${ctx.orgId} AND chat_id = ${direct.chatId} AND kind = ${messageId}`;
-            if (kept !== undefined)
-              yield* arrivesNote(chat, ctx, to.name, posted, messageId, "owner").pipe(access);
-          }),
-        );
-      const postedNames = isHeld(posted) ? [] : (posted.attachments ?? []).map((one) => one.name);
+      const postedNames = (posted.attachments ?? []).map((one) => one.name);
       return {
         to: to.name,
         sent: true as const,
         note: `${
-          unseen ??
-          (isHeld(posted)
-            ? `${heldUntil(to.name, posted)}; Avalon Flow delivers it in their chat with you then. Tell the asker they'll have it then; their answer arrives there.`
-            : `Sent in ${to.name}'s chat with you; their answer arrives there.`)
-        }${isHeld(posted) ? "" : replacedLine(to.name, posted.replaced)}${sentAs}`,
+          unseen ?? `Sent in ${to.name}'s chat with you; their answer arrives there.`
+        }${replacedLine(to.name, posted.replaced)}${sentAs}`,
         ...named,
         ...sentFiles(postedNames),
       };
@@ -1470,34 +1405,6 @@ const make = Effect.gen(function* () {
                 },
                 chat,
               ).pipe(access);
-        const held = input.urgent === undefined ? yield* holdFor(where).pipe(access) : undefined;
-        if (held?.why === "away" && fileIds.length > 0)
-          return yield* refuseFiles(`${to.name} is away, and files can't wait for them.`);
-        if (held?.why === "away") {
-          const at = yield* holdLine({
-            ...where,
-            key: messageId,
-            body,
-            audience: "chat",
-            at: held.at,
-            quiet: held.why,
-            told: unseen === undefined ? "relay_waiting" : "recipient_not_signed_in",
-            wakeupId: ctx.wakeupId,
-            waits: true,
-            agentId: ctx.agentId,
-            relay,
-          }).pipe(access);
-          yield* arrivesNote(chat, ctx, to.name, { ...held, at }, messageId, "chat").pipe(access);
-          return {
-            to: to.name,
-            sent: true as const,
-            note: `${
-              unseen ??
-              `${heldUntil(to.name, { ...held, at })}; Avalon Flow delivers it then, waiting on them in their chat with you. Tell ${who?.name ?? "the asker"} it reaches ${to.name} then; the answer comes back through you.`
-            }${sentAs}`,
-            ...named,
-          };
-        }
         // A burst alerts once: the push leaves a later one on the badge only (`AvalonPushSender`).
         const quietBurst =
           input.urgent === undefined &&
@@ -1547,16 +1454,11 @@ const make = Effect.gen(function* () {
         const { posted } = outcome;
         if (fileIds.length > 0) yield* recordRelayFiles();
         if (!quietBurst)
-          yield* queuePersonPush(
-            {
-              ...where,
-              messageId,
-              senderId: asker,
-              ...(source.chatId === null ? {} : { sourceChatId: AvalonChatId.make(source.chatId) }),
-              urgent: input.urgent !== undefined,
-            },
-            chat,
-          ).pipe(access);
+          yield* queuePersonPush({
+            ...where,
+            messageId,
+            urgent: input.urgent !== undefined,
+          }).pipe(access);
         return {
           to: to.name,
           sent: true as const,

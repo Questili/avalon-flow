@@ -123,7 +123,7 @@ export function EngineFormDialog(props: {
     useAvalonEngineTold(host.target, liveCan, { ...start, ...typed }, row),
     locale,
   );
-  const country = useAvalonCountryFirst(host.target);
+  const country = useAvalonCountryFirst(host.target, m);
   const [asksCountry] = useState(country !== null);
   const settled =
     asksCountry && country === null ? avalonFormSettled(can, start, props.currency) : {};

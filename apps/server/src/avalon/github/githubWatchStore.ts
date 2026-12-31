@@ -1,8 +1,14 @@
-import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import {
+  AvalonAgentId,
+  AvalonChatError,
+  type AvalonChatId,
+  type AvalonOrgId,
+} from "@t3tools/contracts/avalonChat";
 import type {
   AvalonGitHubBranchGuard,
   AvalonGitHubNotifyMode,
   AvalonGitHubRepo,
+  AvalonGitHubRepoChoices,
   AvalonGitHubRepoSetInput,
   AvalonGitHubWatch,
 } from "@t3tools/contracts/avalonConnections";
@@ -14,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { configuredRepositories, githubRepoOf } from "../memory/MemoryConfig.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -40,6 +47,7 @@ const KnownRepo = Schema.Struct({
   admin: Schema.optional(Schema.Boolean),
 });
 export type KnownRepo = typeof KnownRepo.Type;
+const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AvalonAgentId)));
 const decodeKnown = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(KnownRepo)));
 
 /** The repos the last poll found, as stored, memory repos left out. */
@@ -186,6 +194,70 @@ export const repoRouting = Effect.fn("AvalonGitHubWatchStore.repoRouting")(funct
 
 const watching = (value: number | null | undefined) => value == null || value === 1;
 
+/**
+ * What `personId` can choose for a repo, and where each repo's news goes as things stand: a chat
+ * the handling agent isn't in, or that others can read now, gets none (`githubNotifyChat`).
+ */
+export const withRepoChoices = Effect.fn("AvalonGitHubWatchStore.withChoices")(function* (
+  orgId: AvalonOrgId,
+  personId: string,
+  repos: ReadonlyArray<AvalonGitHubRepo>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const agents = yield* sql<{
+    agentId: AvalonAgentId;
+    name: string;
+  }>`SELECT l.agent_id AS "agentId",
+      l.name FROM avalon_leads l
+    JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+      AND a.role = 'lead' AND a.retired_at IS NULL
+    WHERE l.org_id = ${orgId} ORDER BY l.name, l.agent_id`;
+  const defaultAgentId =
+    (yield* liveLead(sql, orgId, { prefer: ENGINEERING_DOMAIN }))?.agentId ?? null;
+  const rows = yield* sql<{
+    chatId: AvalonChatId;
+    title: string | null;
+    agentIds: string;
+    mine: number;
+  }>`SELECT c.chat_id AS "chatId", c.title,
+      (SELECT json_group_array(m.agent_id) FROM avalon_chat_members m
+        WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'agent'
+          AND m.left_at IS NULL) AS "agentIds",
+      EXISTS (SELECT 1 FROM avalon_chat_members m WHERE m.org_id = c.org_id
+        AND m.chat_id = c.chat_id AND m.person_id = ${personId} AND m.left_at IS NULL) AS mine
+    FROM avalon_chats c
+    WHERE c.org_id = ${orgId} AND c.kind <> 'direct' AND c.archived_at IS NULL
+      AND c.task_record_id IS NULL
+    ORDER BY c.title, c.chat_id`;
+  const open: Array<Omit<(typeof rows)[number], "agentIds"> & { agentIds: Array<AvalonAgentId> }> =
+    [];
+  for (const row of rows) {
+    const agentIds = Option.getOrElse(decodeIds(row.agentIds), () => []);
+    if (agentIds.length > 0 && (yield* githubOwnerChat(orgId, row.chatId)))
+      open.push({ ...row, agentIds: [...agentIds] });
+  }
+  return {
+    repos: repos.map((repo): AvalonGitHubRepo => {
+      const handler = agents.find((one) => one.agentId === repo.agentId)?.agentId ?? defaultAgentId;
+      const { notifyChatId, ...rest } = repo;
+      const live = open.some(
+        (chat) =>
+          chat.chatId === notifyChatId && handler !== null && chat.agentIds.includes(handler),
+      );
+      return repo.notifyMode !== "chat" || live
+        ? { ...repo, agentId: handler }
+        : { ...rest, agentId: handler, notifyMode: "check_in" };
+    }),
+    choices: {
+      defaultAgentId,
+      agents,
+      chats: open.flatMap(({ chatId, title, agentIds, mine }) =>
+        mine === 1 && title !== null ? [{ chatId, title, agentIds }] : [],
+      ),
+    } satisfies AvalonGitHubRepoChoices,
+  };
+});
+
 /** Every repo the poll found, with the owner's switches applied; sorted by name. Never memory. */
 export const repoList = Effect.fn("AvalonGitHubWatchStore.repos")(function* (
   orgId: AvalonOrgId,
@@ -326,6 +398,17 @@ export const setRepo = Effect.fn("AvalonGitHubWatchStore.setRepo")(function* (
         return;
       }
       const repo = input.repo.trim().toLowerCase();
+      if (input.agentId != null) {
+        const [lead] = yield* sql`SELECT 1 FROM avalon_leads l
+          JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+            AND a.retired_at IS NULL
+          WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`;
+        if (lead === undefined)
+          return yield* new AvalonChatError({
+            reason: "not_found",
+            message: "That agent doesn't exist or is retired.",
+          });
+      }
       if (input.triage !== undefined) {
         yield* setTriage(input.orgId, repo, input.triage, now);
       } else if (input.watched === true) {

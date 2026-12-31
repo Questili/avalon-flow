@@ -18,6 +18,7 @@ import type { TurnAudience } from "../lead/Audience.ts";
 import { clearLabelledItemReads } from "../lead/outsideLabels.ts";
 import { entropy, secretExceptions, secretRules } from "./secretScan.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
+import { changingCompany } from "../work/companyHistory.ts";
 
 /** What a shared turn may receive of an item's head: these fields, as they are, and no others. */
 export const SHARED_HEAD_FIELDS = ["id", "kind", "title", "what", "links", "shared_from"] as const;
@@ -192,10 +193,13 @@ export const setTeamMemory = Effect.fn("AvalonSensitivity.setTeamMemory")(functi
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  yield* sql`INSERT INTO avalon_team_memory (org_id, is_on, set_by, set_at)
+  yield* changingCompany(
+    { orgId, by },
+    sql`INSERT INTO avalon_team_memory (org_id, is_on, set_by, set_at)
     VALUES (${orgId}, ${on ? 1 : 0}, ${by}, ${now})
     ON CONFLICT (org_id) DO UPDATE SET is_on = excluded.is_on, set_by = excluded.set_by,
-      set_at = excluded.set_at`;
+      set_at = excluded.set_at`,
+  );
   yield* (yield* AvalonRefreshObserver).touch(orgId, "memory");
 });
 

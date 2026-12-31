@@ -362,6 +362,35 @@ describe("chases", () => {
     ),
   );
 
+  it.effect("what someone promised before they left is asked of the owner once it is late", () =>
+    run(
+      [
+        item("later", { owner: "alice", title: "Send the deck", due: iso(NOW + HOUR) }),
+        // Late before they left: whatever was being asked of them then has gone over already.
+        item("earlier", { owner: "alice", due: iso(NOW - DAY) }),
+      ],
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE avalon_people SET removed_at = ${NOW} WHERE person_id = 'alice'`;
+          yield* sql`UPDATE avalon_chat_members SET left_at = ${iso(NOW)} WHERE person_id = 'alice'`;
+          const service = yield* build;
+          yield* TestClock.adjust(2 * HOUR);
+          yield* service.run("promise_overdue", orgId);
+          yield* service.run("promise_overdue", orgId);
+          const asked = yield* sql<{ person: string; chat: string; step: string }>`SELECT person,
+              json_extract(request_json, '$.chatId') AS chat,
+              json_extract(request_json, '$.nextStep') AS step FROM avalon_ping_items`;
+          assert.lengthOf(asked, 1);
+          assert.deepInclude(asked[0], { person: "owner", chat: "chat" });
+          assert.include(
+            asked[0]!.step,
+            "Alice left the company, so this comes to you: Send the deck was due",
+          );
+        }),
+    ),
+  );
+
   it.effect("an overdue chase words its title and stored due as the reminder line does", () =>
     run(
       [
@@ -472,7 +501,14 @@ describe("chases", () => {
           yield* Ref.set(items, [item("both", { owner: "alice", due: iso(NOW + HOUR) })]);
           yield* TestClock.adjust(2 * HOUR);
           yield* service.run("promise_overdue", orgId);
-          assert.isNull((yield* ping)?.stoppedAt);
+          const again = yield* ping;
+          assert.isNull(again?.stoppedAt);
+          // Still open and re-dated to a day that passed too: it goes on by the new date.
+          yield* Ref.set(items, [item("both", { owner: "alice", due: iso(NOW + HOUR / 2) })]);
+          yield* service.run("promise_overdue", orgId);
+          const redated = yield* ping;
+          assert.isNull(redated?.stoppedAt);
+          assert.include(redated?.request, iso(NOW + HOUR / 2));
         }),
     ),
   );

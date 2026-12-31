@@ -103,7 +103,7 @@ const make = Effect.gen(function* () {
         input.orgId,
         `${STORED_ID.refusedModel}${instanceId}:${model.slug}:${at}`,
         `${model.name} is off`,
-        `${provider?.displayName ?? instanceId} on this server doesn't offer it. If that changes, turn it back on in Settings › Providers.`,
+        `${provider?.displayName ?? instanceId} on this server doesn't offer it. If that changes, turn it back on in Settings › AI accounts.`,
       );
       return true;
     },

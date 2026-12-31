@@ -7,6 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, type M } from "gt-i18n";
 
 import { AVALON_WEEKDAYS } from "./avalonCheckIns.ts";
+import { AVALON_WAITS_FOR_OWNER, avalonWaitsForOwner } from "./avalonWaitsForOwner.ts";
 import { AVALON_COMPANY } from "./avalonCompanyProfile.ts";
 import type { AvalonListOutcome } from "./avalonLists.ts";
 import {
@@ -156,7 +157,15 @@ export async function avalonSaveMerged<D extends object, C extends AvalonCompany
     if (!checked.ok)
       return { _tag: "invalid", checked: checked as Extract<C, { readonly ok: false }> } as const;
     const outcome = checked.input === null ? null : await form.send(checked.input);
-    if (outcome === null || outcome.ok) return { _tag: "saved", merged: moved.changed } as const;
+    if (outcome === null || outcome.ok)
+      return {
+        _tag: "saved",
+        note: avalonWaitsForOwner(outcome?.value)
+          ? AVALON_WAITS_FOR_OWNER
+          : moved.changed
+            ? AVALON_FORM_MERGED
+            : null,
+      } as const;
     if (!outcome.changed) return { _tag: "failed", problem: outcome.problem } as const;
   }
   return { _tag: "failed", problem: AVALON_COMPANY.changed } as const;

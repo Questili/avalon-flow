@@ -80,7 +80,7 @@ export function AvalonVisualHostAsk(props: {
         <Text textRole="footnote" className="font-t3-medium text-foreground">
           {gt`Allow this host for every visual?`}
         </Text>{" "}
-        {gt`The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.`}
+        {gt`The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later in Settings, under Connections.`}
       </Text>
       {problem === null ? null : (
         <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">

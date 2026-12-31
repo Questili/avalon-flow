@@ -249,14 +249,14 @@ export const WORK_UNREADABLE =
 
 export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
   const one = addresses.length === 1;
-  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent.`;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent. What it holds of their private life (their own insurance, bills, health, family) you use only when they ask or for a job they set: never raise it or set a reminder for it yourself.`;
 };
 
 /** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
 export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: boolean) =>
   elsewhere
     ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
-    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
+    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your own mail. Say so when asked about their mail.`;
 
 const REPLY_LENGTH =
   "answer first and only what was asked, one short sentence if it will do, three at most unless they asked for more.";

@@ -788,13 +788,18 @@ export const makeMemoryStore = (options: {
       Effect.sync(() =>
         roomOf(org).notes.filter((one) => one.note.space === space && one.seq < before),
       ),
-    pause: (org, space, paused, by) =>
+    pause: (org, space, paused, by, quiet) =>
       Effect.suspend(() => {
         const room = roomOf(org);
         if (paused) room.paused.add(space);
         else room.paused.delete(space);
         const did = paused ? "paused" : "resumed";
-        return Effect.as(definitionMoved(room, {}, by, [{ did, space }]), true);
+        return Effect.as(
+          definitionMoved(room, {}, by, [
+            { did, space, ...(quiet === undefined ? {} : { quiet }) },
+          ]),
+          true,
+        );
       }),
     changes: (org, after) =>
       Stream.unwrap(

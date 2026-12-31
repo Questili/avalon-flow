@@ -38,6 +38,7 @@ import { TimeOfDay, TimeZone } from "./avalonTime.ts";
 import { AvalonRecordId, AvalonRecordKey } from "./avalonWork.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ScheduledTaskWebhookDeliveryId } from "./scheduledTask.ts";
+import { AvalonWaitsForOwner } from "./avalonCompanyFile.ts";
 
 export const AvalonEventId = avalonEntityId("AvalonEventId");
 export type AvalonEventId = typeof AvalonEventId.Type;
@@ -434,6 +435,11 @@ export const AvalonReachListResult = Schema.Struct({
   restrictable: Schema.Array(AvalonPersonId),
 });
 export type AvalonReachListResult = typeof AvalonReachListResult.Type;
+export const AvalonReachSetResult = Schema.Struct({
+  ...AvalonReachListResult.fields,
+  ...AvalonWaitsForOwner,
+});
+export type AvalonReachSetResult = typeof AvalonReachSetResult.Type;
 /** Restricts a pair both ways, or lifts it. Owners and co-owners are never restricted. */
 export const AvalonReachSetInput = Schema.Struct({
   orgId: AvalonOrgId,

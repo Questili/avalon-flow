@@ -202,7 +202,7 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
   You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
   passed over; **Read it again** under **Show its mail** brings one back. A mail that doesn't read
-  cleanly waits for you to look, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
+  cleanly waits for you to look, as does a refund, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 
 ### Money nobody was billed for
@@ -339,8 +339,8 @@ after open records, **Hand over** gives those to one other person, in every Spac
 ## Change a Space or go back
 
 Change it in **Settings**, or ask your Chief of staff in your own chat. Everyone keeps using the live
-version meanwhile, and the Space tells its owners **A change is waiting**, above its real records.
-**Review** opens it: what is new, then anything you have now that goes or stays as it was, who can
+version meanwhile, and the Space shows its owners **Review update** above its real records (**Review draft** before it
+is first published). It opens what is new, then anything you have now that goes or stays as it was, who can
 see or do more, and what the Space does by itself. **All changes** lists the smaller things. Nothing
 changes until you tap **Update**. One change waits at a time. Changes that would strand live records (dropping a
 kind, stage or choice, or changing a field's type) are refused; a new required field asks for a value
@@ -376,6 +376,10 @@ a phone), or ask your Chief of staff in chat to bring the Space up to date.
 - **Archive** hides it from everyone while keeping its records, versions and roles. A Space that has
   records can't be archived while another live Space uses its kinds—archive that one first, or pause
   this one. An empty one can, unless another can't do without it.
+- **Reminders** stop for whatever is still open in a paused or archived Space. Before you confirm, you
+  are told how many things that is and the first few by name, and can keep it running. Afterwards
+  **Status** still lists them while it is paused, and an archived Space says how many there are. A
+  change that would stop reminders says the same on its card before you publish it.
 - **Bring back** restores records and roles (naming who gets which role back). If nothing beside it
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
   it is checked first and waits for you to publish it.

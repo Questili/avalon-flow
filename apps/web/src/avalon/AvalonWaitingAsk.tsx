@@ -56,7 +56,6 @@ const keepQuestionFocus = avalonKeepFocus(undefined, (part) => {
 
 interface AvalonWaitingAskProps {
   readonly ask?: AvalonWaitingAskView;
-  readonly nowMs?: number;
   /** The row as the host last sent it; a new one is a fresh read. */
   readonly item: AvalonWaitingItem;
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
@@ -68,14 +67,13 @@ interface AvalonWaitingAskProps {
   readonly onReread: () => void;
 }
 
-interface ResolvedAvalonWaitingAskProps extends Omit<AvalonWaitingAskProps, "ask" | "nowMs"> {
+interface ResolvedAvalonWaitingAskProps extends Omit<AvalonWaitingAskProps, "ask"> {
   readonly ask: AvalonWaitingAskView;
 }
 
 /** An open question on Home: an ask by its id, else the question as before. */
 export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
-  const ask =
-    props.ask ?? (props.nowMs === undefined ? null : avalonWaitingAskView(props.item, props.nowMs));
+  const ask = props.ask ?? avalonWaitingAskView(props.item);
   if (ask === null) return null;
   const resolved: ResolvedAvalonWaitingAskProps = { ...props, ask };
   const askId = props.item.askId;

@@ -14,6 +14,7 @@ import {
   type Access,
   type Holder,
 } from "./peopleWords.ts";
+import { quietSays, type GoingQuiet } from "../waits/goingQuiet.ts";
 import type { CompanyPerson } from "./govern.ts";
 import { isYesNo, whichOf } from "./ruleWords.ts";
 import { mailSays, takesSays } from "./takesWords.ts";
@@ -907,6 +908,8 @@ export function cardLines(input: {
   readonly numbers?: Numbers;
   /** How many saved views go by something that is gone. Never whose, or which. */
   readonly lostViews?: number;
+  /** Open records nobody would be reminded of any more. */
+  readonly quiet?: (GoingQuiet & { readonly sure: boolean }) | undefined;
   /** What owners switched on themselves that has nothing left to watch, by name. */
   readonly stops?: ReadonlyArray<string>;
   /** Everyone whom an owner's answer can come from. */
@@ -982,6 +985,7 @@ export function cardLines(input: {
               : `${lostViews} saved views use something this removes, so they go too.`,
           ],
     ),
+    ...must("goes", input.quiet === undefined ? [] : [quietSays(input.quiet, input.quiet.sure)]),
     ...(watches.length === 0
       ? []
       : [

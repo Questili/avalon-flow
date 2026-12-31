@@ -25,6 +25,9 @@ import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { chatShared } from "../chat/sharing.ts";
+import { DAY_MS } from "../durations.ts";
+import { memoryDateMillis } from "../memory/frontMatter.ts";
+import { endOfDay } from "../work/recordRows.ts";
 import { reaches, storedLabels } from "../memory/sensitivity.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
@@ -43,6 +46,8 @@ const Request = Schema.Struct({
   owner: AvalonPersonId,
   ownerChatId: AvalonChatId,
   nextStep: text,
+  /** The date it was promised for, as memory had it: a later one, or none any more, ends the chase. */
+  due: Schema.optionalKey(Schema.String),
 });
 type Request = typeof Request.Type;
 const decodeRequest = Schema.decodeUnknownEffect(Request);
@@ -99,6 +104,16 @@ const plainStep = (step: string) =>
   step
     .replace(OLD_OVERDUE, "$3 was due $1. What's the status?")
     .replace(OLD_REVIEW, "$1 for $3. Can you review it?");
+/** How often a chase comes back once its person wrote in its chat: that may have been the answer. */
+const REST_MS = 7 * DAY_MS;
+/** Whether someone gave its promise a day still to come, or took the day away. */
+const hasNewDate = (r: Request, due: string | null, now: number, zone: string) =>
+  r.due !== undefined &&
+  r.due !== due &&
+  (due === null || (due.length === 10 ? endOfDay(due, zone) : memoryDateMillis(due)) > now);
+/** What someone who left owed the company, as whoever it falls to reads it. */
+export const handedOver = (name: string, left: "company" | "chat", step: string) =>
+  `${name} left the ${left}, so this comes to you: ${step}`.slice(0, 2000).trim();
 /** The one row a chase keeps in its person's bell. */
 const aboutChase = (itemId: string) => `avalon-chase:${itemId}`;
 /**
@@ -122,16 +137,15 @@ const make = Effect.gen(function* () {
             : cause,
         ),
       );
-  const validate = Effect.fn("AvalonPings.validate")(function* (r: Request) {
-    for (const [person, chatId] of [
-      [r.person, r.chatId],
-      [r.owner, r.ownerChatId],
-    ] as const) {
-      const rows =
-        yield* sql`SELECT p.person_id FROM avalon_people p JOIN avalon_chat_members m ON m.org_id = p.org_id AND m.person_id = p.person_id
-        WHERE p.org_id = ${r.orgId} AND p.person_id = ${person} AND m.chat_id = ${chatId} AND m.left_at IS NULL ORDER BY m.member_id`;
-      if (rows.length === 0) return yield* missing;
-    }
+  const inChat = Effect.fn("AvalonPings.inChat")(function* (
+    orgId: AvalonOrgId,
+    person: AvalonPersonId,
+    chatId: AvalonChatId,
+  ) {
+    const rows =
+      yield* sql`SELECT p.person_id FROM avalon_people p JOIN avalon_chat_members m ON m.org_id = p.org_id AND m.person_id = p.person_id
+        WHERE p.org_id = ${orgId} AND p.person_id = ${person} AND m.chat_id = ${chatId} AND m.left_at IS NULL ORDER BY m.member_id`;
+    if (rows.length === 0) return yield* missing;
   });
   const checkOwner = Effect.fn("AvalonPings.checkOwner")(function* (r: Request) {
     // The owner chat must be a live lead's direct chat with that same owner; any of its leads.
@@ -141,6 +155,20 @@ const make = Effect.gen(function* () {
         AND a.owner_person_id = ${r.owner} AND l.owner_chat_id = ${r.ownerChatId}
       ORDER BY l.agent_id`;
     if (owners.length === 0) return yield* ownerMismatch;
+    yield* inChat(r.orgId, r.owner, r.ownerChatId);
+  });
+  /** The same chase, asked of the agent's owner because its person can't be asked in its chat. */
+  const handOver = Effect.fn("AvalonPings.handOver")(function* (r: Request, name: string) {
+    const [person] = yield* sql<{ removed: number }>`SELECT removed_at IS NOT NULL AS removed
+      FROM avalon_people WHERE org_id = ${r.orgId} AND person_id = ${r.person}`;
+    const json = yield* encodeRequest({
+      ...r,
+      person: r.owner,
+      chatId: r.ownerChatId,
+      nextStep: handedOver(name, person?.removed === 0 ? "chat" : "company", plainStep(r.nextStep)),
+    }).pipe(Effect.mapError(() => invalid));
+    yield* sql`INSERT INTO avalon_ping_items (org_id, person, item_id, request_json)
+      VALUES (${r.orgId}, ${r.owner}, ${r.itemId}, ${json}) ON CONFLICT DO NOTHING RETURNING item_id`;
   });
   const stop = Effect.fn("AvalonPings.stop")(function* (
     r: Request,
@@ -185,7 +213,7 @@ const make = Effect.gen(function* () {
       return yield* transaction(
         Effect.gen(function* () {
           yield* checkOwner(r);
-          yield* validate(r);
+          yield* inChat(r.orgId, r.person, r.chatId);
           const rows =
             yield* sql<Row>`SELECT * FROM avalon_ping_items WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId} ORDER BY item_id`;
           const previous = rows[0];
@@ -196,7 +224,20 @@ const make = Effect.gen(function* () {
               alone_seq = NULL
             WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
           } else {
-            if (previous && previous.request_json !== json) return yield* conflict;
+            if (previous && previous.request_json !== json) {
+              const was = yield* decodeStored(previous.request_json).pipe(
+                Effect.mapError(() => invalid),
+              );
+              // The same promise by another date, or a chase stored before it kept its date.
+              const redated =
+                head.kind === "commitment" &&
+                r.due !== undefined &&
+                (was.due === undefined ? was.nextStep === r.nextStep : was.due !== r.due);
+              if (!redated) return yield* conflict;
+              yield* sql`UPDATE avalon_ping_items SET request_json = ${json}
+                WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
+              return r;
+            }
             yield* sql`INSERT INTO avalon_ping_items (org_id, person, item_id, request_json)
             VALUES (${r.orgId}, ${r.person}, ${r.itemId}, ${json}) ON CONFLICT DO NOTHING RETURNING item_id`;
           }
@@ -240,6 +281,7 @@ const make = Effect.gen(function* () {
           request: Request;
           item: Cache.MemoryItem | null;
           closed: boolean;
+          redated: boolean;
           name: string;
         }> = [];
         for (const row of rows) {
@@ -254,6 +296,7 @@ const make = Effect.gen(function* () {
               request: r,
               item,
               closed: item === null || item.head.status !== "open" || item.head.invalid_at !== null,
+              redated: item !== null && hasNewDate(r, item.head.due, now, zone),
               name: names.get(r.person) ?? "member",
             };
           }).pipe(Effect.result);
@@ -318,17 +361,40 @@ const make = Effect.gen(function* () {
               (yield* sql<Row>`SELECT * FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL
                 ORDER BY person, item_id`).map((row) => [pingKey(row.person, row.item_id), row]),
             );
+            // Only a reply to the message that names the chase is surely its answer. It is in the
+            // owner's chat, so theirs also ends the chase it says is waiting on somebody else.
             const answered = new Set(
               (yield* sql<{ person: string; itemId: string }>`SELECT DISTINCT i.person,
                   i.item_id AS "itemId"
                 FROM avalon_ping_items i
-                CROSS JOIN avalon_messages m ON m.org_id = i.org_id
-                  AND m.chat_id = CASE WHEN json_valid(i.request_json)
-                    THEN json_extract(i.request_json, '$.chatId') END
-                  AND m.author_person_id = i.person
+                CROSS JOIN avalon_ping_escalations e ON e.org_id = i.org_id AND e.item_id = i.item_id
+                CROSS JOIN avalon_waiting w ON w.waiting_id = e.waiting_id
+                CROSS JOIN avalon_messages n ON n.message_id = w.message_id
+                CROSS JOIN avalon_messages m ON m.org_id = n.org_id AND m.chat_id = n.chat_id
+                  AND m.seq > n.seq AND m.reply_to = n.message_id
+                  AND m.author_person_id = CASE WHEN json_valid(i.request_json)
+                    THEN json_extract(i.request_json, '$.owner') END
                   AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
-                  AND m.seq > i.alone_seq
+                WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL
+                  AND (i.person = m.author_person_id OR EXISTS (SELECT 1 FROM avalon_ping_ledger l
+                    WHERE l.org_id = i.org_id AND l.person = i.person AND l.item_id = i.item_id
+                      AND l.escalated_at IS NOT NULL))
+                ORDER BY i.person, i.item_id`).map((row) => pingKey(row.person, row.itemId)),
+            );
+            const resting = new Set(
+              (yield* sql<{ person: string; itemId: string }>`SELECT i.person,
+                  i.item_id AS "itemId"
+                FROM avalon_ping_items i
                 WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL AND i.alone_seq IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM avalon_ping_ledger l WHERE l.org_id = i.org_id
+                    AND l.person = i.person AND l.item_id = i.item_id
+                    AND l.pinged_at > ${now - REST_MS})
+                  AND EXISTS (SELECT 1 FROM avalon_messages m WHERE m.org_id = i.org_id
+                    AND m.chat_id = CASE WHEN json_valid(i.request_json)
+                      THEN json_extract(i.request_json, '$.chatId') END
+                    AND m.author_person_id = i.person
+                    AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
+                    AND m.seq > i.alone_seq)
                 ORDER BY i.person, i.item_id`).map((row) => pingKey(row.person, row.itemId)),
             );
             const stopOpen = (r: Request, closed: boolean, resolution?: "closed" | "answered") =>
@@ -342,7 +408,7 @@ const make = Effect.gen(function* () {
                 ),
               );
             for (const candidate of candidates) {
-              const { row, request: r, closed } = candidate;
+              const { row, request: r, closed, redated } = candidate;
               const current = open.get(pingKey(r.person, r.itemId));
               if (
                 !current ||
@@ -351,10 +417,11 @@ const make = Effect.gen(function* () {
               )
                 continue;
 
-              if (closed || answered.has(pingKey(r.person, r.itemId))) {
-                yield* stopOpen(r, closed);
+              if (closed || redated || answered.has(pingKey(r.person, r.itemId))) {
+                yield* stopOpen(r, closed, closed || redated ? "closed" : "answered");
                 continue;
               }
+              if (resting.has(pingKey(r.person, r.itemId))) continue;
               // Its agent was retired: held, not stopped, so restoring it brings the chase back.
               if (
                 (yield* once(retired, r.ownerChatId, retiredOwnerChat(sql, orgId, r.ownerChatId)))
@@ -366,10 +433,17 @@ const make = Effect.gen(function* () {
                 [r.owner, r.ownerChatId, r.person, r.chatId]
                   .map((id) => `${id.length}:${id}`)
                   .join(""),
-                checkOwner(r).pipe(Effect.andThen(validate(r))),
+                checkOwner(r).pipe(Effect.andThen(inChat(r.orgId, r.person, r.chatId))),
               ).pipe(Effect.result);
               if (valid._tag === "Failure") {
-                if (valid.failure._tag === "AvalonChatError") yield* stopOpen(r, false, "closed");
+                if (valid.failure._tag === "AvalonChatError") {
+                  yield* stopOpen(r, false, "closed");
+                  // A review asked of them on GitHub has no date, and isn't the owner's to give.
+                  if (r.due !== undefined && r.person !== r.owner) {
+                    const owners = yield* checkOwner(r).pipe(Effect.result);
+                    if (owners._tag === "Success") yield* handOver(r, candidate.name);
+                  }
+                }
                 yield* Effect.logWarning("Avalon ping destination skipped", {
                   orgId,
                   person: r.person,

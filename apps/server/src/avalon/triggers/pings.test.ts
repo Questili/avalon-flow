@@ -306,131 +306,238 @@ describe("AvalonPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect(
-    "what its person writes next answers a follow-up told alone, never one of several",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const pings = yield* Pings.AvalonPings;
-        const chat = yield* Chat.AvalonChatService;
-        const sql = yield* SqlClient.SqlClient;
-        // Another live lead in the org, with its own owner chat, changes nothing here.
-        yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-        VALUES ('growth', ${orgId}, 'Growth', 'lead', ${owner}, '2026-01-01T00:00:00.000Z')`;
-        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at) VALUES ('growth-chat', ${orgId}, 'project_group', 'Growth', 0, '2026-01-01T00:00:00.000Z')`;
-        yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
-        VALUES ('growth', ${orgId}, 'Growth', 0, '{}', '[]', 'growth-chat')`;
-        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
-        yield* pings.put(request);
-        yield* pings.put({ ...request, itemId: yield* decodeItem("second") });
-        yield* pings.put({ ...request, person: owner, chatId: ownerChatId });
-        yield* pings.sweep(orgId);
-        yield* chat.send(
-          { _tag: "person", orgId, personId: person },
-          { chatId, clientMessageId: "unrelated", body: "Other topic" },
-        );
-        yield* pings.sweep(orgId);
-        assert.lengthOf(
-          yield* sql`SELECT item_id FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NOT NULL ORDER BY person, item_id`,
-          0,
-        );
-        yield* pings.sweep(orgId).pipe(
-          Effect.provideService(Statement.CurrentTransformer, (statement) =>
-            Effect.gen(function* () {
-              if (statement.compile()[0].includes("m.seq > i.alone_seq"))
-                assert.strictEqual(
-                  (yield* Effect.serviceOption(sql.transactionService))._tag,
-                  "Some",
-                );
-              return statement;
-            }),
-          ),
-        );
-        // Both are dealt with; the owner's own is still open.
-        yield* sql`UPDATE avalon_ping_items SET stopped_at = 1 WHERE org_id = ${orgId} AND person = ${person}`;
-        yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
-        yield* pings.sweep(orgId);
-        assert.lengthOf(
-          yield* sql`SELECT item_id FROM avalon_ping_ledger WHERE org_id = ${orgId} AND day = '2026-11-02' ORDER BY person, item_id`,
-          1,
-        );
-        yield* chat.send(
-          { _tag: "person", orgId, personId: owner },
-          { chatId: ownerChatId, clientMessageId: "single-answer", body: "Sent" },
-        );
-        yield* pings.sweep(orgId);
-        assert.lengthOf(
-          yield* sql`SELECT item_id FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL ORDER BY person, item_id`,
-          0,
-        );
-        assert.lengthOf(
-          yield* sql`SELECT waiting_id FROM avalon_waiting WHERE org_id = ${orgId} AND resolved_at IS NULL ORDER BY waiting_id`,
-          0,
-        );
-        yield* pings.put(request);
-        yield* pings.sweep(orgId);
-        yield* chat.send(
-          { _tag: "person", orgId, personId: person },
-          { chatId, clientMessageId: "reopened-answer", body: "Done again" },
-        );
-        yield* pings.sweep(orgId);
-        yield* pings.put(request);
-        yield* pings.sweep(orgId);
-        assert.lengthOf(
-          yield* sql`SELECT item_id FROM avalon_ping_ledger WHERE org_id = ${orgId} AND person = ${person} ORDER BY item_id`,
-          3,
-        );
-        yield* TestClock.setTime(Date.parse("2026-11-03T15:00:00Z"));
-        yield* pings.sweep(orgId);
-        assert.lengthOf(
-          yield* sql`SELECT item_id FROM avalon_ping_ledger WHERE org_id = ${orgId} AND person = ${person} ORDER BY item_id`,
-          4,
-        );
-      }).pipe(Effect.provide(layer())),
-  );
-
-  it.effect("delivers a person's pings in both chats and keeps the other chase open", () =>
+  it.effect("an answered follow-up asked again starts over, told at most once a day", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.AvalonPings;
       const chat = yield* Chat.AvalonChatService;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at)
-        VALUES (${group}, ${orgId}, 'project_group', 'Review', 0, '2026-01-01')`;
-      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-        VALUES ('extra', ${orgId}, ${group}, 'person', ${person}, 'member', '2026-01-01')`;
-      const other = yield* decodeItem("other");
-      yield* pings.put(request);
-      yield* pings.put({ ...request, itemId: other, chatId: group });
+      // Another live lead in the org, with its own owner chat, changes nothing here.
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('growth', ${orgId}, 'Growth', 'lead', ${owner}, '2026-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at) VALUES ('growth-chat', ${orgId}, 'project_group', 'Growth', 0, '2026-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('growth', ${orgId}, 'Growth', 0, '{}', '[]', 'growth-chat')`;
       yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
-      yield* pings.sweep(orgId);
-      assert.deepStrictEqual(
-        (yield* readBell(orgId, person)).items.map((one) => one.to),
-        [group, chatId].map((id) => ({ _tag: "chat" as const, chatId: id })),
-      );
-      yield* TestClock.adjust("1 day");
+      const ended = sql`UPDATE avalon_ping_items SET stopped_at = 1 WHERE org_id = ${orgId}`;
+      yield* pings.put(request);
+      yield* pings.put({ ...request, itemId: yield* decodeItem("second") });
       yield* pings.sweep(orgId);
       yield* chat.send(
         { _tag: "person", orgId, personId: person },
-        { chatId: group, clientMessageId: "answer", body: "Done" },
+        { chatId, clientMessageId: "unrelated", body: "Other topic" },
+      );
+      // Told of two together, a word in their chat rests neither.
+      yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+      yield* pings.sweep(orgId);
+      const told = (day: string) =>
+        sql`SELECT 1 FROM avalon_ping_ledger WHERE day = ${day}`.pipe(
+          Effect.map((rows) => rows.length),
+        );
+      assert.strictEqual(yield* told("2026-11-02"), 2);
+      yield* ended;
+      yield* pings.put(request);
+      yield* pings.sweep(orgId);
+      assert.strictEqual(yield* told("2026-11-02"), 2);
+      yield* TestClock.setTime(Date.parse("2026-11-03T15:00:00Z"));
+      yield* pings.sweep(orgId);
+      assert.strictEqual(yield* told("2026-11-03"), 1);
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("an unrelated word rests a chase for a week, and only its reply ends it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const pings = yield* Pings.AvalonPings;
+      const chat = yield* Chat.AvalonChatService;
+      const sql = yield* SqlClient.SqlClient;
+      const owns = { ...request, person: owner, chatId: ownerChatId };
+      const days = sql<{ day: string }>`SELECT day FROM avalon_ping_ledger
+        WHERE org_id = ${orgId} ORDER BY day`.pipe(Effect.map((rows) => rows.map((r) => r.day)));
+      const open = sql`SELECT 1 FROM avalon_ping_items WHERE stopped_at IS NULL`.pipe(
+        Effect.map((rows) => rows.length),
+      );
+      const say = (id: string, body: string, replyTo?: string) =>
+        Effect.gen(function* () {
+          yield* chat.send(
+            { _tag: "person", orgId, personId: owner },
+            {
+              chatId: ownerChatId,
+              clientMessageId: id,
+              body,
+              ...(replyTo === undefined ? {} : { replyTo: yield* decodeMessage(replyTo) }),
+            },
+          );
+        });
+      yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+      yield* pings.put(owns);
+      yield* pings.sweep(orgId);
+      yield* TestClock.adjust("1 hour");
+      yield* say("lunch", "lunch?");
+      // Swept each day, as the host does: nothing more is said until a week after it was last told.
+      for (let day = 0; day < 6; day++) {
+        yield* pings.sweep(orgId);
+        yield* TestClock.adjust("1 day");
+      }
+      assert.strictEqual(yield* open, 1);
+      assert.deepStrictEqual(yield* days, ["2026-11-02"]);
+      yield* TestClock.adjust("1 day");
+      yield* pings.sweep(orgId);
+      yield* pings.sweep(orgId);
+      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
+      // It goes on by the week, never back to every day.
+      yield* TestClock.adjust("1 day");
+      yield* pings.sweep(orgId);
+      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
+      const [notice] = yield* sql<{ id: string }>`SELECT message_id AS id FROM avalon_messages
+        WHERE author_kind = 'system'`;
+      yield* say("reply", "Sent it this morning", notice!.id);
+      yield* pings.sweep(orgId);
+      assert.strictEqual(yield* open, 0);
+      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting WHERE resolved_at IS NULL`, 0);
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("a chase of somebody else ends when the owner answers the message that names it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const pings = yield* Pings.AvalonPings;
+      const chat = yield* Chat.AvalonChatService;
+      const sql = yield* SqlClient.SqlClient;
+      const open = sql<{ person: string }>`SELECT person FROM avalon_ping_items
+        WHERE stopped_at IS NULL`.pipe(Effect.map((rows) => rows.map((row) => row.person)));
+      const days = sql<{ day: string }>`SELECT day FROM avalon_ping_ledger ORDER BY day`.pipe(
+        Effect.map((rows) => rows.map((row) => row.day)),
+      );
+      yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+      yield* pings.put(request);
+      yield* pings.sweep(orgId);
+      yield* chat.send(
+        { _tag: "person", orgId, personId: person },
+        { chatId, clientMessageId: "sent", body: "Sent it" },
+      );
+      for (let day = 0; day < 13; day++) {
+        yield* TestClock.adjust("1 day");
+        yield* pings.sweep(orgId);
+      }
+      assert.deepStrictEqual(yield* days, ["2026-11-02", "2026-11-09"]);
+      assert.deepStrictEqual(yield* open, [person]);
+      const [notice] = yield* sql<{ id: string }>`SELECT message_id AS id FROM avalon_messages
+        WHERE author_kind = 'system'`;
+      yield* chat.send(
+        { _tag: "person", orgId, personId: owner },
+        {
+          chatId: ownerChatId,
+          clientMessageId: "theirs",
+          body: "I have it, thanks",
+          replyTo: yield* decodeMessage(notice!.id),
+        },
       );
       yield* pings.sweep(orgId);
-      // The answered one leaves the bell; the other stays, one row however many days it was told.
-      assert.deepStrictEqual(
-        (yield* readBell(orgId, person)).items.map((one) => one.to),
-        [{ _tag: "chat", chatId }],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT item_id FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL ORDER BY item_id`,
-        [{ item_id: request.itemId }],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT e.item_id FROM avalon_ping_escalations e JOIN avalon_waiting w
+      assert.deepStrictEqual(yield* open, []);
+      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting WHERE resolved_at IS NULL`, 0);
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect.each([
+    { due: "2026-11-20", stopped: true },
+    { due: null, stopped: true },
+    { due: "2026-11-01", stopped: false },
+  ])("a chase ends once its promise has the date $due", ({ due, stopped }) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.make({ ...head, due: "2026-10-30" as string | null });
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.AvalonPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-11-03T15:00:00Z"));
+        yield* pings.put({ ...request, due: "2026-10-30" });
+        yield* pings.sweep(orgId);
+        yield* Ref.set(current, { ...head, due });
+        yield* pings.sweep(orgId);
+        const [row] = yield* sql<{ at: number | null }>`SELECT stopped_at AS at
+          FROM avalon_ping_items`;
+        assert.strictEqual(row!.at !== null, stopped);
+      }).pipe(Effect.provide(layer(undefined, () => Ref.get(current))));
+    }),
+  );
+
+  it.effect.each(["company", "chat"] as const)(
+    "a chase falls to the agent's owner when its person leaves the %s, told once a day",
+    (left) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.AvalonPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.put({ ...request, due: "2026-10-30" });
+        yield* pings.sweep(orgId);
+        yield* sql`UPDATE avalon_chat_members SET left_at = '2026-11-01' WHERE person_id = ${person}`;
+        if (left === "company")
+          yield* sql`UPDATE avalon_people SET removed_at = 1 WHERE person_id = ${person}`;
+        for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+        assert.deepStrictEqual(yield* allTold, [
+          "person: Follow-up · Send the review",
+          `owner: Follow-up · reviewer left the ${left}, so this comes to you: Send the review`,
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT person FROM avalon_ping_items WHERE stopped_at IS NULL`,
+          [{ person: owner }],
+        );
+      }).pipe(
+        Effect.provide(layer(undefined, () => Effect.succeed({ ...head, due: "2026-10-30" }))),
+      ),
+  );
+
+  it.effect("delivers a person's pings in both chats and keeps the other chase open", () =>
+    Effect.gen(function* () {
+      const done = yield* Ref.make<string>("");
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.AvalonPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at)
+        VALUES (${group}, ${orgId}, 'project_group', 'Review', 0, '2026-01-01')`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('extra', ${orgId}, ${group}, 'person', ${person}, 'member', '2026-01-01')`;
+        const other = yield* decodeItem("other");
+        yield* pings.put(request);
+        yield* pings.put({ ...request, itemId: other, chatId: group });
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        assert.deepStrictEqual(
+          (yield* readBell(orgId, person)).items.map((one) => one.to),
+          [group, chatId].map((id) => ({ _tag: "chat" as const, chatId: id })),
+        );
+        yield* TestClock.adjust("1 day");
+        yield* pings.sweep(orgId);
+        yield* Ref.set(done, other);
+        yield* pings.sweep(orgId);
+        // The finished one leaves the bell; the other stays, one row however many days it was told.
+        assert.deepStrictEqual(
+          (yield* readBell(orgId, person)).items.map((one) => one.to),
+          [{ _tag: "chat", chatId }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT item_id FROM avalon_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL ORDER BY item_id`,
+          [{ item_id: request.itemId }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT e.item_id FROM avalon_ping_escalations e JOIN avalon_waiting w
         ON w.org_id = e.org_id AND w.waiting_id = e.waiting_id
         WHERE e.org_id = ${orgId} AND w.resolved_at IS NULL ORDER BY e.item_id`,
-        [{ item_id: request.itemId }],
+          [{ item_id: request.itemId }],
+        );
+      }).pipe(
+        Effect.provide(
+          layer(undefined, (id) =>
+            Effect.map(Ref.get(done), (one) =>
+              one === id ? { ...head, status: "done" as const } : head,
+            ),
+          ),
+        ),
       );
-    }).pipe(Effect.provide(layer())),
+    }),
   );
 
   it.effect.each(["deleted", "duplicate", "departed", "owner"] as const)(
@@ -540,7 +647,7 @@ describe("AvalonPings", () => {
       }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("deduplicates, batches, escalates once across DST, and stops after an answer", () =>
+  it.effect("deduplicates, batches, escalates once across DST, and rests after a word there", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.AvalonPings;
@@ -608,7 +715,7 @@ describe("AvalonPings", () => {
         yield* sql`SELECT waiting_id FROM avalon_waiting WHERE org_id = ${orgId} ORDER BY waiting_id`,
         2,
       );
-      // One is dealt with; told of the other alone, what they write next answers it.
+      // Told of one alone, what they write rests it and keeps it open.
       yield* sql`UPDATE avalon_ping_items SET stopped_at = 1 WHERE item_id = 'item-2'`;
       yield* TestClock.setTime(Date.parse("2026-11-04T15:00:00Z"));
       yield* pings.sweep(orgId);
@@ -619,7 +726,7 @@ describe("AvalonPings", () => {
       yield* pings.sweep(orgId);
       assert.lengthOf(
         yield* sql`SELECT waiting_id FROM avalon_waiting WHERE org_id = ${orgId} AND resolved_at IS NULL ORDER BY waiting_id`,
-        1,
+        2,
       );
       yield* TestClock.setTime(Date.parse("2026-11-05T15:00:00Z"));
       yield* pings.sweep(orgId);

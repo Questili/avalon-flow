@@ -297,9 +297,11 @@ export type SpaceNote =
       readonly paused: boolean;
       /** Those asleep that stand on it, gone with it and back with it. */
       readonly asleep?: Readonly<Record<string, number>>;
+      /** How many open records reminders stopped for. */
+      readonly quiet?: number;
     }
   | { readonly did: "returned"; readonly space: string; readonly version: number }
-  | { readonly did: "paused" | "resumed"; readonly space: string }
+  | { readonly did: "paused" | "resumed"; readonly space: string; readonly quiet?: number }
   | {
       readonly did: "asleep";
       readonly space: string;
@@ -587,7 +589,14 @@ export interface SpaceStore {
   /** What was done to a Space itself, newest first, from before `before`. */
   readonly notes: (org: string, space: string, before?: number) => Io<ReadonlyArray<Noted>>;
   /** False when whoever asks is no owner any more: then it stays as it was. */
-  readonly pause: (org: string, space: string, paused: boolean, by: string) => Io<boolean>;
+  readonly pause: (
+    org: string,
+    space: string,
+    paused: boolean,
+    by: string,
+    /** How many open records reminders stop for, kept in its history. */
+    quiet?: number,
+  ) => Io<boolean>;
   readonly changes: (
     org: string,
     after: number,

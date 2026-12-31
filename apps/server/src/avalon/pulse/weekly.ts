@@ -1,11 +1,12 @@
 import type { AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonEvent } from "@t3tools/contracts/avalonLead";
+import type { AvalonEvent, MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { buildWeeklySpaceBrief, formatFigureLine } from "../spaceEngine/brief/index.ts";
 import { plural } from "../text.ts";
+import { quietPromises } from "./quietPromises.ts";
 import { pastSevenDays, weekMeasure } from "./weekMeasure.ts";
 
 export const WEEKLY_RULE =
@@ -46,17 +47,22 @@ export const buildWeeklySection = Effect.fn("AvalonLeadPrompt.weekly")(function*
   };
 });
 
-const measureLines = Effect.fn("AvalonWeekly.measureLines")(function* (
+const ownersOnly = Effect.fn("AvalonWeekly.ownersOnly")(function* (
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
-  now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [audience] = yield* sql<{ people: number; others: number }>`SELECT COUNT(*) AS people,
       COUNT(*) FILTER (WHERE NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}) AS others
     FROM avalon_chat_members m WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
       AND m.principal_kind = 'person' AND m.left_at IS NULL`;
-  if (audience === undefined || audience.people === 0 || audience.others > 0) return [];
+  return audience !== undefined && audience.people > 0 && audience.others === 0;
+});
+
+const measureLines = Effect.fn("AvalonWeekly.measureLines")(function* (
+  orgId: AvalonOrgId,
+  now: number,
+) {
   const counts = yield* weekMeasure({ orgId, ...(yield* pastSevenDays(orgId, now)) });
   return [
     ...(counts.unasked === 0
@@ -86,23 +92,29 @@ export const WEEK_FIGURES_TITLE = "The week, from Avalon Flow's Spaces";
 
 /**
  * The week's figures added to the weekly check-in's message from live Spaces: every Space's brief
- * figures (for owners only), waiting/overdue items, coming up next week, and how Avalon Flow did.
+ * figures (for owners only), waiting/overdue items, coming up next week, promises no reminder
+ * covers, and how Avalon Flow did.
  * Quiet (`""`) when there is nothing to say.
  */
 export const weeklyFigures = Effect.fn("AvalonWeekly.figures")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly now: number;
   readonly chatId?: AvalonChatId | undefined;
+  /** What `openPromises` read, for the ones no reminder will bring up. */
+  readonly promises?: ReadonlyArray<MemoryItemHead> | undefined;
 }) {
   const brief = yield* buildWeeklySpaceBrief(input);
-  const measure =
-    input.chatId === undefined
-      ? []
-      : yield* measureLines(input.orgId, input.chatId, input.now).pipe(
-          Effect.catch(() =>
-            Effect.logWarning("Avalon weekly measure unavailable").pipe(Effect.as([])),
-          ),
-        );
+  const owners = input.chatId !== undefined && (yield* ownersOnly(input.orgId, input.chatId));
+  const orNone = (what: string) =>
+    Effect.catch(() => Effect.logWarning(what).pipe(Effect.as<ReadonlyArray<string>>([])));
+  const measure = owners
+    ? yield* measureLines(input.orgId, input.now).pipe(orNone("Avalon weekly measure unavailable"))
+    : [];
+  const promises = owners
+    ? yield* quietPromises(input.orgId, input.now, input.promises ?? []).pipe(
+        orNone("Avalon weekly promises unavailable"),
+      )
+    : [];
   const block = (title: string, lines: ReadonlyArray<string>) =>
     lines.length === 0 ? [] : [`${title}:`, ...lines.map((line) => `- ${line}`)];
 
@@ -114,6 +126,7 @@ export const weeklyFigures = Effect.fn("AvalonWeekly.figures")(function* (input:
     block("Waiting and overdue", brief.overdue),
     block("Coming up", brief.comingUp),
     block("Who holds what", brief.byPerson),
+    block("Promises nobody is being reminded of", promises),
     block("How Avalon Flow did", measure),
   ].filter((lines) => lines.length > 0);
 

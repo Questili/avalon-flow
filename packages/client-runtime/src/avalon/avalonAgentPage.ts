@@ -95,7 +95,7 @@ export const AVALON_AGENT_PAGE = {
   checkInsNone: "No check-ins.",
   reach: "What it can reach",
   reachNone: "No outside accounts are connected.",
-  reachDetail: "Every agent uses the same connections, only in your own chats with it.",
+  reachDetail: "Every agent uses the same connections.",
   playbooks: "Playbooks it follows",
   playbooksNone: "No playbooks to show.",
   playbooksDetail:

@@ -517,7 +517,6 @@ function AvalonWaitingContent(props: {
                           <div className={cn("border-t px-2 pt-2.5 empty:hidden", SPACE_HAIRLINE)}>
                             <AvalonLazy fallback={<AvalonLoadingLine />}>
                               <AvalonWaitingAsk
-                                nowMs={nowMs}
                                 item={item}
                                 viewerPersonId={viewerPersonId}
                                 environmentId={environmentId}

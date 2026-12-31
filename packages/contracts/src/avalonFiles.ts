@@ -20,6 +20,7 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   AvalonRecordName,
+  AvalonWidgetId,
 } from "./avalonChat.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
 
@@ -309,6 +310,8 @@ export const AvalonFilesUndoInput = Schema.Struct({
   orgId: AvalonOrgId,
   batchId: AvalonTrimmedText,
   plan,
+  /** The card whose `outcome.files` this undoes: it then says who undid it. */
+  widgetId: Schema.optional(AvalonWidgetId),
 });
 export type AvalonFilesUndoInput = typeof AvalonFilesUndoInput.Type;
 /** One earlier version of a file, by its Activity line, written back as a new version. */

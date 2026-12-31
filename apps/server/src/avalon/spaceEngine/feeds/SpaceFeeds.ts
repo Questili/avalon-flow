@@ -82,7 +82,23 @@ import {
   makeSenderSearch,
 } from "./collectMail.ts";
 import { type FeedMail, type Found, readField } from "./readMail.ts";
-import { amountIn, amountsPrinted } from "./amounts.ts";
+import { amountIn, amountsPrinted, saysRefund } from "./amounts.ts";
+import {
+  AI_FULL,
+  ATTACHED,
+  CRASHED,
+  DAY_FULL,
+  DOUBTS,
+  MAIL_GONE,
+  MAILBOX_UNREAD,
+  NO_READER,
+  PASSED_OVER,
+  READS_A_DAY,
+  SAME_MAIL,
+  SAME_RECORD,
+  SIGN_IN,
+  UNSURE,
+} from "./mailReasons.ts";
 import {
   CHECK_WITH_OWNER,
   forgetPairs,
@@ -160,29 +176,20 @@ const unavailable = new AvalonChatError({
 });
 const NO_MAILBOXES = { billSearch: () => Effect.fail(unavailable) };
 const settled = settledAs("Space feed failed");
-/** How often a rule asks a model in one day. A sender who writes more waits for the next. */
-const READS_A_DAY = 200;
-const AI_FULL = "Today's limit for AI is nearly used up. It is read once there is room.";
-const DAY_FULL = `${READS_A_DAY} mails from this sender were read today. The rest are read tomorrow.`;
 const dayOf = (at: number) => Math.floor(at / DAY_MS);
 /** Companies whose mail is read at once, so one that waits on a model holds up no other. */
 const COMPANIES = 8;
 const MAILBOXES = 8;
-const SIGN_IN = "Mail with a sign-in code is never read.";
-const CRASHED = "This mail couldn't be read.";
-const NO_READER = "No model could read it just now.";
 /** Said where the mail is set up, for as long as it is so. Only an owner can do something about it. */
 const MAIL_WAITS =
   "No AI model can read its mail right now. The mail waits, and is read once one works.";
 const noModel = ({ person }: Pick<Feed, "person">) =>
-  person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
+  person === null ? `${MAIL_WAITS} Check Settings, AI accounts.` : MAIL_WAITS;
 const ASK_AGAIN = {
   out: "It looks like one you took out. Add it again?",
   void: "It looks like one that was voided. Add it again?",
 } as const;
 const isAskAgain = (why: string | null) => why === ASK_AGAIN.out || why === ASK_AGAIN.void;
-const UNSURE = "The reader couldn't tell what this mail says.";
-const ATTACHED = "Check the attachment. If it’s a bill, enter it by hand.";
 const hasBillFile = ({ c }: Company, kind: string, { body, subject }: MailMessage) =>
   c.kinds[kind]?.d.takes?.bills &&
   body?.attachments.some(({ name, type, inline, link, bytes }) => {
@@ -469,6 +476,17 @@ const make = Effect.gen(function* () {
   const oneOf = (c: Company["c"], kind: string) =>
     kindWords(kind, c.kinds[kind]!.d as { words?: unknown }).one.toLowerCase();
 
+  /** A record called a refund, or read with a word for one ("How: Refund"), keeps its amount as printed. */
+  const namesRefunds = (asker: SpaceAsker, { c }: Company, plan: AvalonEngineFeedPlan) => {
+    const read = [...plan.fields.map((one) => one.field), ...(plan.meant ?? [])];
+    return [
+      oneOf(c, plan.kind),
+      ...transferFields(c, rightsOf(c, asker.who), plan.kind)
+        .filter(({ name }) => read.includes(name))
+        .flatMap(({ label, choices = [] }) => [label, ...choices.map((one) => one.label)]),
+    ].some(saysRefund);
+  };
+
   /** Starts as the moment it is added, which for a mail is when it came. No model is asked. */
   const isWhenItCame = (c: Company["c"], kind: string, name: string) =>
     c.kinds[kind]?.fields[name]?.start?.op === "now";
@@ -508,6 +526,7 @@ const make = Effect.gen(function* () {
       home: yield* homeCurrency(asker.orgId),
       zone: yield* ownerZone(asker.orgId),
       own: isOwn,
+      refunds: namesRefunds(asker, company, plan),
     });
     const target = isOwn ? ownTargetIn(company) : undefined;
     return target === undefined ? meant : ownMeant(target, mail, meant);
@@ -530,8 +549,10 @@ const make = Effect.gen(function* () {
     const cells: Array<readonly [string, string]> = [];
     const missed = new Set<string>();
     if (chosen !== undefined) cells.push([chosen.field, chosen.id]);
-    const { c } = yield* asker.store.company(asker.org);
+    const company = yield* asker.store.company(asker.org);
+    const { c } = company;
     const all = transferFields(c, rightsOf(c, asker.who), plan.kind);
+    const keepsAmount = namesRefunds(asker, company, plan);
     const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
     for (const { field, read } of plan.fields) {
       if (field === chosen?.field) continue;
@@ -550,7 +571,7 @@ const make = Effect.gen(function* () {
           at === undefined ? places : places.filter(({ index }) => index === at),
           plan.currency ?? asker.home ?? "",
           { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
-          lone === undefined ? mail.subject : undefined,
+          lone === undefined && !keepsAmount ? mail.subject : undefined,
         );
       }
       if ("say" in found) {
@@ -885,13 +906,10 @@ const make = Effect.gen(function* () {
   /** Why this message can't count as mail from the sender, however it reads. */
   const doubt = (plan: AvalonEngineFeedPlan, message: MailMessage) => {
     const sender = billingSenderOf(message);
-    if (sender === undefined)
-      return "It is a reply or a forward, or its sender shows another address.";
-    if (sender.address !== plan.address) return "Its sender is another address.";
+    if (sender === undefined) return DOUBTS.forwarded;
+    if (sender.address !== plan.address) return DOUBTS.other;
     if (sender.check === "passed") return undefined;
-    return sender.check === "failed"
-      ? "The mail server says it isn't from this sender."
-      : "The mail server couldn't confirm who sent it.";
+    return sender.check === "failed" ? DOUBTS.failed : DOUBTS.unknown;
   };
   const misses = (plan: AvalonEngineFeedPlan, message: MailMessage) =>
     plan.subject !== undefined && !fold(message.subject).includes(fold(plan.subject));
@@ -1455,7 +1473,7 @@ const make = Effect.gen(function* () {
             values: read.values,
             problems:
               fate === "same"
-                ? ["It looks like a record already there."]
+                ? [SAME_RECORD]
                 : read.problems.map((one) =>
                     one.label === undefined ? one.say : `${one.label}: ${one.say}`,
                   ),
@@ -1847,7 +1865,7 @@ const make = Effect.gen(function* () {
     if (found.like.length > 0)
       return {
         state: "held",
-        why: "It looks like a record already there.",
+        why: SAME_RECORD,
         same: found.like,
         shop,
         money: charge,
@@ -1911,14 +1929,13 @@ const make = Effect.gen(function* () {
         );
         return;
       }
-      yield* later(orgId, feed, row, "The mailbox couldn't be read.");
+      yield* later(orgId, feed, row, MAILBOX_UNREAD);
       return;
     }
     quiet.answered(row.connectionId);
     const finish = (result: End) => end(orgId, feed, row, result, anyway);
     const message = read.value;
-    if (message === null)
-      return yield* finish({ state: "held", why: "This mail is no longer in the mailbox." });
+    if (message === null) return yield* finish({ state: "held", why: MAIL_GONE });
     if (message === "sign-in") return yield* finish({ state: "skipped", why: SIGN_IN });
     yield* sql`UPDATE avalon_engine_feed_items SET subject = ${capText(message.subject, 300)}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
@@ -1939,7 +1956,7 @@ const make = Effect.gen(function* () {
       if (twin !== undefined)
         return yield* finish({
           state: "skipped",
-          why: "The same mail came to another mailbox too.",
+          why: SAME_MAIL,
         });
       yield* sql`UPDATE avalon_engine_feed_items SET mail_key = ${key}
         WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
@@ -1978,7 +1995,7 @@ const make = Effect.gen(function* () {
     }
     if (reply !== undefined)
       yield* sql`UPDATE avalon_engine_feeds SET why = NULL
-        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${noModel(feed)}`;
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND instr(why, ${MAIL_WAITS}) = 1`;
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",
@@ -2006,7 +2023,6 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    const sameWhy = "It looks like a record already there.";
     if (weighed.problems.length > 0) {
       const isHeld = yield* finish({
         state: "held",
@@ -2021,7 +2037,7 @@ const make = Effect.gen(function* () {
         : undefined;
     }
     if (weighed.commands.length === 0)
-      return yield* finish({ state: "held", why: sameWhy, same: weighed.same });
+      return yield* finish({ state: "held", why: SAME_RECORD, same: weighed.same });
     const own = isOwn && anyway === null && said === undefined;
     const told = own ? chargeIn(company, weighed.commands) : undefined;
     if (told !== undefined) yield* readyFor(told.day);
@@ -2083,7 +2099,7 @@ const make = Effect.gen(function* () {
         const first = yield* act([]);
         const outcome = "ask" in first && anyway !== null ? yield* act(first.ask) : first;
         if ("ask" in outcome)
-          return yield* finish({ state: "held", why: sameWhy, same: outcome.ask });
+          return yield* finish({ state: "held", why: SAME_RECORD, same: outcome.ask });
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
         const made = outcome.wrote.find((written) => written.kind === plan.kind);
         if (made === undefined) return yield* Effect.die("A feed's record was not written");
@@ -2294,7 +2310,7 @@ const make = Effect.gen(function* () {
             why:
               feed.person !== null
                 ? "You passed it over."
-                : `${asker.person.personId === feed.onBy ? "The owner" : "An owner"} passed it over.`,
+                : PASSED_OVER[asker.person.personId === feed.onBy ? "owner" : "other"],
           },
           asker.person.personId,
         );

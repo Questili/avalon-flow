@@ -13,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { holdFor, holdLine } from "../triggers/quietHold.ts";
 
 const HOLDER_ID = STORED_ID.holderDash;
 
@@ -46,8 +45,8 @@ export const holderChat = Effect.fn("AvalonPulse.holderChat")(function* (
 
 /**
  * Posts `body` as Avalon's notice to a holder, in their direct chat with `agentId` (else the team
- * agent, as assignment notices pick), opened if needed; in their quiet hours or while away it is
- * held until they are back. A person's answer posts during quiet hours and waits to notify.
+ * agent, as assignment notices pick), opened if needed. It posts at once; quiet hours only
+ * silence its alert.
  * `key` names it, so a retry posts nothing more.
  */
 export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (input: {
@@ -63,20 +62,6 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   const chatId = yield* holderChat(orgId, personId, input.agentId);
   if (chatId === undefined) return undefined;
   const messageId = AvalonMessageId.make(`${HOLDER_ID}${input.key}`);
-  const held = yield* holdFor({ orgId, personId, chatId });
-  if (held !== undefined) {
-    yield* holdLine({
-      orgId,
-      chatId,
-      personId,
-      key: messageId,
-      body,
-      audience: "chat",
-      at: held.at,
-      quiet: held.why,
-    });
-    return messageId;
-  }
   const posted = yield* chats.value
     .notice({ orgId, chatId, messageId, audience: "chat", body })
     .pipe(

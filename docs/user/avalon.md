@@ -306,7 +306,8 @@ says), and typing "yes" in the chat doesn't count:
   you use goes ahead when its tool is set to **Allowed**);
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
-- changing the company's bank details, tax ids or document footer, since they go on every invoice;
+- changing the company's legal name, country, currency, start of the financial year, bank details, tax
+  ids or document footer, since they go on every invoice;
 - publishing a Space, changing who holds a role in it, pausing or resuming it, archiving it or
   bringing it back (see [Spaces](./avalon-spaces.md)).
 
@@ -361,6 +362,13 @@ no name typed, it is named after them. Anyone can start a plain group and run th
 (shown as **Runs this group**). A teammate can add only people and agents they may message, and
 never a pair an owner restricted from messaging each other. A teammate who runs a group can clear it only when no owner is
 in it and no Confirm card is waiting, and can delete it only when no owner is in it.
+
+Someone you add later sees only messages sent after they join. To let them read what came before,
+turn on **Show earlier messages** as you add them. They then see earlier messages, files and
+agents' answers, amounts included, even if an agent wouldn't have shown them that itself. They
+never see messages from when only owners were in the group, more than you can see there yourself, or
+a card that isn't for them.
+
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
@@ -447,8 +455,6 @@ records, steps, rules, totals and roles. Ask your Chief of staff for one in your
 [Spaces](./avalon-spaces.md) for how to try one, publish it, give teammates roles, change it, go
 back to an earlier version, pause or archive it, and [Bringing records into a
 Space](./avalon-import.md) for spreadsheets and bank statements.
-
-When you open a record, Avalon Flow says what changed since you last opened it.
 
 In **Settings → Appearance & chats → Open details in**, choose **Side panel** to keep the list or chat
 beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
@@ -550,9 +556,14 @@ summary of that hour's mail, so mail news can be up to an hour late; the agent t
 needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
 says one arrived, never what it was. Mail a mail rule handles, bills by mail and mail that
 [becomes records of a Space](./avalon-spaces.md#run-a-space-from-any-device), such as your bank's alerts, are still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
-Your own mailbox (below) gets the same hourly summary in your own direct chat with the Chief of
-staff, for you alone: no one else, no group and no company summary sees it. Nothing is read from it
-while it's paused or signed out, or once you leave the company.
+Your own mailbox (below) is checked hourly too, only for mail about the company: a client's reply, a
+company bill or contract, a security warning about an account the company uses. That comes to your own
+direct chat with the Chief of staff, for you alone: no one else, no group and no company summary sees
+it. Mail about your private life, such as your insurance, a school or a doctor, is left alone, and so
+is another reminder of something you were already told. Where Avalon Flow can't tell, no agent brings
+it up; your notifications list names the sender, without a ring. Ask an agent to look in your mailbox,
+or to remind you of something private, and it will. Nothing is read from it while it's paused or
+signed out, or once you leave the company.
 
 Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
@@ -720,7 +731,7 @@ the page. On your repos and your organizations' repos, these start an agent on t
   agent's name and a comma ("Tech lead, rename this"), which goes to that agent. On an issue the
   agent says what it will do, works on a branch and opens a pull request that closes the issue. On a
   pull request it pushes a commit to that pull request's branch and replies in the thread, or says it
-  can't push there and offers a pull request instead.
+  can't push there and offers a pull request instead. A call you quote or show as code starts nothing.
 - **The `avalon` label** on an issue or pull request, which starts work the same way.
   If the repo doesn't have that label, add it in GitHub or use `/avalon` instead.
 - **A review requested from you**, and **failing checks on an agent's own pull request**, which it
@@ -733,9 +744,9 @@ to its own posts, and a mention of you doesn't call it unless you tell it in cha
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
 Avalon Flow_"). Routine reviews and triage stay on GitHub by default: the agent posts there, writes any lasting finding
 to shared memory, and messages you only when it stopped to ask or hit a blocker, in one line with the link.
-You can choose per repo, in chat, that each update waits for your next check-in or goes to a group or
-channel chat, and that a dedicated agent handles that repo's automated GitHub work; an agent applies it
-with `avalon_github_watch`. During quiet hours a message arrives silently.
+Each watched repo's row in **Settings → Connections → GitHub** says which agent handles it and where its
+news goes. Change either there, or ask an agent: news can stay on GitHub, wait for the agent's next
+check-in, or go to a chat that agent is in and only owners read. During quiet hours a message arrives silently.
 Two limits keep an agent from looping on a thread: it
 works on one issue or pull request at most five times an hour, then posts one comment saying it has
 stopped until the hour is up; and on a new issue it answers people at most three times after its
@@ -757,9 +768,11 @@ Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekd
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
 **Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
 whichever of the morning and weekly check-ins comes first carries the week's figures, written by
-Avalon Flow from its records, and the other isn't sent. On the other mornings, the morning check-in
-carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
-three of each at most, until it is settled.
+Avalon Flow from its records, and the other isn't sent. In a chat only owners read, they end with the
+promises nobody is being reminded of: those with no date, and those past their date that no reminder
+covers, such as one made by somebody outside the company. Something late, such as an unpaid invoice or
+a quote past its last day, is told when it becomes late, again after 3 days and 7 days, then once a
+week until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a
@@ -882,7 +895,12 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Manages agents**           | Create and change agents, their check-ins and the team rules                 | What agents remember                                                  |
 | **Manages connections**      | Connect company services and approve their tools, including GitHub           | Everyone's mail rules and the calls agents made                       |
 | **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash | Document templates and **What we sell**                               |
-| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export                        |
+| **Manages company settings** | Company details, time zone and AI limits; pause and resume the company       | The host computer, updates, backups and export; the details below     |
+
+Some changes wait for an owner even when a teammate holds the switch: the legal name, country,
+currency, start of the financial year, tax ids, bank details, document footer, and what people and
+agents can open. Owners get a card with the old and new values, and nothing changes until one of
+them taps **Change**. The rest of what the teammate saved goes through at once.
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Send** on its card in their own
@@ -891,6 +909,12 @@ company calendar, and adds or changes an event once the teammate who asked taps 
 turns on **Can see money papers**, and turning that off turns the books off.
 
 When a chat has several people in it, an agent does only what every one of them may do.
+
+### Seeing and undoing changes
+
+**Settings → Company details → Changes** lists who changed company details, people's access and
+services, when, and what it was before. **Undo** puts an entry back. Anything changed again since
+stays as it is now, and someone who was removed has to be invited again.
 
 ## Running Avalon Flow on your own host
 

@@ -21,6 +21,7 @@ import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { AvalonFiles, make as makeFiles } from "../files/AvalonFiles.ts";
 import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
@@ -375,12 +376,13 @@ const connectionsStub = Layer.unwrap(
   ),
 );
 
-/** Left out here: a feed's question needs its feed. */
+/** Left out here: a feed's question needs its feed, and a stale company card is asked again. */
 // A yes to a change to a Space writes nothing itself: the turn it wakes may then draft it.
 const ELSEWHERE = {
   "space.which": "SpaceFeeds.test.ts",
   "space.open": "askToOpen.test.ts",
   "space.build": "AvalonAsks.test.ts",
+  "company.change": "companyChange.test.ts",
 };
 
 const FIXTURES = {
@@ -602,6 +604,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "space.build": ["owner_level", true],
       "space.which": ["owner_level", true],
       "space.open": ["owner_level", true],
+      "company.change": ["company", true],
     },
   );
 });
@@ -1055,6 +1058,7 @@ it.effect(
         | AvalonChatHub
         | AvalonChatRepository
         | AvalonChatService
+        | AvalonEventQueue
       >();
       // Bind choice answers with SpaceRecords in scope, matching avalon/layer.ts.
       yield* chat.attachChoiceAnswers((input) =>
