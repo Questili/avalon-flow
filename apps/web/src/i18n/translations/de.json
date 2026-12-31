@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "Ein Abo zeigt, wer es bezahlt und ob die Person das Geld zurückbekommt. Es verlängert sich, sobald die Zahlung da ist, und fragt einmal nach, wenn nichts kam.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
   "fb3692e31c480e22": "Audio aufnehmen",
@@ -3359,6 +3360,7 @@
   "ee3d9f83f7b1f447": "Dateipfad kopieren",
   "f0f10661820bdfea": "Kopiert",
   "66b19af80a8e8194": "Der Text konnte nicht kopiert werden.",
+  "bb33e10a3a294852": "Firma gegründet am",
   "3ca50086601d8df1": "Pfad kopieren",
   "9698567b5b6edd9d": [["path"], " ausklappen"],
   "9bb84864bf7631b3": [["path"], " einklappen"],

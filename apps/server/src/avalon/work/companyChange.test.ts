@@ -448,7 +448,11 @@ it.effect("each person reads only the lines of the file they may read", () =>
     Effect.gen(function* () {
       const { rhea, details, history, undo } = at;
       const asItWas = (yield* history()).entries[0]?.number ?? 0;
-      yield* details(rhea, { tradeName: "Amber", bank: { accountNumber: "000777888999" } });
+      yield* details(rhea, {
+        tradeName: "Amber",
+        startedOn: "2021-04-01",
+        bank: { accountNumber: "000777888999" },
+      });
       yield* at.hand(true, dev, "files");
       yield* at.role(arjun, "buyout", ["crew"]);
       const seen = (who: AvalonPersonId) =>
@@ -462,13 +466,16 @@ it.effect("each person reads only the lines of the file they may read", () =>
         "people.*.holds false",
         "details.trading_name false",
       ]);
-      assert.include(yield* seen(meera), "bank.account_number true");
+      assert.includeMembers(yield* seen(meera), [
+        "bank.account_number true",
+        "details.started_on true",
+      ]);
       yield* at.hand(true, zoya, "company");
-      // Zoya may put the name back herself; the bank goes to an owner.
+      // Zoya may put the name and the start day back herself; the bank goes to an owner.
       const { number } = (yield* history(zoya)).entries.find(({ lines }) =>
         lines.some((line) => line.at === "bank.account_number"),
       )!;
-      assert.deepStrictEqual(yield* undo(number, zoya), { undone: 1, left: 0, waiting: 1 });
+      assert.deepStrictEqual(yield* undo(number, zoya), { undone: 2, left: 0, waiting: 1 });
     }),
   ),
 );

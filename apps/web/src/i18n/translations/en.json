@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "A subscription says who pays for it and whether they get it back. It renews when its payment is there, and asks once when nothing came.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
   "86e2b95d33827ca8": "Voice settings",
   "fb3692e31c480e22": "Record audio",
@@ -2769,6 +2770,7 @@
   "ee3d9f83f7b1f447": "Copy file path",
   "f0f10661820bdfea": "Copied",
   "66b19af80a8e8194": "Couldn't copy the text.",
+  "bb33e10a3a294852": "Company started on",
   "3ca50086601d8df1": "Copy path",
   "9698567b5b6edd9d": ["Expand ", ["path"]],
   "9bb84864bf7631b3": ["Collapse ", ["path"]],

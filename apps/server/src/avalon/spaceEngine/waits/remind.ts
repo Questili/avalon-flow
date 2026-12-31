@@ -20,20 +20,18 @@ import {
 } from "./query.ts";
 import { formatDue, mayTellNow, type Reachable } from "./tell.ts";
 
-/** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
-const reminderLine = (
-  item: Pick<SpaceWaitItem, "title" | "spaceName" | "state" | "elsewhere"> & {
-    readonly by: string;
-  },
-  today: string,
-  locale: string,
-) => {
+/** "Asha (Clinic) is due tomorrow at 09:30.", a question in its own words, or nothing without a day. */
+const reminderLine = (item: SpaceWaitItem, today: string, locale: string) => {
   const place = `${item.title} (${item.spaceName})`;
-  const due = formatDue(item, today, locale);
+  if (item.asked !== undefined) return `${place}: ${item.say}`;
+  if (item.by === null) return undefined;
+  const due = formatDue({ ...item, by: item.by }, today, locale);
   return item.state === "late"
     ? `${place} is past due (was due ${due}).`
     : `${place} is due ${due}.`;
 };
+
+const dayOf = (item: SpaceWaitItem) => item.by ?? item.asked ?? "";
 
 /**
  * What this person would be reminded of now, told or not: due by tomorrow in their own day, a time
@@ -65,22 +63,24 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
     ...clock,
     on: id,
     dueBy: addDate(today, 1, "days") ?? today,
+    withAsked: true,
     kinds: waiting.kinds,
     ids: [...waiting.ids],
   });
   return seen.flatMap((item) => {
     // Something finished by a record they can't open still looks open to them. Don't ask for it.
-    if (item.by === null || !waiting.waits.has(`${item.id}\0${item.wait}`)) return [];
-    const line = reminderLine({ ...item, by: item.by }, today, input.locale);
+    if (!waiting.waits.has(`${item.id}\0${item.wait}`)) return [];
+    const line = reminderLine(item, today, input.locale);
+    if (line === undefined) return [];
     return [{ item, line, fact: waitFact(item, at, person.zone, line) }];
   });
 });
 
 /**
- * Tells each person what waits on them the day before, on the day and once late: once each, one
- * row for each record's wait, in their own day and never in quiet hours. This is the only reminder of
- * what waits in Spaces; `avalon_pulse_told` is where it, the morning page and check-ins agree on what
- * someone already heard.
+ * Tells each person what waits on them the day before, on the day and once late, and a question on
+ * its day: once each, one row for each record's wait, in their own day and never in quiet hours. This
+ * is the only reminder of what waits in Spaces; `avalon_pulse_told` is where it, the morning page and
+ * check-ins agree on what someone already heard.
  */
 export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (input: {
   readonly orgId: AvalonOrgId;
@@ -114,7 +114,7 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
           handledOf(stored.get(fact.key), at) === null &&
           asideOf(fact, holds, { _tag: "people", people: [id] }) === undefined,
       )
-      .toSorted((a, b) => (a.item.by! < b.item.by! ? -1 : a.item.by! > b.item.by! ? 1 : 0));
+      .toSorted((a, b) => dayOf(a.item).localeCompare(dayOf(b.item)));
     if (fresh.length === 0) continue;
     // Said and noted as said together, or neither.
     yield* sql.withTransaction(

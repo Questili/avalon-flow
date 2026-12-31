@@ -27,6 +27,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "details.legal_name": msg("Legal name"),
   "details.trading_name": msg("Trading name"),
   "details.address": msg("Registered address"),
+  "details.started_on": msg("Company started on"),
   "details.country": msg("Country"),
   "details.time_zone": msg("Time zone"),
   "details.logo": msg("Logo"),

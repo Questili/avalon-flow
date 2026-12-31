@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Áudio original",
+  "574cce558b68ac1a": "A assinatura mostra quem paga e se a pessoa recebe de volta. Ela renova quando o pagamento está lá e pergunta uma vez quando nada chegou.",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
@@ -9311,6 +9312,7 @@
   "f670159808c7f0d6": "Não foi possível carregar esta imagem.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Alterar"],
   "66b19af80a8e8194": "Não foi possível copiar o texto.",
+  "bb33e10a3a294852": "Início da empresa",
   "80fadefb65d2df0a": "Excluir esta mensagem?",
   "370d73a0111aaefc": "A mensagem nunca foi enviada.",
   "0d0cf2e667feac96": "Ainda não há Espaços",

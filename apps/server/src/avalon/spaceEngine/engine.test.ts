@@ -2027,6 +2027,17 @@ kinds:
       pay: { from: [open], to: paid, only_if: { say: Give it an amount., is: "amount > 0" } }
       mine: { from: [open], to: paid, only_if: { say: Only theirs., is: "who = me" } }
       past: { from: [open], to: paid, only_if: { say: Not yet., is: "day <= today" } }
+      lone: { from: [open], to: paid, only_if: { say: It has some., is: "kids = 0" } }
+    values: { kids: "count(marks)" }
+  marks:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      note: { type: link, to: notes }
+      who: { type: person }
+roles:
+  part: { notes: { see: all, do: [lone] }, marks: { see: "who = me" } }
+  full: { notes: { see: all, show: all, in_full: [kids], do: [lone] }, marks: { see: "who = me" } }
 `);
   const row = (kind: string, cells: Record<string, Raw>, stage: string | null = null) => ({
     id: `${kind}:1`,
@@ -2056,6 +2067,22 @@ kinds:
       "past",
     ]);
     expect(offered({ amount: { USD: 0 }, who: "zoya", day: "2026-12-23" })).toEqual([]);
+  });
+  it("holds back a step by a worked out value, but never by a person's own part of one", () => {
+    const lone = [{ id: "lone", kind: "notes", label: "lone", asks: [], confirm: false }];
+    const offered = (who: Who, kids: number) =>
+      fitting(c, rightsOf(c, who), row("notes", { stage: "open", kids }, "open"), lone, {
+        me: "zoya",
+        now,
+      }).length;
+    const [part, full] = ["part", "full"].map((role) => ({
+      ...owner,
+      owner: false,
+      roles: [role],
+    }));
+    expect([offered(owner, 0), offered(owner, 2)]).toEqual([1, 0]);
+    expect([offered(full!, 0), offered(full!, 2)]).toEqual([1, 0]);
+    expect(offered(part!, 2)).toBe(1);
   });
 });
 

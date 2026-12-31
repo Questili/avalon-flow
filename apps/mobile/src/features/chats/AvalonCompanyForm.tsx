@@ -199,7 +199,7 @@ function CompanyForm(props: Editing) {
             field.choice ? (
               <ListChoiceRow
                 key={field.id}
-                label={field.label}
+                label={m(field.label)}
                 selected={draft[field.id] !== ""}
                 disabled={saving}
                 onPress={() => change(field.id, draft[field.id] === "")}
@@ -207,7 +207,7 @@ function CompanyForm(props: Editing) {
             ) : field.id === "country" ? (
               <AvalonCountryPicker
                 key={field.id}
-                label={field.label}
+                label={m(field.label)}
                 value={draft.country === "" ? null : draft.country}
                 disabled={saving}
                 onPick={(code) => change("country", code)}
@@ -215,7 +215,7 @@ function CompanyForm(props: Editing) {
             ) : field.day ? (
               <AvalonDayField
                 key={field.id}
-                label={field.label}
+                label={m(field.label)}
                 day={draft[field.id] === "" ? null : draft[field.id]}
                 zone={null}
                 now={now}
@@ -228,7 +228,7 @@ function CompanyForm(props: Editing) {
             ) : (
               <AvalonWorkTextField
                 key={field.id}
-                label={field.label}
+                label={m(field.label)}
                 value={draft[field.id]}
                 {...(field.placeholder === undefined ? {} : { placeholder: field.placeholder })}
                 {...(field.code ? { keyboard: "plain" as const } : {})}

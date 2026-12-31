@@ -116,6 +116,7 @@ export type AvalonCompanyFieldId =
   | "legalName"
   | "tradeName"
   | "address"
+  | "startedOn"
   | "country"
   | "financialYearStartMonth"
   | "taxName"
@@ -163,6 +164,7 @@ interface FieldSpec {
 
 const PLAIN = regionWords(null);
 const SECOND = "Second tax";
+const DAY = "Write the day as YYYY-MM-DD, like 2026-04-01.";
 const RATE = "Write the rate as a percent from 0 to 100, like 20 or 7.5.";
 
 /** Where a tax is split by state, invoices say more: an income tax id, a place of supply, an undertaking. */
@@ -194,6 +196,12 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
         placeholder: "Street, city and postal code",
         multiline: true,
         invoice: true,
+      },
+      {
+        id: "startedOn",
+        label: msg("Company started on"),
+        day: true,
+        problem: DAY,
       },
     ],
   },
@@ -305,7 +313,7 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
         registered: true,
         label: "LUT filed on",
         day: true,
-        problem: "Write the day as YYYY-MM-DD, like 2026-04-01.",
+        problem: DAY,
       },
     ],
   },
@@ -428,6 +436,7 @@ const valid: Record<
   legalName: Schema.is(AvalonCompanyProfileData.fields.legalName),
   tradeName: Schema.is(AvalonCompanyProfileData.fields.tradeName),
   address: Schema.is(AvalonCompanyProfileData.fields.address),
+  startedOn: Schema.is(AvalonCompanyProfileData.fields.startedOn),
   pricesInclude: () => true,
   taxNumber: (value, country) => isTaxNumber(value) && fitsHere("ownTaxNumber", value, country),
   notRegistered: () => true,
@@ -807,7 +816,8 @@ export const avalonCompanyFirstFields = (
 
 const TAX: ReadonlyArray<AvalonCompanyFieldId> = AVALON_COMPANY_SECTIONS.flatMap(({ fields }) =>
   fields.flatMap(({ id }) =>
-    isBank(id) || ["legalName", "tradeName", "address", "financialYearStartMonth"].includes(id)
+    isBank(id) ||
+    ["legalName", "tradeName", "address", "startedOn", "financialYearStartMonth"].includes(id)
       ? []
       : [id],
   ),
@@ -820,6 +830,7 @@ export const avalonCompanyGroups = (mine: AvalonCompanyDraft, live: AvalonCompan
   "legalName" as const,
   "tradeName" as const,
   "address" as const,
+  "startedOn" as const,
   ...(mine.country.trim() === live.country
     ? ["financialYearStartMonth" as const, TAX, BANK]
     : [["financialYearStartMonth" as const, ...TAX, ...BANK]]),

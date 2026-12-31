@@ -229,7 +229,13 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
       ),
     );
     const tomorrow = addDate(today, 1, "days") ?? today;
-    for (const item of yield* readSpaceWaits({ ...ask, who, ...clock, dueBy: tomorrow }))
+    for (const item of yield* readSpaceWaits({
+      ...ask,
+      who,
+      ...clock,
+      dueBy: tomorrow,
+      withAsked: true,
+    }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
   const figures = new Set<string>();
@@ -269,6 +275,8 @@ const shown = (
   // One row a record: its two newest are said together, and what was read before gives way. That
   // someone named them is always one of the two.
   const out = new Map<string, Shown>();
+  // Records a question is open about: a reminder from before it no longer matters beside it.
+  const asked = new Set<string>();
   for (const row of rows) {
     const noteId = commentNoteId(row);
     if (noteId !== undefined && removedNotes.has(noteId)) continue;
@@ -286,12 +294,14 @@ const shown = (
     const record =
       row.askJson === null && ids.length === 1 && id !== undefined ? words.get(id) : undefined;
     let line = row.line;
+    let isQuestion = false;
     if (row.askJson !== null && open.length > 0)
       line += " · " + listed(open.map((key) => words.get(key)!.title));
     if (row.wait !== null) {
       const item = waits.get(`${id}\0${row.wait}`);
       if (item === undefined) continue;
-      line = dueWords(item, today, locale);
+      line = item.asked === undefined ? dueWords(item, today, locale) : (item.say ?? "");
+      isQuestion = item.asked !== undefined;
     }
     const target =
       record !== undefined && id !== undefined
@@ -302,6 +312,8 @@ const shown = (
     const newer = out.get(key);
     if (names && newer?.kind === "mention") continue;
     const keeps = names && unread;
+    if (asked.has(key) && !keeps) continue;
+    if (isQuestion) asked.add(key);
     const said = newer?.said ?? [];
     const kind = keeps ? kindOf(row, names) : (newer?.kind ?? kindOf(row, names));
     if (newer !== undefined && !keeps && (newer.unread !== unread || said.length === 2)) continue;

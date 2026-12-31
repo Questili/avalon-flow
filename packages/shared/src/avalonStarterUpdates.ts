@@ -120,6 +120,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    [
+      "0fe481b7181b9ac4",
+      msg(
+        "A subscription says who pays for it and whether they get it back. It renews when its payment is there, and asks once when nothing came.",
+      ),
+    ],
     ["74a6ae3791e18fec", msg("A hidden project's subscriptions are now hidden from its lead too.")],
     ["3c5fd882ace0ba53", msg("Repayments keep the name of the person paid back.")],
     [

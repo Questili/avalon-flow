@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "Subskrypcja pokazuje, kto za nią płaci i czy dostaje zwrot. Odnawia się, gdy jest płatność, i pyta raz, gdy nic nie przyszło.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
   "fb3692e31c480e22": "Nagraj dźwięk",
@@ -3700,6 +3701,7 @@
   "ee3d9f83f7b1f447": "Skopiuj ścieżkę pliku",
   "f0f10661820bdfea": "Skopiowano",
   "66b19af80a8e8194": "Nie udało się skopiować tekstu.",
+  "bb33e10a3a294852": "Data założenia firmy",
   "3ca50086601d8df1": "Skopiuj ścieżkę",
   "9698567b5b6edd9d": ["Rozwiń ", ["path"]],
   "9bb84864bf7631b3": ["Zwiń ", ["path"]],

@@ -1,4 +1,5 @@
 {
+  "574cce558b68ac1a": "A assinatura mostra quem paga e se a pessoa recebe de volta. Ela renova quando o pagamento está lá e pergunta uma vez quando nada chegou.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
   "fb3692e31c480e22": "Gravar áudio",
@@ -3209,6 +3210,7 @@
   "ee3d9f83f7b1f447": "Copiar caminho do arquivo",
   "f0f10661820bdfea": "Copiado",
   "66b19af80a8e8194": "Não foi possível copiar o texto.",
+  "bb33e10a3a294852": "Início da empresa",
   "3ca50086601d8df1": "Copiar caminho",
   "9698567b5b6edd9d": ["Expandir ", ["path"]],
   "9bb84864bf7631b3": ["Recolher ", ["path"]],

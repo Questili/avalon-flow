@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Audio brut",
+  "574cce558b68ac1a": "Un abonnement indique qui le paie et si cette personne est remboursée. Il se renouvelle quand son paiement est là et pose la question une fois si rien n’est arrivé.",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
@@ -9378,6 +9379,7 @@
   "f670159808c7f0d6": "Impossible de charger cette image.",
   "05e763b3dadb3039": [["label"], " : ", ["value"], ". Modifier"],
   "66b19af80a8e8194": "Impossible de copier le texte.",
+  "bb33e10a3a294852": "Création de l’entreprise",
   "80fadefb65d2df0a": "Supprimer ce message ?",
   "370d73a0111aaefc": "Il n’a jamais été envoyé.",
   "0d0cf2e667feac96": "Aucun Espace pour l’instant",

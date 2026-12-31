@@ -1,5 +1,6 @@
 {
   "50b334d6f70f8d11": "Audio original",
+  "574cce558b68ac1a": "Cada suscripción indica quién la paga y si se le devuelve el dinero. Se renueva cuando está su pago y pregunta una vez si no llegó nada.",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
   "86e2b95d33827ca8": "Ajustes de voz",
@@ -9356,6 +9357,7 @@
   "f670159808c7f0d6": "No se pudo cargar esta imagen.",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Cambiar"],
   "66b19af80a8e8194": "No se ha podido copiar el texto.",
+  "bb33e10a3a294852": "Inicio de la empresa",
   "80fadefb65d2df0a": "¿Eliminar este mensaje?",
   "370d73a0111aaefc": "Nunca se envió.",
   "0d0cf2e667feac96": "Aún no hay Espacios",

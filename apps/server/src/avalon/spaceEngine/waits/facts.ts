@@ -16,12 +16,13 @@ export const isWaitFact = (key: string) => key.startsWith(PREFIX);
 export const recordOfWait = (key: string) =>
   isWaitFact(key) ? key.split(":").slice(0, 4).join(":") : key;
 /** A wait fact's key without the date it was made for. */
-export const waitOfFact = (key: string) => key.replace(/:(?:before|soon|due)=.*$/, "");
+export const waitOfFact = (key: string) => key.replace(/:(?:before|soon|due|asked)=.*$/, "");
 
 /**
  * What someone is told about a wait, as a pulse fact. Its key holds the date and which side of it
  * today is, so `avalon_pulse_told` says once each that it is due tomorrow, due today and late, and
- * says it again when the date moves. Reminders, morning pages and check-ins all tell these.
+ * says it again when the date moves. A question is told once for its day. Reminders, morning pages
+ * and check-ins all tell these.
  */
 export const waitFact = (
   item: SpaceWaitItem,
@@ -49,7 +50,9 @@ export const waitFact = (
           ? `${key}:soon=${day}`
           : item.state === "coming"
             ? `${key}:before=${day}`
-            : key,
+            : item.asked !== undefined
+              ? `${key}:asked=${item.asked}`
+              : key,
     subject: {
       kind: "record",
       key: item.id,

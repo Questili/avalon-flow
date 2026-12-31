@@ -39,7 +39,10 @@ export const quietLate = Effect.fn("SpaceWaits.quietLate")(function* (input: {
     if (person === undefined || waiting.ids.size === 0) continue;
     const look = { orgId, at, companyZone: zone, person, waiting, locale };
     const due = (yield* dueFor(look)).filter(
-      ({ item }) => item.state === "late" || heard(id, item.id, item.state, person.zone),
+      ({ item }) =>
+        item.state === "late" ||
+        item.asked !== undefined ||
+        heard(id, item.id, item.state, person.zone),
     );
     const facts = due.map(({ fact }) => ({ ...fact, handled: null }));
     yield* markTold({ ...told, personId: id, zone: person.zone, facts });
