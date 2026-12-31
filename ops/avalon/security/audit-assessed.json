@@ -367,5 +367,41 @@
     "reason": "Only sandbox-runtime's TLS-terminating proxy calls node-forge, and that is off unless a config sets network.tlsTerminate; the agent runner never does.",
     "assessedAt": "2026-12-30",
     "revisitIf": "node-forge 1.5.0 or later is a week old (3 January 2027): update the lockfile and delete this entry. Sooner if the runner sets network.tlsTerminate."
+  },
+  {
+    "advisory": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils",
+    "version": "2.8.0",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Only the docs site's build uses 2.8.0 (epub-gen-memory), on our own pages.",
+    "assessedAt": "2026-12-31",
+    "revisitIf": "css-select or htmlparser2 in use takes domutils 4.1.0 or later: update and delete these entries. Sooner if app code calls domutils, or css-select without its own adapter."
+  },
+  {
+    "advisory": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils",
+    "version": "3.2.2",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "The docs and marketing sites use it while building, on our own files. On the phone, react-native-svg gives css-select its own tree functions, so domutils' are never called.",
+    "assessedAt": "2026-12-31",
+    "revisitIf": "css-select or htmlparser2 in use takes domutils 4.1.0 or later: update and delete these entries. Sooner if app code calls domutils, or css-select without its own adapter."
+  },
+  {
+    "advisory": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils",
+    "version": "2.8.0",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Only the docs site's build uses 2.8.0 (epub-gen-memory), on our own pages.",
+    "assessedAt": "2026-12-31",
+    "revisitIf": "css-select or htmlparser2 in use takes domutils 4.1.0 or later: update and delete these entries. Sooner if app code calls domutils, or css-select without its own adapter."
+  },
+  {
+    "advisory": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils",
+    "version": "3.2.2",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "The docs and marketing sites use it while building, on our own files. On the phone, react-native-svg gives css-select its own tree functions, so domutils' are never called.",
+    "assessedAt": "2026-12-31",
+    "revisitIf": "css-select or htmlparser2 in use takes domutils 4.1.0 or later: update and delete these entries. Sooner if app code calls domutils, or css-select without its own adapter."
   }
 ]
