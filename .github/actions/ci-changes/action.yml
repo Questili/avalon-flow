@@ -33,6 +33,7 @@ runs:
       env:
         EVENT_NAME: ${{ github.event_name }}
         BEFORE_SHA: ${{ github.event.before }}
+        DRAFT: ${{ github.event.pull_request.draft }}
       run: |
         set -uo pipefail
 
@@ -45,6 +46,14 @@ runs:
           echo "$* Running every job."
           decide
         }
+
+        # A draft needs no job and gets no tier. GitHub counts a skipped check as passed, so
+        # CI's `Check` fails without a tier, until the run that marking it ready starts.
+        if [[ "$DRAFT" == true ]]; then
+          printf '%s=false\n' build desktop_launch test test_mobile test_web test_server rust \
+            release_smoke mobile_native >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
 
         # Reads the change from git rather than the REST API: every job that
         # runs this shares the repository's 1,000 requests/hour GITHUB_TOKEN quota.

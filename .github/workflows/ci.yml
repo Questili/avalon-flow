@@ -3,7 +3,9 @@ name: CI
 on:
   # Not `labeled` or `edited`: any label or description edit would restart CI and cancel the
   # run in flight. A new label or title is read on the next push, or on close and reopen.
+  # Drafts run no heavy job (`ci-changes`) and `Check` fails on them until they are ready.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   push:
     branches:
@@ -69,6 +71,7 @@ jobs:
       contents: read
       id-token: write
     name: Lint
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

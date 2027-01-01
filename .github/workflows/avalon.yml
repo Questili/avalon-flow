@@ -6,7 +6,10 @@ name: Avalon
 # author's machine. Nightly, Avalon's wire budget at a real company's size, every model's broken
 # variants and a hundred made-up companies' random work.
 on:
+  # On a draft every job below is skipped but `Avalon models`, which fails: GitHub counts a skipped
+  # check as passed, and a pull request just marked ready must wait for the run that starts.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
   push:
@@ -28,7 +31,7 @@ concurrency:
 jobs:
   avalon:
     name: Avalon checks
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -67,7 +70,7 @@ jobs:
 
   eval-dry:
     name: Avalon offline evals
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -87,7 +90,7 @@ jobs:
   # waiting for branch checks and workspace dependency installs.
   select-models:
     name: Select Avalon models
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -223,7 +226,7 @@ jobs:
   # Every TLA-ts model on every change: pure Node, no Java, no workspace install needed.
   tla-ts:
     name: Avalon TLA-ts models
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -244,7 +247,7 @@ jobs:
 
   host-setup:
     name: Host fence setup
-    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -448,7 +451,7 @@ jobs:
 
   service-lookups:
     name: Avalon services at startup
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
