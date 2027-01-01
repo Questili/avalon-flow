@@ -26,6 +26,7 @@ import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import { avalonAskKeyboard } from "../components/avalonKeyboardTypes";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonCardField } from "./AvalonCardField";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 export const AVALON_ASK_PHONE_COPY = {
   ...AVALON_ASK_FOR_COPY,
@@ -288,7 +289,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </Text>
       )}
-      <View className="flex-row items-center justify-end gap-2">
+      <AvalonCardPresses row="words" className="flex-row items-center justify-end gap-2">
         <Button
           label={AVALON_ASK_WORDS_COPY.cancel}
           tone="text"
@@ -304,7 +305,7 @@ export function AvalonAskWordsBox(props: {
           disabled={props.value.trim() === "" || tooLong !== null}
           onPress={props.onSend}
         />
-      </View>
+      </AvalonCardPresses>
     </View>
   );
 }

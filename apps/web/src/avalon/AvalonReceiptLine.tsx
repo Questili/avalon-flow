@@ -10,6 +10,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { avalonTakeOver } from "./avalonFocus";
 
 const ICONS = {
@@ -84,7 +85,11 @@ export function AvalonReceiptLine(props: {
         ) : (
           <span className={pill}>{line}</span>
         )}
-        {props.action}
+        {props.action == null ? null : (
+          <AvalonCardPresses row={props.status} className="contents">
+            {props.action}
+          </AvalonCardPresses>
+        )}
       </div>
       {props.notice}
       {expanded && opens ? <div className="mt-2 min-w-0">{props.children}</div> : null}

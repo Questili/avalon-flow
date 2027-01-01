@@ -33,6 +33,9 @@ import { AvalonSystemRow } from "./AvalonMessageRows";
 import { AvalonAskDialog, AvalonWaitingAsk } from "./AvalonWaitingAsk";
 
 const POSTED = Date.parse("2026-11-19T09:00:00.000Z");
+/** How long ago a card's buttons seem to have come: a while, except where a second press is the subject. */
+let stood = 1000;
+const pageClock = performance.now.bind(performance);
 const state = vi.hoisted(() => ({
   /** Whether this session may send an edited mail; the card reads it as it would a grant. */
   canEdit: null as Atom.Writable<boolean> | null,
@@ -206,6 +209,8 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("./useAvalonClock"), () => ({ useNowMinuteMs: () => POSTED + 60_000 }) as never);
 
 function setup() {
+  stood = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => pageClock() - stood);
   appAtomRegistry.set(state.canEdit!, true);
   state.sent.length = 0;
   state.saved.length = 0;
@@ -722,6 +727,97 @@ describe("a mail card's Edit", () => {
     appAtomRegistry.set(state.canEdit!, false);
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
+  });
+
+  describe("a second press", () => {
+    /** Now, as the page stamps a press. */
+    const atOnce = () => new PointerEvent("pointerdown").timeStamp;
+    /** A press by a finger or a mouse that began at `at`, wherever on the card it lands. */
+    const pressAt = (button: Element, at: number) => {
+      for (const event of [
+        new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+      ]) {
+        Object.defineProperty(event, "timeStamp", { value: at });
+        button.dispatchEvent(event);
+      }
+    };
+    /** From here to the test's end the buttons came when they came. */
+    const asItIs = () => {
+      stood = 0;
+      return { [Symbol.dispose]: () => void (stood = 1000) };
+    };
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const nothingWent = () => {
+      expect(state.sent).toHaveLength(0);
+      expect(state.acted).toHaveLength(0);
+    };
+
+    it.each(
+      (["Discard edits", "Save", "Edit"] as const).flatMap((first) =>
+        [120, 300, 450].map((gap) => [first, gap] as const),
+      ),
+    )("on %s, %i ms after the first, does nothing wherever it lands", async (first, gap) => {
+      setup();
+      await using _screen = await render(view());
+      if (first !== "Edit") {
+        await press("Edit");
+        // Typing changes what Send says, not which button it is: the press right after counts.
+        stood = 0;
+        await userEvent.type(page.getByLabelText("Subject"), "!");
+      }
+      using _clock = asItIs();
+      const at = atOnce();
+      pressAt(button(first).element(), at);
+      const opens = first === "Edit";
+      await expect.element(button(opens ? "Discard edits" : "Edit")).toBeVisible();
+      const saves = state.saved.length;
+      for (const name of opens ? ["Send", "Save", "Discard edits"] : ["Send", "Edit", "No"]) {
+        pressAt(button(name).element(), at + gap);
+        await expect.element(button(opens ? "Discard edits" : "Edit")).toBeVisible();
+      }
+      nothingWent();
+      expect(state.saved).toHaveLength(saves);
+      // Once they have stood, one press is enough.
+      stood = 1000;
+      pressAt(button("Send").element(), at + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
+    it("doesn't answer a mail that changed just before, though its buttons are the same", async () => {
+      setup();
+      await using screen = await render(view());
+      using _clock = asItIs();
+      const at = atOnce();
+      await screen.rerender(view(mail({ revision: 3, send: { subject: "Another invoice" } })));
+      pressAt(button("Send").element(), at + 450);
+      nothingWent();
+      stood = 1000;
+      pressAt(button("Send").element(), at + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
+    it("takes a screen reader's press at once and a key once, however long it is held", async () => {
+      setup();
+      await using screen = await render(view());
+      using _clock = asItIs();
+      await screen.rerender(view(mail({ revision: 3 })));
+      await expect.element(button("Edit")).toBeVisible();
+      (button("Edit").element() as HTMLElement).click();
+      await expect.element(button("Discard edits")).toBeVisible();
+      const held = new KeyboardEvent("keydown", {
+        key: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(held, "timeStamp", { value: atOnce() + 5000 });
+      button("Send").element().dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      nothingWent();
+      // The buttons are never turned off while they wait, so the keyboard keeps its place.
+      await expect.element(button("Send")).toBeEnabled();
+    });
   });
 
   it("holds Send and Send with edits for the tick while an earlier try may have gone, then carries it", async () => {

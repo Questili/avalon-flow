@@ -180,6 +180,7 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonDeferralBar(deferral.actions)}
+          revision={deferral.revision}
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}

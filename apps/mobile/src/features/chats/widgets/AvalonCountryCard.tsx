@@ -30,6 +30,7 @@ import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient } from "../state/avalonClient";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import { useAvalonSheetTyping } from "../components/AvalonSheetTyping";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 /** Asks an owner which country the company is in; the first answer closes every copy. */
 export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
@@ -117,7 +118,7 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
               {problem}
             </Text>
           )}
-          <View className="flex-row flex-wrap gap-2 pt-1">
+          <AvalonCardPresses row="country" className="flex-row flex-wrap gap-2 pt-1">
             <Button
               label={offer?.label ?? AVALON_COUNTRY_ASK.save}
               size="compact"
@@ -133,7 +134,7 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
               disabled={pending === "country"}
               onPress={() => void send({ _tag: "not_now" })}
             />
-          </View>
+          </AvalonCardPresses>
         </>
       )}
       {picking ? (

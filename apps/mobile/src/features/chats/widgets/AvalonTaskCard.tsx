@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { avalonTaskSteps } from "@t3tools/client-runtime/avalon/avalonTaskSteps";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 const STATUS_CHIP: Record<AvalonTaskTone, "success" | "warning" | "secondary"> = {
   active: "secondary",
@@ -133,7 +134,10 @@ function AvalonTaskControls({
           {c.question}
         </Text>
       ) : null}
-      <View className="flex-row flex-wrap items-center gap-2">
+      <AvalonCardPresses
+        row={c.mode ?? "ways in"}
+        className="flex-row flex-wrap items-center gap-2"
+      >
         {c.mode === null ? (
           <>
             {c.canSteer ? (
@@ -160,7 +164,7 @@ function AvalonTaskControls({
             />
           </>
         )}
-      </View>
+      </AvalonCardPresses>
       {c.notice ? (
         <Text
           accessibilityLiveRegion="polite"

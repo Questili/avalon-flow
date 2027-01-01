@@ -64,6 +64,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { useAvalonTextGrows } from "../components/avalonTextGrows";
 import { AvalonAddressSentence } from "../components/AvalonSenderAddress";
 import { avalonDocFilePreview } from "../avalonDocFileLook";
 import { avalonHaptics } from "../avalonHaptics";
@@ -136,6 +137,8 @@ function SendLines(props: {
   readonly lines: NonNullable<AvalonChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
 }) {
+  // Larger text needs the whole width, so each value goes under its label.
+  const grows = useAvalonTextGrows();
   if (props.lines.length === 0) return null;
   return (
     <View className="gap-2">
@@ -143,18 +146,24 @@ function SendLines(props: {
         <View
           key={line.label}
           className={cn(
-            "flex-row gap-3",
-            line.label === "From" && props.fromAction != null ? "items-center" : "items-baseline",
+            !grows && "flex-row gap-3",
+            !grows &&
+              (line.label === "From" && props.fromAction != null
+                ? "items-center"
+                : "items-baseline"),
             index > 0 && "border-t border-border-subtle pt-2",
           )}
         >
-          <Text textRole="footnote" className="w-16 shrink-0 text-foreground-muted">
+          <Text
+            textRole="footnote"
+            className={cn("text-foreground-muted", !grows && "w-16 shrink-0")}
+          >
             {line.label}{" "}
           </Text>
           {line.label === "From" && props.fromAction != null ? (
             props.fromAction
           ) : (
-            <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+            <Text textRole="body" className={cn("text-foreground", !grows && "min-w-0 flex-1")}>
               {avalonAddressPieces(line.value).join("​")}
             </Text>
           )}
@@ -318,6 +327,7 @@ function SendDetail(props: {
   } | null;
 }) {
   const gt = useGT();
+  const grows = useAvalonTextGrows();
   const { send, pickFrom } = props;
   const [choosing, setChoosing] = useState(false);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
@@ -352,19 +362,24 @@ function SendDetail(props: {
               accessibilityHint="Pick another address to send from"
               disabled={pickFrom.busy}
               onPress={() => setChoosing(!choosing)}
-              className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-60"
+              className={cn(
+                "min-h-11 active:opacity-60",
+                grows ? "gap-1" : "min-w-0 flex-1 flex-row items-center gap-2",
+              )}
             >
-              <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+              <Text textRole="body" className={cn("text-foreground", !grows && "min-w-0 flex-1")}>
                 {avalonAddressPieces(send.from[0]?.value ?? "").join("​")}
               </Text>
-              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-                {choosing ? "Done" : "Change"}
-              </Text>
-              <SymbolView
-                name={choosing ? "chevron.up" : "chevron.down"}
-                size={12}
-                tintColorClassName="accent-icon-muted"
-              />
+              <View className="flex-row items-center gap-2">
+                <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                  {choosing ? "Done" : "Change"}
+                </Text>
+                <SymbolView
+                  name={choosing ? "chevron.up" : "chevron.down"}
+                  size={12}
+                  tintColorClassName="accent-icon-muted"
+                />
+              </View>
             </Pressable>
           )
         }
@@ -1258,6 +1273,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   )}
                   <AvalonCardBar
                     bar={bar}
+                    revision={choice.revision}
                     pending={
                       editBusy === "sending"
                         ? (yes?.id ?? null)

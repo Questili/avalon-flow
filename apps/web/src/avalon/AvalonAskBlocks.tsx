@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { AvalonFoldText } from "./AvalonFold";
 import {
   AVALON_ASK_FOR_COPY,
@@ -268,7 +269,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </p>
       )}
-      <div className="flex justify-end gap-1.5">
+      <AvalonCardPresses row="words" className="flex justify-end gap-1.5">
         <Button variant="ghost" size="sm" disabled={props.sending} onClick={props.onCancel}>
           {AVALON_ASK_WORDS_COPY.cancel}
         </Button>
@@ -280,7 +281,7 @@ export function AvalonAskWordsBox(props: {
         >
           {AVALON_ASK_WORDS_COPY.send}
         </Button>
-      </div>
+      </AvalonCardPresses>
     </div>
   );
 }

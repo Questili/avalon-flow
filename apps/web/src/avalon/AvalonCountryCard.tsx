@@ -21,6 +21,7 @@ import { Button } from "../components/ui/button";
 import { Label } from "../components/ui/label";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { CardFrame } from "./AvalonCards";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient } from "./avalonClient";
@@ -101,7 +102,7 @@ export function AvalonCountryCard(props: {
               {problem}
             </p>
           )}
-          <div className="flex flex-wrap gap-1.5 pt-1">
+          <AvalonCardPresses row="country" className="flex flex-wrap gap-1.5 pt-1">
             <Button
               size="sm"
               aria-busy={pending === "country"}
@@ -119,7 +120,7 @@ export function AvalonCountryCard(props: {
             >
               {AVALON_COUNTRY_ASK.notNow}
             </Button>
-          </div>
+          </AvalonCardPresses>
         </>
       )}
     </CardFrame>

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read a thread date against a fixed now.
 import { avalonQuestionBar } from "./avalonCardBar.ts";
+import { createAvalonPressGuard } from "./avalonCardPress.ts";
 import { AvalonChatError, AvalonPersonId, type AvalonWidget } from "@t3tools/contracts/avalonChat";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
@@ -2510,5 +2511,34 @@ describe("a task's own count of its steps", () => {
     [null, null],
   ])("%s", (said, steps) => {
     expect(avalonTaskSteps(said)).toEqual(steps);
+  });
+});
+
+describe("a second press on a card", () => {
+  // Each case is set long after the last: cards on one screen share when one of them last left.
+  it("waits for a row that just changed, and for a run of fast presses to end", () => {
+    const row = createAvalonPressGuard();
+    row.shows("Save, Discard", 10_000);
+    expect(row.takes(11_000)).toBe(true);
+    row.shows("Send, Edit, No", 11_050);
+    // A slow double press, and one that began before the change and let go after it.
+    for (const began of [11_450, 11_000]) expect(row.takes(began)).toBe(false);
+    // The third of a triple press comes over half a second after the change, and still waits.
+    expect(row.takes(11_900)).toBe(false);
+    expect(row.takes(12_400)).toBe(true);
+    // The same buttons drawn again are not a change.
+    row.shows("Send, Edit, No", 12_500);
+    expect(row.takes(12_600)).toBe(true);
+  });
+
+  it("holds the card that slides under the finger when the pressed one leaves, and no other", () => {
+    const [answered, beside, scrolled] = [1, 2, 3].map(createAvalonPressGuard);
+    for (const row of [answered!, beside!, scrolled!]) row.shows("Yes, No", 20_000);
+    // A card nobody pressed goes off screen as the chat scrolls.
+    scrolled!.leaves(21_000);
+    expect(answered!.takes(21_100)).toBe(true);
+    answered!.leaves(21_300);
+    expect(beside!.takes(21_500)).toBe(false);
+    expect(beside!.takes(22_000)).toBe(true);
   });
 });

@@ -186,6 +186,7 @@ import {
   useAvalonAskViewer,
 } from "./AvalonAskBlocks";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
 import { useOpenPublished } from "./engine/engineSettingsDraft";
@@ -456,7 +457,7 @@ function AvalonTaskControls({
       ) : c.mode === "cancel" ? (
         <p className="text-xs text-foreground">{c.question}</p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <AvalonCardPresses row={c.mode ?? "ways in"} className="flex flex-wrap items-center gap-2">
         {c.mode === null ? (
           <>
             {c.canSteer ? (
@@ -486,7 +487,7 @@ function AvalonTaskControls({
             </Button>
           </>
         )}
-      </div>
+      </AvalonCardPresses>
       {c.notice ? (
         <p role="status" className="text-xs text-muted-foreground">
           {c.notice}
@@ -915,7 +916,7 @@ function AvalonBillBatchCard(props: {
       )}
       {buttons.keep === null && !buttons.review ? null : (
         <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap gap-2">
+          <AvalonCardPresses row={buttons.keep ?? "review"} className="flex flex-wrap gap-2">
             {buttons.keep === null ? null : (
               <Button
                 disabled={keep.busy || keep.stale}
@@ -939,7 +940,7 @@ function AvalonBillBatchCard(props: {
                 {AVALON_BILLS.review}
               </Button>
             ) : null}
-          </div>
+          </AvalonCardPresses>
           {buttons.keep === null || keep.problem === null ? null : (
             <p role="alert" className="text-xs text-destructive-foreground">
               {keep.problem}
@@ -1446,6 +1447,7 @@ function AvalonChoiceCard(props: {
                   />
                   <AvalonCardBar
                     bar={bar}
+                    revision={choice.revision}
                     pending={
                       editBusy === "sending"
                         ? (yes?.id ?? null)
@@ -2145,6 +2147,7 @@ function AvalonDeferralCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonDeferralBar(deferral.actions)}
+          revision={deferral.revision}
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}
@@ -2222,6 +2225,7 @@ function AvalonMailRuleCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonQuestionBar(card.actions, false, m)}
+          revision={card.revision}
           pending={pending}
           disabled={status?.holding === true}
           onPress={(id) => void press(id as AvalonMailRuleCardAction)}

@@ -136,6 +136,7 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonQuestionBar(card.actions, false, m)}
+          revision={card.revision}
           pending={pending}
           disabled={status?.holding === true}
           onPress={(id) => void press(id as AvalonMailRuleCardAction)}

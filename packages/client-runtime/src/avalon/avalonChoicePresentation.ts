@@ -1584,7 +1584,7 @@ export function avalonChoiceBar(
     controls !== null
       ? [
           { id: AVALON_SEND_EDIT_ROW.save, tone: "plain", ...controls.save },
-          { id: AVALON_SEND_EDIT_ROW.discard, tone: "quiet", ...controls.discard },
+          { id: AVALON_SEND_EDIT_ROW.discard, tone: "quiet", apart: true, ...controls.discard },
         ]
       : mail.editable
         ? [{ id: AVALON_SEND_EDIT_ROW.edit, tone: "plain", label: AVALON_SEND_EDIT_COPY.edit }]

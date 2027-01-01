@@ -162,7 +162,8 @@ export function AvalonAskDialog(props: {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup aria-label={props.label}>
-        <DialogPanel>
+        {/* The card has an edge of its own, which stays clear of the close button. */}
+        <DialogPanel className="mt-7">
           <AvalonReadProblem
             environmentId={props.environmentId}
             state={card === null ? avalonWorkReadState(result) : { _tag: "ready" }}
@@ -281,6 +282,7 @@ function AvalonWaitingAnswers(
       ) : canAct ? (
         <AvalonCardBar
           bar={props.bar}
+          revision={props.target.revision}
           pending={pending}
           size="compact"
           onPress={(id) => void press(id)}

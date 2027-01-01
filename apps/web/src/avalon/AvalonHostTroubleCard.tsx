@@ -23,6 +23,7 @@ import { Button } from "../components/ui/button";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useAtomCommand } from "../state/use-atom-command";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { CardFrame } from "./AvalonCards";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "./avalonClient";
@@ -176,7 +177,9 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
           {done.line}
         </p>
       )}
-      {main === null ? null : <div>{button(main)}</div>}
+      {main === null ? null : (
+        <AvalonCardPresses row={main.action}>{button(main)}</AvalonCardPresses>
+      )}
       {view.detail === null && others.length === 0 ? null : (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer select-none">

@@ -69,10 +69,17 @@ vi.mock("react-native", () => {
       accessible,
       ref,
       className,
+      onStartShouldSetResponderCapture: takes,
     }: Props) => {
       const Tag = tag;
       return (
         <Tag
+          // A finger is a click with a count, unlike a screen reader's. A view that takes the touch
+          // for itself leaves none for what is in it.
+          onClickCapture={(event) => {
+            if (event.detail > 0 && (takes as (() => boolean) | undefined)?.() === true)
+              event.stopPropagation();
+          }}
           ref={ref as Ref<HTMLDivElement>}
           data-class={className as string | undefined}
           data-grouped={accessible === true ? "yes" : undefined}
@@ -343,9 +350,11 @@ vi.mock("../../../state/use-composer-drafts", () => ({
 vi.mock("../components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }));
 vi.mock("../components/AvalonAttachmentImage", () => ({ AvalonAttachmentImage: () => null }));
 vi.mock("expo-image", () => ({ Image: () => null }));
-vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: () => {}, addListener: () => () => {} }),
-}));
+vi.mock("@react-navigation/native", () => {
+  // One object for the screen's life, as the real one is: a new one would read as leaving the chat.
+  const navigation = { navigate: () => {}, addListener: () => () => {} };
+  return { useNavigation: () => navigation };
+});
 vi.mock("../../../native/SelectableMarkdownText", () => ({
   SelectableMarkdownText: ({ markdown }: Props) => <span>{markdown as string}</span>,
 }));
@@ -1078,6 +1087,79 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
     await act(async () => release());
   }
 });
+
+/** Each tap test starts long after the one before: cards share when one of them last left. */
+let now = 50_000;
+it.each(
+  (["Discard edits", "Save", "Edit"] as const).flatMap((first) =>
+    [120, 300, 450].map((gap) => [first, gap] as const),
+  ),
+)(
+  "a second tap on %s, %i ms after the first, does nothing wherever it lands",
+  async (first, gap) => {
+    now += 50_000;
+    using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    using screen = setup();
+    const mail = oneAsk(undefined, {
+      question: "Send the invoice to Orbit Dental?",
+      options: [
+        { optionId: "send", label: "Send", kind: "yes" },
+        { optionId: "hold", label: "Not now", kind: "no" },
+      ],
+      send: {
+        service: "Gmail",
+        action: "email",
+        account: "rhea@ambermill.example",
+        from: "rhea@ambermill.example",
+        to: ["anita@orbitdental.example"],
+        cc: [],
+        subject: "Invoice",
+        body: "Attached.",
+        attachments: [],
+        outcome: null,
+      },
+    });
+    screen.render(card(mail, "rhea", true));
+    const tap = (name: string) =>
+      act(async () => {
+        screen
+          .button(name)
+          .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      });
+    now += 5000;
+    if (first !== "Edit") {
+      await tap("Edit");
+      now += 5000;
+    }
+    if (first === "Save") {
+      const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      const subject = screen.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Subject"]',
+      )!;
+      act(() => {
+        typed.call(subject, "Invoice for November");
+        subject.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      now += 5000;
+    }
+    await tap(first);
+    const row = first === "Edit" ? ["Send", "Save", "Discard edits"] : ["Send", "Edit", "No"];
+    const shown = () => screen.buttons().map((one) => one.textContent);
+    expect(shown()).toEqual(expect.arrayContaining(row));
+    const posted = harness.posted.length;
+    now += gap;
+    for (const name of row) await tap(name);
+    expect(shown()).toEqual(expect.arrayContaining(row));
+    expect(harness.posted).toHaveLength(posted);
+    // A screen reader's press is no finger's, and a finger's counts once the buttons have stood.
+    if (gap === 120) await act(async () => screen.button("Send").click());
+    else {
+      now += 500;
+      await tap("Send");
+    }
+    expect(harness.posted).toHaveLength(posted + 1);
+  },
+);
 
 it("a held connection call names its tool and lists what it is given, not raw JSON", () => {
   using screen = setup();

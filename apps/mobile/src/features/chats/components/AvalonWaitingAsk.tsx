@@ -304,7 +304,12 @@ function AvalonWaitingAnswers(
           {AVALON_CARD_REREAD_COPY.checking}
         </Text>
       ) : canAct ? (
-        <AvalonCardBar bar={props.bar} pending={pending} onPress={(id) => void press(id)} />
+        <AvalonCardBar
+          bar={props.bar}
+          revision={props.target.revision}
+          pending={pending}
+          onPress={(id) => void press(id)}
+        />
       ) : null}
       {problem === null || rereading ? null : (
         <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
