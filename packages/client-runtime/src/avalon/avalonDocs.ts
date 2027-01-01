@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 import { AVALON_SCOPE_ALL, type AvalonViewerScope } from "./avalonViewerScope.ts";
-import { avalonConnectionHelp, avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
+import { avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import { avalonFileSize } from "./avalonFiles.ts";
 import type {
   AvalonChatId,
@@ -129,12 +129,7 @@ export const AVALON_DOCS = {
     title: "This doc is private now",
     detail: `${by} kept it to owners only.`,
   }),
-  failed: {
-    title: "Couldn't load this doc",
-    get detail() {
-      return avalonConnectionHelp();
-    },
-  },
+  failed: { title: "Couldn't load this doc" },
   noChanges: {
     title: "Nothing changed",
     detail: "These two versions read the same.",

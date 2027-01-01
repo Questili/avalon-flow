@@ -41,7 +41,7 @@ export const AVALON_TEAMMATE_NAME_MAX = 80;
 
 export const AVALON_TEAM_ADD_COPY = {
   linkDropped: (name: string) =>
-    `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're back online.`,
+    `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're connected again.`,
   title: "Add a teammate",
   detail: "You get a link to send them. They see only what you let them.",
   nameLabel: "Their name",

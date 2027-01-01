@@ -39,6 +39,13 @@ export function makeAvalonReachHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const heldReach = Option.getOrNull(AsyncResult.value(reach));
     const heldPeople = Option.getOrNull(AsyncResult.value(people));
     const heldLeads = Option.getOrNull(AsyncResult.value(leads));
+    const failure = AsyncResult.isFailure(reach)
+      ? reach
+      : AsyncResult.isFailure(people)
+        ? people
+        : AsyncResult.isFailure(leads)
+          ? leads
+          : null;
     const input: AvalonReachInput | null =
       heldReach === null || heldPeople === null || heldLeads === null
         ? null
@@ -81,11 +88,9 @@ export function makeAvalonReachHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
     return {
       input,
-      failed:
-        input === null &&
-        (AsyncResult.isFailure(reach) ||
-          AsyncResult.isFailure(people) ||
-          AsyncResult.isFailure(leads)),
+      failed: input === null && failure !== null,
+      /** The read that failed, for what to say about it (`avalonFailureText`). */
+      cause: failure,
       busy,
       note,
       change,

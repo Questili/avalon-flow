@@ -36,6 +36,7 @@ import { Spinner } from "../../components/ui/spinner";
 import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
 import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
+import { avalonLazy, AvalonLazy } from "../AvalonLazy";
 import { useAvalonOpenChat, useAvalonOpenHome } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
@@ -45,6 +46,13 @@ const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(aval
   useAvalonOpenHome,
 });
 export { useAvalonSendPage };
+
+// The viewer Files uses: many phone browsers can't draw a PDF in a plain frame, and show an empty box.
+const PdfFrame = avalonLazy(() =>
+  import("../../components/files/BrowserDocumentFrame").then((module) => ({
+    default: module.BrowserDocumentFrame,
+  })),
+);
 
 type PrintState =
   | { readonly _tag: "loading" }
@@ -274,12 +282,11 @@ function PrintDialogBody(props: {
                 <AlertDescription>{shareNote}</AlertDescription>
               </Alert>
             )}
-            {/* oxlint-disable-next-line react/iframe-missing-sandbox -- browsers will not render a PDF in a sandboxed frame; src is a local blob made here */}
-            <iframe
-              title={state.result.name}
-              src={state.url}
-              className="h-[52vh] min-h-72 w-full rounded-md border border-border bg-white sm:h-[60vh]"
-            />
+            <div className="flex h-[52vh] min-h-72 w-full shrink-0 flex-col overflow-hidden rounded-md border border-border sm:h-[60vh]">
+              <AvalonLazy fallback={<Spinner className="m-auto size-4" />}>
+                <PdfFrame pdf src={state.url} title={state.result.name} />
+              </AvalonLazy>
+            </div>
           </>
         )}
       </div>

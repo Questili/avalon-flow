@@ -187,7 +187,13 @@ describe("Settings → Team: adding and invites", () => {
     setup({ people: { _tag: "failed" } });
     await using _screen = await renderTeam();
 
-    await expect.element(page.getByText(/^Couldn't load your team\. ./)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't load your team. Avalon Flow isn't answering right now. Try again in a moment.",
+        ),
+      )
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(page.getByRole("button", { name: "Add teammate" }).query()).toBeNull();
   });
