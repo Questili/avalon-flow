@@ -757,7 +757,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   /** Whether the viewer is owner-level, for a settled card's Undo; undefined until known. */
   readonly ownerLevel: boolean | undefined;
   /** After a tap here: a card read by id gets no newer card on a chat's stream. */
-  readonly onTapped?: () => void;
+  readonly onTapped?: () => void | Promise<void>;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
   /** The card's chat, whose answer says whether this viewer may take an option that stops an agent. */
@@ -875,10 +875,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         saveEdited,
         sendEdited: async (args) => {
           const result = await sendEdited(args);
-          if (AsyncResult.isSuccess(result)) {
-            updateReview({ sentRevision: choice.revision });
-            props.onTapped?.();
-          }
+          if (AsyncResult.isSuccess(result)) updateReview({ sentRevision: choice.revision });
           return result;
         },
       },
@@ -886,13 +883,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         pending: setPending,
         lastStatus: (next) => {
           setLastStatus(next);
-          if (next?.behind) props.onTapped?.();
+          if (next?.behind) void props.onTapped?.();
           if (!next?.holding) return;
           if (choice.send !== null) {
             avalonSendEditHold(heldKey, null);
             updateReview({ editing: null, feedback: "" });
           }
-          props.onTapped?.();
+          void props.onTapped?.();
         },
         switching: setSwitching,
         switchProblem: setSwitchProblem,
@@ -902,6 +899,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ticked: setTicked,
         off: setOff,
       },
+      reread: props.onTapped,
     });
   const navigation = useNavigation();
   const published = lastStatus?.holding === true ? choice.outcome?.space : null;
@@ -981,7 +979,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       if (outcome.status !== "failed") {
         clearAvalonAsk(appAtomRegistry, heldKey);
       }
-      props.onTapped?.();
+      void props.onTapped?.();
     });
 
   const fromPicker =

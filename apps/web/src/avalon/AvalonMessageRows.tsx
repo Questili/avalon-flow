@@ -24,6 +24,7 @@ import {
   avalonAskInPlace,
   avalonAskRefStatus,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
+import { rereadAvalonAsk } from "@t3tools/client-runtime/avalon/avalonAskRead";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import {
   avalonMessageOutsideMedia,
@@ -655,7 +656,7 @@ export function AvalonAskInPlaceCard(props: {
       viewerPersonId={props.viewerPersonId}
       heldFor={null}
       direct={card.ask.chatId === props.chatId ? props.direct : undefined}
-      onTapped={() => appAtomRegistry.refresh(read)}
+      onTapped={() => rereadAvalonAsk(appAtomRegistry, read)}
     />
   );
 }
