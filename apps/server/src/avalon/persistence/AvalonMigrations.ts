@@ -305,6 +305,7 @@ import CompanyHistory from "./migrations/K339_CompanyHistory.ts";
 import DropUnusedPromises from "./migrations/K340_DropUnusedPromises.ts";
 import PrivateScheduleWords from "./migrations/K341_PrivateScheduleWords.ts";
 import ServiceOpenToPerson from "./migrations/K342_ServiceOpenToPerson.ts";
+import SpaceSyncs from "./migrations/K344_SpaceSyncs.ts";
 
 const table = "avalon_sql_migrations";
 const run = Migrator.make({});
@@ -609,6 +610,7 @@ const migrations = {
   "340_DropUnusedPromises": DropUnusedPromises,
   "341_PrivateScheduleWords": PrivateScheduleWords,
   "342_ServiceOpenToPerson": ServiceOpenToPerson,
+  "344_SpaceSyncs": SpaceSyncs,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

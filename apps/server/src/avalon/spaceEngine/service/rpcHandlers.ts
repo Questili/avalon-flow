@@ -25,6 +25,7 @@ import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { onScreen } from "../store/readTurns.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
+import { SpaceSync } from "../sync/SpaceSync.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
 
@@ -409,6 +410,34 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     "avalon.engine.feedItem": Effect.fn("SpaceEngine.rpc.feedItem")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceFeeds).item(people, input);
+    }),
+    "avalon.engine.sync.list": Effect.fn("SpaceEngine.rpc.syncList")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).list(people, input);
+    }),
+    "avalon.engine.sync.try": Effect.fn("SpaceEngine.rpc.syncTry")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).tryOut(people, input);
+    }),
+    "avalon.engine.sync.save": Effect.fn("SpaceEngine.rpc.syncSave")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).save(people, input);
+    }),
+    "avalon.engine.sync.turn": Effect.fn("SpaceEngine.rpc.syncTurn")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).turn(people, input);
+    }),
+    "avalon.engine.sync.read": Effect.fn("SpaceEngine.rpc.syncRead")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).read(people, input);
+    }),
+    "avalon.engine.sync.link": Effect.fn("SpaceEngine.rpc.syncLink")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).link(people, input);
+    }),
+    "avalon.engine.sources": Effect.fn("SpaceEngine.rpc.sources")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSync).sources(people, input);
     }),
     "avalon.engine.statementTable": Effect.fn("SpaceEngine.rpc.statementTable")(function* (input) {
       const { context, people } = yield* services;

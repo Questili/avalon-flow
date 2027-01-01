@@ -109,6 +109,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import type { AvalonEngineSyncService } from "@t3tools/contracts/avalonEngineSync";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
@@ -285,6 +286,14 @@ import {
 } from "./presets.ts";
 import { readyServices, serviceIdOf } from "./readyServices.ts";
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
+import {
+  asksOf,
+  noRead,
+  resultValue,
+  shownWords,
+  type SpaceRead,
+  whyNoAnswer,
+} from "./spaceRead.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { openToAll } from "../docs/homes.ts";
@@ -1301,6 +1310,20 @@ export class AvalonConnections extends Context.Service<
       cursor: MailCursor | null,
       own?: string,
     ) => Effect.Effect<void, AvalonChatError>;
+    /**
+     * The company's own services a Space may be kept in step with, and the read-only tools of each
+     * that run unasked. Server use only: whoever asks is at owner level.
+     */
+    readonly spaceServices: (
+      orgId: AvalonOrgId,
+    ) => Effect.Effect<ReadonlyArray<AvalonEngineSyncService>, AvalonChatError>;
+    /** One call of such a tool, held to the same rules each time. Server use only. */
+    readonly spaceRead: (input: {
+      readonly orgId: AvalonOrgId;
+      readonly connectionId: string;
+      readonly tool: string;
+      readonly args: Readonly<Record<string, unknown>>;
+    }) => Effect.Effect<SpaceRead, AvalonChatError>;
     /**
      * Server use only (a pulse, never an agent tool): one mail thread's messages with their text,
      * with the connection's own sign-in, and only while the owner has Read a thread on Read. None
@@ -4970,6 +4993,97 @@ const make = Effect.gen(function* () {
       baseMark === "read";
     return { baseMark, teammateConfirm, baseMustHold, acceptedReadOnly, helperRead };
   };
+  /** Why a Space can't read from this service by itself now. */
+  const spaceStop = (row: ConnectionRow | undefined) =>
+    row === undefined || row.personId != null || row.kind !== "remote"
+      ? ("disconnected" as const)
+      : row.pausedAt !== null
+        ? ("connection_paused" as const)
+        : row.state === "needs_sign_in"
+          ? ("signed_out" as const)
+          : undefined;
+  // What a helper may read unasked is what a Space may: accepted as read-only, and unchanged since.
+  const spaceReads = (row: ConnectionRow, tool: ToolRow) =>
+    callPolicy({ ...row, pausedAt: null, state: "active" }, tool, true, true).helperRead;
+  const spaceServices = Effect.fn("AvalonConnections.spaceServices")(function* (
+    orgId: AvalonOrgId,
+  ) {
+    const rows = yield* liveConnections(orgId).pipe(provideSql);
+    return yield* Effect.forEach(
+      rows.filter((row) => row.kind === "remote"),
+      Effect.fnUntraced(function* (row) {
+        const why = spaceStop(row);
+        const tools = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
+        return {
+          connectionId: row.connectionId,
+          label: row.label,
+          ...(why === undefined ? {} : { why }),
+          ...(row.teammatesAllowed === 0 ? { closed: true as const } : {}),
+          tools: tools
+            .filter((tool) => spaceReads(row, tool))
+            .map((tool) => {
+              const sent = stored(tool.definitionJson);
+              const of = (key: string) =>
+                Predicate.hasProperty(sent, key) ? sent[key] : undefined;
+              const title = shownWords(of("title"), 80);
+              const says = shownWords(of("description"), 300);
+              return {
+                tool: tool.name,
+                ...(title === undefined ? {} : { title }),
+                ...(says === undefined ? {} : { says }),
+                asks: asksOf(of("inputSchema")),
+              };
+            }),
+        };
+      }),
+    );
+  }, settle);
+  const spaceRead = Effect.fn("AvalonConnections.spaceRead")(function* (input: {
+    readonly orgId: AvalonOrgId;
+    readonly connectionId: string;
+    readonly tool: string;
+    readonly args: Readonly<Record<string, unknown>>;
+  }) {
+    const { orgId, connectionId } = input;
+    const row = yield* connectionById(orgId, connectionId).pipe(provideSql);
+    const stop = spaceStop(row);
+    if (row === undefined || stop !== undefined) return noRead(stop ?? "disconnected");
+    const tools = yield* toolsOf(orgId, connectionId).pipe(provideSql);
+    const tool = tools.find((one) => one.name === input.tool);
+    if (tool === undefined || tool.removedAt !== null) return noRead("tool_gone");
+    if (changed(tool)) return noRead("tool_changed");
+    if (!spaceReads(row, tool)) return noRead("not_allowed");
+    const definition = yield* decodeTool(tool.definitionJson);
+    const read = yield* withTries(
+      withSignIn(orgId, row, (force) =>
+        target(orgId, row, force).pipe(
+          Effect.flatMap((to) => gateway.callTool(to, definition, input.args, { read: true })),
+        ),
+      ),
+      {
+        read: true,
+        again: (error) => (isGatewayError(error) ? againAfter(error, true) : undefined),
+        exhausted: (error) => error,
+        ranOut: () => ranOut(row.label),
+      },
+    ).pipe(Effect.result);
+    const now = yield* Clock.currentTimeMillis;
+    if (read._tag === "Failure") {
+      if (isGatewayError(read.failure)) return whyNoAnswer(read.failure, row.auth === "oauth", now);
+      // A sign-in that ended is written down where it is found; a key may simply not be there.
+      const since = yield* connectionById(orgId, connectionId).pipe(provideSql);
+      const why = spaceStop(since);
+      return noRead(why ?? (row.auth === "key" ? "key_refused" : "unreachable"));
+    }
+    if (read.success.isError === true) return noRead("refused");
+    yield* sql`UPDATE avalon_connections SET last_ok_at = ${now}
+      WHERE org_id = ${orgId} AND connection_id = ${connectionId}`;
+    return {
+      _tag: "answer",
+      value: resultValue(read.success),
+      label: row.label,
+    } satisfies SpaceRead;
+  }, settle);
   const readable = (
     orgId: AvalonOrgId,
     row: ConnectionRow,
@@ -9500,6 +9614,8 @@ const make = Effect.gen(function* () {
     changes,
     arrivals,
     changesSeen,
+    spaceServices,
+    spaceRead,
     readThread,
     billMailboxes,
     billSearch,

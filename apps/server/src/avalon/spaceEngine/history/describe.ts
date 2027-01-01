@@ -22,6 +22,7 @@ import {
   typeIn,
 } from "../service/shapes.ts";
 import { titleFields } from "../service/titleFields.ts";
+import { isSyncBack, syncLabel } from "../sync/road.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
@@ -64,12 +65,14 @@ const SOURCES = new Map([
 ]);
 
 /** A removed record put back: it changes no field, so only this says what happened. */
-const isPutBack = (change: Change) => change.op === "edit" && /^undo:.*:back$/.test(change.via);
+const isPutBack = (change: Change) =>
+  change.op === "edit" && (/^undo:.*:back$/.test(change.via) || isSyncBack(change.via));
 
 const FOR_SUFFIX = /:for:([^:]+)$/;
 
 export const parseVia = (raw: string): ParsedVia => {
   const trimmed = raw.trim();
+  if (syncLabel(trimmed) !== undefined) return { kind: "other", raw: trimmed };
   if (["", "rpc", "app", "example"].includes(trimmed) || /^(rpc|many):/.test(trimmed))
     return { kind: "direct" };
   if (trimmed === "own") return { kind: "own" };
@@ -328,9 +331,11 @@ export const buildHistoryEntry = (input: {
     return undefined;
 
   const parsedVia = parseVia(change.via);
-  const actor: AvalonEngineHistoryActor | null = change.by
-    ? { id: change.by, name: lookup.people.get(change.by) ?? "Someone" }
-    : null;
+  const service = syncLabel(change.via);
+  const actor: AvalonEngineHistoryActor | null =
+    change.by && service === undefined
+      ? { id: change.by, name: lookup.people.get(change.by) ?? "Someone" }
+      : null;
   let forWhom: AvalonEngineHistoryActor | undefined;
   let via: AvalonEngineHistoryVia | undefined;
 
@@ -374,7 +379,7 @@ export const buildHistoryEntry = (input: {
         name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
       };
   } else if (parsedVia.kind === "other") {
-    const name = SOURCES.get(parsedVia.raw.split(":")[0]!) ?? "Avalon Flow";
+    const name = service ?? SOURCES.get(parsedVia.raw.split(":")[0]!) ?? "Avalon Flow";
     via = { kind: "other", name };
   }
 
@@ -391,6 +396,8 @@ export const buildHistoryEntry = (input: {
         ? `Undid move, back to ${stageChange.to}`
         : `Undid move on ${targetRef}, back to ${stageChange.to}`;
     else summary = own ? "Undid last change" : `Undid a change on ${targetRef}`;
+  } else if (isPutBack(change)) {
+    summary = own ? `Put this ${oneLower} back` : `Put ${targetRef} back`;
   } else if (change.op === "add") {
     const number = change.via.endsWith(WITH_NUMBER)
       ? changes.find((one) => kind?.fields[one.field]?.d.type === "serial")?.to

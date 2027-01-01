@@ -61,6 +61,9 @@ type LogRow = Omit<Change, "id" | "was" | "became"> & {
   readonly became: string;
 };
 
+/** What a service says of its own rows is nobody's doing, and would leave no room for what was. */
+const OURS = "(h.via IS NULL OR h.via NOT GLOB 'sync*')";
+
 /** How the log names these agent turns: `turn:<wakeup>`, or `turn:<wakeup>:for:<person>`. */
 const viasOf = Effect.fn("SpaceHistory.viasOf")(function* (
   orgId: AvalonOrgId,
@@ -119,7 +122,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       FROM avalon_engine_changes h JOIN avalon_engine_ids i ON i.org_id = h.org_id AND i.rid = h.rid
       WHERE h.org_id = ${orgId} AND h.seq < ${before} AND h.seq > ${ask.after ?? 0}
         AND h.at >= ${ask.from ?? 0} AND h.at < ${ask.until ?? Number.MAX_SAFE_INTEGER}
-        AND ${changeSeenSql(sql, who, "h")}
+        AND ${changeSeenSql(sql, who, "h")} AND ${sql.literal(OURS)}
         AND ${only === undefined ? sql`1` : sql`h.via IN (SELECT value FROM json_each(${encodeIds(only)}))`}
         AND ${except.length === 0 ? sql`1` : sql`(h.via IS NULL OR h.via NOT IN (SELECT value FROM json_each(${encodeIds(except)})))`}
       ORDER BY h.seq DESC LIMIT ${PAGE}`;
@@ -228,7 +231,7 @@ export const countSpaceChanges = Effect.fn("SpaceHistory.count")(function* (
   const except = yield* viasOf(ask.orgId, ask.except ?? []);
   const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM avalon_engine_changes h
     WHERE h.org_id = ${ask.orgId} AND h.rid IS NOT NULL AND h.seq > ${ask.after ?? 0}
-      AND h.seq <= ${ask.upTo ?? Number.MAX_SAFE_INTEGER}
+      AND h.seq <= ${ask.upTo ?? Number.MAX_SAFE_INTEGER} AND ${sql.literal(OURS)}
       AND ${except.length === 0 ? sql`1` : sql`(h.via IS NULL OR h.via NOT IN (SELECT value FROM json_each(${encodeIds(except)})))`}`;
   return row?.count ?? 0;
 });

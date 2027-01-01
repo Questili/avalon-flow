@@ -330,6 +330,14 @@ export type SpaceNote =
       readonly took: ReadonlyArray<string>;
       /** They left the company, and the database took every role with them. */
       readonly left?: boolean;
+    }
+  | {
+      /** A connected service began to keep a kind of it, or stopped. */
+      readonly did: "service";
+      readonly space: string;
+      readonly kind: string;
+      readonly label: string;
+      readonly act: "began" | "changed" | "paused" | "resumed" | "ended" | "removed";
     };
 export type Noted = {
   readonly seq: number;
@@ -490,6 +498,8 @@ export interface SpaceStore {
       /** What `ahead` said of these. It counts only while nothing it went by has changed since. */
       readonly ahead?: Ahead | undefined;
       readonly numbers?: Numbers;
+      /** Said by the service a kind comes from, whose own those fields are (`sync/`). */
+      readonly feeding?: true;
     },
   ) => Io<Outcome>;
   /**
@@ -511,6 +521,8 @@ export interface SpaceStore {
       readonly records: ReadonlyArray<AddedRecord>;
       /** Only says what would go. */
       readonly dry?: boolean | undefined;
+      /** As on `act`: these go or come back whatever became of them since, and with their parts. */
+      readonly feeding?: true;
     },
   ) => Io<
     | {
@@ -528,7 +540,12 @@ export interface SpaceStore {
   readonly sift: (
     org: string,
     who: Who,
-    ask: { readonly units: ReadonlyArray<ReadonlyArray<Cmd>>; readonly reader?: Who | undefined },
+    ask: {
+      readonly units: ReadonlyArray<ReadonlyArray<Cmd>>;
+      readonly reader?: Who | undefined;
+      /** As on `act`. */
+      readonly feeding?: true;
+    },
   ) => Io<SiftedOutcome>;
   /** Brings back records just as they were removed, each one that can come, with its parts. */
   readonly putBack: SpaceStore["takeBack"];
@@ -599,6 +616,12 @@ export interface SpaceStore {
     /** How many open records an owner let reminders stop for, kept in its history. */
     quiet?: number,
   ) => Io<boolean>;
+  /** Writes down that a service began or stopped keeping a kind, and has every page read again. */
+  readonly serviceNoted: (
+    org: string,
+    by: string,
+    note: Extract<SpaceNote, { readonly did: "service" }>,
+  ) => Io<void>;
   readonly changes: (
     org: string,
     after: number,

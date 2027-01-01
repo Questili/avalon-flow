@@ -2167,6 +2167,65 @@ describe("AvalonConnections", () => {
     ),
   );
 
+  it.effect("lets a Space read only what runs unasked, and says why when it can't", () => {
+    const rows = { items: [{ id: "1", name: "Invented" }], whole: true };
+    const ROWS: FakeTool = {
+      name: "rows",
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: "object",
+        properties: { kind: { type: "string" }, cursor: { type: "string" } },
+        required: ["kind"],
+      },
+      result: () => text(JSON.stringify(rows)),
+    };
+    const spec: Spec = { tools: [ROWS, DELETE] };
+    return withFake(spec, (fake) =>
+      Effect.gen(function* () {
+        const connections = yield* AvalonConnections;
+        const { connectionId } = (yield* addPosthog).connection;
+        const read = (tool = "rows") =>
+          connections.spaceRead({ orgId, connectionId, tool, args: { kind: "crates" } });
+        const why = Effect.map(read(), (one) => (one._tag === "none" ? one.why : one._tag));
+
+        yield* markAsk(connectionId, ["rows"]);
+        assert.strictEqual(yield* why, "not_allowed");
+        yield* markRead(connectionId, ["rows"]);
+        const [service] = yield* connections.spaceServices(orgId);
+        assert.deepStrictEqual(
+          service?.tools.map(({ tool, asks }) => ({ tool, asks })),
+          [{ tool: "rows", asks: [{ name: "kind", kind: "text", need: true }] }],
+        );
+        const got = yield* read();
+        assert.deepStrictEqual(got._tag === "answer" && got.value, rows);
+        assert.deepStrictEqual((yield* toolCalls(fake)).at(-1), {
+          name: "rows",
+          args: { kind: "crates" },
+        });
+        const refused = yield* read("delete_flag");
+        assert.strictEqual(refused._tag === "none" && refused.why, "not_allowed");
+
+        yield* connections.update(owner, { orgId, connectionId, paused: true });
+        const before = fake.requests.length;
+        assert.strictEqual(yield* why, "connection_paused");
+        assert.strictEqual(fake.requests.length, before);
+        yield* connections.update(owner, { orgId, connectionId, paused: false });
+
+        yield* fake.set({ ...spec, status: 401 });
+        assert.strictEqual(yield* why, "key_refused");
+        // A tool that stops being read-only, and then says it is again, waits for the owner.
+        yield* fake.set({ tools: [{ ...ROWS, annotations: {} }, DELETE] });
+        yield* connections.refreshTools(owner, { orgId, connectionId });
+        assert.strictEqual(yield* why, "not_allowed");
+        yield* fake.set(spec);
+        yield* connections.refreshTools(owner, { orgId, connectionId });
+        assert.strictEqual(yield* why, "tool_changed");
+        yield* connections.remove(owner, { orgId, connectionId });
+        assert.strictEqual(yield* why, "disconnected");
+      }),
+    );
+  });
+
   it.effect("saves nothing when the address or the key is refused", () =>
     withFake({ ...BASE, status: 401 }, (fake) =>
       Effect.gen(function* () {

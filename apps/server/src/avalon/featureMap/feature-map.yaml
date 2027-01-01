@@ -1936,6 +1936,13 @@ unlisted:
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.
+  "rpc:avalon.engine.sync.list": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sync.try": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sync.save": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sync.turn": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sync.read": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sync.link": Served; the screens that use it come in the next change.
+  "rpc:avalon.engine.sources": Served; the screens that use it come in the next change.
   # Connected at one end on purpose (`oneEnded.ts`).
   "event:chat.reaction": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
   "event:routine": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
