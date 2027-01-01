@@ -129,8 +129,10 @@ const marksOf = (locale: string | undefined) => {
   if (locale === undefined) return undefined;
   // Hermes on iOS has no NumberFormat.formatToParts, so the marks are read from the written number.
   const written = new Intl.NumberFormat(locale).format(12345.5);
-  const [, group = ",", decimal = "."] = /^..(.+)...(.+).$/u.exec(written) ?? [];
-  return { group: group.replace("\u202f", "\u00a0"), decimal };
+  const [, group, decimal = "."] = /^..(.*)...(.+).$/u.exec(written) ?? [];
+  // A language that groups nothing this size still needs a mark that isn't its decimal one.
+  const parted = group || (decimal === "," ? "." : ",");
+  return { group: parted.replace("\u202f", "\u00a0"), decimal };
 };
 
 /** An exact amount as people read it: `₹4,20,000.00`, `$1,200.50`, `¥1,200`, `-PKR 1,500`. */

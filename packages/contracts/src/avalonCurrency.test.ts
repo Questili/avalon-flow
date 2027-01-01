@@ -222,4 +222,13 @@ it("writes an amount for a locale without NumberFormat.formatToParts, which iPho
     money: { minor: 1234567 },
   });
   expect(avalonLocalFigure("12345.67", "de-DE")).toBe("12345,67");
+  // A language that writes the sample with no group mark keeps its own decimal mark.
+  using _ungrouped = vi
+    .spyOn(Intl.NumberFormat.prototype, "format", "get")
+    .mockReturnValue(() => "12345,5");
+  expect(written("EUR", "de-DE")).toBe("€12.345,67");
+  expect(avalonLocalFigure("12345.67", "de-DE")).toBe("12345,67");
+  expect(parseAvalonMoney("12.345,67", "EUR", { locale: "de-DE" })).toMatchObject({
+    money: { minor: 1234567 },
+  });
 });
