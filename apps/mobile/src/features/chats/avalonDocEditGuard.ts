@@ -1,11 +1,11 @@
 import {
   AVALON_DOCS,
-  avalonDocEditInput,
   avalonDocEditOpen,
-  avalonDocEditOutcome,
   avalonDocExport,
+  createAvalonDocEditSaver,
   type AvalonDocEditOpened,
   type AvalonDocEditOutcome,
+  type AvalonDocEditSaver,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
@@ -240,6 +240,8 @@ export function createAvalonDocEditController(
     disposed: false,
   };
   let needsSyncOnMount = false;
+  /** One per opened section: it remembers the saves whose answer was lost. */
+  let saver: { readonly requestId: string; readonly save: AvalonDocEditSaver } | null = null;
 
   const commit = (next: AvalonDocEditInternalState) => {
     internal = next;
@@ -343,20 +345,25 @@ export function createAvalonDocEditController(
       }
       const saveId = internal.saveRequestSeq + 1;
       const editorSeq = internal.editorSeq;
-      const input = avalonDocEditInput(deps.orgId, editing.opened, editing.text, editing.requestId);
+      if (saver?.requestId !== editing.requestId)
+        saver = {
+          requestId: editing.requestId,
+          save: createAvalonDocEditSaver(deps.orgId, editing.opened, editing.requestId),
+        };
+      const { save } = saver;
       commit({
         ...internal,
         saveRequestSeq: saveId,
         activeSaveId: saveId,
         view: { ...internal.view, busy: true, problem: null },
       });
-      let result: AtomCommandResult<AvalonDocDetail, unknown>;
-      try {
-        result = await deps.send(input);
-      } catch (cause) {
-        result = AsyncResult.fail(cause);
-      }
-      const outcome = avalonDocEditOutcome(result);
+      const outcome = await save(editing.text, async (input) => {
+        try {
+          return await deps.send(input);
+        } catch (cause) {
+          return AsyncResult.fail(cause);
+        }
+      });
       const applied = applyAvalonDocSaveOutcome(internal, { saveId, editorSeq, outcome });
       if (!applied.applied) return;
       commit(applied.next);
