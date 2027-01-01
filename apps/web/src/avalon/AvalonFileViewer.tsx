@@ -18,6 +18,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
+import { AvalonBarButton } from "./AvalonBarButton";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import {
   ArrowLeftIcon,
@@ -298,7 +299,8 @@ export function AvalonFileViewer(
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
-      {/* The name keeps its room: the buttons drop their words first, as the pane is often narrow. */}
+      {/* The name keeps its room. Beside the folder at 1280 three buttons still have their words, in
+          German too; the others are icons there. */}
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
         {back}
         <h2
@@ -318,26 +320,24 @@ export function AvalonFileViewer(
           />
         ) : null}
         {plain === null || versions ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="ghost"
-            aria-label={m(AVALON_FILES.noteCopyText)}
+            label={m(AVALON_FILES.noteCopyText)}
+            words="@5xl:inline"
             onClick={() => copyToClipboard(plain)}
           >
             <CopyIcon />
-            <span className="hidden @5xl:inline">{m(AVALON_FILES.noteCopyText)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
-        <Button
-          size="sm"
+        <AvalonBarButton
           variant={versions ? "secondary" : "ghost"}
-          aria-label={m(AVALON_FILES.history)}
+          label={m(AVALON_FILES.history)}
+          words="@min-[39rem]:inline"
           aria-pressed={versions}
           onClick={() => setVersions(!versions)}
         >
           <HistoryIcon />
-          <span className="hidden @3xl:inline">{m(AVALON_FILES.history)}</span>
-        </Button>
+        </AvalonBarButton>
         {/* The previewer's Save is hidden here: it saves the preview's name (a page's source as
             .txt) and goes when Versions opens. This header's Download saves the file as it is. */}
         <div
@@ -345,39 +345,36 @@ export function AvalonFileViewer(
           className="flex items-center gap-1 empty:hidden [&_button:has(>svg.lucide-download)]:hidden"
         />
         {open === null || !canPost || !avalonFileSendable(item) ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_FILE_SEND.action)}
+            label={m(AVALON_FILE_SEND.action)}
+            words="@min-[39rem]:inline"
             onClick={() => setSending(true)}
           >
             <SendIcon />
-            <span className="hidden @3xl:inline">{m(AVALON_FILE_SEND.action)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {open === null || importRows === undefined ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_IMPORT_FILE.action)}
+            label={m(AVALON_IMPORT_FILE.action)}
+            words="@3xl:inline"
             onClick={importRows}
           >
             <UploadIcon />
-            <span className="hidden @3xl:inline">{m(AVALON_IMPORT_FILE.action)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}
         {open === null ||
         (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_FILES.download)}
+            label={m(AVALON_FILES.download)}
+            words="@min-[39rem]:inline"
             onClick={() => void download(props, open, m(AVALON_FILES.openFailed))}
           >
             <DownloadIcon />
-            <span className="hidden @3xl:inline">{m(AVALON_FILES.download)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {props.onClose === undefined ? null : (
           <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>

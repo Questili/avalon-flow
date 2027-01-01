@@ -1,3 +1,4 @@
+import { AvalonBarButton } from "./AvalonBarButton";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { useAtomValue } from "@effect/atom-react";
@@ -596,47 +597,43 @@ export function AvalonFilesPage(
             ) : null
           ) : (
             <>
-              <Button
-                size="sm"
+              <AvalonBarButton
                 variant="ghost"
-                aria-label={m(AVALON_FILES.trash)}
+                label={m(AVALON_FILES.trash)}
+                words="@2xl:inline"
                 onClick={openTrash}
               >
                 <Trash2Icon />
-                <span className="hidden @2xl:inline">{m(AVALON_FILES.trash)}</span>
-              </Button>
+              </AvalonBarButton>
               {canAdd ? (
                 <>
                   {emptyFolder ? null : (
                     <>
-                      <Button
-                        size="sm"
+                      <AvalonBarButton
                         variant="ghost"
-                        aria-label={m(AVALON_FILES.newNote)}
+                        label={m(AVALON_FILES.newNote)}
+                        words="@2xl:inline"
                         onClick={newNote}
                       >
                         <NotebookPenIcon />
-                        <span className="hidden @2xl:inline">{m(AVALON_FILES.newNote)}</span>
-                      </Button>
-                      <Button
-                        size="sm"
+                      </AvalonBarButton>
+                      <AvalonBarButton
                         variant="ghost"
-                        aria-label={m(AVALON_FILES.newFolder)}
+                        label={m(AVALON_FILES.newFolder)}
+                        words="@2xl:inline"
                         onClick={() => setMaking(true)}
                       >
                         <FolderPlusIcon />
-                        <span className="hidden @2xl:inline">{m(AVALON_FILES.newFolder)}</span>
-                      </Button>
-                      <Button
-                        size="sm"
+                      </AvalonBarButton>
+                      <AvalonBarButton
                         variant="default"
-                        aria-label={m(AVALON_FILES.upload)}
+                        label={m(AVALON_FILES.upload)}
+                        words="@2xl:inline"
                         disabled={busy !== null}
                         onClick={() => fileInput.current?.click()}
                       >
                         <UploadIcon />
-                        <span className="hidden @2xl:inline">{m(AVALON_FILES.upload)}</span>
-                      </Button>
+                      </AvalonBarButton>
                     </>
                   )}
                   <input

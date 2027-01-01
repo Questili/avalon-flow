@@ -14,11 +14,11 @@ import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
-import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { AvalonBarButton } from "./AvalonBarButton";
 import { ACTION_ICONS } from "./avalonActionIcons";
 import { useAvalonLeaveGuard } from "./AvalonFormDiscard";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
@@ -196,15 +196,14 @@ export function AvalonNoteChange(
   return (
     <>
       {text === null || !mine ? null : (
-        <Button
-          size="sm"
+        <AvalonBarButton
           variant="outline"
-          aria-label={m(AVALON_FILES.noteChange)}
+          label={m(AVALON_FILES.noteChange)}
+          words="@5xl:inline"
           onClick={() => openAvalonNote(at, { item, text: text.replace(/\r\n?/g, "\n") })}
         >
           <ACTION_ICONS.edit />
-          <span className="hidden @5xl:inline">{m(AVALON_FILES.noteChange)}</span>
-        </Button>
+        </AvalonBarButton>
       )}
       <AvalonNoteDialog
         environmentId={props.environmentId}
