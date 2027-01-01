@@ -8947,6 +8947,89 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  it.effect("two mails to one person stay two, whatever file or invoice they share", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const billed = yield* billedKaveri(fake);
+        const { sql, prints, build, record } = billed;
+        const { uploaded } = yield* invoiceInFiles(cards, billed);
+        const email = (invoice: string) =>
+          Effect.flatMap(SpacePrints.SpacePrints, ({ mail }) =>
+            mail(people(owner), { orgId, space: "invoices", record: invoice }),
+          ).pipe(
+            Effect.provide(prints),
+            Effect.map((made) => made.widgetId),
+          );
+        const fileOf = (invoice: string) =>
+          sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+            WHERE kind = 'file' AND source_key LIKE ${`print:${invoice}:%`}`.pipe(
+            Effect.map(([file]) => file!.id),
+          );
+        const send = Effect.fnUntraced(function* (subject: string, ...attachments: string[]) {
+          yield* wake({ person: owner, says: "send it to billing@kaveri.example" });
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["billing@kaveri.example"],
+            subject,
+            body: `${subject}. Please find it attached.`,
+            attachments,
+          }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+          const card = cards.at(-1)!;
+          assert.strictEqual(card.send!.subject, subject, "its own card");
+          yield* stored(card);
+          return card;
+        });
+        const areOpen = Effect.fnUntraced(function* (...waiting: ReadonlyArray<Card>) {
+          const open = yield* sql<{ id: string }>`SELECT widget_id AS id
+            FROM avalon_connection_asks WHERE state = 'open' ORDER BY rowid`;
+          assert.deepStrictEqual(
+            open.map((one) => one.id),
+            waiting.map((one) => one.widgetId),
+          );
+          for (const one of waiting) yield* tap(one.widgetId, owner, false);
+        });
+        const { wrote } = yield* inStudio(
+          orgId,
+          owner,
+          {
+            do: "add",
+            kind: "invoices",
+            as: "other",
+            with: { what: "Labels", bill_to_email: "billing@kaveri.example", typed_total: 500000 },
+          },
+          { do: "move", id: "$other", by: "issue", with: { issued: "2026-11-15" } },
+        );
+        const other = wrote.find((one) => one.as === "other")!.id;
+        for (const invoice of [record, other]) yield* tap(yield* email(invoice), owner, false);
+
+        // One brochure under two subjects, with words a person saved on the first.
+        const brochure = yield* uploaded("Brochure.pdf", "%PDF-1.4 brochure");
+        const first = yield* send("Our brochure", brochure);
+        const body = "Hi,\n\nOur brochure, as you asked. Rhea";
+        yield* saveEdited(first, owner, 1, {
+          to: ["billing@kaveri.example"],
+          subject: "Our brochure",
+          body,
+        });
+        const second = yield* send("Prices for next year", brochure);
+        const [kept] = yield* sql<{ state: string }>`SELECT state_json AS state
+          FROM avalon_widgets WHERE widget_id = ${first.widgetId}`;
+        assert.include(kept!.state, "as you asked. Rhea");
+        yield* areOpen(first, second);
+
+        // Two invoices on one mail, and one of them on another.
+        const both = yield* send("Both invoices", yield* fileOf(record), yield* fileOf(other));
+        const own = yield* email(other);
+        assert.notStrictEqual(own, both.widgetId, "its Email button opens no other invoice's mail");
+        yield* tap(own, owner, false);
+        yield* areOpen(both, yield* send("The labels", yield* fileOf(other)));
+        yield* areOpen(
+          yield* send("Both invoices again", record, other),
+          yield* send("The labels again", other),
+        );
+      }),
+    ),
+  );
+
   /** An invoice's mail refused on a running server, and what its agent does of its own accord after. */
   const refusals = Effect.fnUntraced(function* (fake: FakeMail, cards: ReadonlyArray<Card>) {
     const billed = yield* billedKaveri(fake);
@@ -9046,7 +9129,8 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     let paid = 1000000;
     /** The invoice's mail, attached so, with a payment recorded after it was written. */
     const outdated = Effect.fnUntraced(function* <E>(attached: Effect.Effect<string, E>) {
-      yield* print;
+      // Only its PDF in Files is wanted: the Email button's own card is another mail.
+      yield* tap(yield* print, owner, false);
       const card = yield* attach(yield* Effect.orDie(attached));
       yield* pay(++paid);
       return card;
@@ -9165,6 +9249,40 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.lengthOf(cards, shown + 1);
       }),
     ),
+  );
+
+  it.effect(
+    "two mails with one invoice, both waiting as its PDF went out of date, both come back",
+    () =>
+      setUpWithGate(running, (fake, cards) =>
+        Effect.gen(function* () {
+          const { kept, attach, print, pay, comesBack, open, withPrints } = yield* refusals(
+            fake,
+            cards,
+          );
+          yield* tap(yield* print, owner, false);
+          const invoice = yield* attach(yield* kept, "Hi,\n\nYour invoice.");
+          const thanks = yield* attach(yield* kept, "Hi,\n\nThank you for the order.");
+          assert.deepStrictEqual(yield* open, [invoice.widgetId, thanks.widgetId]);
+          yield* TestClock.adjust("1 minute");
+          yield* pay(5);
+          const first = yield* comesBack(invoice);
+          yield* TestClock.adjust("1 minute");
+          const second = yield* comesBack(thanks);
+          assert.deepStrictEqual(yield* open, [first.widgetId, second.widgetId]);
+          assert.include(second.send!.body, "Thank you for the order.");
+
+          // Both pressed before either is back.
+          yield* pay(6);
+          for (const one of [first, second]) yield* tap(one.widgetId, owner).pipe(withPrints);
+          yield* resumeInterruptedSends(orgId, NOW + 1).pipe(withPrints);
+          assert.deepStrictEqual(
+            cards.slice(-2).map((one) => one.send!.body),
+            [first.send!.body, second.send!.body],
+          );
+          assert.lengthOf(yield* open, 2);
+        }),
+      ),
   );
 
   it.effect("words a person saved on a mail that came back outlast its agent's second try", () =>

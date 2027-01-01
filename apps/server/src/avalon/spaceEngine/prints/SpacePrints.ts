@@ -53,6 +53,7 @@ import {
   type Prepared,
   type HeldPage,
   pageShown,
+  recordsOn,
 } from "../../connections/Sending.ts";
 import * as Operations from "../../operations/Operations.ts";
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
@@ -1065,7 +1066,9 @@ const make = Effect.gen(function* () {
             !(yield* saysTheSame(asker, pageShown({ ...page, entryRecordId: row.id })));
           return [{ ...one, fileName: page.name, isOutdated } satisfies Waiting];
         }
-        // Attached by its id in Files: this page while it says the same. An old one may be meant.
+        // Attached by its id in Files: this page while it says the same, as an old one may be meant,
+        // and with no other record's, as that is another mail.
+        if ((yield* recordsOn(asker.orgId, attachments)).size !== 1) return [];
         for (const { name, sha256 } of attachments) {
           const held = (yield* printedAs(asker.orgId, sha256)).find(
             (each) => each.record === row.id && each.page === variant,

@@ -868,13 +868,12 @@ const printedDoc = Effect.fnUntraced(function* (orgId: AvalonOrgId, docId: strin
   return made === null ? undefined : { record: made[1]!, page: made[2]! };
 });
 
-/** What the files on a mail are, whichever id attached each and at any version. */
-export const filesAreOf = Effect.fn("AvalonSending.filesAreOf")(function* (
+/** The records whose pages a mail carries, whichever id attached each and at any version. */
+export const recordsOn = Effect.fn("AvalonSending.recordsOn")(function* (
   orgId: AvalonOrgId,
-  { attachments }: Email,
+  attachments: Email["attachments"],
 ) {
   const records = new Set<string>();
-  const documents = new Set<string>();
   for (const one of attachments) {
     const record =
       one.entryRecordId ??
@@ -884,9 +883,8 @@ export const filesAreOf = Effect.fn("AvalonSending.filesAreOf")(function* (
         : (yield* bytesCameFrom(orgId, one.fileId, one.sha256)).kept
       )?.record;
     if (record !== undefined) records.add(record);
-    documents.add(record ?? one.recordId);
   }
-  return { records, documents, bytes: new Set(attachments.map((one) => one.sha256)) };
+  return records;
 });
 
 /**

@@ -411,9 +411,10 @@ uploaded, even one they downloaded here first, or an earlier version they brough
 what they meant to send and goes as it is.
 
 The refused mail comes back by itself on a new card. Its agent is told only when it can't, or it would
-make the mail a second time. Two cards in one chat to the same people with the same record or documents
-are one mail, whichever id attached them, and the newer replaces the older. Words a person saved on a
-card stand until that person writes to the agent again.
+make the mail a second time. If it does anyway, a mail in the same chat to the same people with exactly
+the same records is that one made again, whichever id attached them. This holds only for a mail refused
+for its PDF, also once it came back: any two others to one person stay two, whatever file they share.
+Words a person saved on a card stand until that person writes to the agent again.
 
 ### The same question is searched once
 

@@ -1,7 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-/** Each PDF printed from a record, by its bytes: whose page it is and what that page said. */
+/**
+ * Each PDF printed from a record, by its bytes: whose page it is and what that page said. And which
+ * asks are a mail that came back after its PDF was refused.
+ */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_printed_pages (
@@ -16,6 +19,10 @@ export default Effect.gen(function* () {
     made_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, sha256, record_id, page)
   ) STRICT, WITHOUT ROWID`;
+  const columns = yield* sql<{ name: string }>`SELECT name
+    FROM pragma_table_info('avalon_connection_asks') WHERE name = 'came_back'`;
+  if (columns.length === 0)
+    yield* sql`ALTER TABLE avalon_connection_asks ADD COLUMN came_back INTEGER NOT NULL DEFAULT 0`;
   // What the mails so far carried already says it.
   yield* sql`INSERT OR IGNORE INTO avalon_printed_pages
       (org_id, sha256, record_id, page, says, plain, made_at)
