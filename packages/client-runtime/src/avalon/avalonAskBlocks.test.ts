@@ -116,7 +116,13 @@ describe("avalonAskView", () => {
     expect(blocksOf(avalonAskView(card(unmarked), rhea, to("rhea"))).buttons[0]?.id).toBe(
       "not-now",
     );
-    const days = ["Monday", "Wednesday"].map((label) => ({ id: label, label, does: "answer" }));
+    // A host marks the first of several answers, which recommends nothing.
+    const days = ["Monday", "Wednesday"].map((label, index) => ({
+      id: label,
+      label,
+      does: "answer",
+      ...(index === 0 ? { main: true } : {}),
+    }));
     const level = blocksOf(avalonAskView(card({ ...payment, buttons: days }), rhea, to("rhea")));
     expect(level.buttons.map((button) => button.main)).toEqual([false, false]);
   });
