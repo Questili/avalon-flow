@@ -1608,6 +1608,9 @@ const make = Effect.gen(function* () {
     yield* sql.afterCommit(
       hub.publish({ type: "widget.updated", orgId: row.orgId, widget: updated }),
     );
+    // Its row on Notifications quotes the card, also for a co-owner outside the card's chat.
+    for (const item of yield* repo.waitingForWidget(row))
+      yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId: row.orgId, item }));
     return { askId: row.askId, revision: updated.revision };
   }, transaction);
 

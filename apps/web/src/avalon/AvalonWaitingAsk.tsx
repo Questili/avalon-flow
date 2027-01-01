@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonCardBar as AvalonCardBarView } from "@t3tools/client-runtime/avalon/avalonCardBar";
+import { rereadAvalonAsk } from "@t3tools/client-runtime/avalon/avalonAskRead";
 import { avalonChoiceFailureNotice } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { createAvalonCardActions } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import {
@@ -177,7 +178,7 @@ export function AvalonAskDialog(props: {
                 direct={avalonChatDirect(
                   props.chats.find((chat) => chat.chatId === card.ask.chatId),
                 )}
-                onTapped={() => appAtomRegistry.refresh(read)}
+                onTapped={() => rereadAvalonAsk(appAtomRegistry, read)}
               />
             ) : card?.kind === "line" ? (
               // Missing and hidden read the same, on purpose: the host doesn't say which.
