@@ -101,6 +101,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 vi.mock(import("./useAvalonMe"), () => ({ useAvalonMe: () => "rhea" }) as never);
 
 import "~/index.css";
+import { AVALON_KEY_CLEARED } from "@t3tools/client-runtime/avalon/avalonKeyAddress";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnConnections";
@@ -113,12 +114,15 @@ const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
 function Own() {
   const subpage = useAvalonSettingsSubpage();
   return (
-    <AvalonOwnSubpage
-      target={target}
-      id={subpage.open}
-      onBack={() => subpage.leave()}
-      otherwise={<AvalonOwnConnections {...target} onOpen={(id) => subpage.enter(id)} />}
-    />
+    <>
+      <button onClick={() => subpage.enter("conn-beta")}>Go to Beta</button>
+      <AvalonOwnSubpage
+        target={target}
+        id={subpage.open}
+        onBack={() => subpage.leave()}
+        otherwise={<AvalonOwnConnections {...target} onOpen={(id) => subpage.enter(id)} />}
+      />
+    </>
   );
 }
 const own = () =>
@@ -186,6 +190,105 @@ describe("Your own connections", () => {
     await userEvent.click(page.getByRole("button", { name: "Remove" }).last());
     expect(host.removed).toEqual(["conn-own"]);
     await expect.element(page.getByRole("button", { name: "Add a connection" })).toBeVisible();
+  });
+
+  const pick = async (name: string) => {
+    await userEvent.click(page.getByRole("combobox", { name: "Service" }));
+    await userEvent.click(page.getByRole("option", { name, exact: true }));
+  };
+  const key = () => page.getByLabelText("Key");
+  const address = () => page.getByLabelText("Server address");
+
+  it("starts with an empty form", async () => {
+    reset();
+    await using _screen = await own();
+    await userEvent.click(page.getByRole("button", { name: "Add a connection" }));
+    await pick("Another service");
+    await userEvent.type(address(), "https://mcp.notes.example/mcp");
+    await userEvent.type(page.getByLabelText("Name"), "Notes");
+    await userEvent.type(key(), "INVENTED_notes_key");
+    // A failed Connect keeps the form, and so does picking the same service again.
+    host.lost = true;
+    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    host.lost = false;
+    await pick("Another service");
+    await expect.element(address()).toHaveValue("https://mcp.notes.example/mcp");
+    await expect.element(page.getByLabelText("Name")).toHaveValue("Notes");
+    await expect.element(key()).toHaveValue("INVENTED_notes_key");
+
+    await pick("PostHog");
+    await expect.element(key()).toHaveValue("");
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await userEvent.type(key(), "phx_INVENTED_zoyas_key");
+    await pick("Another service");
+    for (const field of [address(), page.getByLabelText("Name"), key()])
+      await expect.element(field).toHaveValue("");
+
+    await userEvent.type(key(), "INVENTED_notes_key");
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await userEvent.click(page.getByRole("button", { name: "Add a connection" }));
+    await pick("Another service");
+    await expect.element(key()).toHaveValue("");
+    expect(host.added).toHaveLength(0);
+  });
+
+  it("clears the key when the address changes, and says so before connecting", async () => {
+    reset();
+    await using _screen = await own();
+    await userEvent.click(page.getByRole("button", { name: "Add a connection" }));
+    await pick("Another service");
+    // The address typed by hand after the key, then a letter of its path corrected.
+    await userEvent.type(key(), "INVENTED_notes_key");
+    await userEvent.type(address(), "https://mcp.one.example/mpc");
+    await userEvent.click(key());
+    await userEvent.fill(address(), "https://mcp.one.example/mcp");
+    await userEvent.click(page.getByLabelText("Name"));
+    await expect.element(key()).toHaveValue("INVENTED_notes_key");
+
+    // What a failed Connect said goes with the key, and doesn't come back with the next one.
+    host.lost = true;
+    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    host.lost = false;
+    await userEvent.fill(address(), "https://mcp.three.example/mcp");
+    await userEvent.click(page.getByLabelText("Name"));
+    await expect.element(page.getByRole("alert")).toHaveTextContent(AVALON_KEY_CLEARED);
+    await userEvent.type(key(), "INVENTED_third_key");
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+    await userEvent.fill(address(), "https://mcp.two.example/mcp");
+    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    await expect.element(page.getByText(/^The key was cleared because/)).toBeVisible();
+    await expect.element(key()).toHaveValue("");
+    expect(host.added).toHaveLength(0);
+
+    await userEvent.type(key(), "INVENTED_other_key");
+    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    expect(host.added).toHaveLength(1);
+    expect(host.added[0]).toMatchObject({ url: "https://mcp.two.example/mcp" });
+    expect(Redacted.value(host.added[0]!.key as Redacted.Redacted<string>)).toBe(
+      "INVENTED_other_key",
+    );
+  });
+
+  it("opens each connection's page with nothing typed", async () => {
+    reset();
+    host.mine = [
+      { connectionId: "conn-alpha", label: "Alpha", keyed: true },
+      { connectionId: "conn-beta", label: "Beta", keyed: true },
+    ];
+    await using _screen = await own();
+    await userEvent.click(page.getByRole("button", { name: /Alpha/ }));
+    await userEvent.click(page.getByRole("button", { name: "Replace key" }));
+    await userEvent.type(page.getByLabelText("Key"), "phx_INVENTED_alpha_key");
+    [...document.querySelectorAll("button")]
+      .find((one) => one.textContent === "Go to Beta")!
+      .click();
+    await expect.element(page.getByText("Beta", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByLabelText("Key")).not.toBeInTheDocument();
+    expect(host.keys).toEqual([]);
   });
 
   it("adds a server of one's own that needs no key, which has no key to replace", async () => {

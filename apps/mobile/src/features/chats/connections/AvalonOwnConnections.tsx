@@ -11,10 +11,14 @@ import {
   AVALON_MY_MAILBOX_COPY as MAILBOX,
   avalonConnectionAddCheck,
   avalonConnectionDraft,
+  avalonConnectionDraftLeft,
+  avalonConnectionDraftReady,
+  avalonConnectionKeyCleared,
   avalonConnectionDraftTyped,
   avalonServiceChoices,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { AVALON_KEY_CLEARED } from "@t3tools/client-runtime/avalon/avalonKeyAddress";
 import {
   AVALON_OWN_CONNECTIONS_COPY as COPY,
   avalonOwnConnectionDetail,
@@ -340,10 +344,14 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
   const leave = useAvalonAskBeforeDiscard(avalonConnectionDraftTyped(shown));
   const custom = shown.service === "custom";
   const service = services.find((entry) => entry.service === shown.service);
+  const gone = avalonConnectionKeyCleared(shown);
+  const said = problem ?? (gone === null ? null : m(gone));
   const connect = async (typed?: string) => {
-    const filled = { ...shown, key: typed ?? shown.key };
     if (busy) return;
-    const checked = avalonConnectionAddCheck(orgId, filled, services, m);
+    const ready = avalonConnectionDraftReady({ ...shown, key: typed ?? shown.key });
+    setDraft(ready.draft);
+    if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
+    const checked = avalonConnectionAddCheck(orgId, ready.draft, services, m);
     if (!checked.ok) return setProblem(checked.problem);
     setBusy(true);
     setProblem(null);
@@ -392,7 +400,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
               <Text textRole="body" className="px-2 text-foreground-muted">
                 {m(COPY.none)}
               </Text>
-              {problem === null ? null : <ErrorBanner message={problem} />}
+              {said === null ? null : <ErrorBanner message={said} />}
               <ListSection
                 title={m(AVALON_CONNECTIONS_COPY.serviceLabel)}
                 footer={service?.setup ?? undefined}
@@ -409,7 +417,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
                     onPress={() => {
                       if (entry.service === shown.service) return;
                       setProblem(null);
-                      setDraft({ ...avalonConnectionDraft(entry.service), key: shown.key });
+                      setDraft(avalonConnectionDraft(entry.service));
                     }}
                   />
                 ))}
@@ -427,6 +435,11 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
                       placeholder={m(AVALON_CONNECTIONS_COPY.urlPlaceholder)}
                       placeholderTextColorClassName="accent-placeholder"
                       onChangeText={(url) => setDraft({ ...shown, url })}
+                      onBlur={() => {
+                        setDraft((now) => now && avalonConnectionDraftLeft(now));
+                        if (avalonConnectionKeyCleared(avalonConnectionDraftLeft(shown)))
+                          setProblem(null);
+                      }}
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </Field>
@@ -495,7 +508,7 @@ export function AvalonOwnConnectionKeyScreen({ route }: StaticScreenProps<Avalon
   return target === null || connectionId === null ? (
     <AvalonConnectionsMissing title={m(COPY.replaceKey)} sheet />
   ) : (
-    <ReplaceOwnKey target={target} connectionId={connectionId} />
+    <ReplaceOwnKey key={connectionId} target={target} connectionId={connectionId} />
   );
 }
 

@@ -24,6 +24,9 @@ import {
   avalonMyMailboxLine,
   avalonConnectionAddCheck,
   avalonConnectionDraft,
+  avalonConnectionDraftLeft,
+  avalonConnectionDraftReady,
+  type AvalonConnectionDraft,
   avalonCompanyMail,
   avalonRuleMailboxes,
   avalonConnectionStatus,
@@ -365,6 +368,61 @@ describe("avalonConnectionAddCheck", () => {
     );
     const headed = avalonConnectionAddCheck(orgId, { ...own, key: "k" }, services);
     expect(headed.ok && headed.input.header).toBe("X-API-Key");
+  });
+});
+
+describe("the Add form's address", () => {
+  const at = (draft: AvalonConnectionDraft, url: string) =>
+    avalonConnectionDraftLeft({ ...draft, url });
+  const keyed = { ...avalonConnectionDraft("custom"), key: "invented", header: "X-Key" };
+
+  it("keeps the key for an address typed after it, and through a corrected path", () => {
+    // Typing only changes the address: nothing is compared until it is left.
+    const first = at(keyed, "https://one.example/mpc");
+    expect(first.key).toBe("invented");
+    const path = at(first, "https://one.example/mcp");
+    expect(path.key).toBe("invented");
+    expect(avalonConnectionDraftReady(path)).toMatchObject({ stopped: false });
+  });
+
+  it("clears the key for another host, port or scheme, and Connect stops once to say so", () => {
+    const first = at(keyed, "https://one.example/mcp");
+    for (const url of ["https://two.example", "https://one.example:8443", "http://one.example"])
+      expect(at(first, url)).toMatchObject({ key: "", header: "X-Key", url });
+    expect(at(at(first, ""), "https://two.example").key).toBe("");
+
+    const stopped = avalonConnectionDraftReady({ ...first, url: "https://two.example" });
+    expect(stopped).toMatchObject({ stopped: true, draft: { key: "" } });
+    expect(avalonConnectionDraftReady(stopped.draft).stopped).toBe(false);
+    // Left first, then Connect: it still stops once.
+    const moved = at(first, "https://two.example");
+    expect(avalonConnectionDraftReady(moved).stopped).toBe(true);
+    expect(avalonConnectionDraftReady({ ...moved, key: "other" })).toMatchObject({
+      stopped: false,
+      draft: { key: "other" },
+    });
+  });
+
+  it("reads an address without https:// as if it had it", () => {
+    for (const host of ["mcp.one.example", "mcp.one.example:8443", "localhost:11434"]) {
+      const tried = avalonConnectionDraftReady({ ...keyed, url: `${host}/mcp` }).draft;
+      expect(tried.key).toBe("invented");
+      const whole = avalonConnectionDraftReady({ ...tried, url: `https://${host}/mcp` });
+      expect(whole).toMatchObject({ stopped: false, draft: { key: "invented" } });
+      for (const url of ["https://mcp.two.example/mcp", "mcp.two.example", "https:mcp.two.example"])
+        expect(avalonConnectionDraftReady({ ...tried, url })).toMatchObject({
+          stopped: true,
+          draft: { key: "" },
+        });
+    }
+    const short = at(keyed, "https:mcp.one.example");
+    expect(at(short, "https:mcp.two.example").key).toBe("");
+  });
+
+  it("goes by the address Connect tried, also when it was typed after the key", () => {
+    const tried = avalonConnectionDraftReady({ ...keyed, url: "https://one.example/mcp" }).draft;
+    expect(tried.key).toBe("invented");
+    expect(avalonConnectionDraftReady({ ...tried, url: "https://two.example" }).stopped).toBe(true);
   });
 });
 
