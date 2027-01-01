@@ -16,6 +16,7 @@ import { AvalonAgentSettingsPage } from "../AvalonAgentPage";
 import { AvalonAgentDefaultsSections } from "../AvalonAgentsSetting";
 import { AvalonAvatar } from "../AvalonAvatar";
 import { avalonClient } from "../avalonClient";
+import { AvalonNeedsAiRow } from "../AvalonNeedsAi";
 import { openAvalonLeadForm } from "../AvalonNewLeadButton";
 import { useAvalonSettingsSubpage } from "../avalonSettingsAddress";
 import { AvalonTalkToSection } from "../AvalonTeamAgent";
@@ -73,6 +74,7 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
         ) : undefined
       }
     >
+      <AvalonNeedsAiRow target={{ environmentId, orgId }} />
       {canStop ? <AvalonStopSetting /> : null}
       {canAdd ? <AvalonTalkToSection {...props} /> : null}
       <AvalonSettingsSection>

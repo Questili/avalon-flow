@@ -50,13 +50,13 @@ import {
 } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -102,10 +102,15 @@ import { avalonBell, avalonClient } from "./state/avalonClient";
 import { selectAvalonOverlaidCounts, useAvalonOpenState } from "./state/useAvalonAttention";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
-import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { engineLocale } from "./engine/enginePage";
+import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
+const NO_TARGET: AvalonWorkTarget = {
+  environmentId: NO_ENVIRONMENT,
+  orgId: AvalonOrgId.make("none"),
+};
 type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown> | null;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
@@ -274,6 +279,9 @@ function AvalonWaitingBody({
   const [dismissDone, setDismissDone] = useState<string | null>(null);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const nowMs = useNowMinuteMs();
+  const { zone } = useAvalonWorkZone(openTarget ?? NO_TARGET, openTarget !== null);
+  const locale = engineLocale(useLocale());
+  const look = { now: nowMs, zone: zone ?? undefined, locale, m };
 
   const readyView = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
   const waitingTotal = counts.totalWaiting;
@@ -560,6 +568,7 @@ function AvalonWaitingBody({
                     rows={home.waits}
                     batches={spaceWaits.batches}
                     nowMs={nowMs}
+                    zone={look.zone}
                     onUnfold={home.unfold}
                     onOpen={openSpaceWait}
                     onForm={({ form, about, currency }) =>
@@ -587,6 +596,7 @@ function AvalonWaitingBody({
                   <AvalonHomeNews
                     target={openTarget}
                     home={home}
+                    look={look}
                     titled={filter === "all" && (waitingTotal > 0 || othersSection !== null)}
                   />
                 );
@@ -637,7 +647,7 @@ function AvalonWaitingBody({
               const waitingRows = view.waiting.map((item) => {
                 const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
                 const ask = row.asking === null ? avalonWaitingAskView(item) : null;
-                const record = avalonAskedRecord(home.asked.get(item.waitingId), new Date(nowMs));
+                const record = avalonAskedRecord(home.asked.get(item.waitingId), look);
                 const about =
                   record === null ? null : (
                     <RowPressable

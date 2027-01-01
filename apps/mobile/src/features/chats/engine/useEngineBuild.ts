@@ -35,7 +35,7 @@ export const {
   useAvalonEngineStarterAdd,
 } = makeAvalonEngineBuildHooks(avalonHookApp);
 
-export const { useAvalonSpaceAsk, useAvalonSpaceAskSends } =
+export const { useAvalonSpaceAsk, useAvalonSpaceAskSends, useAvalonSpaceAskWaits } =
   makeAvalonSpaceAskHooks(appAtomRegistry);
 
 export interface EngineAskChief {
