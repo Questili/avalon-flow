@@ -276,6 +276,11 @@ export type AvalonRecoveryCodeRemoved = typeof AvalonRecoveryCodeRemoved.Type;
 export const AVALON_RECOVERY_REDEEM_ROUTE = "/api/avalon/recovery/redeem";
 export const AvalonRecoveryRedeemRequest = Schema.Struct({
   code: Schema.String.check(Schema.isMaxLength(128)),
+  /**
+   * 32 random bytes the recovering device made up and tells nobody but the host. Sent again with
+   * the same code, they get its sign-in again if the answer never arrived. Absent from older clients.
+   */
+  attempt: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
 });
 export type AvalonRecoveryRedeemRequest = typeof AvalonRecoveryRedeemRequest.Type;
 export const AvalonRecoveryRedeemResult = Schema.Struct({

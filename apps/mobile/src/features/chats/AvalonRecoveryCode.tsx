@@ -3,6 +3,8 @@ import { useNavigation } from "@react-navigation/native";
 import {
   AVALON_RECOVERY_COPY,
   avalonRecoveryCodeLine,
+  avalonRecoveryPage,
+  avalonRecoverySaved,
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -27,8 +29,9 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
+import { useAvalonPublicUrl } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonShownOnce } from "./state/useAvalonShownOnce";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "./state/useAvalonShownOnce";
 
 const LEAVE_WHILE_MAKING = {
   leave: msg("Leave anyway"),
@@ -73,6 +76,12 @@ function AvalonRecoveryCodeRows(props: Target) {
   const [saved, setSaved] = useState(false);
   const unsaved = made !== null && !saved;
   const linkingDevice = props.linkingDevice === true;
+  const connection = useAvalonHeldConnection(props.environmentId);
+  const publicUrl = useAvalonPublicUrl(props.environmentId);
+  const page =
+    connection === null
+      ? null
+      : avalonRecoveryPage({ publicUrl, httpBaseUrl: connection.httpBaseUrl });
   const input = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const options = { reportFailure: false, reportDefect: true } as const;
 
@@ -174,7 +183,8 @@ function AvalonRecoveryCodeRows(props: Target) {
     refresh();
   };
 
-  if (made !== null)
+  if (made !== null) {
+    const saveable = avalonRecoverySaved(made.code, page, m);
     return (
       <View className="gap-3">
         {once.notice === null ? null : <ErrorBanner message={once.notice} />}
@@ -189,6 +199,15 @@ function AvalonRecoveryCodeRows(props: Target) {
           >
             {made.code}
           </Text>
+          {page === null ? null : (
+            <Text
+              selectable
+              textRole="footnote"
+              className="px-4 pb-3 text-center text-foreground-muted"
+            >
+              {m(AVALON_RECOVERY_COPY.whereToUse(page))}
+            </Text>
+          )}
         </ListSection>
         <View className="flex-row flex-wrap gap-2 px-2">
           <Button
@@ -197,7 +216,7 @@ function AvalonRecoveryCodeRows(props: Target) {
             icon={copied ? "checkmark" : "doc.on.doc"}
             label={m(copied ? AVALON_RECOVERY_COPY.copied : AVALON_RECOVERY_COPY.copy)}
             onPress={() =>
-              void tryCopyTextWithHaptic(made.code, { target: "recovery code" }).then((ok) => {
+              void tryCopyTextWithHaptic(saveable, { target: "recovery code" }).then((ok) => {
                 if (ok) {
                   setCopied(true);
                   markSaved();
@@ -210,7 +229,7 @@ function AvalonRecoveryCodeRows(props: Target) {
             size="compact"
             label={m(AVALON_RECOVERY_COPY.share)}
             onPress={() =>
-              void Share.share({ message: made.code })
+              void Share.share({ message: saveable })
                 .then((outcome) => {
                   if (
                     avalonShareConfirmsSave({
@@ -234,6 +253,7 @@ function AvalonRecoveryCodeRows(props: Target) {
         </View>
       </View>
     );
+  }
 
   const code = held?.code ?? null;
   const loadFailed = held === null && AsyncResult.isFailure(result);

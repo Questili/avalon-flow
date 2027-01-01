@@ -129,5 +129,6 @@ export function useAvalonGuardedLeave(words: AvalonLeaveWords | null, onDiscard?
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { ask, askBeforeClose };
+  // `release` lets the page's own way on through: nothing is lost by it.
+  return { ask, askBeforeClose, release };
 }

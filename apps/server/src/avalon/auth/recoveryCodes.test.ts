@@ -293,6 +293,106 @@ describe("recovery codes", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "only the device that spent a code gets its sign-in again, until one has signed in",
+    () =>
+      Effect.gen(function* () {
+        const { recovery, people, sessions, sql, orgId, meera } = yield* setup;
+        const auth = yield* EnvironmentAuth;
+        const mine = "a".repeat(64);
+        const redeem = (code: string, attempt?: string) =>
+          recovery
+            .redeem(code, attempt)
+            .pipe(Effect.map((said) => (said._tag === "signIn" ? said.result.credential : null)));
+        const pair = (credential: string, key?: string) =>
+          auth
+            .exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              { deviceType: "mobile" },
+              key === undefined ? undefined : { proofKeyThumbprint: key },
+            )
+            .pipe(
+              Effect.flatMap(({ access_token: token }) =>
+                sessions.verify(token).pipe(Effect.map((session) => ({ ...session, token }))),
+              ),
+            );
+        const signInsLive = sql<{ n: number }>`SELECT COUNT(*) AS n FROM auth_sessions
+        WHERE client_label = 'Recovery code' AND revoked_at IS NULL`.pipe(
+          Effect.map(([row]) => row!.n),
+        );
+
+        // The answer to Sign in is lost: the same device gets the same sign-in, nobody else does.
+        const { code } = yield* recovery.make(ownerSession, orgId);
+        const [first, pressedTwice] = yield* Effect.all([redeem(code, mine), redeem(code, mine)], {
+          concurrency: "unbounded",
+        });
+        assert.isNotNull(first);
+        assert.strictEqual(pressedTwice, first);
+        for (const other of [undefined, "b".repeat(64)]) assert.isNull(yield* redeem(code, other));
+        assert.strictEqual(yield* redeem(code, mine), first);
+
+        // The answer to Continue is lost: a fresh sign-in, and the one nobody holds has ended. The
+        // phone's own key still pairs.
+        const key = "recovering-phone-key";
+        const unheard = yield* pair(first!, key);
+        const second = yield* redeem(code, mine);
+        assert.isNotNull(second);
+        assert.notStrictEqual(second, first);
+        assert.strictEqual(yield* signInsLive, 0);
+        assert.isTrue(yield* Effect.isFailure(sessions.verify(unheard.token)));
+        assert.isTrue(yield* Effect.isFailure(pair(first!, key)));
+        // The replacement works only with the key that spent the first.
+        assert.isTrue(yield* Effect.isFailure(pair(second!)));
+        assert.isTrue(yield* Effect.isFailure(pair(second!, "another-phone-key")));
+        const held = yield* pair(second!, key);
+        assert.notStrictEqual(held.sessionId, unheard.sessionId);
+        assert.strictEqual(yield* signInsLive, 1);
+        assert.lengthOf(yield* signInsTold, 2);
+        // Once a device is in with it, the code is as used as any.
+        yield* sessions.markConnected(held.sessionId);
+        assert.isNull(yield* redeem(code, mine));
+        assert.strictEqual(yield* signInsLive, 1);
+
+        // Nor does it bring back what the owner ended, outlive ten minutes, or outlive its code.
+        const spend = Effect.gen(function* () {
+          const made = yield* recovery.make(ownerSession, orgId);
+          return { code: made.code, credential: (yield* redeem(made.code, mine))! };
+        });
+        const ended = yield* spend;
+        yield* auth.revokeSession((yield* pair(ended.credential)).sessionId);
+        assert.isNull(yield* redeem(ended.code, mine));
+        const late = yield* spend;
+        yield* TestClock.adjust("6 minutes");
+        yield* pair(late.credential);
+        const renewed = yield* redeem(late.code, mine);
+        assert.isNotNull(renewed);
+        yield* TestClock.adjust("5 minutes");
+        assert.isNull(yield* redeem(late.code, mine));
+        assert.isTrue(yield* Effect.isFailure(pair(renewed!)));
+        const replaced = yield* spend;
+        yield* recovery.make(ownerSession, orgId);
+        assert.isNull(yield* redeem(replaced.code, mine));
+
+        // A co-owner's join link comes again while it is open, and not once it was taken.
+        const theirs = yield* recovery.make(meera.session, orgId);
+        const link = yield* redeem(theirs.code, mine);
+        assert.isNotNull(link);
+        assert.strictEqual(yield* redeem(theirs.code, mine), link);
+        yield* people.accept({ secret: link! });
+        assert.isNull(yield* redeem(theirs.code, mine));
+        // Nor for someone who has been lowered since.
+        const lowered = yield* recovery.make(meera.session, orgId);
+        assert.isNotNull(yield* redeem(lowered.code, mine));
+        yield* people.setAccess(ownerSession, {
+          orgId,
+          personId: meera.personId,
+          access: "member",
+        });
+        assert.isNull(yield* redeem(lowered.code, mine));
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a wrong, garbled or spent code writes nothing, however often it is tried", () =>
     Effect.gen(function* () {
       const { recovery, sql, orgId } = yield* setup;
@@ -502,6 +602,15 @@ describe("recovery codes", () => {
         "signIn",
       ]);
       assert.deepStrictEqual(yield* post(valid), wrong);
+      // The route passes on the device's own proof: with it a lost answer comes again.
+      const again = JSON.stringify({
+        code: (yield* recovery.make(ownerSession, orgId)).code,
+        attempt: "a".repeat(64),
+      });
+      const lost = yield* post(again);
+      assert.strictEqual(lost.status, 200);
+      assert.deepStrictEqual(yield* post(again), lost);
+      assert.deepStrictEqual(yield* post(again.replace(/a{64}/, "b".repeat(64))), wrong);
     }).pipe(Effect.provide(layer)),
   );
 });

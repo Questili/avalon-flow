@@ -3,10 +3,13 @@ import { connectionRoutes } from "@t3tools/client-runtime/connection";
 import {
   continueAvalonRecovery,
   AVALON_RECOVERY_COPY,
+  makeAvalonRecoveryAttempt,
+  readAvalonRecoverySaved,
   redeemAvalonRecoveryCode,
   type AvalonRecoveryAnswer,
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import * as Option from "effect/Option";
+import * as Crypto from "expo-crypto";
 import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
@@ -31,16 +34,18 @@ import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonIsHome } from "./state/avalonHome";
 import { findAvalonRecoveredEnvironmentId, requestAvalonHomeTab } from "./state/avalonHomeTab";
 
+const recoveryAttempt = makeAvalonRecoveryAttempt(Crypto.getRandomBytes);
+
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
 export function AvalonRecoverScreen({
   route,
-}: StaticScreenProps<{ readonly code?: string } | undefined>) {
+}: StaticScreenProps<{ readonly code?: string; readonly address?: string } | undefined>) {
   const m = useMessages();
   const gt = useGT();
   const navigation = useNavigation();
   const addressField = useRef<ComponentRef<typeof TextInput>>(null);
   const codeField = useRef<ComponentRef<typeof TextInput>>(null);
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(route.params?.address ?? "");
   const [code, setCode] = useState(route.params?.code ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,16 +76,32 @@ export function AvalonRecoverScreen({
     );
   });
 
+  /** What was saved holds both: pasted whole into either field, it fills the two of them. */
+  const enter = (text: string, set: (text: string) => void) => {
+    const saved = readAvalonRecoverySaved(text);
+    if (saved === null) set(text);
+    else {
+      setCode(saved.code);
+      if (saved.address !== null) setAddress(saved.address);
+    }
+    setProblem(null);
+  };
+  const redeem = () => {
+    const typed = address.trim();
+    const base = typed.includes("://") ? typed : `https://${typed}`;
+    // Never React Native's fetch: it would follow a redirect with the code.
+    return redeemAvalonRecoveryCode(
+      base,
+      code,
+      (url, init) => expoFetch(String(url), init as Parameters<typeof expoFetch>[1]),
+      recoveryAttempt(),
+    );
+  };
   const submit = async () => {
     if (!ready) return;
     setBusy(true);
     setProblem(null);
-    const typed = address.trim();
-    const base = typed.includes("://") ? typed : `https://${typed}`;
-    // Never React Native's fetch: it would follow a redirect with the code.
-    const answer = await redeemAvalonRecoveryCode(base, code, (url, init) =>
-      expoFetch(String(url), init as Parameters<typeof expoFetch>[1]),
-    );
+    const answer = await redeem();
     setBusy(false);
     if (!answer.ok) return setProblem(m(answer.problem));
     setLink(answer);
@@ -94,6 +115,7 @@ export function AvalonRecoverScreen({
     );
     const outcome = await continueAvalonRecovery(link, {
       pair: pairEnvironment,
+      again: redeem,
       join: (url) => {
         leave();
         navigation.dispatch(StackActions.replace("AvalonJoin", { link: url }));
@@ -102,7 +124,8 @@ export function AvalonRecoverScreen({
     setBusy(false);
     if (link.result.signIn === "invite") return;
     // A null error means the pairing already said why in its own dialog.
-    if (!outcome.ok) return setProblem(outcome.error);
+    if (!outcome.ok)
+      return setProblem(outcome.problem === undefined ? outcome.error : m(outcome.problem));
     leave();
     const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
     const recoveredEnvironmentId = findAvalonRecoveredEnvironmentId({
@@ -164,7 +187,7 @@ export function AvalonRecoverScreen({
           <Text textRole="body" className="px-2 text-foreground-muted">
             {m(link === null ? AVALON_RECOVERY_COPY.entryDetail : AVALON_RECOVERY_COPY.spent)}
           </Text>
-          {link?.result.signIn === "pair" && problem !== null ? (
+          {link !== null ? (
             <Text textRole="body" className="px-2 text-foreground-muted">
               {m(AVALON_RECOVERY_COPY.pairOpen)}
             </Text>
@@ -191,10 +214,7 @@ export function AvalonRecoverScreen({
                   autoCorrect={false}
                   keyboardType="url"
                   returnKeyType="next"
-                  onChangeText={(value) => {
-                    setAddress(value);
-                    setProblem(null);
-                  }}
+                  onChangeText={(value) => enter(value, setAddress)}
                   onSubmitEditing={() => codeField.current?.focus()}
                   className="min-h-8 font-sans text-base text-foreground"
                 />
@@ -208,10 +228,7 @@ export function AvalonRecoverScreen({
                   autoCapitalize="characters"
                   autoCorrect={false}
                   returnKeyType="go"
-                  onChangeText={(value) => {
-                    setCode(value);
-                    setProblem(null);
-                  }}
+                  onChangeText={(value) => enter(value, setCode)}
                   onSubmitEditing={() => void submit()}
                   className="min-h-8 font-mono text-base text-foreground"
                 />

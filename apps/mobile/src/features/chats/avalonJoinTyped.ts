@@ -1,4 +1,5 @@
 import { avalonJoinReadProblem } from "@t3tools/client-runtime/avalon/avalonJoin";
+import { readAvalonRecoverySaved } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import {
   inspectAvalonJoinLink,
   inspectAvalonPairingAppLink,
@@ -15,7 +16,8 @@ export type AvalonJoinTyped =
   | { readonly _tag: "pairing"; readonly host: string; readonly code: string }
   /** A code alone, which doesn't say where it is for. */
   | { readonly _tag: "code"; readonly code: string }
-  | { readonly _tag: "recovery"; readonly code: string }
+  /** A recovery code, with the address when the whole of what was saved was pasted. */
+  | { readonly _tag: "recovery"; readonly code: string; readonly address?: string }
   | { readonly _tag: "problem"; readonly problem: string };
 
 const RECOVERY_CODE = /^[0-9A-Z]{28}$/;
@@ -74,6 +76,13 @@ function readTypedPairing(text: string): AvalonPairingLinkRead {
 export function avalonJoinTyped(text: string): AvalonJoinTyped {
   const invite = inspectAvalonJoinLink(text);
   if (invite._tag === "Link") return { _tag: "invite", link: invite.url };
+  const saved = readAvalonRecoverySaved(text);
+  if (saved !== null)
+    return {
+      _tag: "recovery",
+      code: saved.code,
+      ...(saved.address === null ? {} : { address: saved.address }),
+    };
   const pairing = readTypedPairing(text.trim());
   if (pairing._tag === "Link")
     return { _tag: "pairing", host: pairing.origin, code: pairing.token };

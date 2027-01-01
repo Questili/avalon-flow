@@ -4,8 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   continueAvalonRecovery,
   AVALON_RECOVERY_COPY,
+  avalonRecoveryPage,
+  avalonRecoverySaved,
   avalonRecoverySignInLink,
+  makeAvalonRecoveryAttempt,
+  readAvalonRecoverySaved,
   redeemAvalonRecoveryCode,
+  type AvalonRecoveryAnswer,
 } from "./avalonRecovery.ts";
 import { avalonRecoveryPairPage } from "./avalonRecoveryAddress.ts";
 
@@ -55,6 +60,59 @@ describe("redeemAvalonRecoveryCode", () => {
   });
 });
 
+describe("asking again after a lost answer", () => {
+  it("sends the same proof through a reload, and never writes the code down", async () => {
+    const kept = new Map<string, string>();
+    const storage = () => ({
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    });
+    let made = 0;
+    const page = () =>
+      makeAvalonRecoveryAttempt((size) => new Uint8Array(size).fill(++made), storage);
+    const host = answering(502);
+    for (const attempt of [page(), page()])
+      for (let press = 0; press < 2; press++)
+        await redeemAvalonRecoveryCode("https://team.example", "x-CODE", host.fetchFn, attempt());
+    const sent = host.asked.map(({ init }) => JSON.parse(String(init?.body)).attempt);
+    expect(sent).toEqual(Array(4).fill("01".repeat(32)));
+    expect([...kept.values()].join()).not.toContain("CODE");
+    const off = makeAvalonRecoveryAttempt(
+      (size) => new Uint8Array(size).fill(7),
+      () => {
+        throw new Error("storage is off");
+      },
+    );
+    expect([off(), off()]).toEqual(Array(2).fill("07".repeat(32)));
+  });
+});
+
+describe("what is saved of a recovery code", () => {
+  const code = "0A1B-2C3D-4E5F-6G7H-8J9K-0M1N-2P3Q";
+
+  it("holds the address other devices reach, and reads back whole from one field", () => {
+    const page = avalonRecoveryPage({
+      publicUrl: "https://team.example",
+      httpBaseUrl: "http://127.0.0.1:3773",
+    });
+    const saved = avalonRecoverySaved(code, page);
+    expect(saved).toContain(`\n${code}\nhttps://team.example/pair\n`);
+    // A single-line field drops the line breaks, or turns them into spaces.
+    for (const pasted of [saved, saved.replaceAll("\n", ""), saved.replaceAll("\n", " ")])
+      expect(readAvalonRecoverySaved(pasted)).toEqual({ code, address: "https://team.example" });
+    expect(readAvalonRecoverySaved(code)).toEqual({ code, address: null });
+    expect(readAvalonRecoverySaved("https://team.example/pair")).toBeNull();
+  });
+
+  it("says where it works when only the host's own computer can open the address", () => {
+    const page = avalonRecoveryPage({
+      publicUrl: undefined,
+      httpBaseUrl: "http://127.0.0.1:3773/",
+    });
+    expect(avalonRecoverySaved(code, page)).toContain("on Avalon Flow's computer");
+  });
+});
+
 describe("avalonRecoverySignInLink", () => {
   it("spends the owner's credential on the pairing page and a teammate's as a join link", () => {
     expect(
@@ -95,7 +153,10 @@ describe("redeemAvalonRecoveryCode's address", () => {
 });
 
 describe("continueAvalonRecovery", () => {
-  const steps = (pairing: Array<{ ok: boolean; error: string | null }>) => {
+  const steps = (
+    pairing: Array<{ ok: boolean; error: string | null }>,
+    again: AvalonRecoveryAnswer = { ok: true, ...owner },
+  ) => {
     const paired: Array<string> = [];
     const joined: Array<string> = [];
     return {
@@ -106,6 +167,7 @@ describe("continueAvalonRecovery", () => {
         return pairing.shift() ?? { ok: true, error: null };
       },
       join: (link: string) => void joined.push(link),
+      again: async (): Promise<AvalonRecoveryAnswer> => again,
     };
   };
   const owner = {
@@ -124,6 +186,34 @@ describe("continueAvalonRecovery", () => {
     const link = "https://team.example/pair#token=pairing-INVENTED";
     expect(phone.paired).toEqual([link, link]);
     expect(phone.joined).toEqual([]);
+  });
+
+  it("pairs with a fresh credential when the first was spent and its answer lost", async () => {
+    const fresh = { signIn: "pair", credential: "pairing-AGAIN" } as const;
+    const phone = steps([{ ok: false, error: "Used." }], {
+      ok: true,
+      origin: owner.origin,
+      result: fresh,
+    });
+    expect(await continueAvalonRecovery(owner, phone)).toEqual({ ok: true });
+    expect(phone.paired).toEqual([
+      "https://team.example/pair#token=pairing-INVENTED",
+      "https://team.example/pair#token=pairing-AGAIN",
+    ]);
+    // The host has nothing more for it: what the pairing said stands.
+    const over = steps([{ ok: false, error: "Used." }], {
+      ok: false,
+      problem: AVALON_RECOVERY_COPY.wrong,
+    });
+    expect(await continueAvalonRecovery(owner, over)).toEqual({ ok: false, error: "Used." });
+    expect(over.paired).toHaveLength(1);
+    // The host couldn't be asked: that is the reason, not that the sign-in was used.
+    const { locked } = AVALON_RECOVERY_COPY;
+    const slowed = steps([{ ok: false, error: "Used." }], { ok: false, problem: locked });
+    expect(await continueAvalonRecovery(owner, slowed)).toMatchObject({
+      ok: false,
+      problem: locked,
+    });
   });
 
   it("sends a teammate's join link to the join screen", async () => {

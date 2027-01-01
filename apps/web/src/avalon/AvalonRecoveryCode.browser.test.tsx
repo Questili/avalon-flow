@@ -1,7 +1,7 @@
 import { AVALON_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts/avalonPeople";
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
@@ -18,7 +18,14 @@ const CODE = "INVENTED-RECOVERY-CODE-1234";
  * The host as the sign-in page reaches it: the redeem route answers, and the pairing exchange is
  * held open (the real handler reloads the page once it succeeds) and reports what it was sent.
  */
-function teamHost() {
+function teamHost(
+  options: {
+    readonly exchangeLost?: boolean;
+    /** What it answers each time the code is asked about again. */
+    readonly again?: number;
+  } = {},
+) {
+  const attempts: string[] = [];
   const redeemed: string[] = [];
   const others: string[] = [];
   const exchanged = Promise.withResolvers<{ url: string; body: string }>();
@@ -27,9 +34,16 @@ function teamHost() {
     const body = await request.text();
     if (new URL(request.url).pathname === AVALON_RECOVERY_REDEEM_ROUTE) {
       redeemed.push(request.url);
-      return (JSON.parse(body) as { code: string }).code === CODE
-        ? Response.json({ signIn: "pair", credential: "pairing-INVENTED" })
-        : new Response(null, { status: 400 });
+      const asked = JSON.parse(body) as { code: string; attempt: string };
+      if (asked.code !== CODE) return new Response(null, { status: 400 });
+      attempts.push(asked.attempt);
+      if (options.again !== undefined && attempts.length > 1)
+        return new Response(null, { status: options.again });
+      return Response.json({
+        signIn: "pair",
+        credential:
+          options.exchangeLost && attempts.length > 1 ? "pairing-AGAIN" : "pairing-INVENTED",
+      });
     }
     // The page may ask the host other things first (its description); only the exchange counts.
     others.push(request.url);
@@ -38,6 +52,7 @@ function teamHost() {
     return new Promise<Response>(() => {});
   });
   return {
+    attempts,
     redeemed,
     others,
     exchanged: exchanged.promise,
@@ -166,8 +181,85 @@ describe("the recovery entry on a host's own sign-in page", () => {
     expect(window.location.href).toBe(before);
   });
 
+  it("finishes a sign-in whose answer was lost, and asks before one is thrown away", async () => {
+    using host = teamHost({ exchangeLost: true });
+    const retried = Promise.withResolvers<void>();
+    let exchanges = 0;
+    __setPrimaryHttpRunnerForTests(() => {
+      exchanges += 1;
+      // The first credential was spent by a try whose answer never came back.
+      if (exchanges === 1)
+        return Promise.reject(
+          new EnvironmentAuthInvalidError({
+            code: "auth_invalid",
+            reason: "invalid_credential",
+            traceId: "trace-lost",
+          }),
+        );
+      retried.resolve();
+      return new Promise(() => {});
+    });
+    try {
+      await using screen = await render(
+        <AvalonRecoveryEntry>
+          <p>Invented pairing form</p>
+        </AvalonRecoveryEntry>,
+      );
+      await screen.getByRole("button", { name: "Use a recovery code" }).click();
+      await userEvent.fill(screen.getByLabelText("Recovery code"), CODE);
+      await screen.getByRole("button", { name: "Sign in" }).click();
+      await expect.element(screen.getByText(/stays open for 10 minutes/)).toBeVisible();
+
+      screen.router!.history.push("/elsewhere");
+      await expect.element(page.getByText("Leave without signing in?")).toBeVisible();
+      await page.getByRole("button", { name: "Stay" }).click();
+
+      await screen.getByRole("button", { name: "Continue" }).click();
+      await retried.promise;
+      expect(screen.getByText(/That sign-in ran out/).elements()).toEqual([]);
+      // Asked again as the same device: the host gives nobody else a second sign-in.
+      expect(host.attempts).toHaveLength(2);
+      expect(host.attempts[0]).toMatch(/^[a-f0-9]{64}$/);
+      expect(host.attempts[1]).toBe(host.attempts[0]);
+    } finally {
+      __setPrimaryHttpRunnerForTests();
+    }
+  });
+
+  it("stays on the accepted code while the host can't say whether the sign-in is over", async () => {
+    using _host = teamHost({ again: 429 });
+    __setPrimaryHttpRunnerForTests(() =>
+      Promise.reject(
+        new EnvironmentAuthInvalidError({
+          code: "auth_invalid",
+          reason: "invalid_credential",
+          traceId: "trace-slowed",
+        }),
+      ),
+    );
+    try {
+      await using screen = await render(
+        <AvalonRecoveryEntry>
+          <p>Invented pairing form</p>
+        </AvalonRecoveryEntry>,
+      );
+      await screen.getByRole("button", { name: "Use a recovery code" }).click();
+      await userEvent.fill(screen.getByLabelText("Recovery code"), CODE);
+      await screen.getByRole("button", { name: "Sign in" }).click();
+      await screen.getByRole("button", { name: "Continue" }).click();
+      await expect
+        .element(screen.getByText("Too many tries. Wait a moment and try again."))
+        .toBeVisible();
+      await expect.element(screen.getByText(/Code accepted/)).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    } finally {
+      __setPrimaryHttpRunnerForTests();
+    }
+  });
+
   it("returns to the code entry with a translated expiry message when the pairing credential ran out", async () => {
-    using _host = teamHost();
+    // The host has nothing more for the code either.
+    using _host = teamHost({ again: 400 });
     __setPrimaryHttpRunnerForTests(() =>
       Promise.reject(
         new EnvironmentAuthInvalidError({

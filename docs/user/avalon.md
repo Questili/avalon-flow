@@ -107,7 +107,7 @@ can remove any other device of yours. Owners can see and remove devices linked b
 
 Owners can keep a recovery code. On the web, in the desktop app or on the phone, open **Settings →
 Devices & sign-in** and choose **Make a recovery code**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
-sends it to another app): you see it only once. Making a new one stops the old one working, and
+sends it to another app): you see it only once. What you copy, save or share holds the code and the address to use it at. Making a new one stops the old one working, and
 **Remove** deletes it.
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
@@ -115,7 +115,7 @@ Avalon Flow address; in the phone app, under **Join your team**, where you enter
 your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
 it's on the screen you see before anything is connected and on the one that says the browser was
 signed out (with your team's address filled in): both ask for your team's address and open its
-sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+sign-in page. Enter the code, or paste everything you saved. It signs that device in as you, once: press **Continue** within 10 minutes. If the connection drops on the way, try again on the same device with the same code. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
 Your other devices stay signed in: remove a lost one from **Your devices**. Each owner
 is told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
 agent, the notice goes to the agent’s original chat), and
