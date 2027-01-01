@@ -109,7 +109,6 @@ import {
   PULL_REFUSAL,
 } from "./reviewAsk.ts";
 const { DIFF_CAP } = GitHubWatch;
-import { OWN_TURN_REVIEW_REFUSAL } from "../people/AvalonAccess.ts";
 
 /**
  * Ambermill (invented): Rhea owns it and the GitHub login Avalon watches with; Dev, Zoya and Meera
@@ -1602,25 +1601,31 @@ it.effect.each([
 });
 
 it.effect(
-  "a turn Avalon woke by itself posts no review; the owner's own ask in his chat does",
+  "a turn Avalon woke by itself reviews on the owner's own repos, public or private, and asks elsewhere",
   () => {
     const { github, layer } = harness();
+    // The connected login can push there, but only belongs to the organisation.
+    const PARTNER = "tidewater/harbor";
+    github.world.accounts = [{ login: "tidewater", id: 7, type: "Organization", role: "member" }];
+    github.addRepo({ full_name: PARTNER });
     return Effect.gen(function* () {
-      github.openItem({
-        repo: APP,
-        pull: true,
-        author: "dev-gh",
-        association: "MEMBER",
-        title: "Parse invoice dates",
-      });
+      for (const repo of [APP, LEDGER, PARTNER])
+        github.openItem({
+          repo,
+          pull: true,
+          author: "dev-gh",
+          association: "MEMBER",
+          title: "Parse invoice dates",
+        });
       const { ask, end, runReview, directOf, owner, queue, sql, orgId, told } =
         yield* ambermill(github);
-      const post = callAs("tech", "avalon_github_review", {
-        repo: APP,
-        number: 1,
-        body: "One nit.",
-        event: "COMMENT",
-      });
+      const post = (repo: string) =>
+        callAs("tech", "avalon_github_review", {
+          repo,
+          number: 1,
+          body: "One nit.",
+          event: "COMMENT",
+        });
       yield* sql`UPDATE avalon_events SET state = 'done'
       WHERE org_id = ${orgId} AND tag = 'github' AND state = 'queued'`;
       const { event } = yield* queue.enqueue({
@@ -1634,22 +1639,28 @@ it.effect(
         factKeys: ["task_stuck:W-1"],
       });
       yield* runReview(event.eventId);
-      const refused = yield* post;
-      assert.isFalse(refused.ok);
-      assert.strictEqual(refused.value.message, OWN_TURN_REVIEW_REFUSAL);
-      assert.lengthOf(github.world.reviews, 0);
+      for (const repo of [APP, LEDGER]) {
+        const own = yield* post(repo);
+        assert.isTrue(own.ok, JSON.stringify(own.value));
+      }
+      for (const repo of [PARTNER, "strangers/tool"])
+        assert.include((yield* post(repo)).value.message, "Ask the owner in chat");
+      assert.deepStrictEqual(
+        github.world.reviews.map((one) => one.repo),
+        [APP, LEDGER],
+      );
       yield* end("completed");
 
       const chat = yield* directOf(owner.personId);
       yield* ask(owner.personId, chat, "Post your review of #1");
-      const posted = yield* post;
+      const posted = yield* post(APP);
       assert.isTrue(posted.ok, JSON.stringify(posted.value));
-      assert.lengthOf(github.world.reviews, 1);
+      assert.lengthOf(github.world.reviews, 3);
       const head = headOf(github, APP, 1);
       assert.deepStrictEqual(yield* told(chat), [
         `${postedLine(`${APP}#1`, head, String(posted.value.url))}\n\nChecks at ${head.slice(0, 7)}: none ran on this change.\n\nThis repository has no checks set up, so no tests ran. I can open a pull request that adds them so they run on GitHub; say if you want it.`,
       ]);
-      assert.notInclude(github.world.reviews[0]!.body, "I can open a pull request");
+      assert.notInclude(github.world.reviews[2]!.body, "I can open a pull request");
     }).pipe(Effect.provide(layer));
   },
 );

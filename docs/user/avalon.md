@@ -696,8 +696,8 @@ out the computer Avalon Flow runs on; to end it on GitHub too, revoke GitHub CLI
 Applications. If GitHub stops accepting the login, the row says so and offers **Reconnect**.
 
 Once GitHub is connected, an agent works on GitHub in chats only owners can read. It clones, branches, commits, pushes, opens pull requests and issues, reviews and comments. On your
-own and your organizations' repos it just does it, and it asks first before acting in someone
-else's repo. Its `gh` and `git` refuse merging, approving, dismissing reviews, pushing to a repo's
+own repos and those of organizations you own, public ones included, it just does it, and it asks
+first before acting in someone else's repo. Its `gh` and `git` refuse merging, approving, dismissing reviews, pushing to a repo's
 default branch or pushing tags, changing a repo's settings, secrets or access, and deleting repos or
 releases; it asks you to do those. Longer work runs as a task in its own checkout, and when it finishes the agent replies
 once with what changed and the pull request. Teammates' chats and shared rooms still get no shell: what they ask for comes to you.

@@ -357,6 +357,19 @@ export const companyRepo = Effect.fn("AvalonGitHubWatchStore.companyRepo")(funct
   );
 });
 
+/** A company repo under the owner's login or an organisation it owns, not one it only belongs to. */
+export const ownRepo = Effect.fn("AvalonGitHubWatchStore.ownRepo")(function* (
+  orgId: AvalonOrgId,
+  repo: string,
+) {
+  const named = repo.trim().toLowerCase();
+  const own = (yield* knownRepos(orgId)).some(
+    (entry) =>
+      entry.repo.toLowerCase() === named && (entry.ownerOrg === false || entry.ownerAdmin === true),
+  );
+  return own ? yield* companyRepo(orgId, repo) : undefined;
+});
+
 export const isWatchedRepo = Effect.fn("AvalonGitHubWatchStore.isWatchedRepo")(function* (
   orgId: AvalonOrgId,
   repo: string,

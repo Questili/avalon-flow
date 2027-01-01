@@ -21,12 +21,7 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import {
-  isOwnerHimself,
-  OWN_TURN_REVIEW_REFUSAL,
-  avalonOwnTurn,
-  ownerLevel,
-} from "../people/AvalonAccess.ts";
+import { isOwnerHimself, ownerLevel } from "../people/AvalonAccess.ts";
 import { cutText } from "../text.ts";
 import { reviewAccessRefused } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
@@ -58,7 +53,7 @@ import {
   checksLine,
   claimChecksWords,
 } from "./headChecks.ts";
-import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
+import { companyRepo, isMemoryRepo, ownRepo, repoList } from "./githubWatchStore.ts";
 
 /**
  * A person's request, in a direct or group chat with an agent, for a review of pull requests on the
@@ -709,11 +704,7 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
   input: Parameters<typeof sendReview>[1],
 ) {
   const bound = yield* boundReview(lead);
-  if (bound === undefined) {
-    if (yield* avalonOwnTurn(lead.orgId, lead.agentId, lead.wakeupId))
-      return yield* refuse(OWN_TURN_REVIEW_REFUSAL);
-    return yield* ownerGitHubReview(lead, input);
-  }
+  if (bound === undefined) return yield* ownerGitHubReview(lead, input);
   const sql = yield* SqlClient.SqlClient;
   const ref = `${bound.repo}#${bound.number}`;
   if (input.repo.trim().toLowerCase() !== bound.repo.toLowerCase() || input.number !== bound.number)
@@ -722,7 +713,11 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
       : bound.outside
         ? yield* refuse(POST_REFUSAL.only(ref))
         : yield* ownerGitHubReview(lead, input);
-  const ours = yield* companyRepo(lead.orgId, bound.repo);
+  // One a person asked for, or whose turn can't ask the owner, posts on any company repo.
+  const ours = yield* (bound.asked || bound.outside ? companyRepo : ownRepo)(
+    lead.orgId,
+    bound.repo,
+  );
   if (ours === undefined)
     return yield* refuse(
       bound.asked

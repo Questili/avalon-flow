@@ -64,6 +64,7 @@ import {
   companyRepo,
   knownRepos,
   type KnownRepo,
+  ownRepo,
   repoList,
   triageIsOn,
   triageStates,
@@ -3047,7 +3048,7 @@ export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview"
       reason: "invalid_state",
       message: "A review needs a body.",
     });
-  const ours = yield* companyRepo(lead.orgId, input.repo);
+  const ours = yield* ownRepo(lead.orgId, input.repo);
   if (ours === undefined)
     return yield* new AvalonChatError({
       reason: "not_allowed",

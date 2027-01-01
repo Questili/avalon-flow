@@ -109,28 +109,6 @@ export const ownerLevelAsked = Effect.fn("AvalonAccess.ownerLevelAsked")(functio
   return rows.length > 0 && rows.every((row) => row.direct === 1);
 });
 
-/**
- * Whether no person started this turn: every event that woke it is a pulse Avalon queued by itself
- * (a fact, a head start, a follow-up draft), never a check-in the owner scheduled. It posts no review
- * (`postReview`); in a Space, what nobody asked for waits for a person's tap already.
- */
-export const avalonOwnTurn = Effect.fn("AvalonAccess.avalonOwnTurn")(
-  function* (orgId: AvalonOrgId, agentId: string, wakeupId: string) {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ own: number }>`SELECT (e.tag = 'pulse'
-      AND json_extract(e.json, '$.checkIn') IS NULL) AS own
-    FROM avalon_events e
-    WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.wakeup_id = ${wakeupId}
-    ORDER BY e.event_id`;
-    return rows.length > 0 && rows.every((row) => row.own === 1);
-  },
-  Effect.mapError(toPersistenceSqlError("AvalonAccess.avalonOwnTurn")),
-);
-
-/** What an agent is told when it would post a review in such a turn. */
-export const OWN_TURN_REVIEW_REFUSAL =
-  "No person started this turn, so Avalon Flow posts no review in it: send the review to the owner with avalon_send and leave posting it to them.";
-
 /** The org's owner-level people. */
 export const ownerLevelPeople = Effect.fn("AvalonAccess.ownerLevelPeople")(function* (
   orgId: AvalonOrgId,
