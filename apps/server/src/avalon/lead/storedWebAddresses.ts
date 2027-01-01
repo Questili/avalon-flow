@@ -7,6 +7,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { keyRequestSql, typedSql } from "../chat/keySent.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
+import { isCardDecision } from "../memory/cardWords.ts";
 import { endedBy } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
 import { reaching } from "../memory/sensitivity.ts";
@@ -313,9 +314,18 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
         ? active
         : yield* reaching(turn.orgId, audience, active).pipe(Effect.orElseSucceed(() => []));
       for (const item of visibleItems) {
-        const allowBare = item.head.trust === "owner" || item.head.trust === "member";
-        const fields = [item.head.title, item.head.what ?? "", ...item.head.links, item.body];
-        for (const text of fields) {
+        // A card's words, its buttons too, are the asking agent's, whoever answered it.
+        const theirs =
+          !isCardDecision(item.head) &&
+          (item.head.trust === "owner" || item.head.trust === "member");
+        const fields = [
+          { text: item.head.asker_wrote ?? "", allowBare: false },
+          ...[item.head.title, item.head.what ?? "", ...item.head.links, item.body].map((text) => ({
+            text,
+            allowBare: theirs,
+          })),
+        ];
+        for (const { text, allowBare } of fields) {
           const found = matchText(text, allowBare);
           if (found !== undefined) return found;
         }

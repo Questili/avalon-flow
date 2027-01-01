@@ -3,6 +3,7 @@ import { MemoryItemCondition, MemoryItemFrontMatter } from "@t3tools/contracts/a
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { separateCardWords } from "./cardWords.ts";
 import { defaultReviewBy } from "./freshness.ts";
 import { isScalar, isSeq, parseDocument } from "yaml";
 
@@ -179,5 +180,5 @@ export const parseFrontMatter = Effect.fnUntraced(function* (
       Date.parse(decoded.recorded_at),
     ),
   };
-  return { frontMatter, body: parts[2] ?? "" };
+  return separateCardWords({ frontMatter, body: parts[2] ?? "" });
 });
