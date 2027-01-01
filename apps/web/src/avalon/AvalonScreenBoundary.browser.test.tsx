@@ -110,9 +110,10 @@ async function openMissingCode(answers: () => Promise<Response>) {
   };
 }
 const noRoute = () => Promise.reject(new TypeError("No route"));
+const reloadApp = page.getByRole("button", { name: "Reload app" });
 const checkConnection = page.getByText(/^Check your connection to the server/);
 
-// A reload anywhere in these two fails the file: the runner reports its page was reloaded.
+// Any other reload in these fails the file: the runner reports its page was reloaded.
 it("says so in the page's place when its code doesn't arrive, and never reloads without the app", async () => {
   await using _app = await openMissingCode(noRoute);
   await expect.element(failed).toBeVisible();
@@ -125,7 +126,24 @@ it("says so in the page's place when its code doesn't arrive, and never reloads 
   await expect.element(failed).toBeVisible();
 });
 
+it("lets Reload app insist, only after the app gave no answer", async () => {
+  await using _app = await openMissingCode(noRoute);
+  // The browser says so before it reloads, and takes no for an answer.
+  const reloads = vi.fn((event: Event) => event.preventDefault());
+  using cleanup = new DisposableStack();
+  window.navigation.addEventListener("navigate", reloads);
+  cleanup.defer(() => window.navigation.removeEventListener("navigate", reloads));
+
+  await reloadApp.click();
+  await expect.element(checkConnection).toBeVisible();
+  expect(reloads).not.toHaveBeenCalled();
+  await reloadApp.click();
+  await vi.waitFor(() => expect(reloads).toHaveBeenCalledOnce());
+  expect(reloads.mock.calls[0]?.[0]).toMatchObject({ navigationType: "reload" });
+});
+
 it("shows a press as busy, and keeps what the person types elsewhere when the app answers", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   let answer: () => Promise<Response> = noRoute;
   await using _app = await openMissingCode(() => answer());
   await expect.element(failed).toBeVisible();
@@ -133,10 +151,9 @@ it("shows a press as busy, and keeps what the person types elsewhere when the ap
   answer = () => late.promise;
   await tryAgain.click();
   await expect.element(tryAgain).toHaveAttribute("aria-busy", "true");
-  const reloadApp = page.getByRole("button", { name: "Reload app" });
   await expect.element(reloadApp).toHaveAttribute("aria-disabled", "true");
 
-  await userEvent.keyboard("{Meta>}k{/Meta}");
+  await userEvent.keyboard("{Control>}k{/Control}");
   const words = page.getByRole("dialog").getByRole("combobox");
   await words.fill("Invented words");
   late.resolve(new Response(null, { headers: { "content-type": "image/png" } }));

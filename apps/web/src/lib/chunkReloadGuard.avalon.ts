@@ -1,3 +1,5 @@
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
+
 // The hashed entry script names the build; deploys of one version share APP_VERSION.
 export const pageEntryBuild = () =>
   globalThis.document?.querySelector?.<HTMLScriptElement>('script[type="module"][src]')?.src ??
@@ -55,7 +57,9 @@ const MIN_BUSY_MS = 600;
 export async function reloadWhenAppAnswers(
   stillWanted: () => boolean,
 ): Promise<"reloading" | "kept" | "unreachable"> {
-  const shownBusy = new Promise((resolve) => setTimeout(resolve, MIN_BUSY_MS));
+  const shownBusy = new Promise<void>((resolve) => {
+    scheduleAvalonBounded({ delayMs: MIN_BUSY_MS, maxRuns: 1 }, resolve);
+  });
   if (!(await appOriginReachable(PRESS_WAIT_MS))) {
     await shownBusy;
     return "unreachable";
