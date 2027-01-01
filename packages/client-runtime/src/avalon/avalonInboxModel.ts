@@ -452,6 +452,31 @@ export function avalonWaitsForStalledReason(
 }
 
 /**
+ * Home's Waiting on others: what waits on each person, whoever has kept one longest first, and how
+ * many that is. An ask is counted once, under its person and not again for its chat, and an agent
+ * at work isn't a person to wait on: Chats shows that.
+ */
+export function avalonWaitingOnOthers(
+  view: Pick<AvalonInboxView, "waitsFor">,
+  now: number,
+  orgId: AvalonWaitingItem["orgId"] | null,
+) {
+  const stalled = (group: AvalonWaitsForGroup) => avalonWaitsForStalledReason(group, now) !== null;
+  const groups = view.waitsFor
+    .flatMap((group) => {
+      const items =
+        orgId === null ? group.items : group.items.filter((item) => item.orgId === orgId);
+      return items.length === 0 ? [] : [{ ...group, items }];
+    })
+    .sort((a, b) => Number(stalled(b)) - Number(stalled(a)));
+  return {
+    groups,
+    count: groups.reduce((total, group) => total + group.items.length, 0),
+    anyStalled: groups.some(stalled),
+  };
+}
+
+/**
  * Why a chat is stalled, or null while moving, quiet, or waiting on the viewer. Never guesses a
  * run is stalled without the host's `stalledSince`.
  */

@@ -131,6 +131,7 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
       hostStatusRead: fake(real.avalonClient.hostStatusRead, { permissionAtom: () => permission }),
       appBuilds: (() => unread) as unknown as typeof real.avalonClient.appBuilds,
       hostStatus: (() => status) as unknown as typeof real.avalonClient.hostStatus,
+      budgetSet: fake(real.avalonClient.budgetSet, { permissionAtom: () => canMark }),
       hostFreeSpace: fake(real.avalonClient.hostFreeSpace, { permissionAtom: () => canMark }),
       hostRetry: fake(real.avalonClient.hostRetry, {
         run: async () => {

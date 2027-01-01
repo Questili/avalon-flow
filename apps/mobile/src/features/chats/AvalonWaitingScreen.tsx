@@ -5,10 +5,6 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/waits";
 import { avalonChatDirect } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import {
-  avalonChatListGroups,
-  avalonChatListRows,
-} from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import {
   AVALON_HOME,
@@ -22,13 +18,12 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
+  avalonWaitingOnOthers,
   avalonWaitsForStalledReason,
   formatAvalonStalledReason,
   selectAvalonInboxView,
-  type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import {
   formatAvalonTime,
   AVALON_WAITS_FOR_COPY,
@@ -37,7 +32,6 @@ import {
   avalonWaitingRowView,
   avalonWaitsForDetail,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { avalonPausedAgents } from "@t3tools/client-runtime/avalon/avalonStop";
 import { avalonWaitingAskView } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import {
   AVALON_DISMISS_ALL,
@@ -51,11 +45,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -68,7 +58,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
-import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -106,8 +95,6 @@ import type { AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
-type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown> | null;
-const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
 export type { AvalonWaitingParams };
 
@@ -255,18 +242,7 @@ function AvalonWaitingBody({
     },
   });
   const hasNews = home.news.length > 0 || home.end !== "all";
-  const directory = avalonDirectory(host);
-  const { agentNames } = directory;
-  const leadsResult = useAtomValue(
-    openTarget !== null
-      ? avalonClient.leads({
-          environmentId: openTarget.environmentId,
-          input: { orgId: openTarget.orgId },
-        })
-      : noLeadsAtom,
-  );
-  const leads = leadsResult === null ? null : Option.getOrNull(AsyncResult.value(leadsResult));
-  const paused = leads === null ? null : avalonPausedAgents(leads.leads);
+  const { agentNames } = avalonDirectory(host);
   const dismissPermission = avalonClient.asksDismissAll.permissionAtom(environmentId);
   const canDismissAll = useAtomValue(dismissPermission);
   const dismissAllCommand = useAtomCommand(avalonClient.asksDismissAll, { reportFailure: false });
@@ -394,25 +370,11 @@ function AvalonWaitingBody({
             {(ready) => {
               const view = readyView ?? selectAvalonInboxView(ready.inbox.value);
               const statusNowMs = toServerClock(ready.environmentId, nowMs);
-              const rows = avalonChatListRows(view, directory, paused);
-              const chatGroups = avalonChatListGroups(rows, view, statusNowMs);
-              const waitingOnOthersChats = chatGroups.waitingOnOthers.flatMap((row) => {
-                const status = chatGroups.statuses.get(row);
-                return status === "stalled" || status === "covered"
-                  ? [{ row, status, stalledReason: chatGroups.stalledReasons.get(row) }]
-                  : [];
-              });
-              const isWaitsForStalled = (group: AvalonWaitsForGroup) =>
-                avalonWaitsForStalledReason(group, statusNowMs) !== null;
-              const orderedWaitsFor = [...view.waitsFor].sort(
-                (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
-              );
-              const othersCount =
-                waitingOnOthersChats.length +
-                orderedWaitsFor.reduce((total, group) => total + group.items.length, 0);
-              const anyOthersStalled =
-                waitingOnOthersChats.some(({ status }) => status === "stalled") ||
-                orderedWaitsFor.some(isWaitsForStalled);
+              const {
+                groups: orderedWaitsFor,
+                count: othersCount,
+                anyStalled: anyOthersStalled,
+              } = avalonWaitingOnOthers(view, statusNowMs, orgId);
               const othersSection =
                 othersCount === 0 || filter !== "all" ? null : (
                   <View className="gap-3 pt-2">
@@ -438,58 +400,6 @@ function AvalonWaitingBody({
                         {othersCount}
                       </Text>
                     </View>
-                    {waitingOnOthersChats.length === 0 ? null : (
-                      <ListSection>
-                        {waitingOnOthersChats.map(({ row, status, stalledReason }) => {
-                          const stalled = status === "stalled";
-                          const reasonText =
-                            stalledReason === undefined
-                              ? null
-                              : formatAvalonStalledReason(stalledReason, statusNowMs, m);
-                          const description = row.paused
-                            ? m(AVALON_PAUSED_CHAT.label)
-                            : reasonText !== null
-                              ? reasonText
-                              : row.working
-                                ? "Working…"
-                                : row.author === null
-                                  ? row.preview
-                                  : `${row.author}: ${row.preview}`;
-                          return (
-                            <ListRow
-                              key={row.chat.chatId}
-                              leading={
-                                <SymbolView
-                                  name={stalled ? "exclamationmark.triangle" : "clock"}
-                                  size={20}
-                                  tintColorClassName={
-                                    stalled ? "accent-warning-foreground" : "accent-icon-muted"
-                                  }
-                                  type="monochrome"
-                                />
-                              }
-                              label={row.view.title ?? row.chat.title ?? ""}
-                              description={description}
-                              {...(stalled
-                                ? {
-                                    spokenDescription:
-                                      reasonText === null
-                                        ? AVALON_THREAD_GROUP_COPY.stalled
-                                        : `${AVALON_THREAD_GROUP_COPY.stalled}: ${reasonText}`,
-                                  }
-                                : { detail: AVALON_THREAD_GROUP_COPY.covered })}
-                              onPress={() =>
-                                navigation.navigate("AvalonChat", {
-                                  environmentId: ready.environmentId,
-                                  orgId: row.chat.orgId,
-                                  chatId: row.chat.chatId,
-                                })
-                              }
-                            />
-                          );
-                        })}
-                      </ListSection>
-                    )}
                     {orderedWaitsFor.map((group) => {
                       const stalled = avalonWaitsForStalledReason(group, statusNowMs);
                       const reasonText =
@@ -520,6 +430,16 @@ function AvalonWaitingBody({
                                 row={row}
                                 detail={avalonWaitsForDetail(item, row.asking !== null)}
                                 when={formatAvalonTime(new Date(item.createdAt))}
+                                {...(row.opensChat
+                                  ? {
+                                      onOpenChat: () =>
+                                        navigation.navigate("AvalonChat", {
+                                          environmentId: ready.environmentId,
+                                          orgId: item.orgId,
+                                          chatId: item.chatId,
+                                        }),
+                                    }
+                                  : {})}
                               />
                             );
                           })}

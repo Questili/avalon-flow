@@ -13,9 +13,8 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
-  avalonWaitsForStalledReason,
+  avalonWaitingOnOthers,
   selectAvalonInboxView,
-  type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
@@ -171,10 +170,6 @@ function useAvalonWaitingView(
   const directory = avalonDirectory(host);
   const viewerPersonId = avalonMeIn(host, orgId);
   const waiting = (view?.waiting ?? []).filter((item) => item.orgId === orgId);
-  const waitsFor = (view?.waitsFor ?? []).flatMap((group) => {
-    const items = group.items.filter((item) => item.orgId === orgId);
-    return items.length === 0 ? [] : [{ ...group, items }];
-  });
   const chats = inbox?.chats ?? [];
   const questions = waiting.filter(
     (item) => item.reason === "question" && item.personId === viewerPersonId,
@@ -184,13 +179,11 @@ function useAvalonWaitingView(
   const waitingTotal = waiting.length + spaceWaits.total;
 
   const statusNowMs = toServerClock(environmentId, nowMs);
-  const isGroupStalled = (group: AvalonWaitsForGroup) =>
-    avalonWaitsForStalledReason(group, statusNowMs) !== null;
-  const orderedWaitsFor = [...waitsFor].sort(
-    (a, b) => Number(isGroupStalled(b)) - Number(isGroupStalled(a)),
-  );
-  const anyStalled = orderedWaitsFor.some(isGroupStalled);
-  const totalWaitsFor = orderedWaitsFor.reduce((sum, group) => sum + group.items.length, 0);
+  const {
+    groups: orderedWaitsFor,
+    count: totalWaitsFor,
+    anyStalled,
+  } = avalonWaitingOnOthers(view ?? { waitsFor: [] }, statusNowMs, orgId);
 
   return {
     state,

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_HOST_COPY,
   avalonBackUpLine,
+  avalonDailyLimitElsewhere,
   avalonFreeSpaceLine,
   avalonHostFailed,
   avalonHostTroubleCardView,
@@ -60,6 +61,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   const router = useRouter();
   const navigate = useNavigate();
   const canAct = useAtomValue(avalonClient.hostFreeSpace.permissionAtom(environmentId));
+  const canSetLimit = useAtomValue(avalonClient.budgetSet.permissionAtom(environmentId));
   const freeSpace = useAtomCommand(avalonClient.hostFreeSpace, { reportFailure: false });
   const backUp = useAtomCommand(avalonClient.hostBackUpNow, { reportFailure: false });
   const retry = useAtomCommand(avalonClient.hostRetry, { reportFailure: false });
@@ -128,9 +130,13 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   // Signing in an AI account is the app's own settings, on a session that can open them;
   // elsewhere the card says where it is done instead.
   const chatOnly = isChatOnlySession();
-  const shown = (action: AvalonTroubleActionView) => action.action !== "sign_in" || !chatOnly;
-  const actions = canAct ? view.actions.filter(shown) : [];
-  const elsewhere = chatOnly ? view.signInElsewhere : null;
+  // The Daily limit opens for whoever may change it, which can be someone who can't do the rest.
+  const shown = ({ action }: AvalonTroubleActionView) =>
+    action === "open_daily_limit" ? canSetLimit : canAct && (action !== "sign_in" || !chatOnly);
+  const actions = view.actions.filter(shown);
+  const elsewhere =
+    (chatOnly ? view.signInElsewhere : null) ??
+    (canSetLimit ? null : avalonDailyLimitElsewhere(view, false));
   const busyLabel: Partial<Record<AvalonTroubleAction, string>> = {
     free_space: AVALON_HOST_COPY.freeing,
     retry: AVALON_HOST_COPY.retrying,

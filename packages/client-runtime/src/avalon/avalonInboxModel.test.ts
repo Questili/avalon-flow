@@ -30,6 +30,7 @@ import {
   avalonThreadGroups,
   avalonThreadStalledReason,
   avalonThreadStatus,
+  avalonWaitingOnOthers,
   avalonWaitsForStalledReason,
   avalonWaitingCount,
   formatAvalonStalledReason,
@@ -924,6 +925,14 @@ describe("avalonThreadStatus", () => {
     expect(formatAvalonStalledReason(askReason!, twoDaysLater)).toBe("Zoya hasn't answered for 2d");
     expect(avalonWaitsForStalledReason(view.waitsFor[0]!, asked + 60_000)).toBeNull();
     expect(avalonWaitsForStalledReason(view.waitsFor[0]!, twoDaysLater)).toEqual(askReason);
+  });
+
+  it("counts an ask once in Home's Waiting on others, and no agent at work", () => {
+    const org = view.waitsFor[0]!.items[0]!.orgId;
+    const others = avalonWaitingOnOthers(view, asked, org);
+    expect(others.groups.map((group) => group.items.length)).toEqual([1]);
+    expect(others).toMatchObject({ count: 1, anyStalled: false });
+    expect(avalonWaitingOnOthers(view, asked, "another" as never).count).toBe(0);
   });
 
   it("groups Needs you, then Waiting on others with stalled above covered", () => {

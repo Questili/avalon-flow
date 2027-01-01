@@ -1,9 +1,11 @@
 import type { AvalonWaitingRowView } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { AvalonUnfold } from "./avalonRowMotion";
@@ -16,8 +18,11 @@ export function AvalonWaitsForRow(props: {
   readonly row: AvalonWaitingRowView;
   readonly detail: ReadonlyArray<string>;
   readonly when: string;
+  /** Absent where the chat isn't open to this reader. */
+  readonly onOpenChat?: () => void;
 }) {
   const { row } = props;
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const label = `${row.label} · ${row.chatTitle}`;
   return (
@@ -58,6 +63,16 @@ export function AvalonWaitsForRow(props: {
               {line}
             </Text>
           ))}
+          {props.onOpenChat === undefined ? null : (
+            <View className="self-start pt-1">
+              <Button
+                tone="outline"
+                size="compact"
+                label={gt`Open chat`}
+                onPress={props.onOpenChat}
+              />
+            </View>
+          )}
         </View>
       </AvalonUnfold>
     </View>

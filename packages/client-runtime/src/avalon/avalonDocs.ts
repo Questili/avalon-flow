@@ -63,6 +63,7 @@ import { avalonWorkReadState, type AvalonWorkReadState } from "./avalonWorkForms
 import { avalonCount } from "./avalonCount.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
 import { formatAvalonTime } from "./avalonScreenState.ts";
+import { avalonSearchWords } from "./avalonSearchStands.ts";
 
 export const AVALON_DOCS = {
   earlierVersions: "Show earlier versions",
@@ -238,6 +239,8 @@ export const AVALON_SEARCH = {
     detail: "Tasks, clients, contacts, projects, docs and money, by any words in them.",
   },
   failed: "Couldn't search",
+  spacesFailed: msg("Couldn't search Spaces"),
+  looking: msg("Searching…"),
   memoryMissed: msg("Memory couldn't be searched just now, so nothing from it is shown."),
   narrow: (count: number) => `These are the best ${count}. Add a word to narrow.`,
 } as const;
@@ -1360,7 +1363,6 @@ export const avalonSearchFull = (state: AvalonSearchState): string | null =>
   state.hits !== null && state.hits.length >= AVALON_SEARCH_LIMIT
     ? AVALON_SEARCH.narrow(AVALON_SEARCH_LIMIT)
     : null;
-const AVALON_SEARCH_MAX = 200;
 
 export const avalonSearchNothing = (text: string, scope: AvalonViewerScope = AVALON_SCOPE_ALL) => ({
   title: scope.all ? "Nothing found" : "Nothing you can see matches",
@@ -1390,7 +1392,7 @@ export function createAvalonSearch(options: {
   };
   const ask = async (messageCursor?: AvalonSearchResult["messageCursor"]) => {
     const mine = ++generation;
-    const text = state.text.trim().slice(0, AVALON_SEARCH_MAX);
+    const text = avalonSearchWords(state.text);
     const result = await options.read({
       text,
       limit: AVALON_SEARCH_LIMIT,
@@ -1456,7 +1458,7 @@ export function createAvalonSearch(options: {
       if (
         state.loading ||
         state.messageCursor === undefined ||
-        state.answered !== state.text.trim().slice(0, AVALON_SEARCH_MAX)
+        state.answered !== avalonSearchWords(state.text)
       )
         return;
       set({ loading: true, failed: null });

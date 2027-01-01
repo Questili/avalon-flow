@@ -51,6 +51,7 @@ import {
   avalonDocFileFacts,
   avalonDocNewerVersion,
 } from "./avalonDocs.ts";
+import { avalonSearchStands } from "./avalonSearchStands.ts";
 import type { AvalonWorkNames } from "./avalonWork.ts";
 
 const me = { _tag: "person", personId: AvalonPersonId.make("invented-owner") } as const;
@@ -701,6 +702,37 @@ describe("avalonDocRestoreOutcome", () => {
 });
 
 describe("createAvalonSearch", () => {
+  it("is answered only once the words typed now were, not while looking or after it failed", async () => {
+    let state = AVALON_SEARCH_INITIAL;
+    let answer: (result: AtomCommandResult<AvalonSearchResult, unknown>) => void = () => {};
+    let run = () => {};
+    const search = createAvalonSearch({
+      read: () => new Promise((resolve) => (answer = resolve)),
+      onChange: (next) => (state = next),
+      schedule: (next) => {
+        run = next;
+        return () => {};
+      },
+    });
+    const stands = (typed: string) => avalonSearchStands(state, typed)._tag;
+    expect(stands(" ")).toBe("idle");
+    // The box holds them before the search does.
+    expect(stands("tiles")).toBe("looking");
+    search.setText("tiles");
+    expect(stands("tiles")).toBe("looking");
+    run();
+    answer(AsyncResult.failure(Cause.fail(new Error("gone"))) as never);
+    await Promise.resolve();
+    expect(stands("tiles")).toBe("failed");
+    expect(stands("tiles arrive")).toBe("looking");
+    search.retry();
+    expect(stands("tiles")).toBe("looking");
+    run();
+    answer(AsyncResult.success({ hits: [], indexed: true, asOf: version().at }));
+    await Promise.resolve();
+    expect(stands("tiles ")).toBe("answered");
+  });
+
   it("keeps only the latest words' answer", async () => {
     const states: Array<AvalonSearchState> = [];
     const waiting: Array<{

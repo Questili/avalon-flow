@@ -68,6 +68,31 @@ vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
     ] as never,
 }));
 
+/** How the host's search answers, and its Spaces' own. */
+const searching = vi.hoisted(() => ({
+  files: "answers" as "answers" | "hangs" | "fails",
+  spaces: "answers" as "answers" | "fails",
+}));
+vi.mock(import("@t3tools/client-runtime/avalon/avalonRunCommand"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const lost = () => AsyncResult.failure(Cause.fail(new Error("connection lost")));
+  return {
+    ...actual,
+    runAvalonCommand: (async (registry: never, command: { label: string }, value: never) => {
+      if (command.label === "avalon:engine:search")
+        return searching.spaces === "fails"
+          ? lost()
+          : AsyncResult.success({ hits: [], more: false });
+      if (command.label === "avalon:search" && searching.files === "hangs")
+        return new Promise(() => {});
+      if (command.label === "avalon:search" && searching.files === "fails") return lost();
+      return actual.runAvalonCommand(registry, command as never, value);
+    }) as never,
+  };
+});
+
 const grants = vi.hoisted(() => ({ atom: null as unknown }));
 const fixture = vi.hoisted(() => {
   const chat = (chatId: string, kind: "direct" | "group", title: string | null) => ({
@@ -281,5 +306,30 @@ describe("Avalon Flow's rows in the command palette", () => {
         `/avalon/${target.environmentId}/${target.orgId}/chat-launch-room?message=message-tiles`,
       ),
     );
+  });
+
+  it("says nothing matches only once the search answered, and otherwise why and how to go on", async () => {
+    setup();
+    await using _screen = await renderPalette();
+    const nothing = page.getByText(/^No matching commands/);
+    searching.files = "hangs";
+    await userEvent.type(page.getByRole("combobox"), "zzqq");
+    await expect.element(page.getByText("Searching…")).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.files = "fails";
+    searching.spaces = "fails";
+    await userEvent.type(page.getByRole("combobox"), "x");
+    const again = page.getByRole("option", { name: /^Couldn't search.*Try again/ });
+    await expect.element(again).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.files = "answers";
+    await userEvent.click(again);
+    const spaces = page.getByRole("option", { name: /^Couldn't search Spaces/ });
+    await expect.element(spaces).toBeVisible();
+    searching.spaces = "answers";
+    await userEvent.click(spaces);
+    await expect.element(nothing).toBeVisible();
   });
 });

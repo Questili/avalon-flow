@@ -28,6 +28,10 @@ import { useAvalonOpenChat } from "./useAvalonOpenChat";
 import { useAvalonInbox } from "./useAvalonHost";
 import { avalonSchedule, useAvalonPagedList, type AvalonWorkTarget } from "./useAvalonWork";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import {
+  avalonSearchStands,
+  avalonSearchWords,
+} from "@t3tools/client-runtime/avalon/avalonSearchStands";
 
 export const {
   useAvalonDocSight,
@@ -84,13 +88,17 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
     search?.setText(text);
   }, [search, text]);
   const { hits, messages, memoryMissed } =
-    search === null || state.answered !== text.trim() ? AVALON_SEARCH_INITIAL : state;
+    search === null || state.answered !== avalonSearchWords(text) ? AVALON_SEARCH_INITIAL : state;
   return {
+    stands: avalonSearchStands(state, search === null ? "" : text),
+    retry: () => search?.retry(),
     hits: hits ?? [],
     messages,
     memoryMissed: memoryMissed === true,
     moreMessages:
-      state.messageCursor !== undefined && !state.loading && state.answered === text.trim()
+      state.messageCursor !== undefined &&
+      !state.loading &&
+      state.answered === avalonSearchWords(text)
         ? search?.moreMessages
         : undefined,
   };

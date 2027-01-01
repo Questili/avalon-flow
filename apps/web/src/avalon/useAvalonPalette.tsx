@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AVALON_HOST_OFFLINE,
+  AVALON_RETRY,
+  avalonFailure,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
   AVALON_SEARCH,
   AVALON_SEARCH_LIMIT,
   AVALON_SEARCH_MESSAGES,
@@ -21,6 +26,7 @@ import {
   MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
+  SearchIcon,
   UserRoundPlusIcon,
   UsersIcon,
 } from "lucide-react";
@@ -32,6 +38,7 @@ import {
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
 import { useAvalonEnginePalette } from "./engine/useEnginePalette";
+import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAvalonPaletteAgents, useOpenAvalonAgentPage } from "./avalonAgentPageLink";
 import { avalonClient } from "./avalonClient";
@@ -47,7 +54,7 @@ import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { useAvalonPaletteHits } from "./useAvalonDocs";
-import { useAvalonHost } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonListSwitch } from "./useAvalonListSwitch";
 import { useAvalonSettingsReach } from "./useAvalonSettingsReach";
 import { useAvalonSettingsRows } from "./useAvalonSettingsRows";
@@ -80,7 +87,8 @@ export function useAvalonPalette(input: {
   const avalonCreateRows = useAvalonCreateRows(inAvalon);
   const gt = useGT();
   const m = useMessages();
-  const avalonNewLead = avalonNewLeadTarget(useAvalonHost());
+  const avalonHost = useAvalonHost();
+  const avalonNewLead = avalonNewLeadTarget(avalonHost);
   const canCreateAvalonLead = useAtomValue(
     avalonNewLead === null
       ? noAvalonLeadPermissionAtom
@@ -109,16 +117,13 @@ export function useAvalonPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
-  const {
-    hits: avalonHits,
-    messages: avalonMessages,
-    memoryMissed,
-    moreMessages,
-  } = useAvalonPaletteHits(avalonNewLead, avalonPaletteQuery(input.query));
+  const avalonWords = avalonPaletteQuery(input.query);
+  const avalonSearch = useAvalonPaletteHits(avalonNewLead, avalonWords);
+  const { hits: avalonHits, messages: avalonMessages, memoryMissed, moreMessages } = avalonSearch;
   const avalonEnginePalette = useAvalonEnginePalette({
     target: avalonNewLead,
     pathname: input.pathname,
-    query: avalonPaletteQuery(input.query),
+    query: avalonWords,
     enabled: avalonNewLead !== null,
   });
 
@@ -338,6 +343,57 @@ export function useAvalonPalette(input: {
           };
         });
 
+  // The palette calls an empty list a search that matched nothing, so one that is still looking or
+  // couldn't look says so as a row of its own.
+  const standingItem = (): CommandPaletteActionItem | null => {
+    const row = (title: string, more: Partial<CommandPaletteActionItem> = {}) => ({
+      kind: "action" as const,
+      value: "avalon-hit:standing",
+      searchTerms: [input.query],
+      title,
+      icon: <SearchIcon className={ITEM_ICON_CLASS} />,
+      disabled: true,
+      run: async () => {},
+      ...more,
+    });
+    if (avalonWords === "") return null;
+    if (avalonNewLead === null)
+      return inAvalon && avalonHostKeptTarget(avalonHost) !== null
+        ? row(AVALON_SEARCH.failed, { description: m(AVALON_HOST_OFFLINE) })
+        : null;
+    const searches = [avalonSearch, avalonEnginePalette];
+    if (searches.some(({ stands }) => stands._tag === "looking"))
+      return row(m(AVALON_SEARCH.looking), { icon: <Spinner size="sm" tone="muted" /> });
+    const failed = searches.flatMap(({ stands, retry }) =>
+      stands._tag === "failed"
+        ? [{ why: avalonFailure(stands.cause, "", undefined, m), retry }]
+        : [],
+    );
+    const again = failed.filter(({ why }) => why.retry);
+    const said = again[0] ?? failed[0];
+    if (said === undefined) return null;
+    return row(
+      avalonSearch.stands._tag === "failed" ? AVALON_SEARCH.failed : m(AVALON_SEARCH.spacesFailed),
+      {
+        description: said.why.text.trim(),
+        descriptionBelow: true,
+        ...(again.length === 0
+          ? {}
+          : {
+              disabled: false,
+              keepOpen: true,
+              titleTrailingContent: (
+                <span className="shrink-0 text-xs font-medium">{m(AVALON_RETRY)}</span>
+              ),
+              run: async () => {
+                for (const { retry } of again) retry();
+              },
+            }),
+      },
+    );
+  };
+  const standing = standingItem();
+
   const avalonGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
       ...(inView || avalonEnginePalette.searchGroup === null
@@ -367,6 +423,11 @@ export function useAvalonPalette(input: {
                 },
               ]),
         ],
+      },
+      {
+        value: "avalon-search-standing",
+        label: "",
+        items: inView || standing === null ? [] : [standing],
       },
     ].filter((group) => group.items.length > 0);
 

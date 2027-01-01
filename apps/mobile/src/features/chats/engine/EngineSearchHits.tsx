@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { AVALON_SEARCH } from "@t3tools/client-runtime/avalon/avalonDocs";
+import { avalonSearchStands } from "@t3tools/client-runtime/avalon/avalonSearchStands";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
@@ -39,7 +41,7 @@ const client = makeAvalonEngineSearchClient(runtime);
 export function useEngineSearchHits(target: AvalonWorkTarget, text: string, active: boolean) {
   const { environmentId, orgId } = target;
   const words = active ? text.trim().slice(0, AVALON_ENGINE_SEARCH_MAX) : "";
-  const { state } = useAvalonEngineSearch(target, words);
+  const { state, retry: searchAgain } = useAvalonEngineSearch(target, words);
   const [quickAdd, setQuickAdd] = useState<QuickAddRead>(null);
   if (!active && quickAdd !== null) setQuickAdd(null);
 
@@ -65,6 +67,9 @@ export function useEngineSearchHits(target: AvalonWorkTarget, text: string, acti
     adds: engineQuickAddRows(quickAdd, words),
     more: answered && state.more,
     retry: () => setQuickAdd(null),
+    /** Whether an empty `hits` means nothing matched. */
+    stands: avalonSearchStands(state, words),
+    searchAgain,
     ready: active && quickAdd !== null && !state.loading && (answered || state.failed !== null),
   };
 }
@@ -74,14 +79,18 @@ export function EngineSearchHits(props: {
   readonly target: AvalonWorkTarget;
   readonly results: ReturnType<typeof useEngineSearchHits>;
   readonly place: AvalonResultReturn;
+  /** The rest of the search failed too, and says so for both. */
+  readonly saidElsewhere: boolean;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props.target;
   const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
-  const { hits, adds, more, retry } = props.results;
-  if (hits.length === 0 && adds.rows.length === 0 && adds.status === "ready") return null;
+  const { hits, adds, more, retry, stands, searchAgain } = props.results;
+  const failed = stands._tag === "failed" && !props.saidElsewhere ? stands : null;
+  if (hits.length === 0 && failed === null && adds.rows.length === 0 && adds.status === "ready")
+    return null;
   const groups = avalonEngineSearchGroups(hits);
 
   const openHit = (hit: AvalonEngineSearchHit) => {
@@ -123,6 +132,15 @@ export function EngineSearchHits(props: {
               />
             </AvalonResultRow>
           ))}
+        </ListSection>
+      )}
+      {failed === null ? null : (
+        <ListSection>
+          <AvalonLoadFailedRow
+            title={m(AVALON_SEARCH.spacesFailed)}
+            cause={failed.cause}
+            onRetry={searchAgain}
+          />
         </ListSection>
       )}
       {groups.map((group) => (

@@ -119,6 +119,10 @@ function AvalonSearch(
     place.clear();
     search.setText(text);
   };
+  const retryAll = () => {
+    search.retry();
+    if (engine.stands._tag === "failed") engine.searchAgain();
+  };
   const results = (
     <View className="-mx-4">
       {words ? (
@@ -164,14 +168,23 @@ function AvalonSearch(
           ) : null}
         </View>
       )}
-      {active ? <EngineSearchHits target={props} results={engine} place={place} /> : null}
+      {active ? (
+        <EngineSearchHits
+          target={props}
+          results={engine}
+          place={place}
+          saidElsewhere={
+            state.failed !== null && !state.hits?.length && state.messages.length === 0
+          }
+        />
+      ) : null}
       {words ? (
         <>
           <AvalonSearchHits
             place={place}
             state={state}
             scope={avalonViewerScope(props.me)}
-            onRetry={search.retry}
+            onRetry={retryAll}
             onOpen={open}
             // A message opens its chat at that message, as a notice's tap does.
             onOpenMessage={(row) =>
@@ -182,9 +195,11 @@ function AvalonSearch(
                 message: row.messageId,
               })
             }
+            stillLooking={engine.stands._tag === "looking"}
             quietWhenNone={
               taskChats.length > 0 ||
-              !engine.ready ||
+              engine.adds.status === "loading" ||
+              engine.stands._tag === "failed" ||
               engine.hits.length > 0 ||
               engine.adds.rows.length > 0
             }

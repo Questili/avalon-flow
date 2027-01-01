@@ -57,6 +57,9 @@ export const AVALON_HOST_COPY = {
   version: "Version",
   restarted: "Last restarted",
   signInOnComputer: "Sign in again from Avalon Flow on a computer: Settings → AI accounts.",
+  limitOnComputer:
+    "Change it from Avalon Flow on a computer: Settings → Company details → Daily limit.",
+  limitAsk: "An owner can change the daily limit.",
   avalonData: "Avalon Flow's data",
   temporary: "Temporary files",
   everythingElse: "Everything else on this computer",
@@ -177,6 +180,20 @@ export function avalonHostTroubleCardView(
     accessibilityLabel: avalonSentences([title, words.what, line]),
   };
 }
+
+/**
+ * Who can change a used-up Daily limit, and where, for a card that can't open the setting itself;
+ * null on every other card.
+ */
+export const avalonDailyLimitElsewhere = (
+  view: Pick<AvalonHostTroubleCardView, "cause" | "closed">,
+  canSet: boolean,
+): string | null =>
+  view.closed || view.cause !== "daily_limit"
+    ? null
+    : canSet
+      ? AVALON_HOST_COPY.limitOnComputer
+      : AVALON_HOST_COPY.limitAsk;
 
 export interface AvalonHostSpaceView {
   /** "42 GB free of 250 GB". */

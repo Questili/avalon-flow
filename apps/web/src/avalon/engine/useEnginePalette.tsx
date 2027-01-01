@@ -4,6 +4,10 @@ import {
   avalonEnginePageContext,
   avalonEngineQuickAddDescription,
 } from "@t3tools/client-runtime/avalon/engine/search";
+import {
+  avalonSearchStands,
+  avalonSearchWords,
+} from "@t3tools/client-runtime/avalon/avalonSearchStands";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -50,7 +54,8 @@ export function useAvalonEnginePalette(input: {
     pageContext,
     input.enabled && input.target !== null,
   );
-  const { state } = useAvalonEngineSearch(input.enabled ? input.target : null, input.query);
+  const searched = input.enabled ? input.target : null;
+  const { state, retry } = useAvalonEngineSearch(searched, input.query);
 
   const addItems: ReadonlyArray<CommandPaletteActionItem> =
     input.target === null
@@ -78,7 +83,9 @@ export function useAvalonEnginePalette(input: {
         }));
 
   const hits =
-    input.target === null || state.answered !== input.query.trim() ? [] : (state.hits ?? []);
+    input.target === null || state.answered !== avalonSearchWords(input.query)
+      ? []
+      : (state.hits ?? []);
   const searchGroup: CommandPaletteGroup | null =
     input.target === null || hits.length === 0
       ? null
@@ -111,5 +118,10 @@ export function useAvalonEnginePalette(input: {
           }),
         };
 
-  return { addItems, searchGroup };
+  return {
+    addItems,
+    searchGroup,
+    stands: avalonSearchStands(state, searched === null ? "" : input.query),
+    retry,
+  };
 }

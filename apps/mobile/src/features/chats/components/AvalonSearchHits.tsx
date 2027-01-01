@@ -12,6 +12,7 @@ import type {
   AvalonSearchMessageRow,
   AvalonSearchState,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
+import { avalonSearchStands } from "@t3tools/client-runtime/avalon/avalonSearchStands";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
 import { useGT, useMessages } from "gt-react-native";
@@ -44,13 +45,21 @@ export function AvalonSearchHits(props: {
   readonly scope?: AvalonViewerScope;
   /** Finding nothing says nothing: the list above already answers for the search. */
   readonly quietWhenNone?: boolean;
+  /** Another part of the same search hasn't answered, so finding nothing here isn't the answer. */
+  readonly stillLooking?: boolean;
 }) {
   const m = useMessages();
   const { state } = props;
   const gt = useGT();
   const grows = useAvalonTextGrows();
   const [selectedCategory, setSelectedCategory] = useState<AvalonSearchCategoryId | "all">("all");
-  if (state.hits === null) {
+  const messages =
+    props.onOpenMessage === undefined
+      ? []
+      : state.messages.map((hit) => avalonSearchMessageRow(hit, m));
+  const none = (state.hits ?? []).length === 0 && messages.length === 0;
+  // That earlier words matched nothing says nothing of the ones typed since.
+  if (state.hits === null || (none && avalonSearchStands(state, state.text)._tag !== "answered")) {
     return state.failed ? (
       <AvalonLoadFailed
         title={AVALON_SEARCH.failed}
@@ -61,21 +70,19 @@ export function AvalonSearchHits(props: {
       <AvalonWorkLoading label={gt`Searching`} />
     );
   }
-  const messages =
-    props.onOpenMessage === undefined
-      ? []
-      : state.messages.map((hit) => avalonSearchMessageRow(hit, m));
   const missed =
     state.memoryMissed === true ? (
       <Text textRole="footnote" className="px-5 text-foreground-muted">
         {m(AVALON_SEARCH.memoryMissed)}
       </Text>
     ) : null;
-  if (state.hits.length === 0 && messages.length === 0)
+  if (none)
     return (
       <>
         {missed}
-        {props.quietWhenNone ? null : (
+        {props.quietWhenNone ? null : props.stillLooking ? (
+          <AvalonWorkLoading label={gt`Searching`} />
+        ) : (
           <EmptyState variant="plain" {...avalonSearchNothing(state.answered, props.scope)} />
         )}
       </>
