@@ -147,7 +147,7 @@ button.link { height: auto; padding: 0; border: 0; background: none; color: var(
     </div>
   </form>
   <div class="hint">
-    <p>Someone on your team sends you this link.</p>
+    <p>Someone on your team sends you an invite link.</p>
     <p>Already use Avalon Flow in a browser? Make a device link there for this computer: Settings → Devices &amp; sign-in → Link a device.</p>
     <p><button id="recover-link" class="link" type="button">Use a recovery code</button></p>
   </div>

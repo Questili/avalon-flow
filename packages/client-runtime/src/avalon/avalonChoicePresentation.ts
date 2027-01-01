@@ -1698,10 +1698,10 @@ export function avalonReviewStatusSaid(
   const did = view.outcome;
   // "Set" or "Started" alone leaves out who and when, which its text says.
   if (did !== null && status === did.title && !status.includes(" "))
-    return { status, summary: did.text };
+    return { status, summary: did.text || null };
   // "You answered “Yes”" alone doesn't say to what; an act's own outcome does.
   const says = did !== null && (status === did.title || status === did.text);
-  return { status, summary: said.about ?? (says ? null : view.asked) };
+  return { status, summary: said.about ?? (says ? null : view.asked || null) };
 }
 
 /**
@@ -1731,7 +1731,7 @@ export function avalonSettledRunLine(
 ): {
   readonly tone: AvalonReviewStatusTone;
   readonly status: string;
-  readonly summary: string;
+  readonly summary: string | null;
 } | null {
   const views = widgets.flatMap((widget) => {
     const view = widget === undefined ? null : avalonChoiceCardView(widget);
@@ -1760,7 +1760,7 @@ export function avalonSettledRunLine(
   return {
     tone,
     status: resolve(SETTLED_RUN_COPY[tone](views.length)),
-    summary: [...new Set(rest)].join(" · "),
+    summary: [...new Set(rest)].filter((one) => one !== "").join(" · ") || null,
   };
 }
 

@@ -876,6 +876,10 @@ describe("a mail card's Edit", () => {
     const to = page.getByLabelText("To");
     await expect.element(to).toHaveFocus();
     await expect.element(to).toHaveAccessibleDescription("Add at least one address in To.");
+    // Send again with To still empty: back to To, wherever the cursor went.
+    await userEvent.click(page.getByLabelText("Subject"));
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
+    await expect.element(to).toHaveFocus();
     expect(state.acted).toHaveLength(0);
     await userEvent.keyboard("anita@orbitdental.example");
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();

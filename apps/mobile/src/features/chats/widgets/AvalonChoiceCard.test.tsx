@@ -1109,6 +1109,10 @@ it("a mail with nobody in To: Send opens its editor at To, says so there, and se
   expect(before(field("To"), words)).toBe(true);
   expect(before(words, field("Cc"))).toBe(true);
   expect(document.activeElement).toBe(field("To"));
+  // Send again with To still empty: back to To, wherever the cursor went.
+  act(() => field("Subject").focus());
+  await act(async () => screen.button("Send").click());
+  expect(document.activeElement).toBe(field("To"));
   expect(harness.posted).toEqual([]);
 });
 
