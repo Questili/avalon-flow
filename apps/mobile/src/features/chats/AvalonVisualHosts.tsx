@@ -186,6 +186,7 @@ export function AvalonVisualHosts(props: {
                 accessibilityRole="button"
                 accessibilityLabel={`${m(COPY.remove)} ${host}`}
                 hitSlop={12}
+                className={stacks ? "self-start" : ""}
                 disabled={busy}
                 onPress={() => void change(host, false)}
               >
@@ -216,6 +217,7 @@ export function AvalonVisualHosts(props: {
             <Pressable
               accessibilityRole="button"
               hitSlop={12}
+              className={stacks ? "self-start" : ""}
               disabled={busy || draft.trim() === ""}
               onPress={add}
             >
