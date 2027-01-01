@@ -26,6 +26,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { heldToNothing, PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
+import { aboutFields, headedBy } from "../service/titleFields.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { fromSql, Query, SHOWN, type Lens, type Statement } from "../sql.ts";
@@ -51,6 +52,8 @@ export interface SpaceWaitItem {
   readonly title: string;
   /** What it is for or part of, when `readSpaceWaits` was asked and its reader may know. */
   readonly of?: string;
+  /** Its title is only its number, and `of` names whom it is for (`headedBy`). */
+  readonly numbered?: true;
   /** Whoever it waits on: several for a role, whom only an owner is told, and others whether they are one. */
   readonly holders: ReadonlyArray<string>;
   /** Set when it waits on a role. */
@@ -617,15 +620,6 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
   };
 });
 
-/** The links that may say what a record is for: those it can't be without, then those it asks. */
-const aboutFields = (kind: CKind) => {
-  const links = [...new Set([...(kind.d.asks ?? []), ...Object.keys(kind.fields)])].filter(
-    (name) => !kind.title.includes(name) && kind.fields[name]?.ty.t === "link",
-  );
-  const needed = (name: string) => Number(kind.fields[name]!.d.need === true);
-  return links.toSorted((a, b) => needed(b) - needed(a)).slice(0, 3);
-};
-
 /**
  * Every record waiting on someone that `who` may know of, in Spaces that are live and not paused.
  * The one reader of `waits`: Waiting on you, reminders, briefs and check-ins all ask it.
@@ -665,6 +659,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         Omit<SpaceWaitItem, "title"> & {
           readonly titled: Titled;
           readonly about: ReadonlyArray<Titled>;
+          /** Where in `about` whom a numbered one is for stands. */
+          readonly headed: number;
         }
       > = [];
       for (const { kind, spaceName, kindLabel } of waitingKinds(
@@ -683,7 +679,9 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               field,
             );
           const title = wordsOf(kind, nodeOf);
-          const about = input.withAbout ? aboutFields(kind).map(nodeOf) : [];
+          const abouts = input.withAbout ? aboutFields(kind) : [];
+          const about = abouts.map(nodeOf);
+          const headed = abouts.indexOf(headedBy(room.c, kind)?.for ?? "");
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
             about,
@@ -718,6 +716,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
                 : standing(due, moment, input.today, elsewhere)),
               titled: titledBy(kind, title, row),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
+              headed: row.title === null ? -1 : headed,
             });
           }
         }
@@ -728,14 +727,14 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         who,
         found.flatMap((one) => [one.titled, ...one.about]),
       );
-      return found.map(({ titled, about, ...item }): SpaceWaitItem => {
-        const of = about
-          .map((one) => words(one, ""))
-          .find((name) => name !== "" && name !== PRIVATE);
+      return found.map(({ titled, about, headed, ...item }): SpaceWaitItem => {
+        const named = about.map((one) => words(one, ""));
+        const at = named.findIndex((name) => name !== "" && name !== PRIVATE);
         return {
           ...item,
           title: words(titled, item.kindLabel),
-          ...(of === undefined ? {} : { of }),
+          ...(at < 0 ? {} : { of: named[at]! }),
+          ...(at < 0 || at !== headed ? {} : { numbered: true }),
         };
       });
     }),
@@ -880,6 +879,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       wait: one.wait,
       title: one.title,
       ...(one.of === undefined ? {} : { of: one.of }),
+      ...(one.numbered === undefined ? {} : { numbered: one.numbered }),
       ...(one.say === undefined ? {} : { say: one.say }),
       ...(one.amount === undefined ? {} : { amount: one.amount }),
       ...(one.by === null ? {} : { by: one.by }),

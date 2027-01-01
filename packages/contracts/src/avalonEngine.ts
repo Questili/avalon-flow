@@ -236,6 +236,8 @@ export const AvalonEngineFacts = Schema.Struct({
   late: Schema.optional(Words),
   /** What marks it late for another reason than `due`, as an overdue service: no days are counted for these. */
   lateApart: Schema.optional(Schema.Array(Name)),
+  /** Known only by its `number`, as an invoice: the field naming whom it is `for` says more at its head. */
+  headed: Schema.optional(Schema.Struct({ number: Name, for: Name })),
 });
 export type AvalonEngineFacts = typeof AvalonEngineFacts.Type;
 

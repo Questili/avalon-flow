@@ -43,7 +43,7 @@ export function EngineStands(props: {
   readonly head: NonNullable<AvalonPageLook["head"]>;
   readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }) {
-  const { holder, late, lead } = props.head;
+  const { holder, late, lead, number } = props.head;
   const tone =
     lead._tag === "stage"
       ? choiceTone(
@@ -57,7 +57,7 @@ export function EngineStands(props: {
           props.stages[lead.step - 1]?.id,
         )
       : null;
-  if (lead._tag === "none" && late === null && holder === null) return null;
+  if (lead._tag === "none" && late === null && holder === null && number === null) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {lead._tag !== "stage" ? null : lead.tone === "late" ? (
@@ -73,6 +73,14 @@ export function EngineStands(props: {
       <Level row={{ lead }} />
       {late === null ? null : (
         <span className={`text-sm font-medium ${AVALON_TASK_LEAD_TONE.late}`}>{late}</span>
+      )}
+      {number === null ? null : (
+        <span
+          dir="auto"
+          className="min-w-0 text-sm text-muted-foreground tabular-nums wrap-anywhere"
+        >
+          {number}
+        </span>
       )}
       {holder === null ? null : (
         <span dir="auto" className="min-w-0 text-sm text-muted-foreground wrap-anywhere">

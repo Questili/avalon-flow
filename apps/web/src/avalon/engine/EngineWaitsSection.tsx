@@ -4,6 +4,7 @@ import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
+  avalonSpaceWaitName,
   avalonSpaceWaitParts,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
@@ -210,7 +211,7 @@ export function EngineWaits(
                   <AvalonNoticeMark kind="reminder" late={late !== null} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
-                      {item.title}
+                      {avalonSpaceWaitName(item).title}
                     </span>
                     <span className="min-w-0 truncate text-xs text-muted-foreground">
                       {late === null ? null : (

@@ -186,6 +186,7 @@ const dueAsSent = (item: SpaceWaitItem, company: string): Due | undefined =>
         ...(item.by.length === 10 ? {} : { zone: company }),
         late: item.state === "late",
         dueToday: item.state === "today",
+        ...(item.numbered === true && item.of !== undefined ? { for: item.of } : {}),
       };
 type Due = NonNullable<AvalonBellItem["due"]>;
 
@@ -247,6 +248,7 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
       ...clock,
       dueBy: tomorrow,
       withAsked: true,
+      withAbout: true,
     }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
@@ -258,7 +260,13 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
       : [],
   );
   if (toldOf.length > 0)
-    for (const item of yield* readSpaceWaits({ orgId, who, ids: [...new Set(toldOf)], ...clock }))
+    for (const item of yield* readSpaceWaits({
+      orgId,
+      who,
+      ids: [...new Set(toldOf)],
+      withAbout: true,
+      ...clock,
+    }))
       told.set(item.id, [...(told.get(item.id) ?? []), item]);
   const figures = new Set<string>();
   for (const ask of new Set(rows.flatMap((row) => row.askJson ?? [])))
@@ -375,7 +383,7 @@ const shown = (
     const facts = factsOnce(said);
     // "Return was due 24 Dec": which of its days it is stays beside the day.
     const which = facts.flatMap((fact) => (WHEN_DUE.test(fact) ? fact.replace(WHEN_DUE, "") : []));
-    const about = [of, ...which].filter((part) => part !== "").join(" · ");
+    const about = [of === due?.for ? "" : of, ...which].filter((part) => part !== "").join(" · ");
     const happened = facts.filter((fact) => !WHEN_DUE.test(fact)).join(" · ");
     return {
       ...item,

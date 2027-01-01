@@ -290,6 +290,8 @@ export interface AvalonPageLook {
   readonly title: string;
   /** On a record's page, under its title: what it is waiting on. */
   readonly head: {
+    /** "INV/26-27/001", where whom it is for stands in the title. */
+    readonly number: string | null;
     readonly lead: AvalonRowLead;
     /** What someone opens it to find out, large. */
     readonly key: ReadonlyArray<AvalonCellLook>;

@@ -1,5 +1,6 @@
 import type { AvalonListLook } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import type {
+  AvalonEngineFacts,
   AvalonEngineListBlock,
   AvalonEnginePageView,
   AvalonEngineRow,
@@ -12,6 +13,8 @@ import type { EngineHost } from "./engineHost";
 export interface EngineRowSeed {
   readonly row: AvalonEngineRow;
   readonly columns: AvalonEngineListBlock["columns"];
+  /** What heads a numbered record, so its page opens under the name its row had. */
+  readonly headed?: AvalonEngineFacts["headed"] | undefined;
 }
 
 export const EngineSeedContext = createContext<((seed: EngineRowSeed) => void) | null>(null);
@@ -19,13 +22,14 @@ export const EngineSeedContext = createContext<((seed: EngineRowSeed) => void) |
 export function useEngineOpenRow(host: EngineHost, look: AvalonListLook) {
   const seed = useContext(EngineSeedContext);
   return (row: AvalonEngineRow) => {
+    const headed = look.block.facts?.headed;
     const columns = look.block.columns.filter(
       ({ name }) =>
         name !== "stage" &&
         row.cells[name] !== undefined &&
-        !(name === look.titleColumn?.name && row.cells[name] === row.title),
+        !([look.titleColumn?.name, headed?.number].includes(name) && row.cells[name] === row.title),
     );
-    seed?.({ row, columns });
+    seed?.({ row, columns, headed });
     host.open(row);
   };
 }
@@ -33,14 +37,19 @@ export function useEngineOpenRow(host: EngineHost, look: AvalonListLook) {
 /** A list grants no record actions, even when the row has its own buttons. */
 export function engineRowPage(
   home: AvalonEnginePageView,
-  { row, columns }: EngineRowSeed,
+  { row, columns, headed }: EngineRowSeed,
 ): AvalonEnginePageView {
   const stage = row.stage ?? row.cells.stage;
   return {
     space: home.space,
     seq: home.seq,
     screen: { id: home.screen.id, title: row.title },
-    about: { row, can: [], ...(typeof stage === "string" ? { stage } : {}) },
+    about: {
+      row,
+      can: [],
+      ...(typeof stage === "string" ? { stage } : {}),
+      ...(headed === undefined ? {} : { facts: { headed } }),
+    },
     blocks: [{ _tag: "record", id: row.id, row, columns }],
   };
 }

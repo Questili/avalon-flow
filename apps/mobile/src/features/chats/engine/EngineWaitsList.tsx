@@ -4,6 +4,7 @@ import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitDetail,
+  avalonSpaceWaitName,
   avalonSpaceWaitParts,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
@@ -27,7 +28,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { AvalonNoticeMark } from "../components/AvalonNoticeMark";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
-import { engineLocale } from "./enginePage";
+import { engineLocale, engineWholeNumbers } from "./enginePage";
 import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
@@ -131,8 +132,8 @@ export function EngineWaitsList(props: {
                   late={avalonSpaceWaitParts(row.item, look).late !== null}
                 />
               }
-              label={row.item.title}
-              description={avalonSpaceWaitDetail(row.item, look)}
+              label={avalonSpaceWaitName(row.item).title}
+              description={engineWholeNumbers(avalonSpaceWaitDetail(row.item, look))}
               {...(row.item.amount === undefined
                 ? {}
                 : { detail: avalonMoneyText(row.item.amount) })}

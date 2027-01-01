@@ -25,6 +25,8 @@ import {
   avalonOpenSpaceWaits,
   avalonOpenSpaceWaitsSummary,
   avalonNewsLine,
+  avalonSpaceWaitDetail,
+  avalonSpaceWaitName,
   avalonSpaceWaitParts,
   avalonSpaceWaitRows,
 } from "./waits.ts";
@@ -153,13 +155,40 @@ describe("client-runtime engine waits helpers", () => {
       due: { by: "2026-12-20", late: true, dueToday: false, of: "Orbit Dental Care" },
     } as unknown as AvalonBellItem;
     const { late, due } = avalonSpaceWaitParts(item({ by: "2026-12-20" }), at);
-    expect(avalonNewsLine(news, at)).toEqual({ late, rest: `${due} · Orbit Dental Care` });
+    expect(avalonNewsLine(news, at)).toEqual({
+      title: news.title,
+      late,
+      rest: `${due} · Orbit Dental Care`,
+    });
     expect(avalonNewsLine({ ...news, said: "Rhea gave it to you" }, at).rest).toBe(
       "due Dec 20 · Orbit Dental Care · Rhea gave it to you",
     );
     expect(avalonNewsLine(news, { ...at, locale: "de" }).rest).toContain("20. Dez.");
     const { due: _, ...older } = news;
-    expect(avalonNewsLine(older, at)).toEqual({ late: null, rest: news.line });
+    expect(avalonNewsLine(older, at)).toEqual({ title: news.title, late: null, rest: news.line });
+    // Known only by its number, it is headed by whom it is for.
+    const headed = { by: "2026-12-20", late: true, dueToday: false, for: "Orbit Dental Care" };
+    expect(avalonNewsLine({ ...news, due: headed }, at)).toEqual({
+      title: "Orbit Dental Care",
+      late,
+      rest: `${due} · INV/26-27/001`,
+    });
+  });
+
+  it("heads a numbered record by whom it is for, its number beside it", () => {
+    const at = { now: Date.parse("2027-01-01T09:00Z"), zone: "Asia/Kolkata", locale: "en-US" };
+    const bill = item({ title: "INV/26-27/001", of: "Orbit Dental Care", say: "Invoice due" });
+    // An older host doesn't say that its title is only a number.
+    expect(avalonSpaceWaitName(bill).title).toBe("INV/26-27/001");
+    const numbered = { ...bill, numbered: true };
+    expect(avalonSpaceWaitName(numbered).title).toBe("Orbit Dental Care");
+    expect(avalonSpaceWaitDetail(numbered, at)).toBe(
+      "12 days late · due Dec 20 · INV/26-27/001 · Clinic · Invoice due",
+    );
+    expect(avalonAskedRecord(numbered, at)).toMatchObject({
+      title: "Orbit Dental Care",
+      detail: "12 days late · due Dec 20 · INV/26-27/001 · Invoice due",
+    });
   });
 
   it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {

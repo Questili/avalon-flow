@@ -177,6 +177,7 @@ export function EngineHead(props: {
   const lead = head?.lead ?? null;
   const stage = lead?._tag === "stage" ? lead : null;
   const late = head?.late ?? null;
+  const number = head?.number ?? null;
   const holder = head?.holder ?? null;
   return (
     <View className="gap-3">
@@ -203,7 +204,7 @@ export function EngineHead(props: {
             of={lead.dots?.of ?? 100}
           />
         ) : null}
-        {stage === null && late === null && holder === null ? null : (
+        {stage === null && late === null && number === null && holder === null ? null : (
           <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
             {stage === null ? null : (
               <AvalonStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
@@ -211,6 +212,11 @@ export function EngineHead(props: {
             {late === null ? null : (
               <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
                 {late}
+              </Text>
+            )}
+            {number === null ? null : (
+              <Text selectable textRole="footnote" className="tabular-nums text-foreground-muted">
+                {number}
               </Text>
             )}
             {holder === null ? null : (

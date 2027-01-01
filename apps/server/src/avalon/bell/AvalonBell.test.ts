@@ -165,6 +165,64 @@ describe("AvalonBell", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 
+  it.effect("a late paper known only by its number also says whom it is for", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(MORNING);
+      yield* company;
+      const store = yield* spaceStore();
+      const body = `
+space: papers
+name: Papers
+kinds:
+  clients: { title: name, fields: { name: { type: text, need: true } } }
+  bills:
+    title: number
+    asks: [client]
+    fields:
+      number: { type: serial, pattern: "B/{000}" }
+      client: { type: link, to: clients, need: true }
+      holder: { type: person, start: me }
+      due: { type: date }
+      paid: { type: choice, of: ["yes", "no"], start: "'no'" }
+    done: "paid = 'yes'"
+    waits: { on: holder, by: due }
+`;
+      const sources = [{ space: "papers", version: 1, body }];
+      const published = yield* store.publish(orgId, {
+        sources,
+        over: 0,
+        checkId: "check-1",
+        by: rhea,
+      });
+      assert.isTrue(published.ok, JSON.stringify(published));
+      const who = yield* store.who(orgId, { id: rhea, owner: true });
+      const out = yield* store.act(orgId, who, {
+        requestId: "bill",
+        via: "test",
+        commands: [
+          { do: "add", kind: "clients", as: "who", with: { name: "Orbit Dental Care" } },
+          { do: "add", kind: "bills", as: "bill", with: { client: "$who", due: "2026-12-20" } },
+        ],
+      });
+      const bill = "ok" in out ? out.wrote.at(-1)!.id : assert.fail(JSON.stringify(out));
+      const late = { id: "late", about: `${bill}:waits`, title: "", line: "" };
+      const news = [{ ...late, records: [bill], wait: "waits" }];
+      yield* tell({ orgId, personId: rhea, news });
+      const [told] = (yield* readBell(orgId, rhea)).items;
+      // An agent and a push read these two: they stay as they were.
+      assert.deepStrictEqual(
+        [told!.title, told!.line],
+        ["B/001", "Orbit Dental Care · Was due 20 Dec"],
+      );
+      assert.deepStrictEqual(told!.due, {
+        by: "2026-12-20",
+        late: true,
+        dueToday: false,
+        for: "Orbit Dental Care",
+      });
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
   it.effect("a newer row about a record replaces the last, and it goes when it is not theirs", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(MORNING);

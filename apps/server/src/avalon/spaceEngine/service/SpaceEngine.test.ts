@@ -632,6 +632,23 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         assert.strictEqual(explicit._tag, "refused");
         noneHidden(explicit, [client]);
       }
+      const billed = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bill",
+          with: {
+            what: "Design",
+            project: app,
+            client,
+            typed_total: { minor: 100_000, currency: "INR" },
+          },
+        },
+        { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+      ]);
+      const seen = yield* page("dev", "invoices", idOf(billed, "bill"));
+      assert.match(seen.screen.title, /^INV/);
+      noneHidden(seen, [client]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1104,6 +1121,13 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       ]);
       const bill = idOf(made, "bill");
       const { about } = yield* page("rhea", "invoices", bill);
+      // Known only by its number, it is headed by whom it is for.
+      assert.deepEqual(about?.facts?.headed, { number: "number", for: "client" });
+      assert.match(String(about?.row.cells.number), /^INV/);
+      assert.deepEqual(about?.row.cells.client, {
+        _tag: "links",
+        to: [{ id: client, title: "HIDDEN Lumen" }],
+      });
       // Its rules take no money on a draft, whatever is filled in; a credit note may be prepared.
       const draft = yield* page("rhea", "invoices", idOf(made, "draft"));
       const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));

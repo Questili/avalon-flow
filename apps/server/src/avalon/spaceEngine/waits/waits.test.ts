@@ -1597,6 +1597,39 @@ kinds:
         by: rhea,
       });
       assert.deepStrictEqual(yield* forWhat(dev), [["Build it", "Booking app"]]);
+
+      // A bill is known only by its number: its row is headed by who owes it, where there is one.
+      const typed_total = { minor: 100_000, currency: "INR" };
+      const { wrote } = yield* actAs(rhea, [
+        { do: "add", kind: "clients", as: "c", with: { name: "Invented Orbit" } },
+        ...["$c", undefined].flatMap((client, at) => [
+          {
+            do: "add" as const,
+            kind: "invoices",
+            as: `bill${at}`,
+            with: { what: "Site", typed_total, due: "2026-12-20", ...(client && { client }) },
+          },
+          {
+            do: "move" as const,
+            id: `$bill${at}`,
+            by: "issue",
+            with: { issued: "2026-12-01" },
+          },
+        ]),
+      ]);
+      const bills = (yield* waitingOn(rhea)).items.filter((item) => item.kind === "invoices");
+      assert.sameDeepMembers(
+        bills.map(({ recordId, title, of, numbered }) => [
+          recordId === wrote.find((one) => one.kind === "invoices")?.id,
+          title.startsWith("INV/"),
+          of,
+          numbered,
+        ]),
+        [
+          [true, true, "Invented Orbit", true],
+          [false, true, undefined, undefined],
+        ],
+      );
     }).pipe(Effect.provide(makeLayer())),
   );
 

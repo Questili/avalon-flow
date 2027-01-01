@@ -20,6 +20,7 @@ import { AvalonRow } from "../components/avalonRowMotion";
 import { AvalonTick } from "../components/AvalonTick";
 import { avalonSchedule } from "../state/useAvalonWork";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { engineWholeNumbers } from "./enginePage";
 import { AvalonWorkStateSymbol } from "../components/AvalonWorkStateSymbol";
 
 const ROW_TONES: Partial<Record<AvalonLookTone, RecordRowTone>> = { late: "late", near: "soon" };
@@ -224,7 +225,7 @@ function ActRow(props: EngineRowProps) {
           }
         : {})}
       mark={mark}
-      line={line}
+      line={engineWholeNumbers(line)}
       amount={row.trailing?.text ?? undefined}
       onPress={() => acts.onOpen(row)}
       onLongPress={holdable ? () => acts.onHold(list, row) : undefined}

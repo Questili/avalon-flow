@@ -395,6 +395,9 @@ export function enginePageItems(
   return [...head, ...own, ...starts, ...none, ...elsewhere];
 }
 
+/** iOS ends a line after a slash, which parts "INV/26-27/001" in the middle. */
+export const engineWholeNumbers = (text: string) => text.replace(/(?<=\S)[/-](?=\d)/g, "$&\u2060");
+
 /** The app writes its English days one way; another language keeps its own. */
 export const engineLocale = (locale: string) => (/^en\b/.test(locale) ? undefined : locale);
 

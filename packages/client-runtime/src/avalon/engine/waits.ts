@@ -119,6 +119,14 @@ const formatDay = (
 
 type DueContext = Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">;
 
+/** What a waiting record goes by, and what stands quietly beside it: whom it is for, or its number. */
+export const avalonSpaceWaitName = ({
+  numbered,
+  of,
+  title,
+}: AvalonEngineWaitItem): { readonly title: string; readonly beside: string | undefined } =>
+  numbered === true && of !== undefined ? { title: of, beside: title } : { title, beside: of };
+
 /**
  * How late something is and when it was due, as a row under Notifications says it. `zone` is the
  * company's: a day is over when it is over there.
@@ -169,7 +177,7 @@ export function avalonSpaceWaitParts(
   context: DueContext,
 ): { readonly late: string | null; readonly due: string | null; readonly rest: string } {
   const { by } = item;
-  const rest = [item.of ?? "", item.spaceName, item.say ?? ""]
+  const rest = [avalonSpaceWaitName(item).beside ?? "", item.spaceName, item.say ?? ""]
     .filter((part) => part !== "")
     .join(" · ");
   return by === undefined
@@ -177,14 +185,21 @@ export function avalonSpaceWaitParts(
     : { ...dueParts({ ...item, by }, context), rest };
 }
 
-/** An update's line: one that something is due says so in the words its record's own row has. */
+/** An update's name and line: one that something is due says so as its record's own row does. */
 export function avalonNewsLine(
   item: AvalonBellItem,
   context: DueContext,
-): { readonly late: string | null; readonly rest: string } {
-  if (item.due === undefined) return { late: null, rest: item.line };
+): { readonly title: string; readonly late: string | null; readonly rest: string } {
+  const { title } = item;
+  if (item.due === undefined) return { title, late: null, rest: item.line };
+  const { for: whom, of } = item.due;
   const { late, due } = dueParts(item.due, context);
-  return { late, rest: [due, item.due.of, item.said].filter(Boolean).join(" · ") };
+  const number = whom === undefined ? undefined : title;
+  return {
+    title: whom ?? title,
+    late,
+    rest: [due, number, of, item.said].filter(Boolean).join(" · "),
+  };
 }
 
 export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, context: DueContext): string {
@@ -196,8 +211,11 @@ export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, context: DueCo
 export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, context: DueContext) {
   if (item === undefined) return null;
   const { late, due } = avalonSpaceWaitParts(item, context);
-  const { space, recordId, title } = item;
-  return { space, recordId, title, detail: [late, due, item.say].filter(Boolean).join(" · ") };
+  const { space, recordId } = item;
+  const { title, beside } = avalonSpaceWaitName(item);
+  const number = item.numbered === true ? beside : undefined;
+  const detail = [late, due, number, item.say].filter(Boolean).join(" · ");
+  return { space, recordId, title, detail };
 }
 
 /** News of a record an open question is about goes on the question's row until read, and leaves the rest. */

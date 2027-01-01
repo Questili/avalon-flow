@@ -47,6 +47,8 @@ export const AvalonBellItem = Schema.Struct({
       dueToday: Schema.Boolean,
       /** What it is for or part of, and which of its days this is. */
       of: Schema.optional(Schema.String),
+      /** The title is only its number, as an invoice's: whom it is for heads its row, and `of` leaves that out. */
+      for: Schema.optional(Schema.String),
     }),
   ),
   /** What sort of news it is, for its icon: "mention", "reminder", "done". Text, so a new one never fails an older app. */
