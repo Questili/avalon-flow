@@ -166,7 +166,10 @@ function AvalonGroupDialog(props: { readonly target: AvalonGroupFormTarget }) {
   const autoName = avalonGroupAutoName(picked, maker);
   const words = creating ? null : avalonGroupAddWords(group, resolve, showEarlier);
   const canSave = !busy && picked.length > 0;
-  const discard = useAvalonFormDiscard(name.trim() !== "" || picked.length > 0, closeGroupForm);
+  const discard = useAvalonFormDiscard(name.trim() !== "" || picked.length > 0, closeGroupForm, {
+    saving: busy,
+    staysOnPage: true,
+  });
 
   const toggle = (key: string) =>
     setPickedKeys((held) =>

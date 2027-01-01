@@ -450,10 +450,14 @@ export function EngineTalkDialog(props: {
   const selected =
     props.agents.find((agent) => agent.agentId === picked) ?? props.agents[0] ?? null;
 
-  const discard = useAvalonFormDiscard(props.open && message.trim() !== "", () => {
-    setMessage("");
-    props.onClose();
-  });
+  const discard = useAvalonFormDiscard(
+    props.open && message.trim() !== "",
+    () => {
+      setMessage("");
+      props.onClose();
+    },
+    { saving: props.talking },
+  );
 
   const start = async () => {
     if (selected === null || props.talking) return;
@@ -465,7 +469,10 @@ export function EngineTalkDialog(props: {
   };
 
   return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && discard.close()}>
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => !open && (props.talking ? props.onClose() : discard.close())}
+    >
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{m(AVALON_ENGINE_NOTES_COPY.talk)}</DialogTitle>

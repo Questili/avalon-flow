@@ -48,7 +48,7 @@ import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/re
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { BrainIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
-import { useContext, useId, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -79,6 +79,7 @@ import { AvalonAgentLook, AvalonAgentSection, AvalonAgentText } from "./AvalonLe
 import { AvalonAgentInstructions } from "./AvalonAgentInstructions";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentReach } from "./AvalonReach";
+import { useAvalonModalCloseGuardHost } from "./AvalonRouteModalGuard";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
@@ -163,7 +164,7 @@ export function AvalonAgentSettingsPage(props: {
           <AvalonAgentDetails
             {...props.target}
             activeAgents={props.activeAgents}
-            onClose={() => {}}
+            onClose={(then) => then?.()}
             onOpenSettings={(section, find) =>
               openAvalonSettingsOver(history, section, find, props.name)
             }
@@ -181,6 +182,8 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
   const router = useRouter();
   const closePage = () =>
     void navigate({ to: ".", search: ({ agent: _closed, ...rest }) => rest, replace: true });
+  const popup = useRef<HTMLDivElement>(null);
+  const guard = useAvalonModalCloseGuardHost(popup, closePage);
   const can = useAvalonAgentPageCan(environmentId);
   const working = useAvalonWorkingAgents(environmentId, orgId);
   const leads = Option.getOrNull(
@@ -191,8 +194,13 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
   const name = own?.name ?? contact?.name ?? "Agent";
   const subtitle = own === undefined ? null : agentSubtitle(own, working.has(agentId));
   return (
-    <Sheet open onOpenChange={(open) => (open ? undefined : closePage())}>
-      <SheetPopup side="right">
+    <Sheet
+      open
+      onOpenChange={(open, details) => {
+        if (!open && !guard.holds(details)) closePage();
+      }}
+    >
+      <SheetPopup ref={popup} side="right">
         <SheetHeader>
           <div className="flex items-center gap-3 pe-8">
             <AvalonAvatar avatar={avalonAgentAvatar(agentId)} />
@@ -204,18 +212,20 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           {can.card === "full" ? (
-            <AvalonAgentDetails
-              environmentId={environmentId}
-              orgId={orgId}
-              agentId={agentId}
-              activeAgents={
-                (leads?.leads ?? []).filter((lead) => lead.retired === undefined).length
-              }
-              onClose={closePage}
-              onOpenSettings={(section, find) =>
-                openAvalonSettingsInstead(router.history, section, "agent", find)
-              }
-            />
+            guard.provide(
+              <AvalonAgentDetails
+                environmentId={environmentId}
+                orgId={orgId}
+                agentId={agentId}
+                activeAgents={
+                  (leads?.leads ?? []).filter((lead) => lead.retired === undefined).length
+                }
+                onClose={guard.close}
+                onOpenSettings={(section, find) =>
+                  openAvalonSettingsInstead(router.history, section, "agent", find)
+                }
+              />,
+            )
           ) : can.card === "unknown" ? (
             <AvalonWait
               className="flex flex-col gap-2"
@@ -275,7 +285,8 @@ export function AvalonAgentDetails(props: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
   readonly activeAgents: number;
-  readonly onClose: () => void;
+  /** Closes this agent's details, once the person agrees to lose what they typed, then goes on. */
+  readonly onClose: (then?: () => void) => void;
   /** Avalon's Settings dialog on a section, in place of this agent's details; Memory filtered to `find`. */
   readonly onOpenSettings: AvalonAgentOpenSettings;
   /** The viewer's mute and pin for its chat, beside Pause. */
@@ -320,7 +331,7 @@ function AgentPageBody(props: {
   readonly orgId: AvalonOrgId;
   readonly page: AvalonAgentPage;
   readonly activeAgents: number;
-  readonly onClose: () => void;
+  readonly onClose: (then?: () => void) => void;
   readonly onOpenSettings: AvalonAgentOpenSettings;
   readonly onChanged: () => void;
   readonly top?: React.ReactNode;
@@ -374,12 +385,13 @@ function AgentPageBody(props: {
     <Button
       size="xs"
       variant="outline"
-      onClick={() => {
-        props.onClose();
-        appAtomRegistry.set(avalonPeoplePickAtom, null);
-        appAtomRegistry.set(avalonGroupFormAtom, null);
-        appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId, lead });
-      }}
+      onClick={() =>
+        props.onClose(() => {
+          appAtomRegistry.set(avalonPeoplePickAtom, null);
+          appAtomRegistry.set(avalonGroupFormAtom, null);
+          appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId, lead });
+        })
+      }
     >
       <PencilIcon />
       Edit agent
@@ -387,11 +399,13 @@ function AgentPageBody(props: {
   );
   const openChatWith = (line: string) => {
     prefillAvalonDraft(environmentId, orgId, lead.ownerChatId, line);
-    props.onClose();
-    void navigate({
-      to: "/avalon/$environmentId/$orgId/$chatId",
-      params: { environmentId, orgId, chatId: lead.ownerChatId },
-    });
+    props.onClose(
+      () =>
+        void navigate({
+          to: "/avalon/$environmentId/$orgId/$chatId",
+          params: { environmentId, orgId, chatId: lead.ownerChatId },
+        }),
+    );
   };
 
   return (
@@ -530,7 +544,7 @@ function AgentPageBody(props: {
                   to={AVALON_FILES_PATH}
                   params={{ environmentId, orgId }}
                   search={{ doc: playbook.key }}
-                  onClick={props.onClose}
+                  onClick={() => props.onClose()}
                   className="text-sm text-foreground underline-offset-4 hover:underline"
                 >
                   {playbook.title}
@@ -737,7 +751,7 @@ function AgentCharacter(props: {
   readonly orgId: AvalonOrgId;
   readonly page: AvalonAgentPage;
   readonly retired: boolean;
-  readonly onClose: () => void;
+  readonly onClose: (then?: () => void) => void;
   readonly onChanged: () => void;
   readonly onRewrite: (line: string) => void;
 }) {
@@ -757,10 +771,14 @@ function AgentCharacter(props: {
   const [problem, setProblem] = useState<string | null>(null);
 
   const from = parts === null ? (character?.body ?? "") : parts.own;
-  const discard = useAvalonFormDiscard(draft !== null && draft.trim() !== from.trim(), () => {
-    setDraft(null);
-    setProblem(null);
-  });
+  const discard = useAvalonFormDiscard(
+    draft !== null && draft.trim() !== from.trim(),
+    () => {
+      setDraft(null);
+      setProblem(null);
+    },
+    { saving: busy },
+  );
 
   const submit = async () => {
     if (draft === null || (parts === null && draft.trim() === "")) return;
@@ -849,14 +867,16 @@ function AgentCharacter(props: {
             <Button
               size="xs"
               variant="ghost"
-              onClick={() => {
-                props.onClose();
-                void navigate({
-                  to: AVALON_FILES_PATH,
-                  params: { environmentId, orgId },
-                  search: { doc: character.key, history: true },
-                });
-              }}
+              onClick={() =>
+                props.onClose(
+                  () =>
+                    void navigate({
+                      to: AVALON_FILES_PATH,
+                      params: { environmentId, orgId },
+                      search: { doc: character.key, history: true },
+                    }),
+                )
+              }
             >
               {AVALON_AGENT_PAGE.characterHistory}
             </Button>
@@ -973,7 +993,7 @@ function AgentInHand(props: {
   readonly lead: AvalonLeadProfile;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly onClose: () => void;
+  readonly onClose: (then?: () => void) => void;
 }) {
   const { lead, environmentId, orgId } = props;
   const retired = lead.retired !== undefined;
@@ -1000,7 +1020,7 @@ function AgentInHand(props: {
                   to="/avalon/$environmentId/$orgId/engine/$space"
                   params={{ environmentId, orgId, space: item.record.space }}
                   search={{ record: item.record.id }}
-                  onClick={props.onClose}
+                  onClick={() => props.onClose()}
                   className="text-sm text-foreground underline-offset-4 hover:underline"
                 >
                   {item.title}
@@ -1023,7 +1043,7 @@ function AgentChanged(props: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
   readonly changed: ReadonlyArray<AvalonAgentChange>;
-  readonly onClose: () => void;
+  readonly onClose: (then?: () => void) => void;
   readonly onChanged: () => void;
 }) {
   const m = useMessages();
@@ -1079,7 +1099,7 @@ function AgentChanged(props: {
                   to={place.to}
                   params={{ environmentId, orgId, ...place.params }}
                   search={place.search}
-                  onClick={props.onClose}
+                  onClick={() => props.onClose()}
                   className="text-sm break-words text-foreground underline-offset-4 hover:underline"
                 >
                   {avalonAgentChangeLine(change, names, undefined, directory.zone)}

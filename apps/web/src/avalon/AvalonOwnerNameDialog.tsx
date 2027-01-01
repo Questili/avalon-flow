@@ -39,7 +39,7 @@ export function AvalonOwnerNameDialog(
   const [problem, setProblem] = useState<string | null>(null);
   const displayName = name.trim();
 
-  const discard = useAvalonFormDiscard(displayName !== "", onDone);
+  const discard = useAvalonFormDiscard(displayName !== "", onDone, { saving: busy });
 
   const save = async () => {
     if (busy || displayName === "") return;

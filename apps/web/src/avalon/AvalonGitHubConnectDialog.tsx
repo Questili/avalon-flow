@@ -62,10 +62,14 @@ export function AvalonGitHubConnectDialog(props: {
     if (outcome.ok) setToken("");
     else setTokenProblem(outcome.problem);
   };
-  const discard = useAvalonFormDiscard(step.step !== "done" && token.trim() !== "", () => {
-    if (step.step === "code") void actions.cancel();
-    props.onClose();
-  });
+  const discard = useAvalonFormDiscard(
+    step.step !== "done" && token.trim() !== "",
+    () => {
+      if (step.step === "code") void actions.cancel();
+      props.onClose();
+    },
+    { saving: sending },
+  );
   const openGitHub = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
   const openOnly = (url: string) => (
     <Button

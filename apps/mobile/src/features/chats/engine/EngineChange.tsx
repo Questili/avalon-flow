@@ -59,6 +59,7 @@ export function EngineChange(props: EngineChangeProps) {
   /** The note for the change's history. */
   const [why, setWhy] = useState<string | null>(null);
   const discard = useAvalonSheetDiscard((why ?? "").trim() !== "");
+  const publish = useAvalonEnginePublish(props.target);
   const title = m(
     offer
       ? AVALON_ENGINE_CHANGE_COPY.offer(props.space.name)
@@ -78,13 +79,19 @@ export function EngineChange(props: EngineChangeProps) {
       {...props}
       made={made === "offer" ? 0 : made}
       update={update}
+      publish={publish}
       why={why}
       onWhy={setWhy}
       onAskClose={discard.onCloseRequest ?? props.onClose}
     />
   );
   return (
-    <Sheet title={title} {...discard} onClose={props.onClose} dismissDisabled={update.busy}>
+    <Sheet
+      title={title}
+      {...discard}
+      onClose={props.onClose}
+      dismissDisabled={update.busy || publish.busy}
+    >
       <SheetScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, gap: 16 }}>
         {content}
       </SheetScrollView>
@@ -96,6 +103,7 @@ function EngineChangeCard(
   props: EngineChangeProps & {
     readonly made: number;
     readonly update: ReturnType<typeof useAvalonEngineNewer>;
+    readonly publish: ReturnType<typeof useAvalonEnginePublish>;
     readonly why: string | null;
     readonly onWhy: (why: string | null) => void;
     /** Close, asking first when the note isn't sent. */
@@ -114,7 +122,7 @@ function EngineChangeCard(
     rev: view?.rev ?? null,
     savedAt: view?.savedAt,
   });
-  const publish = useAvalonEnginePublish(target);
+  const { publish } = props;
   const restore = useAvalonEngineRestore(target);
   const chief = useEngineAskChief(target);
   const { names } = useAvalonWorkDirectory(target, true);

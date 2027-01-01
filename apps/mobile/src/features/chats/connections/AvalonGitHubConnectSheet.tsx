@@ -100,7 +100,7 @@ export function AvalonGitHubConnectSheet(props: { readonly target: AvalonConnect
     if (step.step === "code") void actions.cancel();
   };
   const typed = step.step !== "done" && token.trim() !== "";
-  useAvalonAskBeforeDiscard(typed, cancelCode);
+  useAvalonAskBeforeDiscard(typed && busy !== "token", cancelCode);
   const close = () => {
     if (!typed) cancelCode();
     navigation.goBack();

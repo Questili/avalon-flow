@@ -140,8 +140,11 @@ export function AvalonGroupSheet(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [problemAt, setProblemAt] = useState<"top" | "answers">("top");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const discard = useAvalonFormDiscard(name !== null && name.trim() !== title.trim(), () =>
-    setName(null),
+  const [savingName, setSavingName] = useState(false);
+  const discard = useAvalonFormDiscard(
+    props.open && name !== null && name.trim() !== title.trim(),
+    () => setName(null),
+    { saving: savingName },
   );
   const muteId = useId();
   const nameId = useId();
@@ -176,9 +179,11 @@ export function AvalonGroupSheet(props: {
     setProblemAt("top");
     if (!checked.ok) return setProblem(checked.problem);
     if (checked.title === title) return setName(null);
+    setSavingName(true);
     const done = await change("rename this group", () =>
       rename({ environmentId, input: { chatId, title: checked.title } }),
     );
+    setSavingName(false);
     if (done) setName(null);
   };
 

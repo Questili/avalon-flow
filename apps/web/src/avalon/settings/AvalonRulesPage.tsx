@@ -95,7 +95,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   const view = read === null ? null : avalonRulesView(read, edits, { now, me: myName });
   const dirty = view?.dirty === true;
   // Leaving with unsaved rules, by Settings' own menu, its close, a link or the tab, asks first.
-  const { ask: leaveAsk } = useAvalonFormDiscard(dirty);
+  const { ask: leaveAsk } = useAvalonFormDiscard(dirty, undefined, { saving: edits.saving });
 
   if (read === null || view === null) {
     const problem = AsyncResult.isFailure(result)

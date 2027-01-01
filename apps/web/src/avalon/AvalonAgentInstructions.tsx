@@ -48,10 +48,14 @@ export function AvalonAgentInstructions(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const body = loaded?.body ?? "";
   const over = draft !== null && draft.trim().length > AVALON_AGENT_INSTRUCTIONS_MAX;
-  const discard = useAvalonFormDiscard(draft !== null && draft.trim() !== body.trim(), () => {
-    setDraft(null);
-    setProblem(null);
-  });
+  const discard = useAvalonFormDiscard(
+    draft !== null && draft.trim() !== body.trim(),
+    () => {
+      setDraft(null);
+      setProblem(null);
+    },
+    { saving: busy },
+  );
 
   const write = async (text: string) => {
     setBusy(true);

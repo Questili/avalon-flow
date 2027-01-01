@@ -124,6 +124,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
       writeForMe ||
       pickedModel !== null,
     closeLeadForm,
+    { saving: busy, staysOnPage: true },
   );
   const areaInvalid = area.trim() !== "" && avalonDomainSlug(area) === null;
   const canSave = checked.ok && !busy && !loadingDefaults && !missingModel;

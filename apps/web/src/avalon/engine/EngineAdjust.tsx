@@ -153,7 +153,7 @@ export function EngineAdjustEditor(props: {
   const m = useMessages();
   const form = useAvalonAdjustForm({ view, online, preview: onPreview });
   const { edits: draft, patch, preview, asking: previewing } = form;
-  const dirty = patch !== null;
+  const dirty = patch !== null && !busy;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved Space settings
   useEffect(() => {

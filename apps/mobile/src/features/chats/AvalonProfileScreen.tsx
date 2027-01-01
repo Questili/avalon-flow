@@ -445,7 +445,7 @@ function AvalonGithubUsername(props: {
   const canEdit = allowed && props.mayEdit;
   const editing = canEdit && draft !== null;
   const typed = editing && draft.trim() !== (login ?? "");
-  useAvalonAskBeforeDiscard(typed, undefined, busy);
+  useAvalonAskBeforeDiscard(typed && !busy);
   const close = () => {
     setDraft(null);
     setProblem(null);

@@ -92,6 +92,7 @@ export function AvalonInviteDialog(props: {
   const { close, ask, askThen } = useAvalonFormDiscard(
     props.state.stage === "name" && typed,
     props.onClose,
+    { saving: busy },
   );
   const { history } = useRouter();
   return (

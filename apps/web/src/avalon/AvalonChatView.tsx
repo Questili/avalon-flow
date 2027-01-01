@@ -1072,7 +1072,7 @@ function AvalonChatFeed(props: {
   const [editDrafts, setEditDrafts] = useState<
     Readonly<Record<string, { readonly text: string; readonly posted: string }>>
   >({});
-  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingEdit, setSavingEdit] = useState<AvalonMessageId | null>(null);
   const [deletingMessage, setDeletingMessage] = useState<AvalonMessage | null>(null);
 
   const clearEditDraft = (messageId: AvalonMessageId) => {
@@ -1085,7 +1085,9 @@ function AvalonChatFeed(props: {
   };
   // A side panel or Settings opens over the chat, which stays with its edit.
   const editDiscard = useAvalonFormDiscard(
-    Object.values(editDrafts).some(({ text, posted }) => text.trim() !== posted.trim()),
+    Object.entries(editDrafts).some(
+      ([id, { text, posted }]) => id !== savingEdit && text.trim() !== posted.trim(),
+    ),
     () => {
       setEditDrafts({});
       setEditingMessageId(null);
@@ -1094,10 +1096,10 @@ function AvalonChatFeed(props: {
   );
 
   const saveMessageEdit = (messageId: AvalonMessageId, body: string) => {
-    setSavingEdit(true);
+    setSavingEdit(messageId);
     void runEditMessage({ environmentId, input: { chatId: props.chatId, messageId, body } }).then(
       (result) => {
-        setSavingEdit(false);
+        setSavingEdit(null);
         if (AsyncResult.isFailure(result)) {
           toastManager.add({
             type: "error",
@@ -1187,15 +1189,18 @@ function AvalonChatFeed(props: {
                       posted: current[message.messageId]?.posted ?? message.body,
                     },
                   })),
-                saving: savingEdit,
+                saving: savingEdit !== null,
                 onSave: (body) => saveMessageEdit(message.messageId, body),
                 onCancel: () => {
                   const held = editDrafts[message.messageId];
-                  // Another message's unfinished edit stays when this one wasn't touched.
+                  // Another message's unfinished edit stays.
+                  const drop = () => {
+                    clearEditDraft(message.messageId);
+                    setEditingMessageId(null);
+                  };
                   if (held !== undefined && held.text.trim() !== held.posted.trim())
-                    return editDiscard.close();
-                  clearEditDraft(message.messageId);
-                  setEditingMessageId(null);
+                    editDiscard.askAbout(drop);
+                  else drop();
                 },
               }
             : null

@@ -843,6 +843,7 @@ export function AddDialog(props: {
   const discard = useAvalonFormDiscard(
     avalonConnectionDraftTyped(draft) || clientTyped,
     props.onClose,
+    { saving: busy },
   );
   const ids = {
     clientId: useId(),

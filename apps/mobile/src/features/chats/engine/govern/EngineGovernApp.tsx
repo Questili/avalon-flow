@@ -276,7 +276,7 @@ function AppLink(props: {
   const [url, setUrl] = useState(link?.url ?? "");
   const next = { name: name.trim(), url: url.trim() };
   const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
-  useAvalonAskBeforeDiscard(!isSame);
+  useAvalonAskBeforeDiscard(!isSame && !acts.busy);
   return (
     <View className="gap-3">
       <ListSection title={m(COPY.link)} footer={m(COPY.linkHint)}>

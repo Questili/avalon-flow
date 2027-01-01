@@ -313,7 +313,9 @@ function AvalonTasksKeyDialog(props: {
       );
   };
 
-  const discard = useAvalonFormDiscard(made === null && label.trim() !== "", props.onClose);
+  const discard = useAvalonFormDiscard(made === null && label.trim() !== "", props.onClose, {
+    saving: busy,
+  });
 
   return (
     <Dialog

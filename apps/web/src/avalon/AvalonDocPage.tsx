@@ -994,7 +994,7 @@ function AvalonDocSectionEditor(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const changed = text !== opened.was;
-  const discard = useAvalonFormDiscard(changed, props.onClose);
+  const discard = useAvalonFormDiscard(changed, props.onClose, { saving: busy });
   const save = async () => {
     if (busy || !changed) return;
     if (!avalonHostConnected(environmentId)) return setProblem(AVALON_DOCS.editOffline);

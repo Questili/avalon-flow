@@ -33,7 +33,7 @@ export function ProviderKeyForm({
     settings.providerInstances[provider.instanceId],
   );
   const { configured, ready, key, url, setKey, setEndpoint, busy, error, run } = account;
-  const discard = useAvalonFormDiscard(account.typed, account.reset);
+  const discard = useAvalonFormDiscard(account.typed, account.reset, { saving: busy });
   return (
     <SettingsRow
       title={title ?? m(accountCopy.key)}

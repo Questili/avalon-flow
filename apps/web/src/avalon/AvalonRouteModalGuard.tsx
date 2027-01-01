@@ -48,7 +48,7 @@ export function useAvalonModalCloseGuardHost(
       guards.current = guards.current.filter((one) => one !== guard);
     };
   });
-  const ask = (guard: AvalonCloseGuard) =>
+  const ask = (guard: AvalonCloseGuard, then?: () => void) =>
     void guard.ask().then((may) => {
       if (!may) return;
       for (const one of guards.current) one.release();
@@ -56,6 +56,7 @@ export function useAvalonModalCloseGuardHost(
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && popupRef.current?.contains(focused)) focused.blur();
       setOpen(false);
+      then?.();
     });
   return {
     /** Esc or the close button: true when a page guards, after cancelling this close to ask. */
@@ -66,11 +67,12 @@ export function useAvalonModalCloseGuardHost(
       ask(guard);
       return true;
     },
-    /** A backdrop press: asks first when a page guards, otherwise closes. */
-    close: () => {
+    /** A backdrop press, or a way on from inside: asks first when a page guards, then closes. */
+    close: (then?: () => void) => {
       const guard = guards.current.at(-1);
-      if (guard === undefined) setOpen(false);
-      else ask(guard);
+      if (guard !== undefined) return ask(guard, then);
+      setOpen(false);
+      then?.();
     },
     provide: (children: ReactNode) => (
       <AvalonCloseGuardContext value={register}>{children}</AvalonCloseGuardContext>

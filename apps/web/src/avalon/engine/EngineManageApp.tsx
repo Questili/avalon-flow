@@ -291,12 +291,13 @@ function AppLink(props: {
   const [url, setUrl] = useState(link?.url ?? "");
   const next = { name: name.trim(), url: url.trim() };
   const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
+  const unsaved = !isSame && !acts.busy;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose a typed address
   useEffect(() => {
-    reportTyped(!isSame);
+    reportTyped(unsaved);
     return () => reportTyped(false);
-  }, [isSame]);
+  }, [unsaved]);
   return (
     <section className="flex flex-col gap-3" data-engine-app-link>
       <SpaceHeading title={m(COPY.link)} />

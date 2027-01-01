@@ -79,7 +79,7 @@ export function EngineColumn(props: {
     filling.drop();
     props.onClose();
   };
-  const discard = useAvalonFormDiscard(hasDraft, leave);
+  const discard = useAvalonFormDiscard(hasDraft, leave, { saving: filling.saving });
   const boxes = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-column-box]") ?? [])];
   const go = (from: EventTarget & HTMLElement, by: number) => {
     const all = boxes();

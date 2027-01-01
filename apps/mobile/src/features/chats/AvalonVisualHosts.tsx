@@ -50,7 +50,7 @@ export function AvalonVisualHosts(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [open, setOpen] = useState(false);
-  useAvalonAskBeforeDiscard(hosts !== null && draft.trim() !== "", undefined, busy);
+  useAvalonAskBeforeDiscard(hosts !== null && draft.trim() !== "" && !busy);
 
   const setSealed = async (sealed: boolean) => {
     if (busy) return;

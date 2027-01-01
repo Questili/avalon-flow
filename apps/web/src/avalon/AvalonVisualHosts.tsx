@@ -86,10 +86,14 @@ export function AvalonVisualHosts(props: {
     );
   };
 
-  const discard = useAvalonFormDiscard(open && draft.trim() !== "", () => {
-    setDraft("");
-    setOpen(false);
-  });
+  const discard = useAvalonFormDiscard(
+    open && draft.trim() !== "",
+    () => {
+      setDraft("");
+      setOpen(false);
+    },
+    { saving: busy },
+  );
 
   const Chevron = advancedOpen ? ChevronUpIcon : ChevronDownIcon;
   return (

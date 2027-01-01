@@ -60,7 +60,7 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
   const places = spaces._tag === "ready" ? avalonImportPlaces(spaces.value.spaces) : null;
   const chosen = into?.space.kinds.find((one) => one.kind === into.kind)?.many;
   const [typed, setTyped] = useState(false);
-  const discard = useAvalonFormDiscard(typed, () => setTyped(false));
+  const discard = useAvalonFormDiscard(typed, () => setTyped(false), { staysOnPage: true });
   const open = (space: string) =>
     discard.askThen(() => {
       closeAvalonImportFile();

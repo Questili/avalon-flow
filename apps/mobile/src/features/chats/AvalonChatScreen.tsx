@@ -1720,7 +1720,8 @@ function AvalonChatFeed(props: {
     setEditing(message);
   };
 
-  useAvalonAskBeforeDiscard(editing !== null && editTyped, undefined, savingEdit);
+  // The chat itself can still be left while an edit saves.
+  useAvalonAskBeforeDiscard(editing !== null && editTyped && !savingEdit);
   const cancelEdit = () => {
     if (savingEdit) return;
     if (editTyped) askAvalonDiscard(() => setEditing(null));

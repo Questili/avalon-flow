@@ -79,6 +79,7 @@ export function EngineViewsMenu(props: {
   const discard = useAvalonFormDiscard(
     dialogOpen && name.trim() !== (edited?.name ?? "").trim(),
     () => setDialogOpen(false),
+    { saving: props.saving },
   );
 
   const handleSave = async (event: React.FormEvent) => {

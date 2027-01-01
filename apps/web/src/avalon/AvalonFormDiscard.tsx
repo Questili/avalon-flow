@@ -1,4 +1,5 @@
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -18,7 +19,9 @@ let answered = false;
 function withoutAsking(go: () => void) {
   answered = true;
   // The router asks the remaining guards in microtasks, all before this.
-  setTimeout(() => (answered = false), 0);
+  scheduleAvalonBounded({ delayMs: 0, maxRuns: 1 }, () => {
+    answered = false;
+  });
   go();
 }
 
@@ -33,16 +36,21 @@ export function useAvalonFormDiscard(
   typed: boolean,
   onDiscard: () => void = nothing,
   options: {
-    /** It stays on screen while only the address's search changes, such as a panel opening beside it. */
+    /** It stays on screen while only the address's search changes, such as Settings or a side panel opening. */
     readonly staysOnPage?: boolean;
+    /** The save is running: nothing asks, since Discard couldn't stop it, until it fails. */
+    readonly saving?: boolean;
   } = {},
 ) {
+  const guarded = typed && options.saving !== true;
   const [asking, setAsking] = useState(false);
   const pending = useRef<((leave: boolean) => void) | null>(null);
   /** There is still something to lose: false once it was saved, cleared or closed. */
   const holds = useRef(false);
   /** Answered for a modal that only leaves its address once it has faded out. */
   const released = useRef(false);
+  /** The question is about one part of what was typed, and the rest stays. */
+  const part = useRef(false);
 
   const settle = (leave: boolean) => {
     const answer = pending.current;
@@ -70,17 +78,17 @@ export function useAvalonFormDiscard(
       go();
     });
 
-  if (asking && !typed) setAsking(false);
+  if (asking && !guarded) setAsking(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the router waits for the answer: a save that clears or closes the form while navigating has nothing left to lose
   useEffect(() => {
-    holds.current = typed;
-    if (!typed) released.current = false;
+    holds.current = guarded;
+    if (!guarded) released.current = false;
     return () => {
       holds.current = false;
       pending.current?.(true);
       pending.current = null;
     };
-  }, [typed]);
+  }, [guarded]);
 
   useBlocker({
     shouldBlockFn: async ({ current, next }) => {
@@ -89,9 +97,9 @@ export function useAvalonFormDiscard(
       return !(await guard.ask());
     },
     enableBeforeUnload: () => !released.current,
-    disabled: !typed,
+    disabled: !guarded,
   });
-  useAvalonModalCloseGuard(typed ? guard : null);
+  useAvalonModalCloseGuard(guarded ? guard : null);
 
   /** Asks first when something was typed, then lets go of it and does `go`. */
   const askThen = (go: () => void) => {
@@ -99,8 +107,17 @@ export function useAvalonFormDiscard(
       onDiscard();
       return go();
     }
+    // The words stay until the save is done, which may fail.
+    if (!guarded) return go();
     void guard.ask().then((leave) => {
       if (leave) go();
+    });
+  };
+  const askAbout = (drop: () => void) => {
+    part.current = true;
+    void guard.ask().then((leave) => {
+      part.current = false;
+      if (leave) drop();
     });
   };
   const ask = (
@@ -118,7 +135,15 @@ export function useAvalonFormDiscard(
           <AlertDialogClose render={<Button variant="outline" />}>
             {AVALON_FORM_DISCARD.keep}
           </AlertDialogClose>
-          <Button variant="destructive" onClick={() => discard(() => settle(true))}>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              // A second tap while the question fades has nothing left to answer.
+              if (pending.current === null) return;
+              if (part.current) settle(true);
+              else discard(() => settle(true));
+            }}
+          >
             {AVALON_FORM_DISCARD.discard}
           </Button>
         </AlertDialogFooter>
@@ -129,7 +154,9 @@ export function useAvalonFormDiscard(
     ask,
     asking,
     askThen,
-    close: () => askThen(nothing),
+    /** Asks about one of several things typed, such as one message's edit: `drop` lets go of it alone. */
+    askAbout,
+    close: () => (guarded ? askThen(nothing) : onDiscard()),
     /** Goes elsewhere without asking, for a way out that keeps what was typed. */
     leave: withoutAsking,
   };

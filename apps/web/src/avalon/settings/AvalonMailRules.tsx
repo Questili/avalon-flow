@@ -669,6 +669,7 @@ export function AvalonMailRulePage(
       setLimitProblem(null);
       closeLimit();
     },
+    { saving: limit?.busy === true },
   );
 
   if (block._tag === "absent") return null;

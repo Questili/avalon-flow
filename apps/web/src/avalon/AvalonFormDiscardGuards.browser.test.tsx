@@ -71,6 +71,23 @@ export function _typecheckRequiredTypedProp() {
   );
 }
 
+/** On the browser's own history: a test router's never asks before Back. */
+async function showOnBrowserHistory(component: () => React.ReactNode) {
+  const stack = new AsyncDisposableStack();
+  const before = window.location.href;
+  stack.defer(() => window.history.replaceState(null, "", before));
+  const history = createBrowserHistory();
+  stack.defer(() => history.destroy());
+  history.push("/avalon/first");
+  history.flush();
+  const owned = ownTestRouter("/avalon", () =>
+    createRouter({ routeTree: createRootRoute({ component }), history }),
+  )!;
+  stack.defer(owned.dispose);
+  stack.use(await render(<RouterProvider router={owned.router} />, { router: false }));
+  return { history, [Symbol.asyncDispose]: () => stack.disposeAsync() };
+}
+
 describe("Web dialog discard guards", () => {
   it("AvalonAwayForm closes untouched immediately, guards changed away date, and saves cleanly", async () => {
     host.savedProfiles = [];
@@ -172,21 +189,8 @@ describe("Web dialog discard guards", () => {
         </>
       );
     }
-    // The browser's own history: a test router's never asks before Back.
-    using stack = new DisposableStack();
-    const before = window.location.href;
-    stack.defer(() => window.history.replaceState(null, "", before));
-    const history = createBrowserHistory();
-    stack.defer(() => history.destroy());
-    history.push("/avalon/first");
-    history.flush();
-    const owned = ownTestRouter("/avalon", () =>
-      createRouter({ routeTree: createRootRoute({ component: NoteForm }), history }),
-    )!;
-    stack.defer(owned.dispose);
-    await using _screen = await render(<RouterProvider router={owned.router} />, {
-      router: false,
-    });
+    await using shown = await showOnBrowserHistory(NoteForm);
+    const { history } = shown;
     const open = (path: string) => history.push(path);
     const at = () => window.location.pathname;
     const question = page.getByText(AVALON_FORM_DISCARD.title);
@@ -245,25 +249,13 @@ describe("Web dialog discard guards", () => {
           row={{ key: "r1", rev: 1, values: { city: "Pune" }, can: { edit: true, remove: false } }}
           fields={[field] as unknown as ReadonlyArray<AvalonSpaceField>}
         />
-        <button type="button" onClick={() => history.push("/avalon/second")}>
+        <button type="button" onClick={() => shown.history.push("/avalon/second")}>
           Another page
         </button>
       </>
     );
-    using stack = new DisposableStack();
-    const before = window.location.href;
-    stack.defer(() => window.history.replaceState(null, "", before));
-    const history = createBrowserHistory();
-    stack.defer(() => history.destroy());
-    history.push("/avalon/first");
-    history.flush();
-    const owned = ownTestRouter("/avalon", () =>
-      createRouter({ routeTree: createRootRoute({ component: Page }), history }),
-    )!;
-    stack.defer(owned.dispose);
-    await using _screen = await render(<RouterProvider router={owned.router} />, {
-      router: false,
-    });
+    await using shown = await showOnBrowserHistory(Page);
+    const { history } = shown;
     await userEvent.fill(page.getByLabelText("City"), "Mumbai");
     await userEvent.click(page.getByRole("button", { name: "Another page" }));
     // The save is still on its way, and nothing was asked.
@@ -275,5 +267,56 @@ describe("Web dialog discard guards", () => {
     await expect.element(page.getByLabelText("City")).toBeEnabled();
     history.push("/avalon/third");
     await expect.element(page.getByText(AVALON_FORM_DISCARD.title)).toBeVisible();
+  });
+
+  it("drops one of two edits alone, and asks nothing while a save runs until it fails", async () => {
+    function TwoEdits() {
+      const [edits, setEdits] = useState({ A: "", B: "" });
+      const [saving, setSaving] = useState(false);
+      const discard = useAvalonFormDiscard(
+        edits.A !== "" || edits.B !== "",
+        () => setEdits({ A: "", B: "" }),
+        { saving },
+      );
+      const edit = (id: "A" | "B", text: string) => setEdits((held) => ({ ...held, [id]: text }));
+      return (
+        <>
+          {(["A", "B"] as const).map((id) => (
+            <input
+              key={id}
+              aria-label={id}
+              value={edits[id]}
+              onChange={(event) => edit(id, event.target.value)}
+            />
+          ))}
+          <button type="button" onClick={() => discard.askAbout(() => edit("B", ""))}>
+            Cancel B
+          </button>
+          <button type="button" onClick={() => setSaving(!saving)}>
+            {saving ? "Fail" : "Save"}
+          </button>
+          {discard.ask}
+        </>
+      );
+    }
+    await using shown = await showOnBrowserHistory(TwoEdits);
+    const at = () => window.location.pathname;
+    const question = page.getByText(AVALON_FORM_DISCARD.title);
+    await userEvent.fill(page.getByLabelText("A"), "First");
+    await userEvent.fill(page.getByLabelText("B"), "Second");
+    await userEvent.click(page.getByRole("button", { name: "Cancel B" }));
+    await userEvent.click(page.getByRole("button", { name: AVALON_FORM_DISCARD.discard }));
+    await expect.element(question).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("B")).toHaveValue("");
+    await expect.element(page.getByLabelText("A")).toHaveValue("First");
+
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    shown.history.push("/avalon/second");
+    await expect.poll(at).toBe("/avalon/second");
+    await expect.element(question).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Fail" }));
+    shown.history.push("/avalon/third");
+    await expect.element(question).toBeVisible();
+    expect(at()).toBe("/avalon/second");
   });
 });

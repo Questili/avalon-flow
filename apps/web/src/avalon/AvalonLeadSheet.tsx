@@ -21,7 +21,7 @@ import type { AvalonLeadContact, AvalonLeadProfile } from "@t3tools/contracts/av
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import {
   AlertDialog,
@@ -48,6 +48,7 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonClient } from "./avalonClient";
 import { AvalonPinSwitch } from "./AvalonPinSwitch";
+import { useAvalonModalCloseGuardHost } from "./AvalonRouteModalGuard";
 import { useAvalonWorkingAgents } from "./useAvalonHost";
 import { announceAvalonClearKept, useAvalonClearPreview } from "./useAvalonClearPreview";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -121,6 +122,8 @@ export function AvalonLeadSheet(props: {
     setMuteState(AsyncResult.isFailure(result) ? "failed" : "idle");
   };
 
+  const popup = useRef<HTMLDivElement>(null);
+  const guard = useAvalonModalCloseGuardHost(popup, props.onOpenChange);
   const clearPreview = useAvalonClearPreview(environmentId, props.chatId);
 
   const clearChat = async () => {
@@ -136,7 +139,7 @@ export function AvalonLeadSheet(props: {
     void avalonWaiting.clearChat(environmentId, props.chatId);
     // The chat behind the sheet is empty; only files a doc kept need saying.
     announceAvalonClearKept(result.value.keptFiles);
-    props.onOpenChange(false);
+    guard.close();
   };
 
   // Mute and pin sit beside Pause at the top; clearing the chat is rare, so it goes last.
@@ -188,8 +191,13 @@ export function AvalonLeadSheet(props: {
   ) : null;
 
   return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-      <SheetPopup side="right">
+    <Sheet
+      open={props.open}
+      onOpenChange={(open, details) => {
+        if (open || !guard.holds(details)) props.onOpenChange(open);
+      }}
+    >
+      <SheetPopup ref={popup} side="right">
         <SheetHeader>
           <div className="flex items-center gap-3 pe-8">
             <AvalonAvatar avatar={props.avatar} />
@@ -211,21 +219,22 @@ export function AvalonLeadSheet(props: {
           </div>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
-          {manages ? (
-            <AvalonAgentDetails
-              environmentId={environmentId}
-              orgId={agent.orgId}
-              agentId={agent.agentId}
-              activeAgents={props.activeAgents}
-              onClose={() => props.onOpenChange(false)}
-              onOpenSettings={(section, find) => {
-                props.onOpenChange(false);
-                openAvalonSettings(router.history, section, { find });
-              }}
-              top={notifications}
-              advanced={clearRow}
-            />
-          ) : null}
+          {manages
+            ? guard.provide(
+                <AvalonAgentDetails
+                  environmentId={environmentId}
+                  orgId={agent.orgId}
+                  agentId={agent.agentId}
+                  activeAgents={props.activeAgents}
+                  onClose={guard.close}
+                  onOpenSettings={(section, find) =>
+                    guard.close(() => openAvalonSettings(router.history, section, { find }))
+                  }
+                  top={notifications}
+                  advanced={clearRow}
+                />,
+              )
+            : null}
           {about.kind === "contact" ? (
             <Section title="About">
               <p className="whitespace-pre-line text-sm text-foreground">

@@ -80,7 +80,7 @@ export function AvalonKeyAccount(props: {
   const label = m(setUp?.label ?? accountCopy.key);
   const edit = () => setOpenedAt(account.revision);
   const typed = open && account.typed;
-  useAvalonAskBeforeDiscard(typed);
+  useAvalonAskBeforeDiscard(typed && !busy);
   const close = () => {
     account.reset();
     setOpenedAt(null);
