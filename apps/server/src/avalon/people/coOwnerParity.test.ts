@@ -65,11 +65,11 @@ it.effect("company check-in settings and personal briefs are separate for both o
         ownBriefs: ["morning", "afternoon", "evening"],
         editBrief: "allowed",
       },
-      { listCheckIns: "allowed", ownBriefs: [], editBrief: "That brief isn't yours to change." },
+      { listCheckIns: "allowed", ownBriefs: [], editBrief: "That check-in isn't yours to change." },
       {
         listCheckIns: "Only an owner can do that in Work.",
         ownBriefs: [],
-        editBrief: "That brief isn't yours to change.",
+        editBrief: "That check-in isn't yours to change.",
       },
     ]);
   }).pipe(Effect.provide(layer)),

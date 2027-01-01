@@ -548,7 +548,7 @@ const make = Effect.gen(function* () {
                 news: batch.map(({ request: r }) => ({
                   id: `${aboutChase(r.itemId)}:${day}`,
                   about: aboutChase(r.itemId),
-                  title: "Follow-up",
+                  title: "Reminder",
                   line: avalonShownText(avalonCodeSpan(plainStep(r.nextStep))),
                   to: { _tag: "chat", chatId },
                 })),

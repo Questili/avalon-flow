@@ -410,7 +410,7 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
   if (brief === undefined)
     return yield* new AvalonChatError({
       reason: "not_allowed",
-      message: "That brief isn't yours to change.",
+      message: "That check-in isn't yours to change.",
     });
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;

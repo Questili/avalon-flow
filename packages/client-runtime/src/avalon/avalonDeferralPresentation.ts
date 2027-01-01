@@ -128,7 +128,7 @@ export const AVALON_DEFERRAL_ACTIONS: Record<AvalonDeferralActionId, AvalonDefer
       return mSource(msg("Start again"));
     },
     get accessibilityLabel() {
-      return mSource(msg("Start this follow-up again"));
+      return mSource(msg("Start this scheduled task again"));
     },
   },
   done: {

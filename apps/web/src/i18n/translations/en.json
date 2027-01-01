@@ -13334,7 +13334,7 @@
   "95ad0cd3f797f35c": "Its settings stay as they are.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Its settings and 1 rule stay as they are.", "other": ["Its settings and ", ["count"], " rules stay as they are."] }]],
   "aadab1f6c517e860": "Start again",
-  "3590667b393218ce": "Start this follow-up again",
+  "f606e3a93630db16": "Start this scheduled task again",
   "1db4f1c8d002873c": "Asked by someone who has left.",
   "818f113febe0d504": ["Asked by ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "The person who set this has left, so no one can start it again.",

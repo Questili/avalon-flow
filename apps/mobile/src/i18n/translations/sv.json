@@ -8305,7 +8305,7 @@
   "95ad0cd3f797f35c": "Dess inställningar förblir oförändrade.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Dess inställningar och 1 regel förblir oförändrade.", "other": ["Dess inställningar och ", ["count"], " regler förblir oförändrade."] }]],
   "aadab1f6c517e860": "Starta igen",
-  "3590667b393218ce": "Starta denna uppföljning igen",
+  "f606e3a93630db16": "Starta den här schemalagda uppgiften igen",
   "1db4f1c8d002873c": "Efterfrågat av någon som har slutat.",
   "818f113febe0d504": ["Efterfrågat av ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "Den som lade upp det har slutat, så ingen kan starta det igen.",

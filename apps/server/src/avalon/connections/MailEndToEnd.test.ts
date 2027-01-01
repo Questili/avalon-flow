@@ -11857,7 +11857,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             WHERE org_id = ${orgId} AND file_id = ${unread}`;
             assert.deepStrictEqual(told(yield* tap(one.widgetId, owner)), [
               "stale",
-              "Old deck.pdf is in the Bin now, so nothing was sent. Restore it and ask again to send it.",
+              "Old deck.pdf is in the Trash now, so nothing was sent. Restore it and ask again to send it.",
               undefined,
             ]);
             assert.deepStrictEqual(told(yield* tap(two.widgetId, owner)), [

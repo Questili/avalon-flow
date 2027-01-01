@@ -14746,7 +14746,7 @@
     ["count", "plural", { "one": "Jego ustawienia i 1 reguła pozostają bez zmian.", "few": ["Jego ustawienia i ", ["count"], " reguły pozostają bez zmian."], "many": ["Jego ustawienia i ", ["count"], " reguł pozostaje bez zmian."], "other": ["Jego ustawienia i ", ["count"], " reguły pozostaje bez zmian."] }]
   ],
   "aadab1f6c517e860": "Uruchom ponownie",
-  "3590667b393218ce": "Uruchom to przypomnienie ponownie",
+  "f606e3a93630db16": "Uruchom to zaplanowane zadanie ponownie",
   "1db4f1c8d002873c": "Prosi osoba, której już tu nie ma.",
   "818f113febe0d504": ["Prosi: ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "Osoba, która to ustawiła, odeszła, więc nikt nie może tego ponownie uruchomić.",

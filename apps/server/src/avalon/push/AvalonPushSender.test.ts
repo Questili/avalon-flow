@@ -577,7 +577,7 @@ describe("AvalonPushSender", () => {
       yield* notify({ _tag: "widget", orgId, widgetId });
       assert.deepStrictEqual(apns.sent[0]?.payload, {
         aps: {
-          alert: { title: "Payments team", body: "A deferral needs a look" },
+          alert: { title: "Payments team", body: "A scheduled task needs a look" },
           // Seven unread card messages in the group, nothing in Waiting on you.
           badge: 7,
           category: "kin.deferral.confirmed",
@@ -612,7 +612,16 @@ describe("AvalonPushSender", () => {
       const headsUp = yield* postWidget(sql, "deferral", { phase: "heads_up" }, [owner]);
       yield* notify({ _tag: "widget", orgId, widgetId: headsUp });
       assert.deepNestedInclude(apns.sent[0]?.payload, {
-        "aps.alert": { title: "Payments team", body: "A deferred task is due soon." },
+        "aps.alert": { title: "Payments team", body: "A scheduled task is due soon." },
+      });
+      // One that only tells you is a reminder, as its card says.
+      apns.sent.length = 0;
+      const reminder = yield* postWidget(sql, "deferral", { phase: "heads_up", onDue: "remind" }, [
+        owner,
+      ]);
+      yield* notify({ _tag: "widget", orgId, widgetId: reminder });
+      assert.deepNestedInclude(apns.sent[0]?.payload, {
+        "aps.alert": { title: "Payments team", body: "A reminder is due soon." },
       });
 
       // A question card with no message of its own says what it asks, in the card's words.

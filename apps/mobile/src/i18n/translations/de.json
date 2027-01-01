@@ -8724,7 +8724,7 @@
   "95ad0cd3f797f35c": "Die Einstellungen bleiben unverändert.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Die Einstellungen und 1 Regel bleiben unverändert.", "other": ["Die Einstellungen und ", ["count"], " Regeln bleiben unverändert."] }]],
   "aadab1f6c517e860": "Erneut starten",
-  "3590667b393218ce": "Diese Nachverfolgung erneut starten",
+  "f606e3a93630db16": "Diese geplante Aufgabe erneut starten",
   "1db4f1c8d002873c": "Angefragt von jemandem, der nicht mehr dabei ist.",
   "818f113febe0d504": ["Angefragt von ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "Die Person, die das angelegt hat, ist nicht mehr dabei, daher kann es niemand neu starten.",

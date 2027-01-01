@@ -204,7 +204,7 @@ describe("AvalonPings", () => {
       yield* sql`DROP TRIGGER fail_ping`;
       yield* pings.sweep(orgId);
       yield* pings.sweep(orgId);
-      assert.deepStrictEqual(yield* allTold, ["person: Follow-up · Send the review"]);
+      assert.deepStrictEqual(yield* allTold, ["person: Reminder · Send the review"]);
       assert.lengthOf(yield* sql`SELECT 1 FROM avalon_messages`, 0);
     }).pipe(Effect.provide(layer())),
   );
@@ -477,8 +477,8 @@ describe("AvalonPings", () => {
           yield* sql`UPDATE avalon_people SET removed_at = 1 WHERE person_id = ${person}`;
         for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
         assert.deepStrictEqual(yield* allTold, [
-          "person: Follow-up · Send the review",
-          `owner: Follow-up · reviewer left the ${left}, so this comes to you: Send the review`,
+          "person: Reminder · Send the review",
+          `owner: Reminder · reviewer left the ${left}, so this comes to you: Send the review`,
         ]);
         assert.deepStrictEqual(
           yield* sql`SELECT person FROM avalon_ping_items WHERE stopped_at IS NULL`,
@@ -678,8 +678,8 @@ describe("AvalonPings", () => {
       });
       yield* Effect.all([pings.sweep(orgId), pings.sweep(orgId)], { concurrency: "unbounded" });
       assert.deepStrictEqual(yield* allTold, [
-        "person: Follow-up · Send the review",
-        "person: Follow-up · Send the review",
+        "person: Reminder · Send the review",
+        "person: Reminder · Send the review",
       ]);
       const noticeRequest = {
         messageId: yield* decodeMessage("activity"),
