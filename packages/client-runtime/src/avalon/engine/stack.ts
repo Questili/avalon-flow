@@ -2,56 +2,14 @@ import type { AvalonEngineListBlock } from "@t3tools/contracts/avalonEngine";
 
 import type {
   AvalonBlockLook,
-  AvalonFigureLook,
   AvalonListLook,
   AvalonLookContext,
   AvalonPageLook,
 } from "./lookTypes.ts";
 import { avalonListHolds, avalonListLook } from "./spaceLook.ts";
 
-/** Totals a page starts with; the rest wait in its menu. */
-const TOTALS = 3;
 /** Rows each list starts with where they stand under each other. */
 const ROWS = 3;
-
-/**
- * A Space's page with at most three totals: what is late first, then what no list says, such as money
- * or a percentage. A plain count waits with the rest, as `held` says. A page of nothing but totals
- * keeps them all, and so does a record's. A total counts everything, whatever a search
- * finds, so none stands above what it found.
- */
-export function avalonCalmTotals(
-  look: AvalonPageLook,
-  searching = false,
-): {
-  readonly look: AvalonPageLook;
-  readonly held: number;
-} {
-  const isOther = (one: AvalonBlockLook) => one._tag === "list" || one._tag === "bars";
-  if (look.blocks.some((one) => one._tag === "record") || !look.blocks.some(isOther))
-    return { look, held: 0 };
-  if (searching)
-    return {
-      look: {
-        ...look,
-        blocks: look.blocks.filter((one) => one._tag !== "figures" && one._tag !== "bars"),
-      },
-      held: 0,
-    };
-  const all = look.blocks.flatMap((one) => (one._tag === "figures" ? one.items : []));
-  const said = all.filter((one) => one.late || !one.counts);
-  const shown = new Set<AvalonFigureLook>(
-    [...said.filter((one) => one.late), ...said.filter((one) => !one.late)].slice(0, TOTALS),
-  );
-  const held = all.length - shown.size;
-  if (held === 0) return { look, held };
-  const blocks = look.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook> => {
-    if (block._tag !== "figures") return [block];
-    const items = block.items.filter((one) => shown.has(one));
-    return items.length === 0 ? [] : [{ ...block, items }];
-  });
-  return { look: { ...look, blocks }, held };
-}
 
 const isLate = (list: AvalonListLook) => list.rows.some((row) => row.tone === "late");
 
@@ -79,8 +37,7 @@ export function avalonStack(look: AvalonPageLook): {
       ? one
       : { ...one, from: null },
   );
-  const above = look.blocks.filter((one) => one._tag !== "list" && one._tag !== "bars");
-  const charts = look.blocks.filter((one) => one._tag === "bars");
+  const above = look.blocks.filter((one) => one._tag !== "list");
   const seen = new Set<string>();
   const named = new Set<string>();
   const ordered = [...kept.filter(isLate), ...kept.filter((one) => !isLate(one))];
@@ -93,11 +50,10 @@ export function avalonStack(look: AvalonPageLook): {
     blocks: [
       ...above,
       ...ordered.filter((one) => !named.has(one.id)),
-      ...charts,
       ...ordered.filter((one) => named.has(one.id)),
     ],
     named,
-    short: kept.length + charts.length > 1,
+    short: kept.length > 1,
   };
 }
 

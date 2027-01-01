@@ -1,16 +1,11 @@
-import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
 import type {
-  AvalonBarsLook,
   AvalonCellLook,
-  AvalonFiguresLook,
   AvalonLookTone,
   AvalonPageLook,
   AvalonRecordLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonDetailsCopy } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import { avalonChartProblem } from "@t3tools/contracts/avalonChart";
-import type { AvalonEngineBlockView, AvalonEngineCell } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineCell } from "@t3tools/contracts/avalonEngine";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
@@ -27,99 +22,9 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { AvalonListPickRow } from "../components/AvalonListPickRow";
 import { AvalonStatusChip } from "../components/AvalonStatusChip";
-import { AvalonFigureTile } from "../components/AvalonFigureTile";
-import { AvalonChart } from "../widgets/AvalonChart";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileRow";
-import { engineCharts, engineFieldOpenPlan } from "./enginePage";
-
-const ACROSS = 3;
-const AT_FIRST = 6;
-
-/** Two short rows of numbers; the rest a tap away. Large text gives each its own line. */
-export function EngineFigures(props: { readonly figures: AvalonFiguresLook }) {
-  const gt = useGT();
-  const { fontScale } = useWindowDimensions();
-  const [all, setAll] = useState(false);
-  const { items } = props.figures;
-  const shown = all || items.length === AT_FIRST + 1 ? items : items.slice(0, AT_FIRST);
-  // Four stand two by two: one alone under three reads as left over.
-  const across = fontScale >= 1.3 ? 1 : shown.length === 4 ? 2 : ACROSS;
-  const rows = Array.from({ length: Math.ceil(shown.length / across) }, (_, row) =>
-    shown.slice(row * across, (row + 1) * across),
-  );
-  return (
-    <View className="gap-3">
-      {rows.map((row) => (
-        <View key={row[0]!.name} className="flex-row gap-3 px-2">
-          {row.map((figure) => (
-            <View key={figure.name} className="min-w-0 flex-1">
-              <AvalonFigureTile
-                name={[
-                  figure.from === null ? figure.label : `${figure.from}: ${figure.label}`,
-                  figure.period?.toLocaleLowerCase(),
-                ]
-                  .filter(Boolean)
-                  .join(" ")
-                  .concat(figure.partly === null ? "" : ` · ${figure.partly}`)}
-                value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
-                spoken={figure.spoken}
-                late={figure.late}
-              />
-            </View>
-          ))}
-          {/* A short last row keeps the columns above it. */}
-          {Array.from({ length: across - row.length }, (_, at) => (
-            <View key={at} className="flex-1" />
-          ))}
-        </View>
-      ))}
-      {items.length > shown.length ? (
-        <View className="flex-row px-1">
-          <Button
-            tone="text"
-            size="compact"
-            label={gt`${{ count: items.length - shown.length }} more`}
-            onPress={() => setAll(true)}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-/** A figure by its parts, drawn by the app's own chart. */
-export function EngineBars(props: {
-  readonly block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>;
-  readonly look: AvalonBarsLook;
-}) {
-  const m = useMessages();
-  const { block, look } = props;
-  const labels = new Map(
-    look.series.flatMap((one) => one.bars.map((bar) => [bar.key, bar.label] as const)),
-  );
-  const charts = engineCharts(
-    block,
-    (key) => labels.get(key) ?? key,
-    (period) => avalonPeriodLabel(period, m) ?? period,
-  );
-  const drawable = charts.every((chart) => avalonChartProblem(chart) === null);
-  return (
-    <ListSection title={block.label}>
-      {charts.length > 0 && drawable
-        ? charts.map((chart) => (
-            <View key={chart.title} className="px-4 py-3">
-              <AvalonChart view={avalonChartView(chart)} />
-            </View>
-          ))
-        : look.series.flatMap((one) =>
-            one.bars.map((bar) => (
-              <ListRowLayout key={`${one.name}/${bar.key}`} label={bar.label} detail={bar.text} />
-            )),
-          )}
-    </ListSection>
-  );
-}
+import { engineFieldOpenPlan } from "./enginePage";
 
 const mapUrl = (query: string) =>
   `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;

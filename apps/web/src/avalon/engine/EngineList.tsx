@@ -71,7 +71,7 @@ const GLANCE = { page: 5, record: 8 };
 
 /** The lists this one shares its place with. */
 export interface EngineTabs {
-  readonly row: Pick<AvalonTabsLook, "lists" | "charts">;
+  readonly row: Pick<AvalonTabsLook, "lists">;
   readonly current: string;
   readonly pick: (id: string, ask: AvalonListQuery) => void;
 }

@@ -15,10 +15,7 @@ import {
   avalonPageTabs,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonStack, type avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
-import type { AvalonChartSpec } from "@t3tools/contracts/avalonChart";
-import { isAvalonCurrency } from "@t3tools/contracts/avalonCurrency";
 import type {
-  AvalonEngineBlockView,
   AvalonEngineCell,
   AvalonEngineColumn,
   AvalonEngineCommand,
@@ -44,13 +41,6 @@ export type EngineItem =
     }
   /** One of several lists under each other: its name, which opens all of it, over its first rows. */
   | { readonly kind: "section"; readonly id: string; readonly list: AvalonListLook }
-  /** The row of tabs above a chart, which has no list of its own to stand over. */
-  | {
-      readonly kind: "tabs";
-      readonly id: string;
-      readonly tabs: AvalonTabsLook;
-      readonly open: string;
-    }
   | {
       readonly kind: "group";
       readonly id: string;
@@ -269,12 +259,6 @@ export function enginePageItems(
   const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
-    const chart = searching ? undefined : tabs?.charts.find((one) => one.id === picked[tabs.id]);
-    if (tabs !== null && chart !== undefined)
-      return [
-        { kind: "tabs", id: `${tabs.id}/head`, tabs, open: chart.id },
-        { kind: "block", id: chart.id, at: look.blocks.indexOf(chart) },
-      ];
     const full =
       place._tag === "tabs"
         ? (place.lists.find((one) => one.id === picked[place.id]) ??
@@ -413,70 +397,6 @@ export function enginePageItems(
 
 /** The app writes its English days one way; another language keeps its own. */
 export const engineLocale = (locale: string) => (/^en\b/.test(locale) ? undefined : locale);
-
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-/** The app's own chart for a figure split into parts, one per currency because they can't share a scale. */
-export function engineCharts(
-  block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
-  labelOf: (key: string) => string,
-  periodOf?: (period: string) => string,
-): ReadonlyArray<AvalonChartSpec> {
-  return block.series.flatMap((figure): ReadonlyArray<AvalonChartSpec> => {
-    const parts = figure.parts ?? [];
-    if (parts.length === 0) return [];
-    const months = parts.every((part) => MONTH.test(part.key));
-    const period = figure.period && periodOf ? periodOf(figure.period) : figure.period;
-    const shared = {
-      chart: "bar" as const,
-      caption: period ?? null,
-      labelType: months ? ("month" as const) : ("category" as const),
-      labels: parts.map((part) => (months ? part.key : labelOf(part.key))),
-      comparison: null,
-      valueLabels: true,
-    };
-    const currencies = new Set(
-      parts.flatMap(({ value }) =>
-        typeof value === "object" && value?._tag === "money"
-          ? value.amounts.map((amount) => amount.currency)
-          : [],
-      ),
-    );
-    const name =
-      figure.from === undefined || figure.from === figure.label
-        ? figure.label
-        : `${figure.from}: ${figure.label}`;
-    if (currencies.size === 0)
-      return [
-        {
-          ...shared,
-          title: name,
-          unit: { kind: "count" },
-          series: [
-            {
-              name,
-              values: parts.map(({ value }) => (typeof value === "number" ? value : null)),
-            },
-          ],
-        },
-      ];
-    return [...currencies].filter(isAvalonCurrency).map((currency) => ({
-      ...shared,
-      title: currencies.size > 1 ? `${name} · ${currency}` : name,
-      unit: { kind: "money", currency },
-      series: [
-        {
-          name,
-          values: parts.map(({ value }) =>
-            typeof value === "object" && value?._tag === "money"
-              ? (value.amounts.find((amount) => amount.currency === currency)?.minor ?? 0)
-              : null,
-          ),
-        },
-      ],
-    }));
-  });
-}
 
 /** Every act on offer, the main one first. */
 export const engineActs = (can: AvalonActionsLook): ReadonlyArray<AvalonEngineDoable> =>

@@ -82,12 +82,15 @@ an id alone shows that two tasks share a client.
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
 
 **A page is laid out by the engine, and what it can't mend is refused.** It has one row of tabs, never
-two. A screen's lists are tabs in one row with its charts, and the open one is all there is below. Where
+two. A screen's lists are tabs in one row, and the open one is all there is below. Where
 the Space already has a row, of its own screens or the Spaces it holds, the lists stand under each other
 instead: their first rows each, late ones first, empty ones left out, and a name that opens the whole
-list. A list that would repeat a row above it, as "All" does, is only its name, last. Above them stand at most three totals with something to say: what is late, then what no list says,
-such as money. The rest wait in the page's menu (`engine/stack.ts`). Only a record's own page keeps its
-parts apart. A long record or form folds. The less a definition says about layout, the less it can
+list. A list that would repeat a row above it, as "All" does, is only its name, last. Above them
+stands one panel (`engine/panel.ts`): the page's first figure large, the others that aren't zero beside it, and at most two
+charts with something to compare. What is held back waits in the page's menu, and a page with nothing
+to add up has no panel. A figure says "of N you can open" when the person's role leaves records out,
+never because of what the records hold, so the line itself gives nothing away. Only a record's own page keeps its
+parts apart: all its figures stand on top, a search leaves them there, and its charts come last. A long record or form folds. The less a definition says about layout, the less it can
 get wrong. `instead_of` and other views are still read where a live definition says them, and refused
 in a draft (`build/retired.ts`). `checker/ease.ts` then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file
 is written, and no rule in it knows what a record is about.

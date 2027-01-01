@@ -16,6 +16,14 @@ export const AVALON_ENGINE_COPY = {
   sevenDaysEndingYesterday: msg("7 days ending yesterday"),
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   someHidden: msg("Some hidden"),
+  /** Under a count, to someone whose role opens only some records: "of 12 tasks you can open". */
+  ofYours: (what: string) => msg`of ${{ what }} you can open`,
+  /** The same under an amount or a percentage. */
+  fromYours: (what: string) => msg`from ${{ what }} you can open`,
+  noDate: msg("No date"),
+  lastChanged: msg("Last changed"),
+  lastChangedBy: (name: string) => msg`Last changed by ${{ name }}`,
+  lastChangedByYou: msg("Last changed by you"),
   typeANumber: msg("Type a number."),
   done: msg("Finished"),
   notDone: msg("Not finished"),

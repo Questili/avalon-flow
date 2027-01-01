@@ -1,15 +1,16 @@
-import type {
-  AvalonEngineFigure,
-  AvalonEngineListBlock,
-  AvalonEnginePageView,
+import {
+  AVALON_READ_STOPPED,
+  type AvalonEngineFigure,
+  type AvalonEngineListBlock,
+  type AvalonEnginePageView,
 } from "@t3tools/contracts/avalonEngine";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonCalmTotals, avalonShortList, avalonStack } from "./stack.ts";
+import { avalonFigureLook, avalonPanelShown } from "./panel.ts";
+import { avalonShortList, avalonStack } from "./stack.ts";
 import { avalonLandedList } from "./tabHooks.ts";
 import { AVALON_ENGINE_SAMPLE_TODAY, AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 import {
-  avalonFigureLook,
   avalonGlance,
   avalonUnused,
   avalonListLook,
@@ -58,45 +59,160 @@ describe("a Space's page at first sight", () => {
     items: ReadonlyArray<AvalonEngineFigure>,
     ...rest: AvalonEnginePageView["blocks"]
   ) => spaceLook({ ...sample, blocks: [{ _tag: "figures", id: "now", items }, ...rest] }, context);
-  const shown = (look: ReturnType<typeof pageOf>) =>
-    look.blocks.flatMap((one) => (one._tag === "figures" ? one.items.map(({ name }) => name) : []));
+  const panelIn = (look: ReturnType<typeof pageOf>) => {
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    return panel && [panel.lead, ...panel.rest].map((one) => one?.name);
+  };
+  const months = (name: string, ...values: ReadonlyArray<number>): AvalonEngineFigure =>
+    total(`${name} by month`, 9, {
+      parts: values.map((value, at) => ({ key: `2026-0${at + 1}`, value })),
+    });
+  const chart = (id: string, ...series: ReadonlyArray<AvalonEngineFigure>) => ({
+    _tag: "bars" as const,
+    id,
+    label: id,
+    series,
+  });
 
-  it("starts with three totals at most, what is late always among them", () => {
-    const { look, held } = avalonCalmTotals(
-      pageOf(
-        [
-          total("bank", null),
-          total("open", 4),
-          total("owed", money(900)),
-          total("won", 40, { type: { _tag: "number", unit: "%" } }),
-          total("tax", money(0), { period: "This month" }),
-          total("spent", money(700)),
-          total("overdue", money(500), { late: true }),
-        ],
-        mine!,
-      ),
+  it("leads with the first number that says something, and never holds back what is late", () => {
+    const page = pageOf(
+      [
+        total("bank", null),
+        total("open", 4),
+        total("tax", money(0), { period: "This month" }),
+        ...["a", "b", "c", "d", "e"].map((name) => total(name, 3)),
+        total("overdue", money(500), { late: true }),
+      ],
+      mine!,
     );
-    expect(shown(look)).toEqual(["owed", "won", "overdue"]);
-    expect(held).toBe(2);
+    const { look, held } = avalonPanelShown(page);
+    expect(panelIn(look)).toEqual(["open", "a", "b", "c", "d", "overdue"]);
+    expect(held).toBe(3);
+    const all = avalonPanelShown(page, { all: true }).look;
+    expect(panelIn(all)).toEqual(["open", "a", "b", "c", "d", "e", "overdue", "bank", "tax"]);
   });
 
-  it("has no totals when none says more than a list, and keeps them where there is no list", () => {
-    const counts = [total("open", 4), total("quiet", 0)];
-    const listed = avalonCalmTotals(pageOf(counts, mine!));
-    expect(listed.look.blocks.map((one) => one._tag)).toEqual(["list"]);
-    expect(listed.held).toBe(1);
-    expect(shown(avalonCalmTotals(pageOf(counts)).look)).toEqual(["open"]);
-    expect(shown(pageOf([total("bank", null)], mine!))).toEqual([]);
-    expect(shown(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
+  it("keeps every number of a record's page, a search or not, and its charts below its lists", () => {
+    const { blocks } = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const items = [...["a", "b", "c", "d", "e", "f"].map((name) => total(name, 3)), total("z", 0)];
+    const own = spaceLook(
+      {
+        ...AVALON_ENGINE_SAMPLES.invoiceRecord,
+        blocks: [{ _tag: "figures", id: "now", items }, chart("m", months("won", 1, 2)), ...blocks],
+      },
+      context,
+    );
+    const { look, held } = avalonPanelShown(own, { searching: true });
+    expect(panelIn(look)).toEqual(items.map((one) => one.name));
+    expect(held).toBe(0);
+    expect(look.blocks.at(-1)).toMatchObject({ _tag: "panel", lead: null, charts: [{ id: "m" }] });
   });
 
-  it("has no totals or charts while a search is on, since they count what it leaves out", () => {
-    const totals = [total("owed", money(900)), total("won", 4)];
-    const bars = { _tag: "bars" as const, id: "months", label: "Months", series: [] };
-    const found = avalonCalmTotals(pageOf(totals, bars, mine!), true);
-    expect(found.look.blocks.map((one) => one._tag)).toEqual(["list"]);
-    expect(found.held).toBe(0);
-    expect(shown(avalonCalmTotals(pageOf(totals, mine!)).look)).toEqual(["owed"]);
+  it("says nothing where there is nothing to say, and keeps its zeros where that is all there is", () => {
+    const none = [total("bank", null), total("open", 0)];
+    expect(panelIn(pageOf(none, chart("months", months("won")), mine!))).toBeUndefined();
+    expect(panelIn(pageOf(none))).toEqual(["bank", "open"]);
+    expect(panelIn(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
+    const charted = pageOf([total("open", 4), total("late", 0)], chart("m", months("won", 1, 2)));
+    expect(avalonPanelShown(charted)).toMatchObject({ look: charted, held: 1 });
+    expect(panelIn(avalonPanelShown(charted, { all: true }).look)).toEqual(["open", "late"]);
+  });
+
+  it("leads with a number and not with one that couldn't be read, which still says so", () => {
+    const slow = total("slow", AVALON_READ_STOPPED, { type: { _tag: "text" } });
+    const { look } = avalonPanelShown(pageOf([slow, total("open", 4)], mine!));
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    expect(panel?.lead?.name).toBe("open");
+    expect(panel?.rest).toMatchObject([{ stopped: true, text: AVALON_READ_STOPPED }]);
+  });
+
+  it("draws the charts that compare something, and not again what one already says", () => {
+    const page = pageOf(
+      [total("open", 4), total("won in this_month", 2), total("lost in this_month", 1)],
+      chart("first", months("won", 1, 2)),
+      chart("one", months("lost", 1)),
+      chart("second", months("heard", 3, 4)),
+      chart("third", months("met", 3, 4)),
+      mine!,
+    );
+    const { look, held } = avalonPanelShown(page);
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    expect(panel?.charts.map(({ id }) => id)).toEqual(["first", "second"]);
+    expect(panelIn(look)).toEqual(["open", "lost in this_month"]);
+    expect(held).toBe(3);
+    expect(avalonPanelShown(page, { all: true }).look).toEqual(page);
+    // They count what a search leaves out.
+    const found = avalonPanelShown(page, { all: true, searching: true }).look;
+    expect(found.blocks.map((one) => one._tag)).toEqual(["list"]);
+  });
+
+  it("keeps a month with nothing in its place, and each currency on a scale of its own", () => {
+    const paid = total("paid by month", money(1), {
+      parts: [
+        { key: "2025-11", value: money(200) },
+        {
+          key: "2026-02",
+          value: {
+            _tag: "money",
+            amounts: [
+              { minor: -100, currency: "INR" },
+              { minor: 5, currency: "USD" },
+            ],
+          },
+        },
+      ],
+    });
+    const late = { ...sample, blocks: [chart("months", paid), mine!] };
+    const look = spaceLook(late, { ...context, now: Date.parse("2026-02-09T06:00:00Z") });
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    const plots = panel?.charts[0]?.plots ?? [];
+    expect(plots.map(({ label }) => label)).toEqual(["INR", "USD"]);
+    expect(plots[0]?.groups.map(({ label }) => label)).toEqual(["Nov", "Dec", "Jan ’26", "Feb"]);
+    expect(plots[0]?.groups.map(({ bars }) => bars[0]?.share)).toEqual([2 / 3, 0, 0, -1 / 3]);
+    expect(plots[0]?.below).toBeCloseTo(1 / 3);
+    const over = { ...late, blocks: [chart("months", { ...paid, period: "Last month" }), mine!] };
+    const past = spaceLook(over, { ...context, now: Date.parse("2026-03-09T06:00:00Z") });
+    const last = past.blocks.find((one) => one._tag === "panel");
+    expect(last?.charts[0]?.plots[0]?.groups.at(-1)?.key).toBe("2026-02");
+  });
+
+  it("says a step once when every row is at it, and gives its room to what differs", () => {
+    const step = {
+      name: "stage",
+      label: "Stage",
+      type: {
+        _tag: "choice" as const,
+        of: [
+          { id: "open", label: "Open" },
+          { id: "shut", label: "Shut" },
+        ],
+      },
+      worked: false,
+      editable: false,
+    };
+    const { by: _by, groups: _groups, facts: _facts, ...plain } = mine!;
+    const rows = (stage: (at: number) => string) =>
+      Array.from({ length: 5 }, (_, at) => ({
+        ...mine!.rows[0]!,
+        id: `r${at}`,
+        cells: { ...mine!.rows[0]!.cells, stage: stage(at) },
+      }));
+    const listOf = (stage: (at: number) => string) =>
+      avalonListLook(
+        {
+          ...plain,
+          views: ["rows"],
+          columns: [step, ...plain.columns],
+          rows: rows(stage),
+          count: 5,
+        },
+        context,
+      );
+    const open = listOf(() => "open");
+    expect(open.lead).toBe("name");
+    expect(open.same.map(({ text }) => text)).toContain("Open");
+    expect(open.columns.map(({ name }) => name)).not.toContain("stage");
+    expect(listOf((at) => (at === 0 ? "shut" : "open")).lead).toBe("stage");
   });
 
   it("stands lists under each other, late first and empty ones left out", () => {
@@ -398,21 +514,17 @@ describe("spaceLook", () => {
                 { ...block.items[1]!, name: "c", from: "Quotes" },
               ],
             }
-          : block._tag === "bars"
-            ? { ...block, series: block.series.map((item) => ({ ...item, from: "Invoices" })) }
-            : block,
+          : block,
       ),
     };
     const look = spaceLook(withFrom, context);
-    const figures = look.blocks.find((one) => one._tag === "figures");
-    const bars = look.blocks.find((one) => one._tag === "bars");
-    expect(figures?._tag === "figures" ? figures.items.map((one) => one.from) : null).toEqual([
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    expect([panel?.lead, ...(panel?.rest ?? [])].map((one) => one?.from)).toEqual([
       "Invoices",
       "Quotes",
       null,
     ]);
-    expect(figures?._tag === "figures" ? figures.items[0]?.spoken : "").toContain("Invoices");
-    expect(bars?._tag === "bars" ? bars.series[0]?.label : "").toContain("Invoices:");
+    expect(panel?.lead?.spoken).toContain("Invoices");
   });
 
   it("takes the definition's own word for late, and never says it beside another", () => {
@@ -835,12 +947,7 @@ it("keeps the tabs that fit a line, the open one always among them, and the rest
     count: at,
   }));
   const row = (open: string, width: "wide" | "narrow", some = lists, limit?: number) => {
-    const { all, more, shown } = avalonTabRow(
-      { lists: some as never, charts: [] },
-      open,
-      width,
-      limit,
-    );
+    const { all, more, shown } = avalonTabRow({ lists: some as never }, open, width, limit);
     expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(all.map((one) => one.id));
     return shown.map((one) => one.id).join(" ");
   };

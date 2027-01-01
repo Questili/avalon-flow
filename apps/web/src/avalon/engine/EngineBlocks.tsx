@@ -1,8 +1,5 @@
 import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
-import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
-import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type {
-  AvalonFiguresLook,
   AvalonPageLook,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
@@ -12,13 +9,10 @@ import {
   avalonActIdle,
   avalonActLabel,
 } from "@t3tools/client-runtime/avalon/engine/act";
-import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
-import { avalonChartProblem, type AvalonChartSpec } from "@t3tools/contracts/avalonChart";
 import type {
-  AvalonEngineBlockView,
   AvalonEngineCard,
   AvalonEngineDoable,
   AvalonEngineRow,
@@ -38,113 +32,11 @@ import {
   MenuTrigger,
 } from "../../components/ui/menu";
 import { ACTION_ICONS } from "../avalonActionIcons";
-import { AvalonChart } from "../AvalonChart";
 import { AVALON_TASK_LEAD_TONE, AvalonTaskTick } from "../AvalonTaskRowParts";
-import { FigureStrip, FigureTile } from "../space/FigureTile";
-import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 import { Amount, choiceTone, ToneDot } from "../space/values";
 import { Badge } from "../../components/ui/badge";
 import { Level } from "./engineDrawn";
 import type { EngineActs } from "./useEngineActs";
-
-/** The page's numbers as one strip; the first three on a phone, where the rest scroll. */
-export function EngineFigures(props: { readonly look: AvalonFiguresLook }) {
-  const m = useMessages();
-  const { items } = props.look;
-  const chips = items.length <= 4;
-  return (
-    <section data-avalon-block={props.look.id}>
-      <FigureStrip
-        chips={chips}
-        items={items.map((one) => ({
-          id: one.name,
-          broken: false,
-          tile: (
-            <FigureTile
-              id={one.name}
-              title={
-                one.from === null || one.from === one.label
-                  ? one.label
-                  : `${one.from}: ${one.label}`
-              }
-              none={m(AVALON_SPACE_COPY.none)}
-              numbers={one.each.length === 0 ? null : one.each}
-              note={[one.period, one.partly].filter(Boolean).join(" · ") || undefined}
-              late={one.late}
-              compact={chips}
-            />
-          ),
-        }))}
-      />
-    </section>
-  );
-}
-
-const MONTH = /^\d{4}-\d\d$/;
-const DAY = /^\d{4}-\d\d-\d\d$/;
-
-/** Figures by month, or by whatever splits them, as the app's own chart: one for each currency. */
-export function EngineBars(props: {
-  readonly block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>;
-}) {
-  const m = useMessages();
-  const { block } = props;
-  const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
-  const names = new Map(
-    block.series.flatMap((one) => (one.parts ?? []).map(({ key, label }) => [key, label] as const)),
-  );
-  const currencies = new Set<string | null>();
-  for (const { value } of block.series.flatMap((one) => one.parts ?? []))
-    if (typeof value === "number") currencies.add(null);
-    else if (value !== null && typeof value === "object" && value._tag === "money")
-      for (const one of value.amounts) currencies.add(one.currency);
-  const charts = [...currencies].flatMap((currency) => {
-    const spec: AvalonChartSpec = {
-      chart: "bar",
-      title: currencies.size > 1 && currency !== null ? `${block.label}, ${currency}` : block.label,
-      caption: avalonPeriodLabel(block.series[0]?.period, m),
-      unit: currency === null ? { kind: "count" } : { kind: "money", currency },
-      labelType: keys.every((key) => MONTH.test(key))
-        ? "month"
-        : keys.every((key) => DAY.test(key))
-          ? "day"
-          : "category",
-      labels: keys.map((key) => names.get(key) ?? key),
-      series: block.series.map((one) => ({
-        name:
-          one.from === undefined || one.from === one.label
-            ? one.label
-            : `${one.from}: ${one.label}`,
-        values: keys.map((key) => {
-          const value = one.parts?.find((part) => part.key === key)?.value ?? null;
-          if (typeof value === "number") return currency === null ? value : null;
-          return value !== null && typeof value === "object" && value._tag === "money"
-            ? (value.amounts.find((each) => each.currency === currency)?.minor ?? 0)
-            : null;
-        }),
-      })),
-      comparison: null,
-      valueLabels: true,
-    };
-    return avalonChartProblem(spec) === null ? [{ currency, view: avalonChartView(spec) }] : [];
-  });
-  return (
-    <section className="flex min-w-0 flex-col gap-3" data-avalon-block={block.id}>
-      {charts.length === 0 ? (
-        <>
-          <SpaceHeading title={block.label} />
-          <SpaceNote>{m(AVALON_SPACE_COPY.nothing)}</SpaceNote>
-        </>
-      ) : (
-        charts.map(({ currency, view }) => (
-          <SpaceSurface key={currency ?? ""} className="min-w-0 px-4 py-3.5 sm:px-5">
-            <AvalonChart view={view} />
-          </SpaceSurface>
-        ))
-      )}
-    </section>
-  );
-}
 
 /** Where a record stands: its step or how much is left, how late it is, and who has it. */
 export function EngineStands(props: {

@@ -48,6 +48,10 @@ export type RecentAsk = {
   readonly upTo?: number | undefined;
   /** Only what these agent turns did. */
   readonly wakeups?: ReadonlyArray<string> | undefined;
+  /** Only changes to records of these kinds. */
+  readonly kinds?: ReadonlyArray<string> | undefined;
+  /** Gives up after so many looks at the log, where nothing they may read has come by. */
+  readonly looks?: number | undefined;
   /** Nothing these agent turns did. */
   readonly except?: ReadonlyArray<string> | undefined;
   readonly limit: number;
@@ -110,9 +114,14 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
   const kindOf = new Map([...viewer.catalog.values()].map((table) => [table.kind, table]));
   const spaces = new Map(outlinesFor(company).map((one) => [one.space, one.name]));
   const held = new Map<number, Held["row"]>();
+  const among = ask.kinds?.flatMap((kind) => viewer.catalog.get(kind)?.kind ?? []);
+  if (among?.length === 0) return { items, more: false };
   let before = ask.upTo === undefined ? Number.MAX_SAFE_INTEGER : ask.upTo + 1;
+  // Asked for a few, the first look is a short one.
+  let size = Math.min(PAGE, limit * 10);
+  let looks = 0;
   let isFull = true;
-  while (isFull) {
+  while (isFull && looks < (ask.looks ?? Infinity)) {
     const log: ReadonlyArray<LogRow> =
       yield* sql<LogRow>`SELECT h.seq, h.at, h.by_id AS "by", h.via, h.op, h.was,
         h.became, h.kind, h.rid, i.id
@@ -120,9 +129,10 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       WHERE h.org_id = ${orgId} AND h.seq < ${before} AND h.seq > ${ask.after ?? 0}
         AND h.at >= ${ask.from ?? 0} AND h.at < ${ask.until ?? Number.MAX_SAFE_INTEGER}
         AND ${changeSeenSql(sql, who, "h")}
+        AND ${among === undefined ? sql`1` : sql.in("h.kind", among)}
         AND ${only === undefined ? sql`1` : sql`h.via IN (SELECT value FROM json_each(${encodeIds(only)}))`}
         AND ${except.length === 0 ? sql`1` : sql`(h.via IS NULL OR h.via NOT IN (SELECT value FROM json_each(${encodeIds(except)})))`}
-      ORDER BY h.seq DESC LIMIT ${PAGE}`;
+      ORDER BY h.seq DESC LIMIT ${size}`;
     if (log.length === 0) return { items, more: false };
     before = log.at(-1)!.seq;
     for (const [number, some] of Map.groupBy(log, (row) => row.kind)) {
@@ -197,7 +207,9 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
         outside: outside.has(row.id),
       });
     }
-    isFull = log.length >= PAGE;
+    isFull = log.length >= size;
+    size = Math.min(PAGE, size * 10);
+    looks += 1;
   }
   return { items, more: false };
 });
@@ -231,4 +243,30 @@ export const countSpaceChanges = Effect.fn("SpaceHistory.count")(function* (
       AND h.seq <= ${ask.upTo ?? Number.MAX_SAFE_INTEGER}
       AND ${except.length === 0 ? sql`1` : sql`(h.via IS NULL OR h.via NOT IN (SELECT value FROM json_each(${encodeIds(except)})))`}`;
   return row?.count ?? 0;
+});
+
+/** How far back the newest change to a page is looked for: one from before that goes unsaid. */
+const LOOKED_BACK = { changes: 20_000, looks: 4 };
+
+/** When a record of these kinds last changed and who did it, as far as this person may read the change. */
+export const lastChange = Effect.fn("SpaceHistory.last")(function* (
+  ask: Pick<RecentAsk, "orgId" | "who"> & {
+    readonly kinds: ReadonlyArray<string>;
+    /** The newest change the page has seen. */
+    readonly seq: number;
+  },
+) {
+  const { kinds, orgId, seq, who } = ask;
+  if (kinds.length === 0) return undefined;
+  const { items } = yield* recentChanges({
+    orgId,
+    who,
+    kinds,
+    upTo: seq,
+    after: Math.max(0, seq - LOOKED_BACK.changes),
+    looks: LOOKED_BACK.looks,
+    limit: 1,
+  });
+  const [entry] = items.map((one) => one.entry);
+  return entry && { at: entry.at, ...(entry.who === null ? {} : { by: entry.who }) };
 });
