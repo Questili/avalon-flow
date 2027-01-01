@@ -49,6 +49,10 @@ export function ListTable(
     ...(amount === undefined ? [] : [amount]),
   ];
   const numeric = (name: string) => isNumeric(fieldOf(props, name));
+  // Headed by whom they are for, numbered records need a name's room, not a number's.
+  const isNamed = groups.some((group) =>
+    group.rows.some((row) => (props.slots?.number?.(row) ?? null) !== null),
+  );
   const total = props.totalText;
   const firstShown = groups.findIndex((group) => group.rows.length > 0);
   const banded = block.groupBy !== undefined && bandsShown(groups);
@@ -166,7 +170,7 @@ export function ListTable(
                           className={cn(
                             "h-11 px-4",
                             "@max-2xl/table:h-auto @max-2xl/table:max-w-none @max-2xl/table:min-w-0 @max-2xl/table:p-0",
-                            index === 0 ? "min-w-48" : "max-w-72",
+                            index === 0 ? (isNamed ? "min-w-72" : "min-w-48") : "max-w-72",
                             empty && "@max-2xl/table:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
@@ -191,7 +195,7 @@ export function ListTable(
                                 <button
                                   type="button"
                                   className={cn(
-                                    "line-clamp-2 max-w-full text-start font-medium wrap-anywhere outline-none focus-visible:underline",
+                                    "flex min-w-0 items-baseline gap-x-2 text-start font-medium outline-none focus-visible:underline @max-2xl/table:flex-wrap",
                                     isQuiet && "text-muted-foreground",
                                   )}
                                   onClick={(event) => {
@@ -199,14 +203,16 @@ export function ListTable(
                                     open();
                                   }}
                                 >
-                                  {nameOf(props, row)}
-                                  {number === null ? null : (
-                                    <span className="sr-only">, {number}</span>
-                                  )}
+                                  <span className="line-clamp-2 min-w-0 wrap-anywhere">
+                                    {nameOf(props, row)}
+                                    {number === null ? null : (
+                                      <span className="sr-only">, {number}</span>
+                                    )}
+                                  </span>
                                   {said === null ? null : (
                                     <span
                                       className={cn(
-                                        "ms-2 text-xs font-medium",
+                                        "max-w-2/3 shrink-0 truncate text-xs font-medium @max-2xl/table:max-w-full",
                                         AVALON_TASK_LEAD_TONE[said.tone],
                                       )}
                                     >

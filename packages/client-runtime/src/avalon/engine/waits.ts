@@ -208,6 +208,8 @@ export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, context: DueCo
   return [late, due, rest].filter(Boolean).join(" · ");
 }
 
+/** Of a longer name, this much: the question's row has two lines, and its number comes last. */
+const ASKED_NAME = 40;
 /** The record a question's row is about, which its name there opens, and what is said of it. */
 export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, context: DueContext) {
   if (item === undefined) return null;
@@ -215,7 +217,14 @@ export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, contex
   const { space, recordId } = item;
   const { title, number } = avalonSpaceWaitName(item);
   const detail = [late, due, number, item.say].filter(Boolean).join(" · ");
-  return { space, recordId, title, detail };
+  const isCut = number !== undefined && title.length > ASKED_NAME;
+  return {
+    space,
+    recordId,
+    title: isCut ? `${title.slice(0, ASKED_NAME - 1).trimEnd()}…` : title,
+    detail,
+    ...(number === undefined ? {} : { number }),
+  };
 }
 
 /** News of a record an open question is about goes on the question's row until read, and leaves the rest. */

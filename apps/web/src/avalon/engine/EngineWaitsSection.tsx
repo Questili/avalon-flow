@@ -29,7 +29,7 @@ import { avalonHookApp } from "../avalonHookApp";
 import { AvalonNoticeMark } from "../AvalonNoticeMark";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { AVALON_BILLS_PATH } from "../avalonPlaceSearch";
-import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
+import { AVALON_TASK_LEAD_TONE, AvalonNumberedLine } from "../AvalonTaskRowParts";
 import { avalonIsElsewhere, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
@@ -189,6 +189,7 @@ export function EngineWaits(
                 </li>
               );
             const { item } = row;
+            const { title, number } = avalonSpaceWaitName(item);
             const { late, due, rest } = avalonSpaceWaitParts(item, look);
             const quiet = [due, rest].filter(Boolean).join(" · ");
             const step = stepOf(item);
@@ -211,16 +212,16 @@ export function EngineWaits(
                   <AvalonNoticeMark kind="reminder" late={late !== null} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
-                      {avalonSpaceWaitName(item).title}
+                      {title}
                     </span>
-                    <span className="line-clamp-2 min-w-0 text-xs text-muted-foreground wrap-anywhere">
+                    <span className="line-clamp-2 min-w-0 text-xs text-muted-foreground wrap-anywhere max-[24rem]:line-clamp-3">
                       {late === null ? null : (
                         <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>
                           {late}
                         </span>
                       )}
                       {late === null || quiet === "" ? null : " · "}
-                      {quiet}
+                      <AvalonNumberedLine line={quiet} number={number} />
                     </span>
                   </div>
                   {item.amount === undefined ? null : (

@@ -225,6 +225,9 @@ export function engineDrawn(input: {
   const stage = look.rows.find((row) => row.lead._tag === "stage");
   const stageColumn = stage && look.block.columns.find((one) => one.name === "stage");
   if (stageColumn !== undefined && shape === "rows") add(stageColumn.name);
+  // With nobody to head it a numbered record goes by its number, which its own column needn't repeat.
+  const { headed } = look.block.facts ?? {};
+  const numbers = look.titleColumn?.name === headed?.for ? headed?.number : undefined;
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
     const cells = cellsOf(row);
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
@@ -233,7 +236,8 @@ export function engineDrawn(input: {
       values[stageColumn.name] = at === stageColumn.quiet ? "" : at;
     }
     for (const cell of cells)
-      if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
+      if (cell.name !== "title" && !(cell.name === numbers && cell.text === row.title))
+        values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     // A row that ends with no amount says nothing there, not a dash.
     // One whose amount is in another column ends with that one, in the same place.
     if (total !== undefined && shape !== "table") {

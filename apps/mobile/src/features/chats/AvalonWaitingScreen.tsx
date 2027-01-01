@@ -102,7 +102,7 @@ import { avalonBell, avalonClient } from "./state/avalonClient";
 import { selectAvalonOverlaidCounts, useAvalonOpenState } from "./state/useAvalonAttention";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
-import { engineLocale } from "./engine/enginePage";
+import { engineLocale, engineWholeNumbers } from "./engine/enginePage";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
@@ -664,7 +664,7 @@ function AvalonWaitingBody({
                         <Text textRole="caption" className="font-t3-medium text-foreground">
                           {record.title}
                         </Text>
-                        {record.detail === "" ? "" : ` · ${record.detail}`}
+                        {record.detail === "" ? "" : ` · ${engineWholeNumbers(record.detail)}`}
                       </Text>
                       <SymbolView
                         name="chevron.right"

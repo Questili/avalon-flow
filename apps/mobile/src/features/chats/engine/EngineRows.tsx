@@ -91,10 +91,12 @@ function ChoiceRow(
           tintColorClassName={on ? "accent-primary" : "accent-icon-muted"}
         />
       }
-      line={row.second
-        .map((cell) => cell.text)
-        .filter(isText)
-        .join(" · ")}
+      line={engineWholeNumbers(
+        row.second
+          .map((cell) => cell.text)
+          .filter(isText)
+          .join(" · "),
+      )}
       amount={row.trailing?.text ?? undefined}
       onPress={() => props.onToggle(row)}
     />

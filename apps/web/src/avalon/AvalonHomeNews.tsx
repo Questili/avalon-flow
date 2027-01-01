@@ -13,7 +13,7 @@ import { cn } from "../lib/utils";
 import { openAvalonBellTarget } from "./avalonBellState";
 import { avalonChatRowWords } from "./avalonChatRowTime";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
-import { AVALON_TASK_LEAD_TONE } from "./AvalonTaskRowParts";
+import { AVALON_TASK_LEAD_TONE, AvalonNumberedLine } from "./AvalonTaskRowParts";
 import {
   SPACE_HAIRLINE,
   SPACE_ROW_STATES,
@@ -103,7 +103,7 @@ function AvalonNewsRow(props: {
             <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>{late}</span>
           )}
           {late === null || rest === "" ? null : " · "}
-          {rest}
+          <AvalonNumberedLine line={rest} number={title === item.title ? undefined : item.title} />
         </span>
       </span>
       <span className="flex h-5 shrink-0 items-center gap-2">

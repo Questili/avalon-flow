@@ -82,6 +82,7 @@ import { AvalonPhoneBellBack } from "./AvalonPhoneBell";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonStandInLine } from "./AvalonStandInLine";
+import { AvalonNumberedLine } from "./AvalonTaskRowParts";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { AvalonWaitsForFolds } from "./AvalonWaitsFor";
 import {
@@ -503,9 +504,17 @@ function AvalonWaitingContent(props: {
                               SPACE_ROW_STATES,
                             )}
                           >
-                            <span className="min-w-0 flex-1 truncate">
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1",
+                                record.number === undefined
+                                  ? "truncate"
+                                  : "line-clamp-2 wrap-anywhere",
+                              )}
+                            >
                               <span className="font-medium text-foreground">{record.title}</span>
-                              {record.detail === "" ? null : ` · ${record.detail}`}
+                              {record.detail === "" ? null : " · "}
+                              <AvalonNumberedLine line={record.detail} number={record.number} />
                             </span>
                             <ChevronRightIcon
                               aria-hidden
