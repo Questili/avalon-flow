@@ -322,9 +322,13 @@ export const askerIn = Effect.fn("SpaceEngine.askerIn")(function* (
   } satisfies SpaceAsker;
 });
 
-/** A page with numbers on it says how fresh they are. */
+/** A Space's page with numbers on it says how fresh they are. A record's page has its own history. */
 const withLastChange = Effect.fnUntraced(function* (one: SpaceAsker, view: AvalonEnginePageView) {
-  if (!view.blocks.some((block) => block._tag === "figures" || block._tag === "bars")) return view;
+  if (
+    view.about !== undefined ||
+    !view.blocks.some((block) => block._tag === "figures" || block._tag === "bars")
+  )
+    return view;
   const kinds = [
     ...view.space.kinds.map((kind) => kind.kind),
     ...view.blocks.flatMap((block) => (block._tag === "list" ? [block.kind] : [])),
