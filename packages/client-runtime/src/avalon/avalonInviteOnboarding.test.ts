@@ -87,8 +87,14 @@ function layerInviteOnboarding(
     }
     return Promise.reject(new Error(`Unexpected request: ${url}`));
   }) satisfies typeof fetch;
+  // Each proof is told apart: the first is all 01, the second all 02.
+  let made = 0;
   // The app's own stores, in memory; the connection itself is never attempted here.
   const dependencies = Layer.mergeAll(
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
+    ),
     Layer.unwrap(
       makeFakePlatform({
         storage,
@@ -141,13 +147,16 @@ describe("redeeming a teammate's invite while connecting", () => {
       const body = calls[1]?.init.body;
       expect(
         JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body)),
-      ).toEqual({ secret: "org.invite.secret", label: "T3 Code Test" });
+      ).toEqual({
+        secret: "org.invite.secret",
+        label: "T3 Code Test",
+        attempt: "01".repeat(32),
+      });
     }),
   );
 
   it.effect("joins again with the same proof when the first answer was lost", () => {
     const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
-    let made = 0;
     return Effect.gen(function* () {
       const link = "https://remote.example.test/avalon/invite#org.lost.secret";
       yield* joinWith(link).pipe(Effect.flip);
@@ -165,18 +174,11 @@ describe("redeeming a teammate's invite while connecting", () => {
         .map(({ attempt }) => attempt);
       expect(proofs.slice(0, 2)).toEqual(["01".repeat(32), "01".repeat(32)]);
       expect(proofs.slice(2)).not.toContain(proofs[0]);
-    }).pipe(
-      Effect.provide(layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502])),
-      Effect.provideService(
-        SecureRandom.SecureRandom,
-        SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
-      ),
-    );
+    }).pipe(Effect.provide(layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502])));
   });
 
   it.effect("gives its proof to no other host, and drops it once the host refuses the link", () => {
     const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
-    let made = 0;
     return Effect.gen(function* () {
       const link = "https://remote.example.test/avalon/invite#org.moved.secret";
       const elsewhere = "https://elsewhere.example.test/avalon/invite#org.moved.secret";
@@ -202,10 +204,6 @@ describe("redeeming a teammate's invite while connecting", () => {
     }).pipe(
       Effect.provide(
         layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502, 400, 400]),
-      ),
-      Effect.provideService(
-        SecureRandom.SecureRandom,
-        SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
       ),
     );
   });

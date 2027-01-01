@@ -84,6 +84,26 @@ describe("acceptAvalonInvite", () => {
     }
   });
 
+  it("keeps a second link's proof when the first link's answer comes late", async () => {
+    let answerFirst = (_: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockReturnValueOnce(new Promise<Response>((resolve) => (answerFirst = resolve)))
+        .mockResolvedValueOnce(new Response(null, { status: 502 })),
+    );
+    try {
+      const first = acceptAvalonInvite("org.slow.secret");
+      expect(await acceptAvalonInvite("org.next.secret")).toBe("unreachable");
+      answerFirst(new Response(null, { status: 204 }));
+      expect(await first).toBe("joined");
+      expect(avalonJoinUnanswered("org.next.secret")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("sends replace: true only when confirmed and keeps conflict non-retriable", async () => {
     const statuses = [409, 204];
     const fetchMock = vi.fn(

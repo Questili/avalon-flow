@@ -178,7 +178,7 @@ export const layer = Layer.effectDiscard(
       }).pipe(Effect.catch(refusedOrFailed)),
     );
     const checkAcceptRate = makeIpRateLimiter();
-    const answerJoin = makeJoinAnswers(yield* Effect.scope);
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope);
     const rateLimitAccept = Effect.fn("AvalonPeopleHttp.rateLimitAccept")(function* (
       request: HttpServerRequest.HttpServerRequest,
     ) {

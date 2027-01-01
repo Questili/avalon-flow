@@ -30,7 +30,7 @@ const answers = new Map<string, Promise<AvalonInviteOutcome>>();
 
 const ATTEMPT_KEY = "t3code:avalon:join-attempt";
 
-/** The link's own id, never its secret: what this tab may write down. */
+/** The link's own id, never its secret. */
 const inviteOf = (secret: string) => secret.split(".")[1];
 
 let heldAttempt: { readonly invite: string; readonly attempt: string } | null = null;
@@ -50,6 +50,9 @@ function readAttempt(secret: string): string | null {
 /**
  * What proves a repeated Join comes from the browser that pressed it first (`attempt`): random, kept
  * in this tab through a reload, and forgotten once the host gives a definite answer.
+ *
+ * A scanner may flag the storage below, as the id is cut from the link. Neither that id nor the
+ * random bytes sign anyone in, and without them a reload would strand a person whose link is spent.
  */
 function attemptFor(secret: string): string | undefined {
   const known = readAttempt(secret);
@@ -67,10 +70,14 @@ function attemptFor(secret: string): string | undefined {
   return attempt;
 }
 
-function forgetAttempt() {
-  heldAttempt = null;
+/** Only this link's: the tab may have started on another link since. */
+function forgetAttempt(secret: string) {
+  const invite = inviteOf(secret);
+  if (heldAttempt?.invite === invite) heldAttempt = null;
   try {
-    window.sessionStorage.removeItem(ATTEMPT_KEY);
+    if (window.sessionStorage.getItem(ATTEMPT_KEY)?.split(" ")[0] === invite) {
+      window.sessionStorage.removeItem(ATTEMPT_KEY);
+    }
   } catch {
     // Nothing was kept there.
   }
@@ -107,7 +114,7 @@ export async function acceptAvalonInvite(
     () => avalonInviteOutcome(null),
   );
   void answer.then((outcome) => {
-    if (!avalonInviteMayRetry(outcome)) forgetAttempt();
+    if (!avalonInviteMayRetry(outcome)) forgetAttempt(secret);
   });
   answers.set(key, answer);
   return answer;

@@ -12,7 +12,9 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -479,7 +481,7 @@ it.effect(
 it.effect("forgets a join's answer on time, with no other join to prompt it", () =>
   Effect.gen(function* () {
     const kept = new Map();
-    const answerJoin = makeJoinAnswers(yield* Effect.scope, kept);
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope, kept);
     const people = yield* People.AvalonPeople;
     const { orgId } = (yield* AvalonIdentity).owner;
     yield* pairSession(ownerSession.sessionId);
@@ -489,6 +491,36 @@ it.effect("forgets a join's answer on time, with no other join to prompt it", ()
     assert.equal(kept.size, 1);
     yield* TestClock.adjust("1 minute");
     assert.equal(kept.size, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a slow join holds back a second press of its own link, and no other link", () =>
+  Effect.gen(function* () {
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope);
+    const people = yield* People.AvalonPeople;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const slow = yield* people.createInvite(ownerSession, { orgId, displayName: "Slow" });
+    const quick = yield* people.createInvite(ownerSession, { orgId, displayName: "Quick" });
+    const started = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const press = answerJoin(
+      { secret: slow.secret, attempt: "a".repeat(64) },
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+        Effect.andThen(people.accept({ secret: slow.secret })),
+      ),
+    );
+    const first = yield* Effect.forkChild(press);
+    yield* Deferred.await(started);
+    const second = yield* Effect.forkChild(press);
+    yield* answerJoin(
+      { secret: quick.secret, attempt: "b".repeat(64) },
+      people.accept({ secret: quick.secret }),
+    );
+    yield* Deferred.succeed(finish, undefined);
+    const answer = yield* Fiber.join(first);
+    assert.equal((yield* Fiber.join(second)).sessionId, answer.sessionId);
   }).pipe(Effect.provide(layer)),
 );
 

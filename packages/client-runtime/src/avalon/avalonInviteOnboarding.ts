@@ -6,7 +6,6 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveAvalonInviteTarget } from "@t3tools/shared/avalonJoinLink";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
@@ -68,9 +67,8 @@ const attemptKey = (requestUrl: string, secret: string) => `${requestUrl}\0${sec
 const attemptFor = Effect.fn("avalon.joinAttempt")(function* (key: string) {
   const known = attempts.get(key);
   if (known !== undefined) return known;
-  const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
-  if (Option.isNone(random)) return undefined;
-  const attempt = Hex.encode(yield* random.value.randomBytes(32));
+  const random = yield* SecureRandom.SecureRandom;
+  const attempt = Hex.encode(yield* random.randomBytes(32));
   attempts.set(key, attempt);
   return attempt;
 });
@@ -114,7 +112,7 @@ function inviteTarget(pairingUrl: string | undefined) {
           HttpClientRequest.bodyJsonUnsafe({
             secret: target.credential,
             ...(label ? { label: label.slice(0, 80) } : {}),
-            ...(attempt === undefined ? {} : { attempt }),
+            attempt,
           }),
           (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk).execute,
           Effect.flatMap(HttpClientResponse.schemaBodyJson(AvalonInviteAcceptResult)),

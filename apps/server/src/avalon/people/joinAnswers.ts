@@ -4,10 +4,10 @@ import type {
   AvalonInviteAcceptRequest,
   AvalonInviteAcceptResult,
 } from "@t3tools/contracts/avalonPeople";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /** How long a device may ask again for an answer that never reached it. */
@@ -36,8 +36,11 @@ interface KeptJoin {
  * with it. The link is still taken once, for one session. In memory, so no sign-in is written down,
  * and dropped once its time is up; `scope` ends that wait with the server.
  */
-export function makeJoinAnswers(scope: Scope.Scope, kept = new Map<string, KeptJoin>()) {
-  const turns = Semaphore.makeUnsafe(1);
+export const makeJoinAnswers = Effect.fn("AvalonPeople.makeJoinAnswers")(function* (
+  scope: Scope.Scope,
+  kept = new Map<string, KeptJoin>(),
+) {
+  const links = yield* KeyedLock.make<string>();
   return <E, R>(
     input: AvalonInviteAcceptRequest,
     accept: Effect.Effect<AvalonInviteAcceptResult, E, R>,
@@ -45,8 +48,9 @@ export function makeJoinAnswers(scope: Scope.Scope, kept = new Map<string, KeptJ
     if (input.attempt === undefined) return accept;
     const attempt = digest(input.attempt);
     const link = digest(input.secret).toString("hex");
-    return turns
-      .withPermits(1)(
+    return links
+      .withLock(
+        link,
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const held = kept.get(link);
@@ -77,4 +81,4 @@ export function makeJoinAnswers(scope: Scope.Scope, kept = new Map<string, KeptJ
       )
       .pipe(Effect.uninterruptible);
   };
-}
+});
