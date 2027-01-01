@@ -5,10 +5,13 @@ import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
 import { AvalonDay } from "./avalonMoney.ts";
-import { AvalonEngineListBlock, AvalonEngineListCursor } from "./avalonEngine.ts";
+import {
+  AvalonEngineBlockId,
+  AvalonEngineListBlock,
+  AvalonEngineListCursor,
+} from "./avalonEngine.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
-const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const ViewId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
 const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
@@ -80,7 +83,7 @@ const Place = {
   space: Name,
   screen: Name,
   record: Schema.optional(RecordId),
-  block: BlockId,
+  block: AvalonEngineBlockId,
 };
 
 export const AvalonEngineViewQueryInput = Schema.Struct({

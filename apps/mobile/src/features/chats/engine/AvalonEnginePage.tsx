@@ -1,3 +1,4 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import {
   avalonActDoes,
@@ -51,6 +52,10 @@ import {
   avalonUnused,
   spaceLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  useAvalonBehind,
+  type AvalonBehindState,
+} from "@t3tools/client-runtime/avalon/engine/behind";
 import { avalonPanelShown } from "@t3tools/client-runtime/avalon/engine/panel";
 import { avalonShortList, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import {
@@ -68,7 +73,14 @@ import type {
 import type { AvalonEnginePrintOption } from "@t3tools/contracts/avalonEnginePrints";
 import { avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useLayoutEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Platform, View } from "react-native";
 
 import type { AppBarAction } from "../../../components/ui/AppBar.types";
@@ -198,9 +210,11 @@ export interface AvalonEnginePageProps {
 export function AvalonEnginePage(props: AvalonEnginePageProps) {
   const { names } = useAvalonWorkDirectory(props.target, props.place !== null);
   const currency = useAvalonHomeCurrency(props.target) ?? AVALON_NO_CURRENCY;
+  const behind = useAvalonBehind(props.page);
   return (
     <EngineListStates
       page={props.page}
+      behind={behind.lists}
       target={props.target}
       me={names.me ?? ""}
       place={props.place}
@@ -208,6 +222,8 @@ export function AvalonEnginePage(props: AvalonEnginePageProps) {
       {(lists) => (
         <Page
           {...props}
+          page={behind.page}
+          behind={behind}
           lists={lists}
           me={names.me ?? null}
           people={names.people}
@@ -221,6 +237,8 @@ export function AvalonEnginePage(props: AvalonEnginePageProps) {
 function Page(
   props: AvalonEnginePageProps & {
     readonly lists: EngineLists;
+    /** The number pressed on it, whose records then stand where its lists do. */
+    readonly behind: AvalonBehindState;
     readonly people: ReadonlyMap<string, string>;
     /** The reader. */
     readonly me: string | null;
@@ -231,7 +249,8 @@ function Page(
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { draft, lists, onForm, onOpen, zone } = props;
+  const { behind, draft, lists, onForm, onOpen, zone } = props;
+  const { pressed } = behind;
   const now = avalonEngineNow(props.page.today, useNowMinuteMs(), zone ?? undefined);
   const acts = useEngineActs(async (commands, was) => {
     const said = await props.send(commands, was);
@@ -279,7 +298,8 @@ function Page(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands what the native bar took before this page existed to the lists that mount with it
   useLayoutEffect(() => takeEarly(), []);
   // Under the Space's own row of tabs, its lists stand under each other.
-  const stacked = props.page.about === undefined && props.bar !== null && props.bar.tabs.length > 0;
+  const hasTabs = props.page.about === undefined && props.bar !== null && props.bar.tabs.length > 0;
+  const stacked = hasTabs && pressed === null;
   const closeOpened = () => {
     setOpened(null);
     const updates = engineReturnSearch(
@@ -292,6 +312,10 @@ function Page(
     );
     for (const { id, query } of updates) lists.get(id)?.setQuery(query);
   };
+  useHardwareBack(pressed !== null, () => {
+    behind.clear();
+    return true;
+  });
   useHardwareBack(opened !== null, () => {
     closeOpened();
     return true;
@@ -311,11 +335,24 @@ function Page(
     }
     return false;
   });
+  const blocks = props.page.blocks.map((block) =>
+    block._tag === "list" ? (lists.get(block.id)?.block ?? block) : block,
+  );
+  const holds = blocks.some((block) => block._tag === "list" && block.rows.length > 0);
+  // A number drawn from several kinds needn't say which of them it has nothing of.
+  const isSpare = (block: (typeof blocks)[number]) => {
+    const state = pressed !== null && holds ? lists.get(block.id) : undefined;
+    return (
+      state !== undefined &&
+      state.block.rows.length === 0 &&
+      state.block.later !== true &&
+      !state.narrowed &&
+      state.failed === null
+    );
+  };
   const page: AvalonEnginePageView = {
     ...props.page,
-    blocks: props.page.blocks.map((block) =>
-      block._tag === "list" ? (lists.get(block.id)?.block ?? block) : block,
-    ),
+    blocks: blocks.filter((block) => !isSpare(block)),
   };
   const states = [...lists.values()];
   const singleList =
@@ -416,6 +453,7 @@ function Page(
   const kept = useEngineKept({
     place: JSON.stringify([
       opened,
+      pressed?.key,
       tabs.picked,
       allTotals,
       choosing?.list,
@@ -445,6 +483,17 @@ function Page(
         : [],
     )
     .join();
+  const listRef = useRef<LegendListRef>(null);
+  /** A number was just pressed, and what it opened isn't in sight yet. */
+  const toList = useRef(false);
+  const headAt = items.findIndex((item) => item.kind === "head");
+  const showList = useEffectEvent((key: string | undefined, index: number) => {
+    if (!toList.current || key === undefined || index < 0) return;
+    toList.current = false;
+    void listRef.current?.scrollToIndex({ index, animated: true });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls to the records of a number just pressed, once their heading is an item of the list
+  useEffect(() => showList(pressed?.key, headAt), [pressed?.key, headAt]);
   const openLists = useEffectEvent((ids: string) => {
     for (const id of ids.split(",")) {
       const state = lists.get(id);
@@ -899,7 +948,23 @@ function Page(
         );
       case "block": {
         const block = look.blocks[item.at];
-        if (block?._tag === "panel") return <AvalonPanel look={block} />;
+        if (block?._tag === "panel")
+          return (
+            <AvalonPanel
+              look={block}
+              behind={
+                draft === undefined && props.place !== null
+                  ? {
+                      pressed: pressed?.key ?? null,
+                      press: (next) => {
+                        toList.current = pressed?.key !== next.key;
+                        behind.press(next);
+                      },
+                    }
+                  : undefined
+              }
+            />
+          );
         if (block?._tag !== "record") return null;
         const edit = fixed
           ? undefined
@@ -928,7 +993,7 @@ function Page(
       case "head": {
         const state = lists.get(item.list.id);
         if (state === undefined) return null;
-        return (
+        const head = (
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
@@ -940,6 +1005,22 @@ function Page(
             said={said}
             fixed={draft !== undefined}
           />
+        );
+        if (pressed === null || item.id !== items[headAt]?.id) return head;
+        return (
+          <View className="gap-2">
+            <View className="min-h-11 flex-row items-center">
+              <Chip
+                selected
+                label={pressed.what}
+                accessibilityLabel={gt`Remove ${{ filter: pressed.what }}`}
+                trailingIcon="xmark"
+                wrap
+                onPress={behind.clear}
+              />
+            </View>
+            {head}
+          </View>
         );
       }
       case "section": {
@@ -1208,6 +1289,7 @@ function Page(
         <AvalonKeyboardRoom>
           <AvalonLoaded waited={props.waited === true}>
             <AvalonRowList<EngineItem>
+              ref={listRef}
               key={opened ?? "page"}
               {...(pull ?? {})}
               contentInsetAdjustmentBehavior="automatic"
@@ -1269,7 +1351,7 @@ function Page(
                   )}
                 >
                   {/* A list opened by itself leads back from the bar. */}
-                  {stacked && opened === null && props.bar !== null ? (
+                  {hasTabs && opened === null && props.bar !== null ? (
                     <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
                   ) : null}
                   {draft}

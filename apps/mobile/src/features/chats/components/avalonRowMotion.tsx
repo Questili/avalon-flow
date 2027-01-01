@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { LegendListProps } from "@legendapp/list/react-native";
+import type { LegendListProps, LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { avalonSchedule } from "@t3tools/client-runtime/avalon/react/avalonPeopleHooks";
 import * as Atom from "effect/reactivity/Atom";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode, type Ref } from "react";
 import { View, type ScrollViewProps } from "react-native";
 import Animated, {
   Easing,
@@ -130,6 +130,7 @@ export function AvalonRowList<Item>({
   ...props
 }: Omit<LegendListProps<Item>, "renderScrollComponent" | "children" | "onScroll"> & {
   readonly scroll?: ComponentType<ScrollViewProps>;
+  readonly ref?: Ref<LegendListRef>;
 }) {
   return (
     <AnimatedLegendList<Item>

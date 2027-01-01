@@ -14,7 +14,7 @@ import { ANY, type C, type CList, type T } from "../lang.ts";
 import { goesByOf } from "../build/goesBy.ts";
 import { isStarter } from "../starters/starters.ts";
 import { knows } from "../sight.ts";
-import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
+import type { Behind, Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
 import {
@@ -89,6 +89,9 @@ export type ListSpec = {
   readonly on?: string | undefined;
   /** The list in the definition; none when the engine made it. */
   readonly list?: CList | undefined;
+  /** The records a figure counts, in the order of the page's own list of that kind. */
+  readonly behind?: Behind | undefined;
+  readonly sortedAs?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly from?: string | undefined;
   /** Added by the engine for reverse links, so hidden while empty. */
@@ -101,7 +104,7 @@ export type ListSpec = {
 };
 export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
-const FIRST_PAGE = 40;
+export const FIRST_PAGE = 40;
 const SHORT_PAGE = 10;
 export const PICK = "pick.";
 export const LINKED = "linked.";
@@ -305,7 +308,7 @@ const nowhereAdded = (room: Room, kind: string) =>
   );
 
 /** What a list shows, with the stage its rows are at where nothing else on them says it. */
-const withStage = (
+export const withStage = (
   room: Room,
   list: Pick<CList, "kind" | "where" | "show">,
 ): Pick<ListSpec, "show" | "quiet"> => {
@@ -682,7 +685,7 @@ export const listBlock = (
       ...(shown.stopped ? { stopped: AVALON_READ_STOPPED } : {}),
       empty: shown.stopped
         ? AVALON_READ_STOPPED
-        : spec.list?.where === undefined
+        : spec.list?.where === undefined && spec.behind === undefined
           ? `No ${many} yet.`
           : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),

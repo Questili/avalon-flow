@@ -166,6 +166,19 @@ export interface AvalonListLook {
   readonly empty: string;
   readonly next: string | null;
 }
+/** The records a number counts: pressing it narrows the lists below to them. */
+export interface AvalonBehindLook {
+  /** Tells one number on the page from another. */
+  readonly key: string;
+  /** What the lists are then narrowed to: "Received: December 2026". */
+  readonly what: string;
+  /** One for each kind of record it counts. */
+  readonly lists: ReadonlyArray<{
+    readonly block: string;
+    readonly kind: string;
+    readonly label: string;
+  }>;
+}
 export interface AvalonFigureLook {
   readonly name: string;
   readonly label: string;
@@ -183,6 +196,8 @@ export interface AvalonFigureLook {
   /** "of 12 tasks you can open", to someone whose role opens only some of them. */
   readonly of: string | null;
   readonly from: string | null;
+  /** Null when there is nothing to open. */
+  readonly behind: AvalonBehindLook | null;
   readonly spoken: string;
 }
 export interface AvalonBarLook {
@@ -197,6 +212,8 @@ export interface AvalonBarLook {
   readonly blocks: number | null;
   /** The plot's largest, whose value is said even where there is no room for the others. */
   readonly peak: boolean;
+  /** Null when there is nothing to open. */
+  readonly behind: AvalonBehindLook | null;
   readonly spoken: string;
 }
 export interface AvalonPlotLook {

@@ -4,7 +4,7 @@ import type {
   AvalonEngineFigure,
   AvalonEnginePageView,
 } from "@t3tools/contracts/avalonEngine";
-import { AVALON_READ_STOPPED } from "@t3tools/contracts/avalonEngine";
+import { AVALON_READ_STOPPED, avalonEngineBehindPart } from "@t3tools/contracts/avalonEngine";
 import { mSource } from "gt-i18n";
 
 import { formatAvalonChartValue } from "../avalonChart.ts";
@@ -20,6 +20,7 @@ import {
 import { AVALON_ENGINE_COPY as COPY, avalonPeriodLabel } from "./copy.ts";
 import type {
   AvalonBarsLook,
+  AvalonBehindLook,
   AvalonFigureLook,
   AvalonLookContext,
   AvalonPageLook,
@@ -46,6 +47,16 @@ const isNothing = (value: AvalonEngineCell) =>
   (typeof value === "object" &&
     value._tag === "money" &&
     value.amounts.every((one) => one.minor === 0));
+
+/** A number opens what it counts. Nothing, and a read that was stopped, have nothing to open. */
+const behindLook = (
+  lists: AvalonBehindLook["lists"] | undefined,
+  value: AvalonEngineCell,
+  what: string,
+): AvalonBehindLook | null =>
+  lists?.[0] === undefined || isNothing(value) || value === AVALON_READ_STOPPED
+    ? null
+    : { key: lists[0].block, what, lists };
 
 export function avalonFigureLook(
   figure: AvalonEngineFigure,
@@ -84,6 +95,11 @@ export function avalonFigureLook(
     from: figure.from ?? null,
     late: figure.late === true,
     stopped: figure.value === AVALON_READ_STOPPED,
+    behind: behindLook(
+      figure.behind,
+      figure.value,
+      [figure.label, period].filter((one) => one !== null).join(": "),
+    ),
     spoken: [
       figure.from,
       figure.label,
@@ -91,7 +107,7 @@ export function avalonFigureLook(
       text ?? m(COPY.none),
       of ?? undefined,
       partly ?? undefined,
-      figure.late ? m(COPY.late) : undefined,
+      figure.late && figure.label !== m(COPY.late) ? m(COPY.late) : undefined,
     ]
       .filter((one) => one !== undefined)
       .join(", "),
@@ -217,6 +233,22 @@ function barsLook(
           share: span === 0 ? 0 : size / span,
           blocks: isSmallCount ? size : null,
           peak: size !== 0 && Math.abs(size) === peak,
+          behind: behindLook(
+            one.behind?.map((list) => ({
+              ...list,
+              // Each currency's bar stands for its own amounts.
+              block: avalonEngineBehindPart(
+                list.block,
+                key,
+                currencies.size > 1 && currency !== null ? currency : undefined,
+              ),
+            })),
+            cell,
+            [
+              `${nameOf(one)}: ${fullOf(key)}`,
+              ...(currencies.size > 1 && currency !== null ? [currency] : []),
+            ].join(", "),
+          ),
           spoken: [nameOf(one), fullOf(key), text].join(", "),
         };
       }),

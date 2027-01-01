@@ -2,6 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
+import { AvalonEngineBlockId } from "./avalonEngine.ts";
 import { AvalonEngineViewFilter, AvalonEngineViewSort } from "./avalonEngineViews.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
@@ -25,7 +26,6 @@ export const AVALON_ENGINE_TRANSFER_MAX_ROWS = 20_000;
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = AvalonTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Text = Schema.String.check(Schema.isMaxLength(200));
 const CellEdit = Schema.String.check(Schema.isMaxLength(4_000));
 const BatchId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/));
@@ -391,7 +391,7 @@ export const AvalonEngineTransferExportInput = Schema.Struct({
   list: Schema.optional(
     Schema.Struct({
       screen: Name,
-      block: BlockId,
+      block: AvalonEngineBlockId,
       record: Schema.optional(RecordId),
       search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
       filters: Schema.optional(Schema.Array(AvalonEngineViewFilter).check(Schema.isMaxLength(12))),

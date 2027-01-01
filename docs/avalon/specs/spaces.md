@@ -89,7 +89,10 @@ list. A list that would repeat a row above it, as "All" does, is only its name, 
 stands one panel (`engine/panel.ts`): the page's first figure large, the others that aren't zero beside it, and at most two
 charts with something to compare. What is held back waits in the page's menu, and a page with nothing
 to add up has no panel. A figure says "of N you can open" when the person's role leaves records out,
-never because of what the records hold, so the line itself gives nothing away. Only a record's own page keeps its
+never because of what the records hold, so the line itself gives nothing away.
+Any number made of counts and sums opens its records (`service/behind.ts`): a list whose test is the
+figure's own sums, read with the figure's own sight, so the two can't disagree and a definition says
+nothing for it. A record that adds nothing to a sum is left out. Only a record's own page keeps its
 parts apart: all its figures stand on top, a search leaves them there, and its charts come last. A long record or form folds. The less a definition says about layout, the less it can
 get wrong. `instead_of` and other views are still read where a live definition says them, and refused
 in a draft (`build/retired.ts`). `checker/ease.ts` then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file

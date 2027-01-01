@@ -2,13 +2,14 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type {
   AvalonBarLook,
   AvalonBarsLook,
+  AvalonBehindLook,
   AvalonFigureLook,
   AvalonPanelLook,
   AvalonPlotLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+import { ChevronDownIcon, XIcon } from "lucide-react";
+import { createContext, useContext, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
@@ -33,66 +34,112 @@ const titleOf = (one: AvalonFigureLook) =>
 const notesOf = (one: AvalonFigureLook) =>
   [one.period, one.of, one.partly].filter((note) => note !== null).join(" · ");
 
+export interface EnginePress {
+  /** The pressed number, by its `key`. */
+  readonly pressed: string | null;
+  readonly press: (behind: AvalonBehindLook) => void;
+}
+const PressContext = createContext<EnginePress | undefined>(undefined);
+
+const FOCUS =
+  "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+/** A number: a button where it opens what it counts, and only itself where it can't. */
+function Figure(props: {
+  readonly look: AvalonFigureLook;
+  readonly className: string;
+  readonly children: React.ReactNode;
+}) {
+  const { behind, spoken } = props.look;
+  const on = useContext(PressContext);
+  if (behind === null || on === undefined)
+    return <div className={props.className}>{props.children}</div>;
+  return (
+    <button
+      type="button"
+      aria-label={spoken}
+      aria-pressed={on.pressed === behind.key}
+      data-avalon-behind={behind.key}
+      onClick={() => on.press(behind)}
+      className={cn(
+        "rounded-lg text-start hover:bg-accent/60 aria-pressed:bg-accent",
+        FOCUS,
+        props.className,
+      )}
+    >
+      {props.children}
+    </button>
+  );
+}
+
 /**
  * What a page's records come to: the number it is opened for, the others beside it, then a chart or
  * two. Above the list on every width, in the same order.
  */
-export function EnginePanel(props: { readonly look: AvalonPanelLook }) {
+export function EnginePanel(props: {
+  readonly look: AvalonPanelLook;
+  /** Opens what a number counts; absent where nothing can be read for it. */
+  readonly behind?: EnginePress | undefined;
+}) {
   const gt = useGT();
   const { charts, fresh, id, lead, rest } = props.look;
   const hasNumbers = lead !== null || rest.length > 0;
   const [first, second] = charts;
   return (
-    <section
-      aria-label={gt`In numbers`}
-      className={cn("@container/panel min-w-0 overflow-hidden rounded-xl", SPACE_RAISED)}
-      data-avalon-block={id}
-    >
-      {fresh === null ? null : (
-        <p
+    <PressContext value={props.behind}>
+      <section
+        aria-label={gt`In numbers`}
+        className={cn("@container/panel min-w-0 overflow-hidden rounded-xl", SPACE_RAISED)}
+        data-avalon-block={id}
+      >
+        {fresh === null ? null : (
+          <p
+            className={cn(
+              "border-b px-4 py-2 text-xs text-muted-foreground @md/panel:px-5",
+              SPACE_HAIRLINE,
+            )}
+          >
+            {fresh}
+          </p>
+        )}
+        <div
           className={cn(
-            "border-b px-4 py-2 text-xs text-muted-foreground @md/panel:px-5",
-            SPACE_HAIRLINE,
+            "grid min-w-0",
+            hasNumbers &&
+              first !== undefined &&
+              "@3xl/panel:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
+            hasNumbers &&
+              second !== undefined &&
+              "@4xl/panel:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,4fr)]",
+            !hasNumbers && second !== undefined && "@3xl/panel:grid-cols-2",
           )}
         >
-          {fresh}
-        </p>
-      )}
-      <div
-        className={cn(
-          "grid min-w-0",
-          hasNumbers && first !== undefined && "@3xl/panel:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
-          hasNumbers &&
-            second !== undefined &&
-            "@4xl/panel:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,4fr)]",
-          !hasNumbers && second !== undefined && "@3xl/panel:grid-cols-2",
-        )}
-      >
-        {hasNumbers ? (
-          <Numbers
-            lead={lead}
-            rest={rest}
-            beside={first !== undefined}
-            tall={charts.length === 2}
-          />
-        ) : null}
-        {charts.map((chart, at) => (
-          <Chart
-            key={chart.id}
-            chart={chart}
-            folds={at > 0}
-            className={cn(
-              (at > 0 || hasNumbers) && "border-t",
-              at === 0
-                ? hasNumbers && "@3xl/panel:border-s @3xl/panel:border-t-0"
-                : hasNumbers
-                  ? "@4xl/panel:border-s @4xl/panel:border-t-0"
-                  : "@3xl/panel:border-s @3xl/panel:border-t-0",
-            )}
-          />
-        ))}
-      </div>
-    </section>
+          {hasNumbers ? (
+            <Numbers
+              lead={lead}
+              rest={rest}
+              beside={first !== undefined}
+              tall={charts.length === 2}
+            />
+          ) : null}
+          {charts.map((chart, at) => (
+            <Chart
+              key={chart.id}
+              chart={chart}
+              folds={at > 0}
+              className={cn(
+                (at > 0 || hasNumbers) && "border-t",
+                at === 0
+                  ? hasNumbers && "@3xl/panel:border-s @3xl/panel:border-t-0"
+                  : hasNumbers
+                    ? "@4xl/panel:border-s @4xl/panel:border-t-0"
+                    : "@3xl/panel:border-s @3xl/panel:border-t-0",
+              )}
+            />
+          ))}
+        </div>
+      </section>
+    </PressContext>
   );
 }
 
@@ -115,13 +162,14 @@ function Numbers(props: {
       )}
     >
       {lead === null ? null : (
-        <div
+        <Figure
+          look={lead}
           className={cn(
-            "min-w-0",
-            !beside && "@2xl/panel:min-w-48 @2xl/panel:flex-1 @2xl/panel:pe-4",
+            "-mx-2 -my-1.5 flex min-w-0 flex-col items-start justify-start px-2 py-1.5",
+            !beside && "@2xl/panel:me-2 @2xl/panel:min-w-48 @2xl/panel:flex-1",
           )}
         >
-          <h2 className="text-sm text-muted-foreground wrap-anywhere">{titleOf(lead)}</h2>
+          <span className="text-sm text-muted-foreground wrap-anywhere">{titleOf(lead)}</span>
           {lead.each.length === 0 ? (
             <span className="flex h-10 items-center">
               <NoValue label={m(AVALON_SPACE_COPY.none)} large />
@@ -141,9 +189,9 @@ function Numbers(props: {
             ))
           )}
           {notesOf(lead) === "" ? null : (
-            <p className="mt-0.5 text-xs text-muted-foreground">{notesOf(lead)}</p>
+            <span className="mt-0.5 text-xs text-muted-foreground">{notesOf(lead)}</span>
           )}
-        </div>
+        </Figure>
       )}
       {rest.length === 0 ? null : (
         <ul
@@ -156,37 +204,45 @@ function Numbers(props: {
             <li
               key={one.name}
               className={cn(
-                "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-2",
+                "flex min-w-0 flex-col py-0.5",
                 SPACE_HAIRLINE,
-                !beside &&
-                  "@2xl/panel:flex-1 @2xl/panel:grid-cols-1 @2xl/panel:content-start @2xl/panel:gap-y-1 @2xl/panel:border-s @2xl/panel:py-0 @2xl/panel:ps-5",
+                !beside && "@2xl/panel:flex-1 @2xl/panel:border-s @2xl/panel:py-0 @2xl/panel:ps-3",
               )}
             >
-              <span className="min-w-0 text-sm text-muted-foreground wrap-break-word">
-                {titleOf(one)}
-              </span>
-              <span className={cn("text-end", !beside && "@2xl/panel:text-start")}>
-                {one.stopped ? (
-                  <span className="text-xs text-muted-foreground">{one.text}</span>
-                ) : one.each.length === 0 ? (
-                  <NoValue label={m(AVALON_SPACE_COPY.none)} />
-                ) : (
-                  one.each.map((text) => (
-                    <Amount
-                      key={text}
-                      text={text}
-                      className={cn(
-                        "block text-sm font-semibold",
-                        !beside && "@2xl/panel:text-xl @2xl/panel:tracking-tight",
-                        one.late ? "text-destructive" : "text-foreground",
-                      )}
-                    />
-                  ))
+              <Figure
+                look={one}
+                className={cn(
+                  "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-2 py-1.5",
+                  !beside &&
+                    "@2xl/panel:mx-0 @2xl/panel:-my-1.5 @2xl/panel:flex-1 @2xl/panel:grid-cols-1 @2xl/panel:content-start @2xl/panel:gap-y-1",
                 )}
-              </span>
-              {notesOf(one) === "" ? null : (
-                <span className="text-xs text-muted-foreground">{notesOf(one)}</span>
-              )}
+              >
+                <span className="min-w-0 text-sm text-muted-foreground wrap-break-word">
+                  {titleOf(one)}
+                </span>
+                <span className={cn("text-end", !beside && "@2xl/panel:text-start")}>
+                  {one.stopped ? (
+                    <span className="text-xs text-muted-foreground">{one.text}</span>
+                  ) : one.each.length === 0 ? (
+                    <NoValue label={m(AVALON_SPACE_COPY.none)} />
+                  ) : (
+                    one.each.map((text) => (
+                      <Amount
+                        key={text}
+                        text={text}
+                        className={cn(
+                          "block text-sm font-semibold",
+                          !beside && "@2xl/panel:text-xl @2xl/panel:tracking-tight",
+                          one.late ? "text-destructive" : "text-foreground",
+                        )}
+                      />
+                    ))
+                  )}
+                </span>
+                {notesOf(one) === "" ? null : (
+                  <span className="text-xs text-muted-foreground">{notesOf(one)}</span>
+                )}
+              </Figure>
             </li>
           ))}
         </ul>
@@ -203,10 +259,18 @@ function Chart(props: {
 }) {
   const { chart, folds } = props;
   const [open, setOpen] = useState(!folds);
+  const on = useContext(PressContext);
+  const isNarrowed =
+    on !== undefined &&
+    on.pressed !== null &&
+    chart.plots.some(({ groups }) =>
+      groups.some(({ bars }) => bars.some((bar) => bar.behind?.key === on.pressed)),
+    );
   return (
     <div
+      data-narrowed={isNarrowed || undefined}
       className={cn(
-        "@container/chart flex min-w-0 flex-col gap-3 p-4 @md/panel:px-5",
+        "group/chart @container/chart flex min-w-0 flex-col gap-3 p-4 @md/panel:px-5",
         SPACE_HAIRLINE,
         props.className,
       )}
@@ -287,10 +351,29 @@ function Bar(props: {
   readonly className: string;
   readonly children: React.ReactNode;
 }) {
-  const { spoken } = props.bar;
+  const { behind, spoken } = props.bar;
+  const on = useContext(PressContext);
   return (
     <Tooltip>
-      <TooltipTrigger render={<div className={props.className} />}>
+      <TooltipTrigger
+        render={
+          behind === null || on === undefined ? (
+            <div className={props.className} />
+          ) : (
+            <button
+              type="button"
+              aria-pressed={on.pressed === behind.key}
+              data-avalon-behind={behind.key}
+              onClick={() => on.press(behind)}
+              className={cn(
+                "rounded-xs text-start hover:opacity-80 group-data-narrowed/chart:not-aria-pressed:opacity-40",
+                FOCUS,
+                props.className,
+              )}
+            />
+          )
+        }
+      >
         <span className="sr-only">{spoken}</span>
         {props.children}
       </TooltipTrigger>
@@ -399,7 +482,11 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
             </span>
             <div className="flex min-w-0 flex-col gap-1">
               {group.bars.map((bar, at) => (
-                <Bar key={bar.key} bar={bar} className="flex items-center gap-2">
+                <Bar
+                  key={bar.key}
+                  bar={bar}
+                  className="relative flex items-center gap-2 after:absolute after:inset-x-0 after:-inset-y-1"
+                >
                   <span
                     aria-hidden
                     className={cn("h-3.5 min-w-0.5", bar.share < 0 && "opacity-50")}
@@ -425,5 +512,31 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
         </Button>
       )}
     </>
+  );
+}
+
+const intoSight = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
+/** Over the lists of a pressed number: what they are narrowed to, and the way back to all of them. */
+export function EngineBehindBar(props: { readonly what: string; readonly onClear: () => void }) {
+  const gt = useGT();
+  const { what } = props;
+  return (
+    <div
+      ref={intoSight}
+      // With room under it for the first of what it found.
+      className="-mb-4 flex min-w-0 scroll-mb-56 flex-wrap items-center gap-2"
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        className="h-auto max-w-full min-h-8 whitespace-normal text-start"
+        aria-label={gt`Remove ${{ filter: what }}`}
+        onClick={props.onClear}
+      >
+        <span className="min-w-0 wrap-break-word">{what}</span>
+        <XIcon aria-hidden />
+      </Button>
+    </div>
   );
 }

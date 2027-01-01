@@ -19,7 +19,7 @@ export function SpaceCanvas(props: {
     >
       <div
         className={cn(
-          "mx-auto flex w-full flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8",
+          "group/canvas mx-auto flex w-full flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8",
           spaceWidth(props.wide === true),
         )}
       >
