@@ -274,7 +274,8 @@ connection belongs to one company and changes without a check.
   row. It reads only while they are still at owner level.
 - **The first fill is no news**, as an import isn't. Later reads are, under the limits every automation has.
 - **Hand-made records are put away when the first real rows arrive, not when it is set up**, so a key that
-  is wrong empties nothing. Taking the service out brings exactly those back. Disconnecting leaves what
+  is wrong empties nothing. When not one of those rows can be kept, they come back in the same read and the
+  next one is still the first. Taking the service out brings exactly those back. Disconnecting leaves what
   was read as ordinary records, marked as no longer kept.
 - **A value that doesn't fit is left blank**, and the row says why. Showing the old one would show what the
   service no longer says.

@@ -9,6 +9,7 @@ import { addressOf, idOf, type Row } from "./answer.ts";
 import { syncVia } from "./road.ts";
 import {
   keepRows,
+  keptBy,
   type Known,
   knownRows,
   type Last,
@@ -30,7 +31,13 @@ const inParts = <A>(all: ReadonlyArray<A>) =>
 
 type Unit = { readonly extId: string; readonly cmd: Cmd; readonly kept: Omit<Known, "extId"> };
 export type Applied =
-  | { readonly _tag: "done"; readonly last: Last; readonly idless: number }
+  | {
+      readonly _tag: "done";
+      readonly last: Last;
+      readonly idless: number;
+      /** Something it listed is here. Until then the next read is the first one again. */
+      readonly filled: boolean;
+    }
   /** Somebody paused, changed or ended it meanwhile: what was written so far stands. */
   | { readonly _tag: "stopped" };
 
@@ -80,8 +87,8 @@ export const applyRows = Effect.fn("SpaceSync.apply")(function* (
   }
   const known = yield* knownRows(sync);
 
-  // What people had here goes first, and only now that there is something to take its place.
-  if (isFirst)
+  // What people had here goes first: one of them may have a name or number that a row needs.
+  if (isFirst && rows.size > 0)
     for (const ids of inParts(yield* othersHere(org, plan.kind, syncId))) {
       yield* inOne(
         Effect.gen(function* () {
@@ -222,6 +229,26 @@ export const applyRows = Effect.fn("SpaceSync.apply")(function* (
     last.added += done === true ? units.length : yield* sifted(units);
     if (isStopped) return { _tag: "stopped" };
   }
+
+  // Nothing took the place of what people had, so it comes back before this read ends.
+  const stands = isFirst ? yield* keptBy(sync) : undefined;
+  const filled = stands === undefined || stands.brought.length > 0;
+  for (const ids of inParts(filled ? [] : stands.away)) {
+    yield* inOne(
+      Effect.gen(function* () {
+        const came = yield* store.putBack(org, who, {
+          via: syncVia("sync-back", syncId, label),
+          records: ids.map((id) => ({ id, rev: 0 })),
+          feeding: true,
+        });
+        if ("no" in came) return;
+        yield* sql`DELETE FROM avalon_engine_sync_rows WHERE org_id = ${org}
+          AND sync_id = ${syncId} AND was_here = 1 AND record_id IN ${sql.in(ids)}`;
+      }),
+    );
+    if (isStopped) return { _tag: "stopped" };
+  }
+
   for (const units of inParts(edits)) {
     last.changed += yield* sifted(units);
     if (isStopped) return { _tag: "stopped" };
@@ -231,7 +258,7 @@ export const applyRows = Effect.fn("SpaceSync.apply")(function* (
     if (isStopped) return { _tag: "stopped" };
   }
 
-  if (!whole || idless > 0) return { _tag: "done", last, idless };
+  if (!whole || idless > 0) return { _tag: "done", last, idless, filled };
   const unlisted = [...known.values()].filter((one) => !rows.has(one.extId));
   for (const some of inParts(unlisted.filter((one) => one.gone === 0 || one.recordId === null))) {
     yield* inOne(
@@ -262,5 +289,5 @@ export const applyRows = Effect.fn("SpaceSync.apply")(function* (
     );
     if (isStopped) return { _tag: "stopped" };
   }
-  return { _tag: "done", last, idless };
+  return { _tag: "done", last, idless, filled };
 });

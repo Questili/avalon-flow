@@ -663,7 +663,7 @@ function ReadyPage(props: {
           <SpaceCanvas key={leave === null ? "page" : "list"} wide={wide}>
             {leave === null ? props.notice : null}
             <PageNotes host={host} readTime={props.readTime} space={page.space} />
-            {host.Source === undefined || hasPanel ? null : (
+            {host.Source === undefined || (hasPanel && page.about === undefined) ? null : (
               <host.Source target={host.target} space={page.space.space} online={host.online} />
             )}
             {leave === null ? null : <BackTo title={look.title} onBack={leave} />}
