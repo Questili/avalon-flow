@@ -1054,9 +1054,10 @@ describe("EnginePage", () => {
     expect(sent[3]).toEqual({ do: "edit", id: "items:1", rev: 3, with: { name: "Red thread" } });
     answer({ _tag: "done", seq: 421, wrote: [{ id: "items:1", kind: "items", rev: 4 }] });
 
-    // Escape in Shelf puts the saved value back without saving.
+    // Escape in Shelf asks, and Discard puts the saved value back without saving.
     await shelf.click();
     await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "Discard" }).click();
     await expect.element(shelf).toHaveValue("Z9");
 
     // Offline failure keeps the draft and does not move rev, so a later conflict still asks.
@@ -1089,6 +1090,11 @@ describe("EnginePage", () => {
         "Zoya Khan changed this to “E5” since you opened it. Save again to keep yours.",
       );
     await userEvent.keyboard("{Escape}");
+    // Closing the alert keeps what was typed; it goes only when the person says so.
+    await expect.element(shelf).toHaveValue("D4");
+    await shelf.click();
+    await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "Discard" }).click();
 
     // Disjoint-field save merges quietly; a server-merged jump (rev 5 -> 7) does not advance queued edits.
     await screen.rerender(

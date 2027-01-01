@@ -234,7 +234,9 @@ function TextEditor(props: {
   const [draft, setDraft] = useState<{ readonly text: string; readonly rev: number } | null>(null);
   const typed = draft !== null && draft.text !== props.value;
   const discard = useAvalonFormDiscard(typed && props.disabled !== true, () => setDraft(null));
-  const onEscape = (event: KeyboardEvent) => {
+  const onEscape = (event: KeyboardEvent<HTMLElement>) => {
+    // A dialog that just opened over the page takes this Escape, before it has the focus.
+    if (event.currentTarget.closest("[data-base-ui-inert]") !== null) return;
     if (!typed) return setDraft(null);
     event.preventDefault();
     event.stopPropagation();
