@@ -20,7 +20,7 @@ import type {
 } from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useMessages } from "gt-react";
 import { DownloadIcon, MailIcon, PrinterIcon, Share2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -132,12 +132,16 @@ function PrintDialogBody(props: {
   const [shareNote, setShareNote] = useState<string | null>(null);
   const openMail = useAvalonOpenMail(target);
 
+  const isOnline = useEffectEvent(() => online);
+  const failedText = useEffectEvent(() => m(AVALON_ENGINE_PAGE_COPY.pdfFailed));
+  // Each print is filed on the record, so one opening prints once: a connection that drops and comes
+  // back neither takes the page away nor prints it again.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the PDF from the host when this print view mounts, and revokes its blob URL on unmount
   useEffect(() => {
     let active = true;
     let madeUrl: string | null = null;
     void avalonListSend({
-      online: () => online,
+      online: () => isOnline(),
       send: () =>
         runAvalonCommand(avalonHookApp.registry, printClient.enginePrint, {
           environmentId: target.environmentId,
@@ -153,7 +157,7 @@ function PrintDialogBody(props: {
       if (!answer.ok) {
         setState({
           _tag: "failed",
-          message: answer.problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed),
+          message: answer.problem || failedText(),
         });
         return;
       }
@@ -168,7 +172,7 @@ function PrintDialogBody(props: {
       active = false;
       if (madeUrl !== null) URL.revokeObjectURL(madeUrl);
     };
-  }, [option.id, recordId, space, target.environmentId, target.orgId, online, m]);
+  }, [option.id, recordId, space, target.environmentId, target.orgId]);
 
   const handleShare = async () => {
     if (state._tag !== "ready") return;

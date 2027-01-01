@@ -531,6 +531,15 @@ const make = Effect.gen(function* () {
     // change without bumping this record's revision.
     const stale = invalid("This page changed while it was printing. Print it again.");
     const saysHash = saysHashOf(sheet, plain !== undefined);
+    // The same page printed at the same moment, by someone else or twice by one tap, files itself
+    // on the record. That alone changes nothing this page says.
+    const filed = Object.values(sheet.kind.fields).find((one) => one.d.print === variant.id)?.name;
+    const besidesPrint = ({ stage, currency, cells }: RawRow) =>
+      stableStringify({
+        stage,
+        currency,
+        cells: Object.entries(cells).filter(([name]) => name !== filed && name !== "changed_at"),
+      });
     const check = Effect.fnUntraced(
       function* (revision: number) {
         const current = yield* engine.asker(people, input.orgId);
@@ -542,7 +551,7 @@ const make = Effect.gen(function* () {
           plain === undefined ? undefined : null,
         );
         if (
-          now.row.rev !== revision ||
+          (now.row.rev !== revision && besidesPrint(now.row) !== besidesPrint(sheet.row)) ||
           now.company.definition !== sheet.company.definition ||
           saysHashOf(now, plain !== undefined) !== saysHash ||
           stableStringify(now.built.mail) !== stableStringify(built.mail)

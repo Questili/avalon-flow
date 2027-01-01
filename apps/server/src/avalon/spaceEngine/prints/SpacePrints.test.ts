@@ -1742,6 +1742,29 @@ describe("SpacePrints", () => {
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
+  it.effect("gives both people the page when they first print it at the same moment", () =>
+    Effect.gen(function* () {
+      const both = yield* Deferred.make<void>();
+      let drawing = 0;
+      const together = Effect.suspend(() =>
+        ++drawing === 2
+          ? // Filing it stamps the record with a later minute than either of them read.
+            Effect.andThen(TestClock.adjust("2 minutes"), Deferred.succeed(both, undefined))
+          : Deferred.await(both),
+      );
+      yield* Effect.gen(function* () {
+        const { invoiceId } = yield* seedCompany();
+        const prints = yield* SpacePrints.SpacePrints;
+        const print = prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
+        const made = yield* Effect.all([print, print], { concurrency: 2 });
+        assert.deepStrictEqual(
+          made.map((one) => one.saved),
+          [true, true],
+        );
+      }).pipe(Effect.provide(makeFullLayer(together)));
+    }),
+  );
+
   it.effect.each(["record", "letterhead"])(
     "does not file or offer an old invoice when its %s changes during rendering",
     (changed) =>
