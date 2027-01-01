@@ -8,13 +8,15 @@ import {
   type AvalonGuideActionTarget,
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
+import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { AuthProvidersManageScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -31,6 +33,7 @@ import { AvalonGetHelp } from "./AvalonGetHelp";
 import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
 import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
+import { useAvalonNeedsAi } from "./state/useAvalonFirstAgent";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
 
@@ -46,6 +49,7 @@ const noLeadsAtom = Atom.make(AsyncResult.initial());
 /** Settings › Help & guides: six plain-language topics, live checklist, Chief prompts & Support. */
 export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesParams | undefined>) {
   const navigation = useNavigation();
+  const gt = useGT();
   const m = useMessages();
   const openAgentChat = useAvalonOpenAgentChat();
   const inbox = useAvalonInbox();
@@ -55,6 +59,8 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
   const environmentId = route.params?.environmentId ?? host?.environmentId ?? null;
   const orgId = route.params?.orgId ?? probe?.orgs.me[0]?.orgId ?? null;
   const target = environmentId !== null && orgId !== null ? { environmentId, orgId } : null;
+
+  const needsAi = useAvalonNeedsAi(target);
 
   const session = useAtomValue(
     environmentId !== null
@@ -102,6 +108,25 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
   };
 
   const askChief = (prompt: string) => {
+    if (needsAi && canManageProviders) {
+      Dialog.alert(
+        m(AVALON_CONNECT_AI.action),
+        m(AVALON_CONNECT_AI.detail),
+        [
+          { text: gt`Cancel`, style: "cancel" },
+          {
+            text: m(AVALON_CONNECT_AI.action),
+            onPress: () => navigation.navigate("SettingsProviderAccounts"),
+          },
+        ],
+        { cancelable: true },
+      );
+      return;
+    }
+    if (needsAi) {
+      Dialog.alert(m(avalonLeadNoModel(false).detail));
+      return;
+    }
     if (target === null || chiefAgentId === null) {
       Dialog.alert(m(AVALON_GUIDE_COPY.chiefUnavailable));
       return;

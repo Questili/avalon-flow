@@ -1,7 +1,11 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
-import { makeAvalonFirstAgentHook } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
+import {
+  makeAvalonFirstAgentHook,
+  makeAvalonNeedsAiHook,
+} from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -13,6 +17,20 @@ const useAvalonFirstAgentHere = makeAvalonFirstAgentHook({
   refreshAvalonAgents,
   useAtomCommand,
 });
+
+const useAvalonNeedsAiHere = makeAvalonNeedsAiHook(avalonClient);
+const NO_HOST = EnvironmentId.make("none");
+
+/** Whether the company's first agent waits for an AI account, and this person could add that agent. */
+export function useAvalonNeedsAi(target: AvalonScreenTarget | null): boolean {
+  const environmentId = target?.environmentId ?? NO_HOST;
+  const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
+  const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return useAvalonNeedsAiHere(target, {
+    offered: modelOptions.map((option) => option.selection),
+    checking: checking && canSignIn,
+  });
+}
 
 /** A new company's first agent on its way, and its chat opened once it is there. */
 export function useAvalonFirstAgent(

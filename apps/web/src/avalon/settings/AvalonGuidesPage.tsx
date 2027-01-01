@@ -7,6 +7,8 @@ import {
   type AvalonGuideActionTarget,
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
@@ -17,8 +19,12 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useEnvironmentScope } from "../../state/session";
 import { isChatOnlySession } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
+import { useAvalonNeedsAi } from "../AvalonNeedsAi";
+import { avalonAiAccountsAtom } from "../avalonNavSpaces";
 import { avalonSettingsFindIn, openAvalonSettings } from "../avalonSettingsAddress";
 import { useAvalonOpenAgentChat } from "../useAvalonOpenChat";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
@@ -34,6 +40,8 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const openAgentChat = useAvalonOpenAgentChat();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const computer = !isChatOnlySession();
+  const needsAi = useAvalonNeedsAi(props);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
 
   const initialFind = useLocation({
     select: (location) => avalonSettingsFindIn(location.searchStr),
@@ -86,7 +94,17 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
 
   const askChief = (prompt: string) => {
     if (chiefAgentId === null) {
-      toastManager.add({ type: "info", title: m(AVALON_GUIDE_COPY.chiefUnavailable) });
+      // The sheet says why, and goes back to this page.
+      if (needsAi && canSignIn)
+        appAtomRegistry.set(avalonAiAccountsAtom, {
+          environmentId: props.environmentId,
+          orgId: props.orgId,
+        });
+      else
+        toastManager.add({
+          type: "info",
+          title: m(needsAi ? avalonLeadNoModel(false).detail : AVALON_GUIDE_COPY.chiefUnavailable),
+        });
       return;
     }
     void openAgentChat(props.environmentId, props.orgId, chiefAgentId, prompt).then((problem) => {
