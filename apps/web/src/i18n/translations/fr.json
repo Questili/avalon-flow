@@ -13735,6 +13735,7 @@
   "04c9f383a086daef": "Seul un propriétaire peut la remplacer.",
   "19c792a5fe757c7a": "Nécessite une clé, un propriétaire l’ajoute donc",
   "a81265f9b0a80e85": "Si le serveur nécessite une clé, un propriétaire l’ajoute.",
+  "35144770682a0476": "Ce serveur nécessite une clé. Demandez à un propriétaire de l'ajouter.",
   "5cca539bd2403abd": "Un propriétaire doit d’abord le configurer",
   "4941155566a0ed44": "Supprimer la connexion",
   "3dcf57e3fcd00594": ["Supprimer ", ["label"], " ?"],

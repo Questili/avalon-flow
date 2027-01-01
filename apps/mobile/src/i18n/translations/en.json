@@ -7853,6 +7853,7 @@
   "04c9f383a086daef": "Only an owner can replace it.",
   "19c792a5fe757c7a": "Needs a key, so an owner adds it",
   "a81265f9b0a80e85": "If the server needs a key, an owner adds it.",
+  "35144770682a0476": "This server needs a key. Ask an owner to add it.",
   "5cca539bd2403abd": "An owner sets this up first",
   "4941155566a0ed44": "Remove connection",
   "3dcf57e3fcd00594": ["Remove ", ["label"], "?"],

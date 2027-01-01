@@ -588,20 +588,15 @@ describe("createAvalonConnectionActions", () => {
   it("adds and removes, answering a refusal in plain words", async () => {
     const sent: Array<AvalonConnectionAddInput> = [];
     const refreshes: Array<null> = [];
-    let refuse = true;
+    let refuse: string | null = "Avalon Flow couldn't reach mcp.example.com.";
     const actions = createAvalonConnectionActions({
       orgId,
       add: (input) => {
         sent.push(input);
         return Promise.resolve(
-          refuse
+          refuse !== null
             ? AsyncResult.failure(
-                Cause.fail(
-                  new AvalonChatError({
-                    reason: "unavailable",
-                    message: "Avalon Flow couldn't reach mcp.example.com.",
-                  }),
-                ),
+                Cause.fail(new AvalonChatError({ reason: "unavailable", message: refuse })),
               )
             : AsyncResult.success({
                 connection: connection(),
@@ -634,11 +629,21 @@ describe("createAvalonConnectionActions", () => {
       problem:
         "Avalon Flow couldn't reach mcp.example.com. Check the address, or try again in a minute.",
     });
-    refuse = false;
+    refuse = "mcp.example.com refused the key (401).";
+    const cannotGiveKeys = { key: false, signInApp: false };
+    expect(await actions.add(draft, services, undefined, cannotGiveKeys)).toEqual({
+      ok: false,
+      problem: "This server needs a key. Ask an owner to add it.",
+    });
+    expect(await actions.add(draft, services)).toEqual({
+      ok: false,
+      problem: "The service didn't accept the key. Make a new key there and use Replace key.",
+    });
+    refuse = null;
     expect(await actions.add(draft, services)).toEqual({ ok: true, value: connectionId });
     expect(await actions.remove(connectionId)).toEqual({ ok: true, value: null });
-    expect(sent).toHaveLength(2);
-    expect(refreshes).toHaveLength(3);
+    expect(sent).toHaveLength(4);
+    expect(refreshes).toHaveLength(5);
   });
 });
 

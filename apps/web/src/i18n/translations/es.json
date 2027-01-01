@@ -13674,6 +13674,7 @@
   "04c9f383a086daef": "Solo un propietario puede reemplazarla.",
   "19c792a5fe757c7a": "Necesita una clave, así que lo añade un propietario",
   "a81265f9b0a80e85": "Si el servidor necesita una clave, la añade un propietario.",
+  "35144770682a0476": "Este servidor necesita una clave. Pide a un propietario que la añada.",
   "5cca539bd2403abd": "Primero lo configura un propietario",
   "4941155566a0ed44": "Eliminar conexión",
   "3dcf57e3fcd00594": ["¿Quitar ", ["label"], "?"],

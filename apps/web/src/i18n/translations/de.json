@@ -13943,6 +13943,7 @@
   "04c9f383a086daef": "Nur ein Eigentümer kann ihn ersetzen.",
   "19c792a5fe757c7a": "Braucht einen Schlüssel, daher fügt ihn ein Eigentümer hinzu",
   "a81265f9b0a80e85": "Wenn der Server einen Schlüssel braucht, fügt ihn ein Eigentümer hinzu.",
+  "35144770682a0476": "Dieser Server braucht einen Schlüssel. Bitte einen Eigentümer, ihn hinzuzufügen.",
   "5cca539bd2403abd": "Ein Eigentümer richtet das zuerst ein",
   "4941155566a0ed44": "Verbindung entfernen",
   "3dcf57e3fcd00594": ["", ["label"], " entfernen?"],

@@ -8995,6 +8995,7 @@
   "04c9f383a086daef": "Tylko właściciel może go zastąpić.",
   "19c792a5fe757c7a": "Wymaga klucza, więc dodaje ją właściciel",
   "a81265f9b0a80e85": "Jeśli serwer wymaga klucza, dodaje go właściciel.",
+  "35144770682a0476": "Ten serwer wymaga klucza. Poproś właściciela o jego dodanie.",
   "5cca539bd2403abd": "Najpierw konfiguruje to właściciel",
   "4941155566a0ed44": "Usuń połączenie",
   "3dcf57e3fcd00594": ["Usunąć ", ["label"], "?"],

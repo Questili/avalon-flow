@@ -8305,6 +8305,7 @@
   "04c9f383a086daef": "Só um proprietário pode substituí-la.",
   "19c792a5fe757c7a": "Precisa de uma chave, então um proprietário adiciona",
   "a81265f9b0a80e85": "Se o servidor precisar de uma chave, um proprietário a adiciona.",
+  "35144770682a0476": "Este servidor precisa de uma chave. Peça a um proprietário para adicioná-la.",
   "5cca539bd2403abd": "Um proprietário configura isto primeiro",
   "4941155566a0ed44": "Remover conexão",
   "3dcf57e3fcd00594": ["Remover ", ["label"], "?"],

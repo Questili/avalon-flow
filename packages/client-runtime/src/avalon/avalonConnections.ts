@@ -210,6 +210,7 @@ export const AVALON_CONNECTIONS_COPY = {
   ownerReplacesKey: msg("Only an owner can replace it."),
   ownerAdds: msg("Needs a key, so an owner adds it"),
   ownerAddsServerKey: msg("If the server needs a key, an owner adds it."),
+  serverNeedsKey: msg("This server needs a key. Ask an owner to add it."),
   ownerSetsUp: msg("An owner sets this up first"),
   save: msg("Save"),
   remove: msg("Remove connection"),
@@ -219,6 +220,7 @@ export const AVALON_CONNECTIONS_COPY = {
 } as const;
 
 const isChatError = Schema.is(AvalonChatError);
+const KEY_REFUSED = /refused the key/i;
 
 /**
  * A failure the host sent back, in the owner's words, with what to do about it. Only owners replace
@@ -229,7 +231,7 @@ function avalonConnectionErrorText(
   resolve: M = mSource,
   replacesKey = true,
 ): string {
-  if (/refused the key/i.test(message))
+  if (KEY_REFUSED.test(message))
     return resolve(
       replacesKey
         ? msg("The service didn't accept the key. Make a new key there and use Replace key.")
@@ -1191,12 +1193,14 @@ export function createAvalonConnectionActions(options: {
     /**
      * Checks the draft, then connects: nothing is saved unless the service answered. An address
      * inside the owner's own network answers with `insideHost` to ask about; `allowInside` is the
-     * owner's Allow for that host.
+     * owner's Allow for that host. Whoever may not give a key sent none, so a server that refuses
+     * it wants one from an owner.
      */
     add: async (
       draft: AvalonConnectionDraft,
       services: ReadonlyArray<AvalonConnectionService>,
       allowInside?: string,
+      may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
     ): Promise<
       Outcome<AvalonConnectionId> | { readonly ok: false; readonly insideHost: string }
     > => {
@@ -1211,6 +1215,8 @@ export function createAvalonConnectionActions(options: {
         return { ok: false, insideHost: failure.insideHost };
       const outcome = await settle(Promise.resolve(sent), "connect it", resolve);
       options.refresh();
+      if (!may.key && isChatError(failure) && KEY_REFUSED.test(failure.message))
+        return { ok: false, problem: resolve(AVALON_CONNECTIONS_COPY.serverNeedsKey) };
       return outcome.ok ? { ok: true, value: outcome.value.connection.connectionId } : outcome;
     },
     remove: async (connectionId: AvalonConnectionId): Promise<Outcome<null>> => {

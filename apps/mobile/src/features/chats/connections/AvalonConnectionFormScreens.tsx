@@ -163,7 +163,7 @@ function AddForm(props: {
             return { ok: false as const, problem: "The sign-in was closed before it finished." };
           return actions.signInFinish(response);
         })()
-      : await actions.add(ready.draft, services, allowInside);
+      : await actions.add(ready.draft, services, allowInside, may);
     setBusy(false);
     if (!outcome.ok && "insideHost" in outcome)
       return Dialog.confirm({

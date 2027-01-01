@@ -913,7 +913,7 @@ export function AddDialog(props: {
       });
       return;
     }
-    const outcome = await actions.add(ready.draft, props.services, allowInside);
+    const outcome = await actions.add(ready.draft, props.services, allowInside, may);
     setBusy(false);
     if (outcome.ok) props.onAdded(outcome.value);
     else if ("insideHost" in outcome) setInside(outcome.insideHost);

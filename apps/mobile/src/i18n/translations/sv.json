@@ -8111,6 +8111,7 @@
   "04c9f383a086daef": "Bara en ägare kan byta ut den.",
   "19c792a5fe757c7a": "Kräver en nyckel, så en ägare lägger till den",
   "a81265f9b0a80e85": "Om servern kräver en nyckel lägger en ägare till den.",
+  "35144770682a0476": "Den här servern kräver en nyckel. Be en ägare att lägga till den.",
   "5cca539bd2403abd": "En ägare ställer in det här först",
   "4941155566a0ed44": "Ta bort anslutning",
   "3dcf57e3fcd00594": ["Ta bort ", ["label"], "?"],
