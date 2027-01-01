@@ -9,5 +9,5 @@ const SAME_OPENING_MS = 30_000;
  */
 export const avalonOpeningLineIn = (sincePageStartMs: number) =>
   sincePageStartMs < SAME_OPENING_MS
-    ? Math.max(0, LINE_AFTER_MS - sincePageStartMs)
+    ? Math.max(0, Math.ceil(LINE_AFTER_MS - sincePageStartMs))
     : LINE_AFTER_MS;

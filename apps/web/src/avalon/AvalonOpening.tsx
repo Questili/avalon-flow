@@ -18,7 +18,7 @@ export function AvalonOpening({ stalled = false }: { readonly stalled?: boolean 
   return (
     <main className="flex h-dvh items-center justify-center bg-background text-foreground">
       <div className="relative flex size-24 items-center justify-center">
-        <img src="/apple-touch-icon.png" alt="Avalon Flow" className="size-16 object-contain" />
+        <img src="/apple-touch-icon.png" alt="" className="size-16 object-contain" />
         <div className="absolute top-full mt-2 flex w-[min(280px,80vw)] flex-col items-center gap-3 text-center">
           <p role="status" className="text-sm opacity-70">
             {late ? m(AVALON_READ_COPY.slow) : null}
