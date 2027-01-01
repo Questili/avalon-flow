@@ -104,6 +104,8 @@ describe("who can message whom", () => {
   it("names agents for a teammate handed people, whose agent list holds only who they may message", () => {
     const { agents } = ambermill([]);
     expect(avalonReachAgents({ leads: agents })).toEqual(agents);
+    // Someone who manages agents names the ones they have no chat with too.
+    expect(avalonReachAgents({ leads: [], unopened: agents })).toEqual(agents);
     // A people holder's `leads` is empty: their messageable agents name the restrictions.
     expect(avalonReachAgents({ leads: [], messageable: agents, contacts: [] })).toEqual(agents);
     expect(avalonReachAgents({ leads: [], contacts: agents })).toEqual(agents);

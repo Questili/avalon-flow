@@ -79,7 +79,7 @@ export const subscribeRefreshes = (
         Effect.orElseSucceed(() => undefined),
       );
       const view = Effect.all([
-        LeadProvision.profiles(person),
+        LeadProvision.managed(person),
         LeadProvision.contacts(person),
         LeadProvision.messageable(person),
         kind,

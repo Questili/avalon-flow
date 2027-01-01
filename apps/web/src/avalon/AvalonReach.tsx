@@ -12,7 +12,7 @@ import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSetti
 import { useMessages } from "gt-react";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
 import type { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead, AvalonReachParty } from "@t3tools/contracts/avalonLead";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -175,7 +175,7 @@ function LiftButton(props: { readonly state: AvalonReachState; readonly pair: Av
 
 /** An agent page's "Who can message": who can, who is restricted, and the way to change it. */
 export function AvalonAgentReach(props: {
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
   readonly environmentId: EnvironmentId;
   readonly section: AvalonReachSection;
 }) {

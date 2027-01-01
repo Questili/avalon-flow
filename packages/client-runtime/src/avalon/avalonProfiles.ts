@@ -1,5 +1,5 @@
 import { AVALON_ROLE_TAGS_MAX, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import {
   AVALON_OWNER_NAME_UNSET,
   AVALON_PROFILE_NAME_MAX,
@@ -517,7 +517,7 @@ export interface AvalonTeamAgentChoice {
 
 /** Off, then the owner's live agents, the Chief of staff marked as the suggestion. */
 export function avalonTeamAgentChoices(
-  leads: ReadonlyArray<AvalonLeadProfile>,
+  leads: ReadonlyArray<AvalonManagedLead>,
 ): ReadonlyArray<AvalonTeamAgentChoice> {
   const live = leads.filter((lead) => lead.retired === undefined);
   const chief = live.find((lead) => lead.domain === "chief-of-staff") ?? null;
@@ -540,7 +540,7 @@ export const AVALON_COMPANY_CHAT_COPY = {
 
 /** "Chief of staff", or "Off" when there is none or it was retired. */
 export function avalonTeamAgentLabel(
-  leads: ReadonlyArray<AvalonLeadProfile>,
+  leads: ReadonlyArray<AvalonManagedLead>,
   teamAgentId: string | null | undefined,
 ): string {
   return (

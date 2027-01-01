@@ -7,7 +7,7 @@ import {
   type AvalonChatId,
   type AvalonChatSummary,
 } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadContact, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonLeadContact, AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   avalonAgentArea,
@@ -20,6 +20,7 @@ import {
   AVALON_RETIRE_ACTION,
   AVALON_RETIRE_NEXT_TEAM_AGENT,
   avalonAgentGroups,
+  avalonManagedAgents,
   avalonRestoreCopy,
   avalonNextTeamAgentChoices,
   avalonRetireOffer,
@@ -143,14 +144,15 @@ function AvalonLeadBody(props: {
   const retire = useAvalonAgentRetire(environmentId);
   // What was last read stays up while a change is read again.
   const held = Option.getOrNull(AsyncResult.value(result));
-  const lead = held?.leads.find((entry) => entry.agentId === agentId) ?? null;
+  const managed = held === null ? [] : avalonManagedAgents(held);
+  const lead = managed.find((entry) => entry.agentId === agentId) ?? null;
   const isRetired = lead?.retired !== undefined;
   // A retired agent takes no changes; it is restored first.
   const canEdit = useAtomValue(avalonClient.leadUpdate.permissionAtom(environmentId)) && !isRetired;
   const retireOffer =
     lead === null || held === null
       ? null
-      : avalonRetireOffer(lead, avalonAgentGroups(held.leads).active.length);
+      : avalonRetireOffer(lead, avalonAgentGroups(managed).active.length);
   // Retiring the team agent first asks who teammates talk to instead.
   const nextChoices = held === null ? null : avalonNextTeamAgentChoices(held, agentId);
   const contact =
@@ -244,12 +246,15 @@ function AvalonLeadBody(props: {
                 orgId={orgId}
                 lead={lead}
                 top={
-                  <AvalonLeadNotifications
-                    environmentId={environmentId}
-                    orgId={lead.orgId}
-                    chatId={lead.ownerChatId}
-                    pinnable={held?.teamAgentId !== agentId}
-                  />
+                  // Mute, pin and clear are about the viewer's own chat with it.
+                  lead.ownerChatId === undefined ? null : (
+                    <AvalonLeadNotifications
+                      environmentId={environmentId}
+                      orgId={lead.orgId}
+                      chatId={lead.ownerChatId}
+                      pinnable={held?.teamAgentId !== agentId}
+                    />
+                  )
                 }
                 middle={
                   <>
@@ -268,12 +273,14 @@ function AvalonLeadBody(props: {
                     {isRetired ? null : (
                       <AvalonAgentReachSection environmentId={environmentId} lead={lead} />
                     )}
-                    <AvalonLeadClearChat
-                      environmentId={environmentId}
-                      orgId={lead.orgId}
-                      chatId={lead.ownerChatId}
-                      remembers={lead.name}
-                    />
+                    {lead.ownerChatId === undefined ? null : (
+                      <AvalonLeadClearChat
+                        environmentId={environmentId}
+                        orgId={lead.orgId}
+                        chatId={lead.ownerChatId}
+                        remembers={lead.name}
+                      />
+                    )}
                     {retireRow}
                   </>
                 }
@@ -474,7 +481,7 @@ function AvalonLeadContactView({ contact }: { readonly contact: AvalonLeadContac
 }
 
 /** Who the agent is and what it is doing now, at the top of its page. */
-function AvalonLeadHeader(props: { readonly lead: AvalonLeadProfile; readonly working: boolean }) {
+function AvalonLeadHeader(props: { readonly lead: AvalonManagedLead; readonly working: boolean }) {
   const { lead } = props;
   const retired = lead.retired;
   const detail = avalonSentenceParts([
@@ -506,7 +513,7 @@ function AvalonLeadHeader(props: { readonly lead: AvalonLeadProfile; readonly wo
 
 /** What it is for, and what it has in hand only when it holds something. */
 function AvalonLeadCharterView(props: {
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
   readonly names: AvalonWorkNames | null;
 }) {
   const { lead } = props;
@@ -553,7 +560,7 @@ export function AvalonLeadProfileView({
   working = false,
   names = null,
 }: {
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
   /** On a live run now, from the chat list (`avalonWorkingAgents`). */
   readonly working?: boolean;
   /** Who a waiting task waits on is named from these, as Tasks names them. */

@@ -1,4 +1,5 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -150,7 +151,7 @@ function AvalonMemoryBody({
     );
   const view = avalonMemoryView(list, edits, search, {
     people: Option.getOrNull(AsyncResult.value(people))?.people ?? [],
-    agents: Option.getOrNull(AsyncResult.value(agents))?.leads ?? [],
+    agents: avalonManagedAgents(Option.getOrElse(AsyncResult.value(agents), () => ({ leads: [] }))),
   });
   const team = avalonTeamMemoryView(list, edits);
   const groups: Array<Group> = [];

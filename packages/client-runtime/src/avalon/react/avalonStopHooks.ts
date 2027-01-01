@@ -7,6 +7,7 @@ import type { M } from "gt-i18n";
 import { useState } from "react";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../../state/runtime.ts";
+import { avalonManagedAgents } from "../avalonAgentRetire.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import {
@@ -24,6 +25,7 @@ import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 
 const noState = Atom.make(AsyncResult.initial<AvalonOrgState, unknown>());
+const NO_LIST: Pick<AvalonLeadsListResult, "leads"> = { leads: [] };
 const noLeads = Atom.make(AsyncResult.initial<AvalonLeadsListResult, unknown>());
 
 const avalonPauseLeftRunning = (result: AtomCommandResult<unknown, unknown>) => {
@@ -75,7 +77,7 @@ export function makeAvalonStopHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
-    const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
+    const agents = avalonManagedAgents(Option.getOrElse(AsyncResult.value(leads), () => NO_LIST));
     const row = avalonStopRow({
       read,
       canAct,
@@ -126,7 +128,7 @@ export function makeAvalonStopHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       AsyncResult.isInitial(leads)
     )
       return null;
-    const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
+    const agents = avalonManagedAgents(Option.getOrElse(AsyncResult.value(leads), () => NO_LIST));
     // While work still runs, the chat says so instead of "All agents are stopped."
     const left =
       state?.paused === true
@@ -151,7 +153,7 @@ export function makeAvalonStopHooks<R, ER>(app: AvalonHookApp<R, ER>) {
           }),
     );
     const read = Option.getOrNull(AsyncResult.value(leads));
-    return read === null ? null : avalonPausedAgents(read.leads);
+    return read === null ? null : avalonPausedAgents(avalonManagedAgents(read));
   }
 
   return { useAvalonStop, useAvalonStopLine, useAvalonPausedAgents };

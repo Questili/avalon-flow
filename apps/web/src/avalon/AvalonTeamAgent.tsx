@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import {
   AVALON_COMPANY_CHAT_COPY,
   AVALON_TEAM_AGENT_COPY,
@@ -42,7 +43,7 @@ export function AvalonTalkToSection(props: {
     null,
   );
   if (held === null || (!maySetTeamAgent && !maySetCompany)) return null;
-  const choices = avalonTeamAgentChoices(held.leads);
+  const choices = avalonTeamAgentChoices(avalonManagedAgents(held));
   const teamAgent = held.teamAgentId ?? null;
   const companyAgent = held.companyChat?.leadAgentId ?? null;
   const shown = (key: string, current: string | null) =>

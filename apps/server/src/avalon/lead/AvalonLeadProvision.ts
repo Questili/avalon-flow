@@ -14,6 +14,7 @@ import {
   avalonCharacterSeat,
   type AvalonLeadContact,
   type AvalonLeadProfile,
+  type AvalonLeadUnopened,
   type AvalonReachListResult,
   type AvalonReachParty,
   AVALON_LEAD_TRACKING_CAP,
@@ -567,8 +568,11 @@ const profileOf = (
       }),
 });
 
-/** Managers see company agents, including retired ones on request, in their own chats. */
-export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
+/**
+ * The agents a person manages, retired ones too on request: those they have a chat with, each with
+ * their own chat, then the company's others. Anyone else has none.
+ */
+export const managed = Effect.fn("AvalonLeadProvision.managed")(function* (
   person: PersonIdentity,
   options: { readonly includeRetired?: boolean | undefined } = {},
 ) {
@@ -590,32 +594,47 @@ export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
           JOIN avalon_chats c ON c.org_id = l.org_id AND c.kind = 'direct'
             AND c.direct_key = ${person.personId} || ':' || l.agent_id
           WHERE l.org_id = ${person.orgId} ORDER BY l.agent_id`.pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profiles")),
+          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.managed")),
         )).map((row) => [row.agentId, row.chatId]),
       )
     : undefined;
-  const own = (yield* leadsIn(person.orgId, { liveOnly: !includeRetired })).flatMap((lead) => {
-    if (ownsAgent(lead, person.personId)) return [lead];
-    if (chatsOf === undefined) return [];
-    const chatId = chatsOf.get(lead.agentId);
-    return ownsAgent(lead, owner.personId) && chatId !== undefined
-      ? [{ ...lead, ownerChatId: chatId }]
-      : [];
-  });
-  const leads = [
-    ...own.filter((lead) => lead.retiredAt === null),
-    ...own.filter((lead) => lead.retiredAt !== null),
-  ];
-  if (leads.length === 0) return [];
+  const own: Array<LeadSummary> = [];
+  const others: Array<LeadSummary> = [];
+  for (const lead of yield* leadsIn(person.orgId, { liveOnly: !includeRetired })) {
+    if (ownsAgent(lead, person.personId)) own.push(lead);
+    else if (chatsOf !== undefined && ownsAgent(lead, owner.personId)) {
+      const chatId = chatsOf.get(lead.agentId);
+      if (chatId === undefined) others.push(lead);
+      else own.push({ ...lead, ownerChatId: chatId });
+    }
+  }
+  if (own.length === 0 && others.length === 0) return { leads: [], unopened: [] };
   const running = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM avalon_wakeups
     WHERE org_id = ${person.orgId} AND status = 'running' ORDER BY agent_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profiles")),
+    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.managed")),
   );
   const working = new Set(running.map((row) => row.agentId));
   const items = yield* tracked(person.orgId);
   const sees = yield* readableBy(person.orgId, person.personId);
   const waits = yield* waitingFor(person.orgId, person.personId);
-  return leads.map((lead) => profileOf(lead, working, items, sees, waits));
+  const shown = (leads: ReadonlyArray<LeadSummary>) =>
+    [
+      ...leads.filter((lead) => lead.retiredAt === null),
+      ...leads.filter((lead) => lead.retiredAt !== null),
+    ].map((lead) => profileOf(lead, working, items, sees, waits));
+  return {
+    leads: shown(own),
+    // Its chat here is the owner's own, so it is left out.
+    unopened: shown(others).map(({ ownerChatId: _owners, ...lead }): AvalonLeadUnopened => lead),
+  };
+});
+
+/** The agents a person manages and has a chat with. */
+export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
+  person: PersonIdentity,
+  options: { readonly includeRetired?: boolean | undefined } = {},
+) {
+  return (yield* managed(person, options)).leads;
 });
 
 /**

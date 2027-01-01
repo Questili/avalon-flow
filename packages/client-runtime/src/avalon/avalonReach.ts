@@ -20,14 +20,17 @@ export interface AvalonReachInput {
 
 /**
  * The agents a reach page names. `avalon.leads.list` fills `leads` only for the owner level and a
- * teammate handed agents; a teammate handed people reads the agents they may message instead.
+ * teammate handed agents, with the ones they have no chat with in `unopened`; a teammate handed
+ * people reads the agents they may message instead.
  */
 export function avalonReachAgents(listed: {
   readonly leads: AvalonReachInput["agents"];
+  readonly unopened?: AvalonReachInput["agents"] | undefined;
   readonly messageable?: AvalonReachInput["agents"] | undefined;
   readonly contacts?: AvalonReachInput["agents"] | undefined;
 }): AvalonReachInput["agents"] {
-  return listed.leads.length > 0 ? listed.leads : (listed.messageable ?? listed.contacts ?? []);
+  const managed = [...listed.leads, ...(listed.unopened ?? [])];
+  return managed.length > 0 ? managed : (listed.messageable ?? listed.contacts ?? []);
 }
 
 export interface AvalonReachPerson {

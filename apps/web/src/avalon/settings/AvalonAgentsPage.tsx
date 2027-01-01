@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { avalonAgentGroups } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
+import {
+  avalonAgentGroups,
+  avalonManagedAgents,
+} from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import {
   AVALON_AGENTS_COPY,
   AVALON_AGENTS_PAGE,
@@ -44,7 +47,8 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
   const canAdd = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const canStop = useAtomValue(avalonClient.orgPause.permissionAtom(environmentId));
   const subpage = useAvalonSettingsSubpage();
-  const all = Option.getOrNull(AsyncResult.value(result))?.leads ?? null;
+  const held = Option.getOrNull(AsyncResult.value(result));
+  const all = held === null ? null : avalonManagedAgents(held);
   const agents = all === null ? null : avalonAgentGroups(all).active;
   // An agent retired since still opens, to be restored; one that isn't there shows the list.
   const open = all?.find((agent) => agent.agentId === subpage.open);

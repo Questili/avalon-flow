@@ -1,11 +1,12 @@
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonAgentDefaults, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonAgentDefaults, AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -169,7 +170,10 @@ function EditLead(props: {
   const reload = useAtomRefresh(leadsAtom);
   const link = avalonHostLink(useAvalonHostAt(props.environmentId));
   const liveList = Option.getOrNull(AsyncResult.value(result));
-  const liveLead = liveList?.leads.find((held) => held.agentId === props.agentId) ?? null;
+  const liveLead =
+    (liveList === null ? [] : avalonManagedAgents(liveList)).find(
+      (held) => held.agentId === props.agentId,
+    ) ?? null;
   const key = `${props.environmentId}:${props.orgId}:${props.agentId}`;
   const lead = useAvalonFormLatch(key, liveLead);
   if (lead !== null) {
@@ -210,7 +214,7 @@ function EditLead(props: {
 function LeadForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly lead: AvalonLeadProfile | null;
+  readonly lead: AvalonManagedLead | null;
 }) {
   const navigation = useNavigation();
   const m = useMessages();

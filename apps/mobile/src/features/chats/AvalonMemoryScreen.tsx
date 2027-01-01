@@ -1,4 +1,5 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { LegendList } from "@legendapp/list/react-native";
@@ -249,7 +250,9 @@ function AvalonMemoryBody({
       ? null
       : avalonMemoryView(list, edits, search, {
           people: Option.getOrNull(AsyncResult.value(people))?.people ?? [],
-          agents: Option.getOrNull(AsyncResult.value(agents))?.leads ?? [],
+          agents: avalonManagedAgents(
+            Option.getOrElse(AsyncResult.value(agents), () => ({ leads: [] })),
+          ),
         });
   const team = list === null ? null : avalonTeamMemoryView(list, edits);
   const teamSwitch =

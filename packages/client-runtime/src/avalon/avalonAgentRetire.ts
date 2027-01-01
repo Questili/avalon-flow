@@ -3,7 +3,11 @@ import type {
   AvalonMessage,
   AvalonOrgsListResult,
 } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile, AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
+import type {
+  AvalonLeadProfile,
+  AvalonLeadsListResult,
+  AvalonManagedLead,
+} from "@t3tools/contracts/avalonLead";
 import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
@@ -24,10 +28,16 @@ export function avalonRetiredAgentIds(
   return retired;
 }
 
+/** Every agent this person manages: the ones they have a chat with, then the company's others. */
+export const avalonManagedAgents = (
+  list: Pick<AvalonLeadsListResult, "leads" | "unopened">,
+): ReadonlyArray<AvalonManagedLead> =>
+  list.unopened === undefined ? list.leads : [...list.leads, ...list.unopened];
+
 /** The owner's agents as the list shows them: the ones at work, then the retired ones. */
-export function avalonAgentGroups(leads: ReadonlyArray<AvalonLeadProfile>): {
-  readonly active: ReadonlyArray<AvalonLeadProfile>;
-  readonly retired: ReadonlyArray<AvalonLeadProfile>;
+export function avalonAgentGroups(leads: ReadonlyArray<AvalonManagedLead>): {
+  readonly active: ReadonlyArray<AvalonManagedLead>;
+  readonly retired: ReadonlyArray<AvalonManagedLead>;
 } {
   return {
     active: leads.filter((lead) => lead.retired === undefined),
@@ -71,11 +81,13 @@ export const AVALON_RETIRE_NEXT_TEAM_AGENT = "Who should the team talk to instea
  * null when this one isn't the team agent and nothing needs choosing.
  */
 export function avalonNextTeamAgentChoices(
-  list: Pick<AvalonLeadsListResult, "leads" | "teamAgentId">,
+  list: Pick<AvalonLeadsListResult, "leads" | "unopened" | "teamAgentId">,
   agentId: string,
-): ReadonlyArray<AvalonLeadProfile> | null {
+): ReadonlyArray<AvalonManagedLead> | null {
   if (list.teamAgentId !== agentId) return null;
-  return list.leads.filter((lead) => lead.retired === undefined && lead.agentId !== agentId);
+  return avalonManagedAgents(list).filter(
+    (lead) => lead.retired === undefined && lead.agentId !== agentId,
+  );
 }
 
 /** What restoring does, said beside Restore and before a restore from a list. */

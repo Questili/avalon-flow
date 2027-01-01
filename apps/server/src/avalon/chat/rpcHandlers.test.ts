@@ -1932,7 +1932,33 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
       "EnvironmentAuthorizationError",
     );
     assert.isUndefined((yield* client["avalon.lead.restore"](target)).retired);
+    // Without Agents she sees none of them, even asking for the retired ones.
+    const refused = yield* member["avalon.leads.list"]({ ...org, includeRetired: true });
+    assert.deepStrictEqual(refused.leads, []);
+    assert.notProperty(refused, "unopened");
     yield* sql`INSERT INTO avalon_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
+    // Handed Agents, she sees every company agent, and never the owner's chat with one.
+    const handed = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(handed.leads, []);
+    assert.sameMembers(
+      (handed.unopened ?? []).map((lead) => lead.agentId),
+      [growth.agentId, social.agentId],
+    );
+    for (const lead of handed.unopened ?? []) assert.notProperty(lead, "ownerChatId");
+    // One she has a chat with is listed once, with her own chat.
+    const { chatId: opened } = yield* member["avalon.chats.createDirect"]({
+      ...org,
+      agentId: growth.agentId,
+    });
+    const after = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(
+      after.leads.map((lead) => [lead.agentId, lead.ownerChatId]),
+      [[growth.agentId, opened]],
+    );
+    assert.deepStrictEqual(
+      (after.unopened ?? []).map((lead) => lead.agentId),
+      [social.agentId],
+    );
     assert.deepStrictEqual((yield* member["avalon.agents.defaults"](org)).model, claude);
     const create = member["avalon.lead.create"]({
       ...noModel,
@@ -1960,6 +1986,9 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     assert.isDefined((yield* member["avalon.lead.retire"](agent)).retired);
     assert.isUndefined((yield* member["avalon.lead.restore"](agent)).retired);
     yield* sql`DELETE FROM avalon_handovers WHERE person_id = ${memberId}`;
+    const takenBack = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(takenBack.leads, []);
+    assert.notProperty(takenBack, "unopened");
     for (const operation of [
       Effect.flip(create),
       Effect.flip(changeCharacter),

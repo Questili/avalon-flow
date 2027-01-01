@@ -2,6 +2,7 @@ import { STORED_ID } from "./avalonStoredIds.ts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   IsoDateTime,
@@ -210,6 +211,13 @@ export const AvalonLeadProfile = Schema.Struct({
   ),
 });
 export type AvalonLeadProfile = typeof AvalonLeadProfile.Type;
+/** A company agent someone who manages agents has no chat with yet: all but the chat. */
+export const AvalonLeadUnopened = AvalonLeadProfile.mapFields(Struct.omit(["ownerChatId"]));
+export type AvalonLeadUnopened = typeof AvalonLeadUnopened.Type;
+/** An agent as the people who manage agents see it, with their own chat with it once there is one. */
+export type AvalonManagedLead = AvalonLeadUnopened & {
+  readonly ownerChatId?: AvalonLeadProfile["ownerChatId"] | undefined;
+};
 // includeRetired: the owner's retired ones too, after the live ones. Teammates never get them.
 export const AvalonLeadsListInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -243,6 +251,8 @@ export const AvalonLeadMessageable = Schema.Struct({
 export type AvalonLeadMessageable = typeof AvalonLeadMessageable.Type;
 export const AvalonLeadsListResult = Schema.Struct({
   leads: Schema.Array(AvalonLeadProfile),
+  // The company's other agents, for someone who manages agents. Absent when there are none.
+  unopened: Schema.optional(Schema.Array(AvalonLeadUnopened)),
   contacts: Schema.optional(Schema.Array(AvalonLeadContact)),
   // Older hosts leave it out.
   messageable: Schema.optional(Schema.Array(AvalonLeadMessageable)),
