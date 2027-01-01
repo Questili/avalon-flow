@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
+  avalonAskBar,
   avalonAskEnded,
   avalonAskInPlace,
   avalonAskRefStatus,
@@ -506,6 +507,27 @@ it("an ask's answer sent again keeps its id, and changed words are a new answer"
   clearAvalonAsk(registry, "a");
   expect(registry.get(avalonAskAnswerAtom("a")).filled).toEqual({});
   registry.dispose();
+});
+
+it("a card with nine answers offers all nine", () => {
+  const buttons = Array.from({ length: 9 }, (_, at) => ({
+    id: `option-${at + 1}`,
+    label: `Shelf ${at + 1}`,
+    does: "answer" as const,
+  }));
+  const view = blocksOf(
+    avalonAskView(
+      card(
+        { v: 1, show: [], ask: [], buttons },
+        { options: buttons.map(({ id, label }) => ({ optionId: id, label })) },
+      ),
+      rhea,
+      to("rhea"),
+    ),
+  );
+  expect(avalonAskBar(view, false).buttons.map((one) => one.label)).toEqual(
+    buttons.map((one) => one.label),
+  );
 });
 
 it("answers stand on Home only for a card the host says is all its question", () => {

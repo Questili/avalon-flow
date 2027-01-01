@@ -37,6 +37,10 @@ describe("an open question on Home", () => {
     expect(avalonWaitingAskId({ ...item(ask), askId: "ask-14" } as AvalonWaitingItem)).toBe(
       "ask-14",
     );
+    // Past eight answers the host leaves their summary out; the whole card still opens by its id.
+    expect(avalonWaitingAskId({ ...item(undefined), askId: "ask-14" } as AvalonWaitingItem)).toBe(
+      "ask-14",
+    );
   });
 
   it("posts an answer as the card's own tap, and Dismiss as the card's Dismiss", () => {
