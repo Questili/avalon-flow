@@ -74,11 +74,11 @@ describe("client-runtime engine waits helpers", () => {
     const said = (readerZone: string, at: string) => {
       const now = Date.parse(at);
       return [
-        avalonSpaceWaitParts(
-          item({ by, zone, late: false, dueToday: true }),
-          DateTime.toDate(DateTime.makeUnsafe(now)),
+        avalonSpaceWaitParts(item({ by, zone, late: false, dueToday: true }), {
+          now,
           readerZone,
-        ).due?.replace(/\u202f/g, " "),
+          locale: "en-US",
+        }).due?.replace(/\u202f/g, " "),
         avalonCellText({ _tag: "date", time: true }, by, {
           now,
           zone,
@@ -98,6 +98,36 @@ describe("client-runtime engine waits helpers", () => {
       "Due Dec 22 at 5:00 PM Eastern Time",
       "Dec 22, 5:00 PM Eastern Time",
     ]);
+  });
+
+  it.each([
+    // [due, now, late, day]: days are counted on the company's calendar, here Kolkata's.
+    ["2026-12-20", "2027-01-01T09:00Z", "12 days late", "due Dec 20"],
+    ["2026-12-31", "2027-01-01T09:00Z", "1 day late", "due Dec 31"],
+    ["2027-01-01", "2027-01-01T09:00Z", null, "Due today"],
+    ["2026-01-01", "2027-01-01T09:00Z", "365 days late", "due Jan 1, 2026"],
+    ["2027-01-03", "2027-01-01T09:00Z", null, "Due Jan 3"],
+    // New Year's Day has begun in Kolkata, not yet in Los Angeles or London.
+    ["2026-12-31", "2026-12-31T19:00Z", "1 day late", "due Dec 31"],
+    ["2026-12-31", "2026-12-31T18:00Z", null, "Due today"],
+    ["2026-12-31T16:00", "2027-01-01T09:00Z", "1 day late", "due Dec 31, 4:00 PM"],
+    ["2027-01-01T11:00", "2027-01-01T09:00Z", "Late", "due today, 11:00 AM"],
+  ])("says %s at %s as %s, %s", (by, at, late, due) => {
+    const isTimed = by.length > 10;
+    const zone = "Asia/Kolkata";
+    for (const readerZone of isTimed ? [zone] : [zone, "America/Los_Angeles", "Pacific/Auckland"])
+      expect(
+        avalonSpaceWaitParts(
+          item({
+            by,
+            ...(isTimed ? { zone } : {}),
+            late: late !== null,
+            dueToday: due === "Due today",
+            of: "Orbit Dental Care",
+          }),
+          { now: Date.parse(at), zone, readerZone, locale: "en-US" },
+        ),
+      ).toMatchObject({ late, due, rest: expect.stringContaining("Orbit Dental Care") });
   });
 
   it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {
@@ -139,12 +169,14 @@ describe("client-runtime engine waits helpers", () => {
       asked: new Map([["w1", under]]),
       bySpace: { clinic: 1, tasks: 0 },
     });
-    expect(avalonAskedRecord(under, DateTime.toDate(AS_OF))).toEqual({
-      space: "tasks",
-      recordId: "tasks:2",
-      title: "Send deck",
-      detail: "Due today",
-    });
+    expect(avalonAskedRecord(under, { now: Date.parse("2026-12-22T09:00Z"), zone: "UTC" })).toEqual(
+      {
+        space: "tasks",
+        recordId: "tasks:2",
+        title: "Send deck",
+        detail: "Due today",
+      },
+    );
     const news = (key: string, unread = true) =>
       ({
         seq: 1,

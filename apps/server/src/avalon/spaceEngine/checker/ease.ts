@@ -96,7 +96,8 @@ const listsOf = (look: AvalonPageLook) => look.blocks.filter((one) => one._tag =
 const marksOf = (row: AvalonRowLook) =>
   [
     row.tone,
-    row.late,
+    // How many days late one is tells nothing of its stage.
+    row.late?.replace(/\d+ days? late$/, ""),
     ...row.cells.filter((one) => one.role === "choice").map((one) => one.text),
   ].join("/");
 

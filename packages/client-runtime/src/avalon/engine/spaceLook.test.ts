@@ -300,7 +300,7 @@ describe("spaceLook", () => {
     });
     const [late, , , draft] = listsOf("invoiceList")[0]!.rows;
     expect(late!.second.map((one) => [one.text, one.tone])).toEqual([
-      ["15 Dec", "late"],
+      ["due 15 Dec", "late"],
       ["Nila Foods", "plain"],
       ["Overdue", "plain"],
     ]);
@@ -388,8 +388,10 @@ describe("spaceLook", () => {
     if (record?._tag !== "record") throw new Error("its own fields come first");
     expect(record.fields.map((one) => one.name)).toEqual(["told", "fee"]);
     expect(record.folded.map((one) => one.name)).toEqual(["sort", "size", "keeper"]);
-    expect(look.head?.holder).toBe("Asha has it");
-    expect(spaceLook(page(mine), { ...context, me: "asha" }).head?.holder).toBe("You have it");
+    expect(look.head?.holder).toBe("Asha looks after this");
+    expect(spaceLook(page(mine), { ...context, me: "asha" }).head?.holder).toBe(
+      "You look after this",
+    );
     // The main button adds one, so no list and no menu does.
     const adds = (one: typeof look) => [
       one.can.main?.label,
@@ -555,7 +557,7 @@ describe("spaceLook", () => {
     expect(panel?.lead?.spoken).toContain("Invoices");
   });
 
-  it("takes the definition's own word for late, and never says it beside another", () => {
+  it("says how many days in place of the definition's own word for late, and only where that says so", () => {
     const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const marked = {
       ...list!,
@@ -567,8 +569,9 @@ describe("spaceLook", () => {
     };
     const look = avalonListLook(marked, context);
     expect(look.rows.map((row) => row.tone)).toEqual(["late", "plain"]);
-    expect(look.rows.map((row) => row.late)).toEqual(["Overdue", null]);
-    expect(look.rows.map((row) => row.spoken).join()).not.toContain("Late");
+    expect(look.rows.map((row) => row.late)).toEqual(["7 days late", null]);
+    expect(look.rows[0]!.spoken).not.toContain("Overdue");
+    expect(look.rows[1]!.spoken).not.toMatch(/late/i);
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
   });
 
@@ -802,7 +805,7 @@ describe("spaceLook", () => {
     expect(head("no")?.key).toEqual([]);
   });
 
-  it("says a late record is late twice at most, and in the words its kind has for it", () => {
+  it("says how late a record is once, beside its day, and keeps a word that says something else", () => {
     const page: AvalonEnginePageView = AVALON_ENGINE_SAMPLES.invoiceRecord;
     const { row, facts: _, ...about } = page.about!;
     const status = {
@@ -846,11 +849,11 @@ describe("spaceLook", () => {
       ).head;
     const both = head(["status", "due"]);
     expect([both?.text, both?.key.map((one) => [one.name, one.tone]), both?.late]).toEqual([
-      "Overdue",
+      "7 days late",
       [["due", "late"]],
       null,
     ]);
-    expect(head(["status"], false)).toMatchObject({ text: "Overdue", late: "7 days late" });
+    expect(head(["status"], false)).toMatchObject({ text: "7 days late", late: null });
     const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const late = { ...list!.rows[0]!, late: true, done: false };
     const columns = list!.columns.filter(({ name }) => name === "due");
@@ -858,7 +861,28 @@ describe("spaceLook", () => {
       { ...list!, columns, rows: [late], count: 1, facts: { due: "due", late: "Overdue" } },
       context,
     );
-    expect(look.rows[0]!.late).toBe("Overdue");
+    expect(look.rows[0]!.late).toBe("7 days late");
+    const stuck = (over: Partial<typeof late>) =>
+      avalonListLook(
+        {
+          ...list!,
+          columns: [
+            ...columns,
+            {
+              ...status,
+              type: { _tag: "choice" as const, of: [{ id: "overdue", label: "Nothing paid in" }] },
+            },
+          ],
+          rows: [{ ...late, ...over, cells: { ...late.cells, status: "overdue" } }],
+          count: 1,
+          facts: { due: "due" },
+        },
+        context,
+      ).rows[0]!;
+    expect(stuck({}).late).toBe("Nothing paid in · 7 days late");
+    expect(stuck({}).second.map((one) => one.text)).toEqual(["due 15 Dec"]);
+    // Late by something other than its day.
+    expect(stuck({ late: false }).late).toBe("Nothing paid in");
   });
 
   it("leaves out a badge that only repeats what the page is headed", () => {

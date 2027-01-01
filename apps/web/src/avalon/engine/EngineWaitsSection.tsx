@@ -59,6 +59,7 @@ export function EngineWaitsSection(props: Waits) {
       key={`${props.environmentId}:${props.orgId}`}
       {...props}
       me={names.me ?? ""}
+      zone={names.zone ?? undefined}
       calls={calls}
       online={online}
     />
@@ -69,6 +70,8 @@ export function EngineWaitsSection(props: Waits) {
 export function EngineWaits(
   props: Waits & {
     readonly me: string;
+    /** The company's, which says what day it is. */
+    readonly zone?: string | undefined;
     readonly calls: AvalonWaitCalls;
     readonly online: boolean;
   },
@@ -125,6 +128,7 @@ export function EngineWaits(
     );
   if (rows.length === 0 && props.batches.length === 0) return <>{dialog}</>;
   const now = new Date(props.nowMs);
+  const look = { now: props.nowMs, zone: props.zone, m };
   return (
     <>
       {dialog}
@@ -183,7 +187,8 @@ export function EngineWaits(
                 </li>
               );
             const { item } = row;
-            const { due, rest } = avalonSpaceWaitParts(item, now);
+            const { late, due, rest } = avalonSpaceWaitParts(item, look);
+            const quiet = [due, rest].filter(Boolean).join(" · ");
             const step = stepOf(item);
             return (
               <li key={row.key} className="flex flex-col sm:flex-row sm:items-center">
@@ -201,19 +206,19 @@ export function EngineWaits(
                     SPACE_ROW_STATES,
                   )}
                 >
-                  <AvalonNoticeMark kind="reminder" late={item.late} />
+                  <AvalonNoticeMark kind="reminder" late={late !== null} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                       {item.title}
                     </span>
                     <span className="min-w-0 truncate text-xs text-muted-foreground">
-                      {due === null ? null : (
-                        <span className={item.late ? AVALON_TASK_LEAD_TONE.late : undefined}>
-                          {due}
+                      {late === null ? null : (
+                        <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>
+                          {late}
                         </span>
                       )}
-                      {due === null || rest === "" ? null : " · "}
-                      {rest}
+                      {late === null || quiet === "" ? null : " · "}
+                      {quiet}
                     </span>
                   </div>
                   {item.amount === undefined ? null : (

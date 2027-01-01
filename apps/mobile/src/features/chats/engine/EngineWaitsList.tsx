@@ -4,6 +4,7 @@ import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitDetail,
+  avalonSpaceWaitParts,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
@@ -40,6 +41,8 @@ export function EngineWaitsList(props: {
   readonly rows: ReadonlyArray<AvalonSpaceWaitRow>;
   readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
   readonly nowMs: number;
+  /** The company's, which says what day it is. */
+  readonly zone: string | undefined;
   readonly onUnfold: (key: string) => void;
   readonly onOpen: (space: string, recordId: string) => void;
   /** The form that answers a wait, begun with what the record says. */
@@ -75,6 +78,7 @@ export function EngineWaitsList(props: {
   };
   if (rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
+  const look = { now: props.nowMs, zone: props.zone, m };
   return (
     <ListSection>
       {rows.map((row) =>
@@ -119,9 +123,14 @@ export function EngineWaitsList(props: {
             onStep={(run) => void press(row.item, run)}
           >
             <ListRow
-              leading={<AvalonNoticeMark kind="reminder" late={row.item.late} />}
+              leading={
+                <AvalonNoticeMark
+                  kind="reminder"
+                  late={avalonSpaceWaitParts(row.item, look).late !== null}
+                />
+              }
               label={row.item.title}
-              description={avalonSpaceWaitDetail(row.item, now)}
+              description={avalonSpaceWaitDetail(row.item, look)}
               {...(row.item.amount === undefined
                 ? {}
                 : { detail: avalonMoneyText(row.item.amount) })}

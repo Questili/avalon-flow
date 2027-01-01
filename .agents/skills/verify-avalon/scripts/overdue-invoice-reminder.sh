@@ -10,7 +10,7 @@ for person in zoya dev; do
   expect_not_in "$(kv as "$person" web snapshot --full)" "$NUMBER" "$person's Home names the invoice"
 done
 kv as owner web open engine/invoices >/dev/null
-eventually on_page owner "$NUMBER Overdue" || fail "Money doesn't say $NUMBER is overdue"
+eventually on_page owner "$NUMBER 12 days late" || fail "Money doesn't say how late $NUMBER is"
 # The invoice's thread: its first sending, made here if no earlier script sent it.
 first() { kv mail sent | grep "invoice $NUMBER from Ambermill" | grep -v inReplyTo | tail -1 || true; }
 invoice="$(first)"

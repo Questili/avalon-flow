@@ -3,6 +3,8 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonRecordStep } from "./avalonPins.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
+import { AVALON_ENGINE_COPY } from "./engine/copy.ts";
+import { avalonDaysLateText } from "./engine/late.ts";
 import { avalonWorkDueDays, avalonWorkDueText, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonTaskChatContext = { readonly key: string; readonly title: string };
@@ -16,6 +18,8 @@ export interface AvalonTaskPinView {
   /** "Fri 18 Dec"; null with no date or once it is closed. */
   readonly due: string | null;
   readonly late: boolean;
+  /** Whole days past its day; 0 when it isn't late, or only by a time today. */
+  readonly daysLate: number;
   /** Null without steps, and once it is closed. */
   readonly steps: { readonly done: number; readonly total: number } | null;
   readonly closed: boolean;
@@ -38,6 +42,7 @@ export function avalonTaskPinView(
     step: avalonRecordStep(task),
     due: closed || task.dueAt === null ? null : avalonWorkDueText(task, names, now),
     late: !closed && (task.late || (days !== null && days < 0)),
+    daysLate: days === null ? 0 : Math.max(0, -days),
     steps: closed ? null : (task.steps ?? null),
     closed,
     holder: task.holderName ?? null,
@@ -80,7 +85,9 @@ export function avalonTaskPinWords(view: AvalonTaskPinView, resolve: M = mSource
       view.due === null
         ? null
         : view.late
-          ? resolve(msg`Late, due ${{ day: view.due }}`)
+          ? view.daysLate > 0
+            ? `${avalonDaysLateText(view.daysLate, resolve)} · ${resolve(AVALON_ENGINE_COPY.dueOn(view.due))}`
+            : resolve(msg`Late, due ${{ day: view.due }}`)
           : resolve(msg`Due ${{ day: view.due }}`),
     steps:
       view.steps === null

@@ -101,7 +101,7 @@ import {
   useAvalonInbox,
 } from "./useAvalonHost";
 import { useAvalonInboxShown, useAvalonOpenState } from "./useAvalonSidebarAttention";
-import type { AvalonWorkTarget } from "./useAvalonWork";
+import { useAvalonWorkZone, type AvalonWorkTarget } from "./useAvalonWork";
 import { EngineWaitsSection } from "./engine/EngineWaitsSection";
 import { useAvalonPageTitle } from "./avalonPageTitle";
 
@@ -323,6 +323,7 @@ function AvalonWaitingContent(props: {
     anyStalled,
     totalWaitsFor,
   } = view;
+  const { zone } = useAvalonWorkZone(props);
   if (state._tag !== "ready") return null;
   const hasNews = home.news.length > 0 || home.end !== "all";
   const empty = waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews;
@@ -426,10 +427,11 @@ function AvalonWaitingContent(props: {
                 <ul className="flex flex-col gap-2">
                   {waiting.map((item) => {
                     const row = avalonWaitingRowView(item, chats, directory.agentNames);
-                    const record = avalonAskedRecord(
-                      home.asked.get(item.waitingId),
-                      new Date(nowMs),
-                    );
+                    const record = avalonAskedRecord(home.asked.get(item.waitingId), {
+                      now: nowMs,
+                      zone: zone ?? undefined,
+                      m,
+                    });
                     const hasWaitingAsk =
                       row.asking === null && item.ask !== undefined && item.widgetId !== null;
                     const body = (
