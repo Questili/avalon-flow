@@ -7,6 +7,7 @@ import {
   useAvalonAdjustForm,
   type AvalonAdjustForm,
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
+import { useAvalonWordsAsk } from "@t3tools/client-runtime/avalon/engine/wordsAsk";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
 import { useGT, useMessages } from "gt-react-native";
@@ -29,6 +30,7 @@ import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineIcon } from "../engineIcon";
 import { EngineGovernBlock, EngineGovernKind } from "./EngineGovernKind";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
+import { EngineGovernWordsAsk } from "./EngineGovernWordsAsk";
 import { governBlocked } from "./governState";
 import { useAvalonEngineAdjust, useOpenEngineChange } from "./useAvalonEngineGovern";
 
@@ -114,11 +116,14 @@ function Settings(props: {
   /** One change waits at a time, and nobody's is written over from here. */
   const held = view.draftWaits && !looks;
 
-  const save = async () => {
-    if (patch === null) return;
-    const done = await adjust.apply(view.version, patch);
+  const save = async (renamed: ReadonlyArray<string>) => {
+    if (patch === null) return false;
+    const done = await adjust.apply(view.version, patch, renamed);
     setTopTick((count) => count + 1);
-    if (done === null) return avalonHaptics.error();
+    if (done === null) {
+      avalonHaptics.error();
+      return false;
+    }
     avalonHaptics.success();
     form.saved();
     if (done._tag === "applied")
@@ -130,6 +135,12 @@ function Settings(props: {
     props.onSaved(null);
     setMade(done.draft.savedAt ?? 0);
   };
+  const ask = useAvalonWordsAsk({
+    version: view.version,
+    preview,
+    send: async (renamed) => (await save(renamed)) !== false,
+    again: form.again,
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
   useEffect(() => {
     if (made !== null && patch === null) openMade(made);
@@ -155,7 +166,7 @@ function Settings(props: {
         loading: busy,
         onPress: () => {
           Keyboard.dismiss();
-          if (preview?.canApply === true && !held) void save();
+          if (preview?.canApply === true && !held) ask.save();
           else setReviewing(true);
         },
       }}
@@ -216,6 +227,15 @@ function Settings(props: {
           onClose={closeIcons}
         />
       ) : null}
+      {ask.words === null ? null : (
+        <EngineGovernWordsAsk
+          words={ask.words}
+          busy={busy}
+          blocked={blocked}
+          onGoOn={() => void ask.goOn()}
+          onCancel={ask.cancel}
+        />
+      )}
       {reviewing ? (
         <InTheWay preview={preview} held={held} onClose={() => setReviewing(false)} />
       ) : null}

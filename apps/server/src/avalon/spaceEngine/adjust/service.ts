@@ -9,14 +9,15 @@ import type {
 import * as Effect from "effect/Effect";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { awakeSources } from "../asleep.ts";
+import { asMet, awakeSources } from "../asleep.ts";
 import { readBody } from "../build/body.ts";
 import type { Asker, DraftState } from "../build/build.ts";
 import type { DraftStore } from "../build/drafts.ts";
-import type { SpaceStore, Who } from "../types.ts";
+import type { Company, SpaceStore, Who } from "../types.ts";
 import { inspectSpace } from "./inspect.ts";
 import { assessImpact, planOf, type AdjustPlan } from "./migrate.ts";
-import { rewriteSpaceBody } from "./rewrite.ts";
+import { wordsInUse, wordsSay } from "./renames.ts";
+import { rewriteSpaceBody, type RewriteResult } from "./rewrite.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
@@ -57,6 +58,18 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
     if (read.def === undefined) return yield* invalid("This Space couldn't be read.");
     return { company, source, def: read.def };
   });
+
+  /** Words in use that this puts live with no card: one for anything else names them itself. */
+  const wordsOf = (asker: Asker, company: Company, rewrite: RewriteResult) =>
+    rewrite.kind !== "looks" || rewrite.c === undefined
+      ? Effect.succeed({ renames: [], moved: [] })
+      : wordsInUse({
+          store,
+          orgId: asker.orgId,
+          who: ownerWho(asker),
+          before: company.c.def,
+          after: asMet(rewrite.c, company.asleep, company.details).def,
+        });
 
   const read = (
     asker: Asker,
@@ -121,12 +134,14 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           space: input.space,
           rewrite,
         });
+        const words = yield* wordsOf(asker, company, rewrite);
         return {
           kind: rewrite.kind,
           summary: [...rewrite.summary],
           impact: [...assessed.impact],
           problems: [...assessed.problems],
           canApply: assessed.problems.length === 0,
+          ...(words.renames.length === 0 ? {} : { words }),
         } satisfies AvalonEngineAdjustPreview;
       }),
     );
@@ -138,6 +153,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
       readonly version: number;
       readonly patch: AvalonEngineAdjustPatch;
       readonly overDraft?: boolean | undefined;
+      readonly renamed?: ReadonlyArray<string> | undefined;
     },
   ): Effect.Effect<AvalonEngineAdjustApplyResult, AvalonChatError> =>
     kept(
@@ -170,6 +186,12 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
 
         // Looks-only changes go live immediately with one-tap undo.
         if (rewrite.kind === "looks") {
+          const { renames } = yield* wordsOf(asker, company, rewrite);
+          const unasked = renames.filter((one) => !input.renamed?.includes(one.id));
+          if (unasked.length > 0)
+            return yield* invalid(
+              `${wordsSay({ renames: unasked, moved: [] })[0]} Save again to see the old and new words first. If nothing asks you, update this app.`,
+            );
           const nextVersion = source.version + 1;
           const nextSources = company.sources.map((one) =>
             one.space === input.space ? { ...one, version: nextVersion, body: rewrite.body } : one,

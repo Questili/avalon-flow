@@ -195,12 +195,16 @@ a reply date, move the next time someone opens it.
 An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **People** and
 **Change the icon** are right there, and **Manage this Space** lists every part.
 
-- **Settings** changes its name, icon, words, stages, choices, numbers in rules and the fields shown.
-  What only changes how it looks is live at once with **Save**. Anything else is **Review**: it is
-  checked, and one card on the Space says what changes and waits for you to publish it. Both have
-  **Undo**. If you take out a stage that has records, you pick where they go. A stage
-  you add counts like the one before it in every total and rule: ask an agent if it should count
-  some other way.
+- **Settings** changes its name, icon, words, stages, choices, numbers in rules and the fields
+  shown. What only changes how it looks is live at once with **Save**. If records already show a
+  name you change, such as a stage, a field or a button, you first see the old and new name side by
+  side, how many records will say it, and any name that moved from one thing to another. Tap
+  **Change for everyone** to go on. Anything else is **Review**: it is checked, and one card on the
+  Space says what changes and waits for you to publish it. If records come to show another name it
+  changes while it waits, your tap publishes nothing: the card is written again for you to read.
+  Both have **Undo**. If you take out a
+  stage that has records, you pick where they go. A stage you add counts like the one before it in
+  every total and rule: ask an agent if it should count some other way.
 - **From mail** turns mail from a sender you choose into records, such as your bank's alerts into
   Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
   You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
@@ -429,14 +433,14 @@ stands in the way, which stays under that version for any owner who looks later.
 what was written while it was hidden from them, you are asked first. Going back is a new version too,
 so you can always move forward again.
 
-If you haven’t changed a ready-made Space, Avalon Flow can update labels and page layouts
-automatically. Owners see a note above the records. Tap **Undo** to put the previous version back.
-The same update won’t return on its own.
+If you haven’t changed a ready-made Space, Avalon Flow can update page layouts, and labels your
+records don't show yet, automatically. Owners see a note above the records. Tap **Undo** to put the
+previous version back. The same update won’t return on its own.
 
-Other updates wait for an owner to tap **Review** and then **Update**. That includes changes to who
-has access, how amounts are calculated, or what the Space does by itself. **Review** shows what’s
-new alongside your own changes. Where both changed the same thing, yours stays. What you removed
-stays removed.
+Other updates wait for an owner to tap **Review** and then **Update**. That includes new names for
+stages, choices, fields and buttons your records already show, and changes to who has access, how
+amounts are calculated, or what the Space does by itself. **Review** shows what’s new alongside your
+own changes. Where both changed the same thing, yours stays. What you removed stays removed.
 
 For a Space inside another, look on the opening page of the Space that holds it, like **Money** for
 **Bank**. A change waiting for you to publish comes first. Tap **×** to hide the notice just for you.

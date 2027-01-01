@@ -48,7 +48,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { bodyOf } from "../starters/bodies.ts";
 import { BEFORE, STARTERS, starterSources, textsBefore } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
-import { followPublishCards } from "./chatCard.ts";
+import { followPublishCards, publishFromCard } from "./chatCard.ts";
 import { sqlOffers } from "./goesBy.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
@@ -1583,6 +1583,273 @@ it.effect("only harmless ready-made updates go live once, and Undo survives anot
     const undone = yield* store.versions(orgId, space);
     assert.lengthOf(undone, 3);
     assert.include(undone[0], { body: older, backTo: 1 });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a ready-made update that changes a word on people's records waits for an owner", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, store, act } = yield* setup(passCheck);
+    const space = "deals";
+    const older = nowReady(space)
+      .replace("in_talks: { words: In talks }", "in_talks: { words: Talking }")
+      .replace("words: Move to In talks", "words: Move to Talking");
+    const known = avalonStarterUpdates[space] as Array<readonly [string, string | null]>;
+    known.push([NodeCrypto.createHash("sha256").update(older).digest("hex").slice(0, 16), null]);
+    yield* Effect.addFinalizer(() => Effect.sync(() => void known.pop()));
+    yield* seedLive(
+      starterSources().map((one) => (one.space === space ? { ...one, body: older } : one)),
+    );
+    const added = yield* act("rhea", [
+      { do: "add", kind: "clients", as: "c", with: { name: "Invented Harbour" } },
+      { do: "add", kind: "deals", as: "d", with: { name: "Signs", client: "$c" } },
+      { do: "move", id: "$d", by: "to_in_talks" },
+    ]);
+    assert.strictEqual(added._tag, "done", JSON.stringify(added));
+    if (added._tag !== "done") return;
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 1);
+
+    // Back at New, its button still says "Move to Talking".
+    const id = added.wrote.find((one) => one.as === "d")!.id;
+    const back = yield* act("rhea", [{ do: "move", id, by: "to_new" }]);
+    assert.strictEqual(back._tag, "done", JSON.stringify(back));
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 1);
+
+    // Nobody reads that word any more, so nobody has to be asked.
+    const won = yield* act("rhea", [
+      { do: "move", id, by: "win", with: { closed_on: "2026-12-22" } },
+    ]);
+    assert.strictEqual(won._tag, "done", JSON.stringify(won));
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 2);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("an update that only says a name by country doesn't wait where it reads the same", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, store, act } = yield* setup(passCheck);
+    const space = "clients";
+    const older = nowReady(space).replace(
+      "words: company.foreign_tax_id_name",
+      "words: Tax number abroad",
+    );
+    assert.notStrictEqual(older, nowReady(space));
+    const known = avalonStarterUpdates[space] as Array<readonly [string, string | null]>;
+    known.push([NodeCrypto.createHash("sha256").update(older).digest("hex").slice(0, 16), null]);
+    yield* Effect.addFinalizer(() => Effect.sync(() => void known.pop()));
+    yield* seedLive(
+      starterSources().map((one) => (one.space === space ? { ...one, body: older } : one)),
+    );
+    yield* setProfile(
+      orgId,
+      { _tag: "person", personId: rhea.personId },
+      { country: "IN", homeCurrency: "INR" },
+      undefined,
+    );
+    const added = yield* act("rhea", [
+      { do: "add", kind: "clients", with: { name: "Invented Harbour", tax_number: "T-77" } },
+    ]);
+    assert.strictEqual(added._tag, "done", JSON.stringify(added));
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 2);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("what a country calls things is no change of names, and only filled in counts", () =>
+  Effect.gen(function* () {
+    const { act, build, seedLive } = yield* setup(passCheck);
+    yield* seedLive(starterSources());
+    yield* setProfile(
+      orgId,
+      { _tag: "person", personId: rhea.personId },
+      { country: "IN", homeCurrency: "INR" },
+      undefined,
+    );
+    const added = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "clients",
+        as: "c",
+        with: { name: "Invented Harbour", tax_number: "T-77" },
+      },
+      {
+        do: "add",
+        kind: "expenses",
+        with: {
+          what: "Paper",
+          amount: 4000,
+          currency: "INR",
+          paid_with: "payment app",
+        },
+      },
+      { do: "add", kind: "projects", as: "p", with: { name: "Signs", people: ["dev"] } },
+      { do: "add", kind: "projects", with: { name: "Menus", people: ["dev"] } },
+    ]);
+    assert.strictEqual(added._tag, "done", JSON.stringify(added));
+    if (added._tag !== "done") return;
+    const icon = { space: "tasks", version: 1, patch: { icon: "target" as const } };
+    assert.isUndefined((yield* build.adjustPreview(rhea, icon)).words);
+    assert.strictEqual((yield* build.adjustApply(rhea, icon))._tag, "applied");
+
+    // A list that was emptied says nothing of what it is called.
+    const id = added.wrote.find((one) => one.as === "p")!.id;
+    const emptied = yield* act("rhea", [{ do: "edit", id, with: { people: [] } }]);
+    assert.strictEqual(emptied._tag, "done", JSON.stringify(emptied));
+    const { words } = yield* build.adjustPreview(rhea, {
+      space: "projects",
+      version: 1,
+      patch: { kinds: [{ kind: "projects", fieldLabels: { people: "Crew" } }] },
+    });
+    assert.deepEqual(
+      words?.renames.map((one) => [one.id, one.records]),
+      [["projects.fields.people: Crew", 1]],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card tapped after more names came into use is written again, not published", () =>
+  Effect.gen(function* () {
+    const { act, build, runCheck, seedLive, sql, store } = yield* setup(passCheck);
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* seedLive([{ space: "orders", version: 1, body: ORDERS_V1 }]);
+    const swapped = ORDERS_V1.replace(
+      "{open: {}, closed: {locks: true}}",
+      "{open: {words: Closed}, closed: {words: Open, locks: true}}",
+    );
+    const chatId = AvalonChatId.make("chat");
+    const ask = Effect.fnUntraced(function* (widgetId: string, body: string) {
+      yield* build.draftSave(rhea, { space: "orders", body });
+      yield* runCheck("orders");
+      const { card } = yield* build.askToPublish(rhea, "orders");
+      yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, revision, state_json, awaiting_json, updated_at)
+        VALUES (${widgetId}, ${orgId}, ${chatId}, ${widgetId}, 'native', 'choice', 1, '{}', '[]', ${at})`;
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: AvalonWidgetId.make(widgetId),
+        now: 0,
+        plans: [
+          {
+            optionId: "option-1",
+            plan: { kind: "space_publish", draftId: "orders", checkId: card.checkId },
+          },
+        ],
+      });
+      return card;
+    });
+    const closed = yield* Queue.unbounded<string | undefined>();
+    const redrawn = yield* Queue.unbounded<string | null>();
+    // A look over the open cards that began before the tap, and judges its card after the redraw.
+    const late: {
+      began?: Deferred.Deferred<void>;
+      drawn?: Deferred.Deferred<void>;
+      next?: Deferred.Deferred<void>;
+    } = {};
+    const host: typeof build = {
+      ...build,
+      cardStands: Effect.fnUntraced(function* (...card) {
+        const { began, drawn, next } = late;
+        if (began && drawn) {
+          delete late.began;
+          yield* Deferred.succeed(began, undefined);
+          yield* Deferred.await(drawn);
+        } else if (next) yield* Deferred.succeed(next, undefined);
+        return yield* build.cardStands(...card);
+      }),
+      recheck: (...draft) =>
+        build
+          .recheck(...draft)
+          .pipe(
+            Effect.tap(() => (late.drawn ? Deferred.succeed(late.drawn, undefined) : Effect.void)),
+          ),
+    };
+    yield* ask("older", `${ORDERS_V1}# Older.\n`);
+    yield* followPublishCards(orgId, {
+      closeReplaced: ({ widgetId, outcome }) =>
+        sql`UPDATE avalon_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
+          Effect.andThen(Queue.offer(closed, outcome?.text)),
+          Effect.asVoid,
+          Effect.orDie,
+        ),
+      reviseChoice: ({ widgetId, state, rebind }) => {
+        const widget = { widgetId } as Parameters<typeof rebind>[0];
+        return rebind(widget).pipe(
+          Effect.andThen(Queue.offer(redrawn, state.detail)),
+          Effect.as(widget),
+          Effect.orDie,
+        );
+      },
+    }).pipe(Effect.provideService(SpaceBuildHost, host), Effect.forkChild);
+    const before = yield* ask("swap", swapped);
+    assert.include(yield* Queue.take(closed), "changed after this card");
+    assert.notInclude(before.lines.join("\n"), "instead of");
+
+    const order = (name: string) =>
+      Effect.map(
+        act("rhea", [
+          {
+            do: "add",
+            kind: "orders",
+            with: { name, total: 100 },
+          },
+        ]),
+        (done) => assert.strictEqual(done._tag, "done", JSON.stringify(done)),
+      );
+    const live = Effect.map(store.versions(orgId, "orders"), (all) => all.length);
+    const tap = Effect.gen(function* () {
+      const sealed = yield* planFor({ orgId, chatId, widgetId: "swap", optionId: "option-1" });
+      if (sealed?.plan?.kind !== "space_publish") throw new Error("no plan");
+      // As in a chat: a refused tap undoes all it wrote.
+      return yield* sql.withTransaction(
+        publishFromCard({ orgId, personId: rhea.personId, chatId }, sealed.plan).pipe(
+          Effect.provideService(SpaceBuildHost, build),
+        ),
+      );
+    });
+    yield* order("Signs");
+    const [began, next] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+    Object.assign(late, { began, next, drawn: yield* Deferred.make<void>() });
+    yield* build.draftSave(rhea, { space: "clients", body: CLIENTS });
+    yield* Deferred.await(began);
+    const refused = yield* Effect.flip(tap);
+    assert.include(refused.message, "Read the card again");
+    assert.strictEqual(yield* live, 1);
+    assert.include(yield* Queue.take(redrawn), "1 order will say “Closed” instead of “Open”.");
+
+    // The next look finds it still open, so that one didn't close it.
+    assert.isUndefined(yield* Effect.raceFirst(Queue.take(closed), Deferred.await(next)));
+
+    // One more order at the same step is no other name, so the card still answers.
+    yield* order("Menus");
+    assert.deepInclude(yield* tap, { title: "Orders is updated" });
+    assert.strictEqual(yield* live, 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card tapped in the app is written again before the tap is answered", () =>
+  Effect.gen(function* () {
+    const { act, build, runCheck, seedLive } = yield* setup(passCheck);
+    yield* seedLive([{ space: "orders", version: 1, body: ORDERS_V1 }]);
+    const body = ORDERS_V1.replace("{open: {}, closed", "{open: {words: Running}, closed");
+    yield* build.draftSave(rhea, { space: "orders", body });
+    yield* runCheck("orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
+    const added = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "orders",
+        with: { name: "Signs", total: 100 },
+      },
+    ]);
+    assert.strictEqual(added._tag, "done", JSON.stringify(added));
+    const tap = (checkId: string) => build.publish(rhea, { draftId: "orders", checkId });
+    assert.strictEqual((yield* Effect.flip(tap(card.checkId))).reason, "unavailable");
+    const now = (yield* build.draft(rhea, "orders")).card;
+    assert.include(now?.lines.join("\n"), "1 order will say “Running” instead of “Open”.");
+    assert.strictEqual((yield* Effect.flip(tap(card.checkId))).reason, "invalid_state");
+    assert.strictEqual((yield* tap(now!.checkId)).version, 2);
   }).pipe(Effect.provide(layer)),
 );
 

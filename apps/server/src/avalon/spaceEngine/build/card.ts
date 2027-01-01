@@ -35,6 +35,8 @@ import {
 
 /** Losses a chat card says one by one. */
 const LOSSES = 3;
+/** Words that change on records a chat card says one by one. */
+const RENAMES = 3;
 /** What a chat card holds before it sends its reader to the draft, whose page has room for all of it. */
 const LINES = 5;
 const WORDS = 60;
@@ -914,6 +916,8 @@ export function cardLines(input: {
   readonly stops?: ReadonlyArray<string>;
   /** Everyone whom an owner's answer can come from. */
   readonly owners?: ReadonlyArray<Pick<CompanyPerson, "id" | "name">>;
+  /** Words people read on records they have that are other words from now on. */
+  readonly renamed?: ReadonlyArray<string>;
   /** What an owner changed by hand, in the words Settings had for it. */
   readonly typed?: ReadonlyArray<string> | undefined;
   /** What a ready-made update says of itself, which then stands for everything new in it. */
@@ -927,7 +931,7 @@ export function cardLines(input: {
   readonly says: AvalonEngineChangeSays;
 } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;
-  const { lostViews = 0, stops: watches = [], typed, news = [], kept = [] } = input;
+  const { lostViews = 0, stops: watches = [], typed, news = [], kept = [], renamed = [] } = input;
   const isNew: IsNew = (kind) => {
     const home = after.c.kinds[kind]?.space;
     return home !== undefined && !before.spaces.has(home);
@@ -965,6 +969,12 @@ export function cardLines(input: {
   const notices = (said: ReadonlySet<string>): ReadonlyArray<Line> => [
     ...must("who", people),
     ...(typed ?? []).map((say): Line => ({ say, at: "news", must: true })),
+    ...renamed.map((say, at): Line => ({
+      say,
+      at: "goes",
+      must: true,
+      ...(at < RENAMES ? {} : { short: "" }),
+    })),
     ...must("who", [...works.more, ...stops.more]),
     ...unasked,
     ...losses.map(({ say, short }, at): Line => ({

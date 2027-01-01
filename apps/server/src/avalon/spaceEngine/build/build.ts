@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as SqlError from "effect/sql/SqlError";
@@ -30,6 +31,7 @@ import {
   remainingPlan,
   type AdjustPlan,
 } from "../adjust/migrate.ts";
+import { wordsInUse, wordsSay } from "../adjust/renames.ts";
 import { isLooksOnly } from "../adjust/rewrite.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { awakeSources, asMet } from "../asleep.ts";
@@ -178,6 +180,16 @@ const CHECKING_AGAIN = new AvalonChatError({
   reason: "unavailable",
   message:
     "Another Space it works with just changed, so this is being checked again. Tap again in a few minutes.",
+});
+
+/**
+ * More words people read on their records would change than its card said. A tap in a chat is undone
+ * whole when it is refused, so whoever catches this draws the card again outside of it.
+ */
+const OUTGROWN = new AvalonChatError({
+  reason: "unavailable",
+  message:
+    "More records now show a name this changes, so nothing changed yet. Read the card again, then tap.",
 });
 
 /** Saved by this person, and by this very turn when an agent acts for them. */
@@ -429,7 +441,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return asked !== undefined &&
       asked.lost === undefined &&
       current(state, check) &&
-      (asked.now ?? asked.checkId) === sealOf(check.checkId, asked.gives)
+      (asked.now ?? asked.checkId) === sealOf(check.checkId, asked.gives, asked.names)
       ? asked
       : undefined;
   };
@@ -445,6 +457,25 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   };
   /** The company as people will meet it. */
   const seenIn = ({ c, asleep, company }: DraftState) => c && asMet(c, asleep, company.details);
+  /** The company as people meet it today. Compiled as the new side is, whose roles go by the names their author gave them. */
+  const metToday = ({ company, against }: DraftState) =>
+    asMet(compileSources(against, true).c, unmet(company, against), company.details);
+  /** The words people read on their records that are other words once `after` is live. */
+  const wordsNow = (asker: Asker, before: C, after: C) =>
+    wordsInUse({
+      store,
+      orgId: asker.orgId,
+      who: { id: asker.personId, owner: true, roles: [] },
+      before: before.def,
+      after: after.def,
+    });
+  /** A record came to show a word that its card doesn't say would change. How many do is no news. */
+  const outgrown = Effect.fn("SpaceBuild.outgrown")(function* (asker: Asker, state: DraftState) {
+    const after = seenIn(state);
+    if (after === undefined) return false;
+    const { renames } = yield* wordsNow(asker, metToday(state), after);
+    return renames.some((one) => !state.draft.asked?.names?.includes(one.id));
+  });
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     awakeSources(company).some((one) => one.space === draft.space && one.body === draft.body);
@@ -720,7 +751,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       if (live.stands !== state.stands) return;
       if (live.beside.map(markOf).join() !== state.beside.map(markOf).join()) return;
       if (now.check !== undefined && now.check.definition > state.company.definition) return;
-      if (askedNow(live)?.checkId === sealOf(checkId, now.asked?.gives)) return;
+      if (askedNow(live)?.checkId === sealOf(checkId, now.asked?.gives, now.asked?.names)) return;
       const { asked, ...draft } = now;
       const saved = yield* drafts.save(
         {
@@ -1027,11 +1058,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       gives.map((one) => ({ ...one, space: draft.space })),
       everyone,
     );
-    const was = compileSources(state.against, true).c;
+    const before = metToday(state);
     const numbers = yield* Effect.forEach(
       Object.values(c.kinds).flatMap((kind) =>
         numberFields(kind).flatMap(({ name, d }) => {
-          const had = was.kinds[kind.name]?.fields[name]?.d;
+          const had = before.kinds[kind.name]?.fields[name]?.d;
           return had?.type === "serial" && patternOf(had) !== patternOf(d)
             ? [[kind.name, name] as const]
             : [];
@@ -1044,8 +1075,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ),
     );
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
-    // Compiled as the new side is, whose roles go by the names their author gave them.
-    const before = asMet(was, unmet(company, state.against), company.details);
+    const words = yield* wordsNow(asker, before, c);
     const live = company.sources.find((one) => one.space === draft.space);
     // Once anyone edits it, it holds more than our own words say.
     const began =
@@ -1065,6 +1095,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
+      renamed: wordsSay(words),
       held: holders,
       owners: everyone.filter((one) => one.here && one.owner),
       gives: given,
@@ -1123,7 +1154,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ({ space, fields }) =>
         spaces.includes(space) && Object.values(fields).some(({ ty }) => ty.t === "money"),
     );
-    return { card, brief, itself: itselfBriefly(does), keepsMoney };
+    const names = words.renames.map((one) => one.id);
+    return { card, names, brief, itself: itselfBriefly(does), keepsMoney };
   });
 
   const askToPublish: (
@@ -1174,18 +1206,18 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       if (them?.owner)
         return yield* invalid(`${them.name} is an owner here and already sees everything.`);
     }
-    const seal = sealOf(had.checkId, gives);
-    const { card: drawn, ...said } = yield* cardOf(
-      asker,
-      state,
-      { def: state.def, c: state.c },
-      seal,
-      gives,
-    );
+    const {
+      card: unsealed,
+      names,
+      ...said
+    } = yield* cardOf(asker, state, { def: state.def, c: state.c }, had.checkId, gives);
+    const seal = sealOf(had.checkId, gives, names);
+    const drawn = { ...unsealed, checkId: seal };
     // Asked again for the very same thing, it stays the card it is, wherever that was put.
     const isSame =
       before !== undefined &&
       Equal.equals(before.gives ?? [], gives) &&
+      Equal.equals(before.names ?? [], names) &&
       Equal.equals({ ...before.card, checkId: seal }, drawn);
     const card = isSame ? before.card : drawn;
     if (isSame && askedNow(state) !== undefined) return { draft: state.draft, card, ...said };
@@ -1198,6 +1230,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ...(asker.home === undefined ? {} : { home: asker.home }),
         by: isSame ? before.by : asker.personId,
         ...(gives.length === 0 ? {} : { gives }),
+        ...(names.length === 0 ? {} : { names }),
         card,
       },
     };
@@ -1208,7 +1241,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /**
    * Checks a draft with a card on it once more, because something linked to it went live, and puts
    * its card right: the same card when it still says the same, else the one `redraw` puts in its
-   * place. Nobody has to ask for it.
+   * place. Nobody has to ask for it. A card that is only `outgrown` needs no other check.
    */
   const recheck: (
     orgId: string,
@@ -1220,7 +1253,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         const draft = yield* drafts.get(orgId, space);
         const asked = draft?.asked;
         if (draft === undefined || asked === undefined) return;
-        if (!waits(yield* stateOf(draft), asked.checkId)) return;
+        const stood = yield* stateOf(draft);
+        const isWaiting = waits(stood, asked.checkId);
         const owner = (yield* deps.people(orgId)).some(
           (one) => one.id === asked.by && one.here && one.owner,
         );
@@ -1230,6 +1264,16 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           owner,
           ...(asked.home === undefined ? {} : { home: asked.home }),
         };
+        if (!isWaiting) {
+          if (askedNow(stood) === undefined || !(yield* outgrown(asker, stood))) return;
+          const now = yield* askToPublish(asker, space, asked.gives).pipe(
+            Effect.catchTags({ AvalonChatError: () => Effect.undefined }),
+          );
+          if (now !== undefined) return yield* redraw?.(asked.checkId, now) ?? Effect.void;
+          // It can't be written again, as when whoever asked is no owner any more.
+          if (yield* drafts.save({ ...draft, asked: { ...asked, lost: true } }, draft)) return;
+          continue;
+        }
         const passed = yield* Stream.runLast(check(asker, space)).pipe(
           Effect.map(
             (last) =>
@@ -1261,6 +1305,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       }
     },
   );
+  /** Drafts a tap found `outgrown`, for the cards of them that are in chats. */
+  const outgrowing = Effect.runSync(PubSub.unbounded<Pick<SpaceDraft, "orgId" | "space">>());
+  const tellOutgrown = ({ orgId }: Asker, { draftId }: DraftTap) =>
+    PubSub.publish(outgrowing, { orgId, space: draftId });
   const rechecking = new Set<string>();
   const placeKey = (orgId: string, space: string) => `${orgId}\n${space}`;
   const recheckOnce = (orgId: string, space: string, redraw?: Redraw) => {
@@ -1436,6 +1484,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (planned?.ok === false) return yield* invalid(planned.say);
     const { says, looked } = yield* shownBack(asker, state);
     if (says.some((one) => !asked.card.lines.includes(one))) return yield* invalid(MOVED);
+    if (yield* outgrown(asker, state)) return yield* OUTGROWN;
     const done = yield* store.publish(asker.orgId, {
       sources: state.sources,
       over: company.definition,
@@ -1835,6 +1884,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     /** For a card that is waiting. A second one asked for meanwhile does nothing. */
     recheck: (orgId: string, draftId: string, redraw?: Redraw) =>
       kept(recheckOnce(orgId, draftId, redraw)),
+    /** The drafts of a company a tap found to change more words than their card said. */
+    outgrown: (orgId: string) =>
+      Stream.fromPubSub(outgrowing).pipe(
+        Stream.filter((one) => one.orgId === orgId),
+        Stream.map((one) => one.space),
+      ),
     /** Drafts whose card waits for another check because the company moved, not the engine. */
     waiting: (orgId: string) =>
       kept(
@@ -1894,7 +1949,23 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     /** `avalon.engine.check` */
     check,
     /** `avalon.engine.publish` */
-    publish: (...args: Parameters<typeof publish>) => kept(publish(...args)),
+    publish: (asker: Asker, tap: DraftTap, shipped?: Parameters<typeof publish>[2]) =>
+      kept(
+        publish(asker, tap, shipped).pipe(
+          Effect.tapError((error) =>
+            error === OUTGROWN
+              ? Effect.andThen(recheckOnce(asker.orgId, tap.draftId), tellOutgrown(asker, tap))
+              : Effect.void,
+          ),
+        ),
+      ),
+    /** The same tap on a card in a chat, where the card is redrawn once the tap is undone. */
+    publishInChat: (asker: Asker, tap: DraftTap) =>
+      kept(
+        publish(asker, tap).pipe(
+          Effect.tapError((error) => (error === OUTGROWN ? tellOutgrown(asker, tap) : Effect.void)),
+        ),
+      ),
     /** `avalon.engine.adjust*` */
     adjustRead: adjust.read,
     adjustPreview: adjust.preview,

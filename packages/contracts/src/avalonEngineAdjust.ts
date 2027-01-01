@@ -191,12 +191,33 @@ export const AvalonEngineAdjustImpact = Schema.Struct({
 });
 export type AvalonEngineAdjustImpact = typeof AvalonEngineAdjustImpact.Type;
 
+/** One word people read on records they have, before and after. */
+export const AvalonEngineAdjustRename = Schema.Struct({
+  id: Schema.String,
+  what: Schema.Literals(["kind", "stage", "choice", "field", "button"]),
+  from: Words,
+  to: Words,
+  /** How many records read it now, and what those are called in that number. */
+  records: NonNegativeInt,
+  things: Words,
+});
+export type AvalonEngineAdjustRename = typeof AvalonEngineAdjustRename.Type;
+
+export const AvalonEngineAdjustWords = Schema.Struct({
+  renames: Schema.Array(AvalonEngineAdjustRename),
+  /** Names that now mean another thing than before; `other` is the one it changed places with. */
+  moved: Schema.Array(Schema.Struct({ name: Words, other: Schema.optional(Words) })),
+});
+export type AvalonEngineAdjustWords = typeof AvalonEngineAdjustWords.Type;
+
 export const AvalonEngineAdjustPreview = Schema.Struct({
   kind: Schema.Literals(["none", "looks", "meaning"]),
   summary: Schema.Array(Words),
   impact: Schema.Array(AvalonEngineAdjustImpact),
   problems: Schema.Array(AvalonEngineProblemLine),
   canApply: Schema.Boolean,
+  /** Words in use that saving would change at once. An owner is asked about them first. */
+  words: Schema.optional(AvalonEngineAdjustWords),
 });
 export type AvalonEngineAdjustPreview = typeof AvalonEngineAdjustPreview.Type;
 
@@ -239,6 +260,8 @@ export const AvalonEngineAdjustRpcs = [
       version: NonNegativeInt,
       patch: AvalonEngineAdjustPatch,
       overDraft: Schema.optional(Schema.Boolean),
+      /** The ids of the renames the owner was shown and said yes to. Any other is refused. */
+      renamed: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(500))),
     }),
     success: AvalonEngineAdjustApplyResult,
     error,

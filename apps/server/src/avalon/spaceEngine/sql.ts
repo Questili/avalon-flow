@@ -2347,7 +2347,9 @@ export class Query {
             ? [v ? "1" : "0"]
             : [],
     );
-    const ways = filter.is.includes(null) ? [`${text} IS NULL`] : [];
+    // A list that was emptied holds nothing, as one that never was filled in.
+    const none = LISTS.has(col.node.ty.t) ? `COALESCE(${text}, '[]') = '[]'` : `${text} IS NULL`;
+    const ways = filter.is.includes(null) ? [none] : [];
     const ty = col.node.ty;
     if (ty.t === "money" && ty.cur.startsWith("@")) {
       for (const want of filter.is) {
