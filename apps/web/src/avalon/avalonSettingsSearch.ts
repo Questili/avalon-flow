@@ -308,7 +308,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: AVALON_DEVICES_COPY.link,
     to: "/settings/avalon-profile",
     searchTerms: [
-      "avalon link a phone add pair pairing my phone tablet laptop new browser qr code sign in",
+      "avalon link a phone add pair my phone tablet laptop new browser qr code sign in",
     ],
   },
   {

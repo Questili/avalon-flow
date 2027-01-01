@@ -9,7 +9,8 @@ export interface AvalonShellView {
 }
 
 export const AVALON_SHELL_COPY = {
-  notALink: "That isn't an Avalon Flow invite link. Ask whoever sent it for a new one.",
+  notALink:
+    "That isn't an Avalon Flow invite link or device link. Ask whoever sent it for a new one.",
   notAnAddress: "That isn't an address. Check it for typos.",
   recoverInsecure: "Use the https:// address of your team's Avalon Flow.",
   notAHost: "Couldn't find your team's Avalon Flow at that address.",
@@ -17,7 +18,7 @@ export const AVALON_SHELL_COPY = {
   signedOut:
     "You've been signed out of your team's Avalon Flow. Paste a new invite link or device link to sign in again.",
   stillUnreachable: "Still can't reach it.",
-  ambiguous: "That has more than one link in it. Paste just the invite link.",
+  ambiguous: "That has more than one link in it. Paste just one.",
   redirected:
     "That link sent Avalon Flow somewhere else, so it stopped. Ask whoever sent it for a new one.",
   tryAgain: "Couldn't reach your team's Avalon Flow just now. Try again.",
@@ -134,10 +135,10 @@ button.link { height: auto; padding: 0; border: 0; background: none; color: var(
 <div class="page">
 <main id="join" hidden>
   <div class="brand">${AVALON_MARK_SVG}<span class="name">Avalon Flow</span></div>
-  <h1>Paste your invite link</h1>
+  <h1>Paste your link</h1>
   <p class="lead">It signs this computer in to your team's Avalon Flow.</p>
   <form id="join-form" novalidate>
-    <label for="link">Invite link</label>
+    <label for="link">Invite link or device link</label>
     <input id="link" name="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" aria-describedby="join-problem">
     <p id="join-problem" class="problem" role="alert"></p>
     <div class="actions">
