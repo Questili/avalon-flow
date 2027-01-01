@@ -39,13 +39,13 @@ describe("createAvalonOutboxDelivery", () => {
           readonly environmentId: EnvironmentId;
           readonly input: {
             readonly refs?: ReadonlyArray<AvalonMessageRefInput>;
-            readonly author?: string;
+            readonly writtenAs?: string;
           };
         },
       ) =>
         Effect.sync(() => {
           sentRefs.push(payload.input.refs);
-          authors.push(payload.input.author);
+          authors.push(payload.input.writtenAs);
           return { messageId: "m-1" } as unknown as AvalonMessage;
         }),
     };

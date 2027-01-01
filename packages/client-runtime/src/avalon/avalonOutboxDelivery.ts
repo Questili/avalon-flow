@@ -53,7 +53,7 @@ export function createAvalonOutboxDelivery<R, ER>(platform: {
           ...(record.refs === undefined ? {} : { refs: record.refs.map(avalonDocRefInput) }),
           ...(record.replyTo === undefined ? {} : { replyTo: record.replyTo }),
           // The session may have become someone else's since the directory last answered.
-          ...(record.author == null ? {} : { author: AvalonPersonId.make(record.author) }),
+          ...(record.author == null ? {} : { writtenAs: AvalonPersonId.make(record.author) }),
         },
       });
       return result._tag === "Success"
