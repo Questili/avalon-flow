@@ -22,7 +22,6 @@ import {
   avalonSendEditHeldKey,
   avalonSendEditHold,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
-import { avalonWaitingAskView } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
@@ -55,6 +54,8 @@ const state = vi.hoisted(() => ({
   /** What `avalon.asks.get` gives this reader, by ask id; any other id is a line. */
   asks: new Map<string, { readonly chatId: string; readonly widget: AvalonWidget }>(),
   askReads: [] as Array<string>,
+  /** Asks whose read fails. */
+  askFails: new Set<string>(),
   /** Chats whose members (and the host's word on stopping there) a card read. */
   membersRead: [] as Array<string>,
   /** Whether this viewer is owner level; a teammate's view when false. */
@@ -173,6 +174,7 @@ vi.mock(import("./avalonClient"), async () => {
           askCards.get(id) ??
           Atom.make(() => {
             state.askReads.push(id);
+            if (state.askFails.has(id)) return AsyncResult.failure(Cause.fail("offline"));
             const ask = state.asks.get(id);
             return AsyncResult.success(
               ask === undefined ? { kind: "line" } : { kind: "card", ask: { askId: id, ...ask } },
@@ -217,6 +219,7 @@ function setup() {
   state.keepGate = null;
   state.asks.clear();
   state.askReads.length = 0;
+  state.askFails.clear();
   state.membersRead.length = 0;
   state.ownerLevel = true;
   state.actRefusal = null;
@@ -1603,6 +1606,32 @@ describe("an ended ask card", () => {
   });
 });
 
+const waitingAsk = {
+  waitingId: "waiting-1",
+  orgId: "org-1",
+  personId: "rhea",
+  chatId: "finance-rhea",
+  messageId: "a1",
+  widgetId: "choice:a1",
+  reason: "question",
+  createdAt: "2026-11-19T02:30:00.000Z",
+  resolvedAt: null,
+  resolution: null,
+  question: "Correct the Juniper Cold Chain payment?",
+  excerpt: "The bank shows ₹1,16,820 arrived, not ₹1,18,000.",
+  askId: "ask-1",
+  ask: {
+    agent: "Finance",
+    default: null,
+    by: "2026-11-26T09:00:00.000Z",
+    revision: 1,
+    options: [
+      { optionId: "record", label: "Record correction" },
+      { optionId: "leave", label: "Leave it as recorded" },
+    ],
+  },
+} as unknown as AvalonWaitingItem;
+
 describe("an ask on Home", () => {
   it.each([
     { where: "a chat not read yet", kind: null, shown: false },
@@ -1610,36 +1639,15 @@ describe("an ask on Home", () => {
     { where: "a group", kind: "team_group", shown: true },
   ] as const)("Home warns of a shared answer only in $where", async ({ kind, shown }) => {
     setup();
-    state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
-    const item = {
-      waitingId: "waiting-1",
-      orgId: "org-1",
-      personId: "rhea",
+    state.asks.set("ask-1", {
       chatId: "finance-rhea",
-      messageId: "a1",
-      widgetId: "choice:a1",
-      reason: "question",
-      createdAt: "2026-11-19T02:30:00.000Z",
-      resolvedAt: null,
-      resolution: null,
-      question: "Correct the Juniper Cold Chain payment?",
-      askId: "ask-1",
-      ask: {
-        agent: "Finance",
-        default: null,
-        by: "2026-11-26T09:00:00.000Z",
-        revision: 1,
-        options: [
-          { optionId: "record", label: "Record correction" },
-          { optionId: "leave", label: "Leave it as recorded" },
-        ],
-      },
-    } as unknown as AvalonWaitingItem;
+      widget: oneAsk({ ...paymentBlocks, show: paymentBlocks.show.slice(0, 1) }),
+    });
+    const item = waitingAsk;
     const chats = kind === null ? [] : [{ chatId: "finance-rhea", kind } as AvalonChatSummary];
     await using screen = await render(
       <AppAtomRegistryProvider>
         <AvalonWaitingAsk
-          ask={avalonWaitingAskView(item)!}
           item={item}
           viewerPersonId={item.personId}
           environmentId={EnvironmentId.make("env-1")}
@@ -1665,6 +1673,44 @@ describe("an ask on Home", () => {
     expect(screen.container.textContent?.includes(PAYMENT_LINE)).toBe(true);
     expect(screen.container.textContent?.includes(line)).toBe(shown);
     expect(dialog.element().textContent?.includes(line)).toBe(shown);
+  });
+
+  const row = () => (
+    <AppAtomRegistryProvider>
+      <AvalonWaitingAsk
+        item={waitingAsk}
+        viewerPersonId={waitingAsk.personId}
+        environmentId={EnvironmentId.make("env-1")}
+        chats={[]}
+        onReread={() => {}}
+      />
+    </AppAtomRegistryProvider>
+  );
+
+  it("offers no answer to a card it couldn't read, then answers once Try again reads it", async () => {
+    setup();
+    state.asks.set("ask-1", {
+      chatId: "finance-rhea",
+      widget: oneAsk({ ...paymentBlocks, show: paymentBlocks.show.slice(0, 1) }),
+    });
+    state.askFails.add("ask-1");
+    await using screen = await render(row());
+    const record = screen.getByRole("button", { name: "Record correction" });
+    await expect.poll(() => screen.container.textContent).toContain("load this question");
+    await expect.element(record).not.toBeInTheDocument();
+    state.askFails.clear();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(record).toBeVisible();
+  });
+
+  it("leaves a card that says more than its row to be answered whole", async () => {
+    setup();
+    state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
+    await using screen = await render(row());
+    await expect.poll(() => state.askReads).toContain("ask-1");
+    await expect
+      .element(screen.getByRole("button", { name: "Record correction" }))
+      .not.toBeInTheDocument();
   });
 });
 

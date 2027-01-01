@@ -17,6 +17,7 @@ import {
   type AvalonMessage,
   type AvalonPersonAccess,
   type AvalonPersonId,
+  type AvalonWaitingItem,
   type AvalonWidget,
   type AvalonWidgetsActInput,
 } from "@t3tools/contracts/avalonChat";
@@ -30,6 +31,7 @@ import {
   avalonChoiceCardState,
   avalonChoiceCardView,
   avalonChoiceDismissible,
+  type AvalonChoiceCardView,
 } from "./avalonChoicePresentation.ts";
 
 export type { AvalonAskInPlaceCard, AvalonAsksGetResult } from "./avalonAskRead.ts";
@@ -470,19 +472,53 @@ const saysItOnCard = (widget: AvalonWidget, view: Extract<AvalonAskView, { kind:
     ({ does }) => typeof does === "object" && GIVES_ACCESS.has(does.action),
   ) === true && view.buttons.some((one) => one.kind !== "no" && one.line === null);
 
+/** The longest question a row on Home shows uncut. */
+const HOME_QUESTION_MAX = 300;
+/** Whether a row on Home shows its question and first lines uncut, so that answers may stand there. */
+export const avalonHomeRowWhole = (row: Pick<AvalonWaitingItem, "askId" | "question">) =>
+  row.askId !== undefined && (row.question?.length ?? 0) <= HOME_QUESTION_MAX;
+
+/** Words alone: the host strips a line's Markdown lead from a row's first lines. */
+const bareWords = (text: string) => oneLine(text.replace(/^[\s#>*-]+/gm, " "));
+
+/**
+ * Whether the row says everything its card does. Nobody answers on Home what Home didn't show them:
+ * a row holds only the card's first lines, and no picture, list or draft.
+ */
+function rowSaysAll(
+  row: Pick<AvalonWaitingItem, "askId" | "question" | "excerpt">,
+  choice: AvalonChoiceCardView,
+  view: Extract<AvalonAskView, { kind: "blocks" }>,
+) {
+  if (!avalonHomeRowWhole(row)) return false;
+  if (choice.image ?? choice.draft ?? choice.picks ?? choice.spaceDraft) return false;
+  const shown = bareWords(`${row.question ?? ""}\n${row.excerpt ?? ""}`);
+  const said = [
+    view.question,
+    ...(view.show.length === 0 ? [choice.detail ?? ""] : []),
+    ...view.show.flatMap((block) =>
+      block.kind === "table"
+        ? block.rows.flatMap((one) => [one.label, one.value, one.was ?? ""])
+        : [block.text],
+    ),
+  ];
+  return said.every((text) => shown.includes(bareWords(text)));
+}
+
 /**
  * An open ask's bar on Home: the answers one tap gives beside the row's own words. Null for one that
- * is answered on its whole card: a mail to read, something to fill in, or access too long to say here.
+ * is answered on its whole card: a mail to read, something to fill in, or more than the row says.
  */
 export function avalonHomeAskBar(
   widget: AvalonWidget,
   view: AvalonAskView,
   viewerPersonId: AvalonPersonId | null,
+  row: Pick<AvalonWaitingItem, "askId" | "question" | "excerpt">,
   resolve: M = mSource,
 ): AvalonCardBar | null {
   const choice = avalonChoiceCardView(widget);
   if (choice === null || choice.send !== null || view.kind !== "blocks") return null;
-  if (saysItOnCard(widget, view)) return null;
+  if (!rowSaysAll(row, choice, view) || saysItOnCard(widget, view)) return null;
   const words = avalonAskWordsOnTap(view);
   const buttons = view.buttons.filter((one) => one.id !== words?.button.id);
   if (buttons.length === 0 || buttons.some((one) => one.does === "submit")) return null;

@@ -10,6 +10,8 @@ import {
   avalonWaitingKind,
   type AvalonHomeFilter,
 } from "@t3tools/client-runtime/avalon/avalonHome";
+import { avalonHomeRowWhole } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
+import { avalonWaitingAskId } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
@@ -430,18 +432,28 @@ function AvalonWaitingContent(props: {
                       home.asked.get(item.waitingId),
                       new Date(nowMs),
                     );
-                    const hasWaitingAsk =
-                      row.asking === null && item.ask !== undefined && item.widgetId !== null;
+                    const hasWaitingAsk = row.asking === null && avalonWaitingAskId(item) !== null;
+                    const whole = avalonHomeRowWhole(item);
                     const body = (
                       <>
                         <AvalonNoticeMark kind={avalonWaitingKind(item)} />
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <span className="line-clamp-3 text-sm font-medium text-foreground">
+                          <span
+                            className={cn(
+                              "text-sm font-medium text-foreground",
+                              !whole && "line-clamp-3",
+                            )}
+                          >
                             {row.title}
                           </span>
                           <span className="text-xs text-muted-foreground">{row.about}</span>
                           {row.excerpt === null ? null : (
-                            <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
+                            <span
+                              className={cn(
+                                "whitespace-pre-line text-sm text-foreground",
+                                !whole && "line-clamp-4",
+                              )}
+                            >
                               {row.excerpt}
                             </span>
                           )}

@@ -502,6 +502,65 @@ it("an ask's answer sent again keeps its id, and changed words are a new answer"
   registry.dispose();
 });
 
+/** A row on Home as the host sends it: the card's question, and its first three lines. */
+const rowOf = (widget: AvalonWidget) => {
+  const state = widget.state as { question: string; detail: string | null };
+  return {
+    askId: "ask-1",
+    question: state.question,
+    excerpt: (state.detail ?? "").split("\n").filter(Boolean).slice(0, 3).join("\n"),
+  } as never;
+};
+
+it("answers stand on Home only when the row says all the card does", () => {
+  const bar = (
+    state: Record<string, unknown>,
+    row: Record<string, unknown> = {},
+    show: ReadonlyArray<unknown> = [],
+  ) => {
+    const buttons = ["Go ahead", "No"].map((label, at) => ({
+      id: `option-${at + 1}`,
+      label,
+      does: "answer",
+    }));
+    const widget = {
+      type: "choice",
+      closedAt: null,
+      awaiting: [],
+      state: card(
+        { v: 1, show, ask: [], buttons },
+        {
+          addressedTo: { kind: "owner_level" },
+          options: buttons.map(({ id, label }, at) => ({
+            optionId: id,
+            label,
+            kind: at === 0 ? "yes" : "no",
+          })),
+          ...state,
+        },
+      ),
+    } as unknown as AvalonWidget;
+    return avalonHomeAskBar(widget, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
+      ...(rowOf(widget) as object),
+      ...row,
+    } as never);
+  };
+  const plan = "Design: Zoya\nBuild: Arjun\nLaunch: Dev";
+  expect(bar({ detail: plan })).not.toBeNull();
+  // A fourth line, a cut one, words the card changed since, or a fact only the card has.
+  expect(bar({ detail: `${plan}\nPay Lumen ₹4,00,000` })).toBeNull();
+  expect(bar({ detail: plan }, { excerpt: "Design: Zoya\nBuild: Ar…" })).toBeNull();
+  expect(bar({ detail: plan }, { question: "Another question?" })).toBeNull();
+  expect(
+    bar({ detail: null }, {}, [
+      { type: "table", rows: [{ label: "Amount", value: "₹25,000" }], fallback: "₹25,000" },
+    ]),
+  ).toBeNull();
+  // A question too long for a row, or a card only its chat holds.
+  expect(bar({ question: `${"Long ".repeat(80)}?`, detail: null })).toBeNull();
+  expect(bar({ detail: plan }, { askId: undefined })).toBeNull();
+});
+
 it("answers for access stand on Home only with all they give beside them", () => {
   const bar = (yes: ReadonlyArray<{ readonly label: string; readonly line?: string }>) => {
     const buttons = [...yes, { label: "No" }].map((one, at) => ({
@@ -526,7 +585,12 @@ it("answers for access stand on Home only with all they give beside them", () =>
         },
       ),
     } as unknown as AvalonWidget;
-    return avalonHomeAskBar(widget, avalonAskWidgetView(widget, rhea)!, rhea.personId);
+    return avalonHomeAskBar(
+      widget,
+      avalonAskWidgetView(widget, rhea)!,
+      rhea.personId,
+      rowOf(widget),
+    );
   };
   expect(bar([{ label: "Let them in", line: "Sees all deals, with amounts." }])).toMatchObject({
     lines: ["Sees all deals, with amounts."],

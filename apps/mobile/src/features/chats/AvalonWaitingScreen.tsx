@@ -38,7 +38,7 @@ import {
   avalonWaitsForDetail,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { avalonPausedAgents } from "@t3tools/client-runtime/avalon/avalonStop";
-import { avalonWaitingAskView } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
+import { avalonWaitingAskId } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import {
   AVALON_DISMISS_ALL,
   avalonDismissAllDone,
@@ -636,7 +636,7 @@ function AvalonWaitingBody({
                 });
               const waitingRows = view.waiting.map((item) => {
                 const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
-                const ask = row.asking === null ? avalonWaitingAskView(item) : null;
+                const askId = row.asking === null ? avalonWaitingAskId(item) : null;
                 const record = avalonAskedRecord(home.asked.get(item.waitingId), new Date(nowMs));
                 const about =
                   record === null ? null : (
@@ -664,7 +664,7 @@ function AvalonWaitingBody({
                       />
                     </RowPressable>
                   );
-                return { item, row, ask, about };
+                return { item, row, askId, about };
               });
               return (
                 <>
@@ -673,12 +673,12 @@ function AvalonWaitingBody({
                   {othersSection === null && newsSection === null ? null : (
                     <AvalonHomeHeading title={m(AVALON_HOME.needsYou)} />
                   )}
-                  {waitingRows.map(({ item, row, ask, about }) => {
-                    if (ask !== null) {
+                  {waitingRows.map(({ item, row, askId, about }) => {
+                    if (askId !== null) {
                       return (
                         <ListSection key={item.waitingId}>
                           <AvalonWaitingAsk
-                            ask={ask}
+                            askId={askId}
                             row={row}
                             item={item}
                             viewerPersonId={avalonMeIn(host, item.orgId)}

@@ -1,8 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type AvalonCardBar as AvalonCardBarView,
-  avalonQuestionBar,
-} from "@t3tools/client-runtime/avalon/avalonCardBar";
+import type { AvalonCardBar as AvalonCardBarView } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import { avalonChoiceFailureNotice } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { createAvalonCardActions } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import {
@@ -13,9 +10,9 @@ import {
   avalonHomeAskBar,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
+  avalonWaitingAskId,
   avalonWaitingAskInput,
-  avalonWaitingAskView,
-  type AvalonWaitingAskView,
+  type AvalonWaitingAskTarget,
 } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -55,7 +52,6 @@ const keepQuestionFocus = avalonKeepFocus(undefined, (part) => {
 });
 
 interface AvalonWaitingAskProps {
-  readonly ask?: AvalonWaitingAskView;
   /** The row as the host last sent it; a new one is a fresh read. */
   readonly item: AvalonWaitingItem;
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
@@ -67,58 +63,56 @@ interface AvalonWaitingAskProps {
   readonly onReread: () => void;
 }
 
-interface ResolvedAvalonWaitingAskProps extends Omit<AvalonWaitingAskProps, "ask"> {
-  readonly ask: AvalonWaitingAskView;
-}
-
-/** An open question on Home: an ask by its id, else the question as before. */
+/** An open question on Home, read by its id. */
 export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
-  const ask = props.ask ?? avalonWaitingAskView(props.item);
-  if (ask === null) return null;
-  const resolved: ResolvedAvalonWaitingAskProps = { ...props, ask };
-  const askId = props.item.askId;
-  return askId === undefined ? (
-    <AvalonWaitingQuestion {...resolved} />
-  ) : (
-    <AvalonWaitingOneAsk {...resolved} askId={askId} />
-  );
+  const askId = avalonWaitingAskId(props.item);
+  return askId === null ? null : <AvalonWaitingOneAsk {...props} askId={askId} />;
 }
 
-/** The host's status for the ask, as one line. */
-function AvalonWaitingAskFacts(props: { readonly ask: AvalonWaitingAskView }) {
-  return props.ask.status === null ? null : (
-    <p className="text-xs text-muted-foreground">{props.ask.status}</p>
-  );
-}
-
-/** An ask on Home, short: its status, and the answers one tap gives; the row above it opens the rest. */
-function AvalonWaitingOneAsk(
-  props: ResolvedAvalonWaitingAskProps & { readonly askId: AvalonAskId },
-) {
+/**
+ * An ask on Home, short: its status, and the answers one tap gives; the row above it opens the rest.
+ * Until its card is read there is nothing to answer: the row alone doesn't say what a yes would do.
+ */
+function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: AvalonAskId }) {
   const { environmentId, item } = props;
   const m = useMessages();
+  const gt = useGT();
   const direct = avalonChatDirect(props.chats.find((chat) => chat.chatId === item.chatId));
   const read = avalonClient.askCard({ environmentId, input: { askId: props.askId } });
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
   const viewer = useAvalonAskViewer(environmentId, props.viewerPersonId);
-  if (card === null && AsyncResult.isFailure(result)) return <AvalonWaitingQuestion {...props} />;
+  if (card === null && AsyncResult.isFailure(result))
+    return (
+      <AvalonReadProblem
+        environmentId={environmentId}
+        state={avalonWorkReadState(result)}
+        words={{
+          what: gt`Couldn't load this question.`,
+          loading: gt`Loading this question…`,
+          gone: gt`You can't open this question here. It may be settled already, or not shared with you.`,
+        }}
+        placeholder={<></>}
+        className="px-2 pb-2"
+        onRetry={() => appAtomRegistry.refresh(read)}
+      />
+    );
   if (card?.kind === "line") return null;
   const widget = card?.ask.widget ?? null;
   const view = widget === null ? null : avalonAskWidgetView(widget, viewer);
-  if (view !== null && view.kind !== "blocks") return <AvalonWaitingQuestion {...props} />;
   const bar =
     widget === null || view === null
       ? null
-      : avalonHomeAskBar(widget, view, props.viewerPersonId, m);
-  if (props.ask.status === null && bar === null) return null;
+      : avalonHomeAskBar(widget, view, props.viewerPersonId, item, m);
+  const status = item.status ?? null;
+  if (status === null && bar === null) return null;
   return (
     <div
       ref={keepQuestionFocus}
       tabIndex={-1}
       className="flex flex-col gap-1.5 px-2 pb-2 outline-none"
     >
-      <AvalonWaitingAskFacts ask={props.ask} />
+      {status === null ? null : <p className="text-xs text-muted-foreground">{status}</p>}
       {bar === null || widget === null ? null : (
         <>
           {avalonAskSharedShown(direct, view?.mayTap === true) ? (
@@ -196,38 +190,13 @@ export function AvalonAskDialog(props: {
   );
 }
 
-/** An agent's open question on Home: what it will do and when, its answers to tap here, and Dismiss. */
-function AvalonWaitingQuestion(props: ResolvedAvalonWaitingAskProps) {
-  const { ask } = props;
-  const m = useMessages();
-  return (
-    <div
-      ref={keepQuestionFocus}
-      tabIndex={-1}
-      className="flex flex-col gap-1.5 px-2 pb-2 outline-none"
-    >
-      <p className="text-xs text-muted-foreground">{ask.line}</p>
-      <AvalonWaitingAskFacts ask={ask} />
-      <AvalonWaitingAnswers
-        {...props}
-        target={ask.target}
-        bar={avalonQuestionBar(
-          ask.options.map(({ optionId: id, label }) => ({ id, label, kind: null })),
-          true,
-          m,
-        )}
-      />
-    </div>
-  );
-}
-
 /**
  * The answers to a question on Home. A tap answers it as the card's own would; the row leaves once
  * the host settles it. One the host refuses as settled or changed hides them and reads the list again.
  */
 function AvalonWaitingAnswers(
-  props: Pick<ResolvedAvalonWaitingAskProps, "environmentId" | "item" | "onReread"> & {
-    readonly target: AvalonWaitingAskView["target"];
+  props: Pick<AvalonWaitingAskProps, "environmentId" | "item" | "onReread"> & {
+    readonly target: AvalonWaitingAskTarget;
     readonly bar: AvalonCardBarView;
     readonly onTapped?: () => void;
   },
@@ -238,7 +207,7 @@ function AvalonWaitingAnswers(
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const actions = useRef<ReturnType<
-    typeof createAvalonCardActions<AvalonWaitingAskView["target"], string>
+    typeof createAvalonCardActions<AvalonWaitingAskTarget, string>
   > | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -247,7 +216,7 @@ function AvalonWaitingAnswers(
   const rereading = behind === props.item;
   const press = async (optionId: string) => {
     if (actions.current === null)
-      actions.current = createAvalonCardActions<AvalonWaitingAskView["target"], string>({
+      actions.current = createAvalonCardActions<AvalonWaitingAskTarget, string>({
         newId: randomUUID,
         toInput: avalonWaitingAskInput,
         failureNotice: avalonChoiceFailureNotice,
