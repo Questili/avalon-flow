@@ -102,7 +102,7 @@ export function AvalonPhonePairingGate(props: {
           <StandalonePageHeader
             context={app.companyName}
             title={m(AVALON_PAIRING_TITLE)}
-            description={<T>This sign-in link works once. Use it in the app or in this browser.</T>}
+            description={<T>This device link works once. Use it in the app or in this browser.</T>}
           />
           <div className="mt-6">
             <AvalonPhonePairingActions href={href} onBrowser={props.onBrowser} />

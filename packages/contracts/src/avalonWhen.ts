@@ -175,13 +175,34 @@ export const AVALON_ZONE_NAMES: Readonly<Record<string, string>> = {
 export const avalonZoneName = (zone: string) => AVALON_ZONE_NAMES[zone] ?? zone;
 
 const NAMED = new Map<string, Intl.DateTimeFormat>();
-const zoneNamer = (zone: string, style: "longGeneric" | "long", locale: string | undefined) => {
+const zoneNamer = (
+  zone: string,
+  style: "longGeneric" | "long" | "short",
+  locale: string | undefined,
+) => {
   const key = `${style}|${zone}|${locale ?? ""}`;
   const found = NAMED.get(key);
   if (found !== undefined) return found;
   const made = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: style });
   NAMED.set(key, made);
   return made;
+};
+/**
+ * The zone's whole name. An iPhone's engine returns it in pieces and calls only some of them its
+ * name ("GMT", "+", "5", ":", "30"), so it is everything from the first piece on, less the ")" or
+ * the date that a few languages write after it.
+ */
+const zoneNameIn = (format: Intl.DateTimeFormat, at: number) => {
+  const parts = format.formatToParts(at);
+  const from = parts.findIndex((part) => part.type === "timeZoneName");
+  if (from === -1) return "";
+  const name = parts
+    .slice(from)
+    .map((part) => part.value)
+    .join("");
+  return parts[from - 1]?.value.endsWith("(")
+    ? name.replace(/\)$/, "")
+    : name.replace(/\s+\d+\/\d+\/\d+$/, "");
 };
 const OFFSET_ONLY = /^(GMT|UTC)([+\-\u2212]|$)/;
 // POSIX signs: `Etc/GMT-13` is thirteen hours ahead of UTC.
@@ -198,10 +219,8 @@ export function avalonZoneWords(zone: string, at: number, locale?: string): stri
   if (UNIVERSAL.test(zone)) return "UTC";
   for (const style of ["longGeneric", "long"] as const) {
     try {
-      const name = zoneNamer(zone, style, locale)
-        .formatToParts(at)
-        .find((part) => part.type === "timeZoneName")?.value;
-      if (name !== undefined && name !== "" && !OFFSET_ONLY.test(name)) return name;
+      const name = zoneNameIn(zoneNamer(zone, style, locale), at);
+      if (name !== "" && !OFFSET_ONLY.test(name)) return name;
     } catch {
       // An engine without this style, or a zone it doesn't know: try the next.
     }
@@ -210,6 +229,14 @@ export function avalonZoneWords(zone: string, at: number, locale?: string): stri
   if (fixed !== null) return `GMT${fixed[1] === "-" ? "+" : "-"}${Number(fixed[2])}`;
   return (avalonZoneName(zone).split("/").at(-1) ?? zone).replaceAll("_", " ");
 }
+
+/** A zone's short name then, to stand beside a time: "EST", "GMT+5:30". */
+export const avalonZoneShort = (zone: string, at: number, locale?: string): string =>
+  UNIVERSAL.test(zone)
+    ? "UTC"
+    : // An iPhone writes London's winter as "GMT+0".
+      zoneNameIn(zoneNamer(zone, "short", locale), at).replace(/^(GMT|UTC)[+\-\u2212]0$/, "$1") ||
+      avalonZoneWords(zone, at, locale);
 
 const HOUR_MS = 3_600_000;
 const wallOf = (at: number, zone: string) => {

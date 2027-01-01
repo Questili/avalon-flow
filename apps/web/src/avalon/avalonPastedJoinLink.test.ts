@@ -53,7 +53,7 @@ describe("a join link pasted into Add environment", () => {
 
   it("refuses a join link when the client cannot keep it out of coding screens", () => {
     expect(() => parseRemotePairingFields({ host: pairingUrl, pairingCode: "" })).toThrow(
-      "Open your team's join link in your browser instead.",
+      "Open your team's invite link in your browser instead.",
     );
   });
 });

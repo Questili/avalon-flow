@@ -31,14 +31,15 @@ sees (`web snapshot`), what left the building (`mail sent --json`, `push sent --
 what the agent was told (`prompt wait`) and what the database holds (`expect_row`,
 `expect_no_row`). Use `$RUN` in every name so it can run again on the same instance.
 
-| Scenario                    | Proves                                                                                                                                                                                                           |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `edited-mail-reaches-agent` | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                                                                                                           |
-| `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page; the agent isn't woken and reads them on its next turn; a teammate's stays; a repeat clears none                                               |
-| `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                                                                                                             |
-| `owner-devices`             | own device current and kept; another removed and cut off; chat-only and teammates refused; a second browser signs out from Devices & sign-in, the first stays in                                                 |
-| `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message                                                                                           |
-| `connector-journeys`        | standing connector & mailbox matrix (8 Gmail/Outlook mailboxes, bank/bill arrivals, Calendar, GitHub, Custom MCP, presets × own chat, shared chat, mail rules, check-ins, personal schedules, delegated helpers) |
+| Scenario                      | Proves                                                                                                                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edited-mail-reaches-agent`   | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                                                                                                           |
+| `mail-saved-on-notifications` | a co-owner saves an address on a mail card opened from Notifications: the card, its row and the owner's chat show it, with no error, and nothing is sent                                                         |
+| `dismiss-all-mine`            | dismiss all closes the caller's questions live on their open page; the agent isn't woken and reads them on its next turn; a teammate's stays; a repeat clears none                                               |
+| `question-in-own-words`       | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                                                                                                             |
+| `owner-devices`               | own device current and kept; another removed and cut off; chat-only and teammates refused; a second browser signs out from Devices & sign-in, the first stays in                                                 |
+| `task-chat-push-lands`        | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message                                                                                           |
+| `connector-journeys`          | standing connector & mailbox matrix (8 Gmail/Outlook mailboxes, bank/bill arrivals, Calendar, GitHub, Custom MCP, presets × own chat, shared chat, mail rules, check-ins, personal schedules, delegated helpers) |
 
 ### Standing connector & mailbox grid
 
