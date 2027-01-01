@@ -183,6 +183,7 @@ const MEMBER = [
   "avalon.files.makeFolder",
   "avalon.files.move",
   "avalon.files.reach",
+  "avalon.files.readers",
   "avalon.files.rename",
   "avalon.files.restore",
   "avalon.files.search",

@@ -4617,6 +4617,36 @@ export function build(
       }),
     );
 
+  /** Whether one person may see this item as it is stored now, by the rule their own list asks. */
+  const personSees = Effect.fn("AvalonFiles.personSees")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    id: string,
+  ) {
+    const viewer = yield* viewerOf(orgId, { _tag: "person", personId, ownTap: false });
+    return (yield* visible(orgId, viewer, [id])).has(id);
+  });
+  /** Who can see one folder. Only for someone who sees it themselves; to anyone else it is missing. */
+  const readers = Effect.fn("AvalonFiles.readers")(function* (
+    orgId: AvalonOrgId,
+    actor: FilesActor,
+    id: string,
+  ) {
+    const chain = yield* seen(orgId, yield* viewerOf(orgId, actor), id, "live", "read");
+    if (chain.at(-1)!.kind !== "folder") return yield* notFound;
+    const team = yield* sql<{
+      personId: AvalonPersonId;
+      name: string;
+    }>`SELECT p.person_id AS "personId",
+        p.display_name AS name FROM avalon_people p
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`;
+    const people: Array<(typeof team)[number]> = [];
+    for (const person of team)
+      if (yield* personSees(orgId, person.personId, id)) people.push(person);
+    return { everyone: people.length === team.length, people };
+  });
+
   /** Before sending: who in the chat couldn't open each file. Only files the sender sees. */
   const reach = Effect.fn("AvalonFiles.reach")(function* (
     orgId: AvalonOrgId,
@@ -4656,14 +4686,8 @@ export function build(
     const out = [];
     for (const id of ids) {
       const cannot = [];
-      for (const member of seeing) {
-        const one = yield* viewerOf(orgId, {
-          _tag: "person",
-          personId: member.personId,
-          ownTap: false,
-        });
-        if (!(yield* visible(orgId, one, [id])).has(id)) cannot.push(member);
-      }
+      for (const member of seeing)
+        if (!(yield* personSees(orgId, member.personId, id))) cannot.push(member);
       out.push({ id, cannotOpen: cannot });
     }
     return { files: out };
@@ -4758,6 +4782,7 @@ export function build(
     changes,
     chips,
     reach,
+    readers,
     bytesFor,
     exportPage,
     exportActivity,

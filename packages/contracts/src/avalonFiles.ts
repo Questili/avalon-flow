@@ -397,6 +397,16 @@ export const AvalonFilesReachResult = Schema.Struct({
 });
 export type AvalonFilesReachResult = typeof AvalonFilesReachResult.Type;
 
+/** Who can see one folder, for the line that says so before anything is put in it. */
+export const AvalonFilesReadersInput = Schema.Struct({ orgId: AvalonOrgId, id: AvalonFileId });
+export type AvalonFilesReadersInput = typeof AvalonFilesReadersInput.Type;
+export const AvalonFilesReadersResult = Schema.Struct({
+  /** Nobody in the company is kept out. */
+  everyone: Schema.Boolean,
+  people: Schema.Array(Schema.Struct({ personId: AvalonPersonId, name: AvalonText })),
+});
+export type AvalonFilesReadersResult = typeof AvalonFilesReadersResult.Type;
+
 const AVALON_FILES_WS_METHODS = {
   list: "avalon.files.list",
   get: "avalon.files.get",
@@ -416,6 +426,7 @@ const AVALON_FILES_WS_METHODS = {
   activity: "avalon.files.activity",
   subscribe: "avalon.files.subscribe",
   reach: "avalon.files.reach",
+  readers: "avalon.files.readers",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
@@ -475,6 +486,11 @@ export const AvalonFilesRpcs = [
     success: AvalonFilesReachResult,
     error,
   }),
+  Rpc.make(AVALON_FILES_WS_METHODS.readers, {
+    payload: AvalonFilesReadersInput,
+    success: AvalonFilesReadersResult,
+    error,
+  }),
 ] as const;
 
 export const AVALON_FILES_RPC_SCOPES = {
@@ -499,4 +515,5 @@ export const AVALON_FILES_RPC_SCOPES = {
   [AVALON_FILES_WS_METHODS.activity]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.subscribe]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.reach]: AuthAvalonChatScope,
+  [AVALON_FILES_WS_METHODS.readers]: AuthAvalonChatScope,
 } as const;
