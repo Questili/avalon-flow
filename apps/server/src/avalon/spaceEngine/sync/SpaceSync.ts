@@ -572,6 +572,9 @@ const make = Effect.gen(function* () {
       const key = keyOf(sync);
       if (now - (askedAt.get(key) ?? Number.NEGATIVE_INFINITY) >= ASKED_APART_MS) {
         askedAt.set(key, now);
+        // Due until it is done, so a host that goes down in the middle goes on when it is back.
+        yield* sql`UPDATE avalon_engine_syncs SET next_at = MIN(next_at, ${now})
+          WHERE org_id = ${orgId} AND sync_id = ${syncId}`;
         yield* start(sync);
       }
       return yield* lineOf(asker, c, sync);

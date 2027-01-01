@@ -341,6 +341,20 @@ describe("SpaceSync", () => {
         yield* restarted.sweep;
         assert.strictEqual(yield* counted, 600);
         assert.strictEqual((yield* lineFor()).line.state, "current");
+
+        // Asked for before its time, it is due until it is done, so a restart goes on with that too.
+        yield* TestClock.adjust("2 minutes");
+        let due = 0;
+        yard.state.meanwhile = () =>
+          sql<{ at: number }>`SELECT next_at AS at FROM avalon_engine_syncs`.pipe(
+            Effect.map(([row]) => void (due = row!.at)),
+            Effect.orDie,
+          );
+        yield* sync.read(as("dev"), { orgId, syncId });
+        yield* sync.sweep;
+        const { line } = yield* lineFor();
+        assert.strictEqual(due, line.readAt);
+        assert.strictEqual(line.nextAt, due + 15 * 60_000);
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
