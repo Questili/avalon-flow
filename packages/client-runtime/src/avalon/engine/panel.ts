@@ -121,7 +121,8 @@ const nextMonth = (month: string) => {
   const [year = 0, number = 1] = month.split("-").map(Number);
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
 };
-/** Every month from the first that holds something to now, so a quiet one is a gap and not left out. */
+const OVER: ReadonlySet<string | undefined> = new Set(["Last month", "7 days ending yesterday"]);
+/** Every month from the first that holds something to `now`, so a quiet one is a gap and not left out. */
 function monthsBetween(keys: ReadonlyArray<string>, now: string): ReadonlyArray<string> {
   const held = keys.filter((key) => MONTH.test(key)).sort();
   const [first] = held;
@@ -152,7 +153,13 @@ function barsLook(
   const isDays = dated.length > 0 && dated.every((key) => DAY.test(key));
   const upright = isMonths || isDays;
   const keys = isMonths
-    ? monthsBetween(written, avalonEngineToday(given).slice(0, 7))
+    ? monthsBetween(
+        written,
+        // What counts a time that is over has no month after it.
+        block.series.every((one) => OVER.has(one.period))
+          ? ""
+          : avalonEngineToday(given).slice(0, 7),
+      )
     : isDays
       ? [...written].sort()
       : written;
@@ -300,25 +307,32 @@ export function avalonPanelLook(
 ): AvalonPanelLook | null {
   const figures = page.blocks.flatMap((one) => (one._tag === "figures" ? one.items : []));
   const bars = page.blocks.flatMap((one) => (one._tag === "bars" ? [one] : []));
-  // A total of nothing says nothing beside one that adds something up, nor above a list or a chart.
-  // Alone, they are all the page has to say.
-  const isNone = ({ partly, value }: AvalonEngineFigure) => partly !== true && isNothing(value);
-  const isAll =
-    figures.every(isNone) && !page.blocks.some((one) => one._tag === "list" || one._tag === "bars");
-  const said = isAll ? figures : figures.filter((one) => !isNone(one));
-  const looks = said.map((one) => {
-    const look = avalonFigureLook(one, context);
-    // Which Space it is from is worth its room only where two would read the same.
-    return said.some((other) => other !== one && other.label === one.label)
-      ? look
-      : { ...look, from: null };
-  });
   const charts = bars
     .map((one) => barsLook(one, context))
     .filter((one) => one.plots.some((plot) => plot.groups.length > 0));
+  // A total of nothing says nothing beside one that adds something up, nor above a list or a chart.
+  // Alone, they are all the page has to say, and a record's page has no menu to keep them in.
+  const isNone = ({ partly, value }: AvalonEngineFigure) => partly !== true && isNothing(value);
+  const isAll =
+    page.blocks.some((one) => one._tag === "record") ||
+    (figures.every(isNone) &&
+      charts.length === 0 &&
+      !page.blocks.some((one) => one._tag === "list"));
+  const said = isAll ? figures : figures.filter((one) => !isNone(one));
+  const lookOf = (one: AvalonEngineFigure) => {
+    const look = avalonFigureLook(one, context);
+    // Which Space it is from is worth its room only where two would read the same.
+    return figures.some((other) => other !== one && other.label === one.label)
+      ? look
+      : { ...look, from: null };
+  };
+  const looks = said.map(lookOf);
   const block = page.blocks.find((one) => one._tag === "figures" || one._tag === "bars");
   if (block === undefined || (looks.length === 0 && charts.length === 0)) return null;
-  const lead = looks.find((one) => !one.stopped) ?? null;
+  const lead =
+    looks.find((one, at) => !one.stopped && !isNone(said[at]!)) ??
+    looks.find((one) => !one.stopped) ??
+    null;
   // What each is a part of, and that it leaves some out, is said once: by the first it is so for.
   const told = new Set<string | null>([null]);
   const first = (note: string | null) => {
@@ -338,6 +352,7 @@ export function avalonPanelLook(
     id: block.id,
     lead: leading,
     rest: looks.filter((one) => one !== lead).map(once),
+    none: figures.filter((one) => !said.includes(one)).map((one) => once(lookOf(one))),
     charts: charts.map((one) => ({
       ...one,
       notes: one.notes.filter((note) => !told.has(note)),
@@ -376,20 +391,24 @@ const inChart = (charts: ReadonlyArray<AvalonBarsLook>) => {
 /**
  * The page with what its panel starts with: what is late or couldn't be read first, then the rest as far
  * as they say something of their own. `held` is how many wait in the page's menu. A figure counts
- * everything, whatever a search finds, so none stands above what it found.
+ * everything, whatever a search finds, so none stands above what it found. A record's own page has no
+ * such menu, so it keeps all of its own.
  */
 export function avalonPanelShown(
   look: AvalonPageLook,
   asked: { readonly all?: boolean; readonly searching?: boolean } = {},
 ): { readonly look: AvalonPageLook; readonly held: number } {
   const panel = look.blocks.find((one) => one._tag === "panel");
-  if (panel === undefined) return { look, held: 0 };
+  if (panel === undefined || look.blocks.some((one) => one._tag === "record"))
+    return { look, held: 0 };
   const put = (next: AvalonPanelLook | null): AvalonPageLook => ({
     ...look,
     blocks: look.blocks.flatMap((one) => (one !== panel ? [one] : next === null ? [] : [next])),
   });
+  const whole = put({ ...panel, rest: [...panel.rest, ...panel.none] });
   // With nothing below it, the panel is all there is to the page.
-  if (!look.blocks.some((one) => one._tag === "list")) return { look, held: 0 };
+  if (!look.blocks.some((one) => one._tag === "list"))
+    return { look: asked.all === true ? whole : look, held: panel.none.length };
   if (asked.searching === true) return { look: put(null), held: 0 };
   const charts = panel.charts.filter(comparesSome).slice(0, MOST_CHARTS);
   const isCharted = inChart(charts);
@@ -401,8 +420,9 @@ export function avalonPanelShown(
     ].slice(0, MOST_BESIDE),
   );
   const rest = panel.rest.filter((one) => kept.has(one));
-  const held = panel.rest.length - rest.length + panel.charts.length - charts.length;
-  if (asked.all === true) return { look, held };
+  const held =
+    panel.rest.length - rest.length + panel.none.length + panel.charts.length - charts.length;
+  if (asked.all === true) return { look: whole, held };
   const isEmpty = panel.lead === null && rest.length === 0 && charts.length === 0;
   return { look: put(isEmpty ? null : { ...panel, rest, charts }), held };
 }

@@ -118,6 +118,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
   const spaces = new Map(outlinesFor(company).map((one) => [one.space, one.name]));
   const held = new Map<number, Held["row"]>();
   const among = ask.kinds?.flatMap((kind) => viewer.catalog.get(kind)?.kind ?? []);
+  if (among?.length === 0) return { items, more: false };
   let before = ask.upTo === undefined ? Number.MAX_SAFE_INTEGER : ask.upTo + 1;
   // Asked for a few, the first look is a short one.
   let size = Math.min(PAGE, limit * 10);

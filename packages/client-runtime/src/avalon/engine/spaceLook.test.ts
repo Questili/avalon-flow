@@ -75,20 +75,37 @@ describe("a Space's page at first sight", () => {
   });
 
   it("leads with the first number that says something, and never holds back what is late", () => {
-    const { look, held } = avalonPanelShown(
-      pageOf(
-        [
-          total("bank", null),
-          total("open", 4),
-          total("tax", money(0), { period: "This month" }),
-          ...["a", "b", "c", "d", "e"].map((name) => total(name, 3)),
-          total("overdue", money(500), { late: true }),
-        ],
-        mine!,
-      ),
+    const page = pageOf(
+      [
+        total("bank", null),
+        total("open", 4),
+        total("tax", money(0), { period: "This month" }),
+        ...["a", "b", "c", "d", "e"].map((name) => total(name, 3)),
+        total("overdue", money(500), { late: true }),
+      ],
+      mine!,
     );
+    const { look, held } = avalonPanelShown(page);
     expect(panelIn(look)).toEqual(["open", "a", "b", "c", "d", "overdue"]);
-    expect(held).toBe(1);
+    expect(held).toBe(3);
+    const all = avalonPanelShown(page, { all: true }).look;
+    expect(panelIn(all)).toEqual(["open", "a", "b", "c", "d", "e", "overdue", "bank", "tax"]);
+  });
+
+  it("keeps every number of a record's page, a search or not, and its charts below its lists", () => {
+    const { blocks } = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const items = [...["a", "b", "c", "d", "e", "f"].map((name) => total(name, 3)), total("z", 0)];
+    const own = spaceLook(
+      {
+        ...AVALON_ENGINE_SAMPLES.invoiceRecord,
+        blocks: [{ _tag: "figures", id: "now", items }, chart("m", months("won", 1, 2)), ...blocks],
+      },
+      context,
+    );
+    const { look, held } = avalonPanelShown(own, { searching: true });
+    expect(panelIn(look)).toEqual(items.map((one) => one.name));
+    expect(held).toBe(0);
+    expect(look.blocks.at(-1)).toMatchObject({ _tag: "panel", lead: null, charts: [{ id: "m" }] });
   });
 
   it("says nothing where there is nothing to say, and keeps its zeros where that is all there is", () => {
@@ -96,6 +113,9 @@ describe("a Space's page at first sight", () => {
     expect(panelIn(pageOf(none, chart("months", months("won")), mine!))).toBeUndefined();
     expect(panelIn(pageOf(none))).toEqual(["bank", "open"]);
     expect(panelIn(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
+    const charted = pageOf([total("open", 4), total("late", 0)], chart("m", months("won", 1, 2)));
+    expect(avalonPanelShown(charted)).toMatchObject({ look: charted, held: 1 });
+    expect(panelIn(avalonPanelShown(charted, { all: true }).look)).toEqual(["open", "late"]);
   });
 
   it("leads with a number and not with one that couldn't be read, which still says so", () => {
@@ -120,7 +140,7 @@ describe("a Space's page at first sight", () => {
     expect(panel?.charts.map(({ id }) => id)).toEqual(["first", "second"]);
     expect(panelIn(look)).toEqual(["open", "lost in this_month"]);
     expect(held).toBe(3);
-    expect(avalonPanelShown(page, { all: true }).look).toBe(page);
+    expect(avalonPanelShown(page, { all: true }).look).toEqual(page);
     // They count what a search leaves out.
     const found = avalonPanelShown(page, { all: true, searching: true }).look;
     expect(found.blocks.map((one) => one._tag)).toEqual(["list"]);
@@ -150,6 +170,10 @@ describe("a Space's page at first sight", () => {
     expect(plots[0]?.groups.map(({ label }) => label)).toEqual(["Nov", "Dec", "Jan ’26", "Feb"]);
     expect(plots[0]?.groups.map(({ bars }) => bars[0]?.share)).toEqual([2 / 3, 0, 0, -1 / 3]);
     expect(plots[0]?.below).toBeCloseTo(1 / 3);
+    const over = { ...late, blocks: [chart("months", { ...paid, period: "Last month" }), mine!] };
+    const past = spaceLook(over, { ...context, now: Date.parse("2026-03-09T06:00:00Z") });
+    const last = past.blocks.find((one) => one._tag === "panel");
+    expect(last?.charts[0]?.plots[0]?.groups.at(-1)?.key).toBe("2026-02");
   });
 
   it("says a step once when every row is at it, and gives its room to what differs", () => {
