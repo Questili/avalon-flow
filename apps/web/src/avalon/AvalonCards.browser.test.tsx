@@ -984,27 +984,27 @@ describe("a mail card's Edit", () => {
         />
       </AppAtomRegistryProvider>,
     );
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("To"), to[0]!);
     hostHolds(mail({ revision: 3, send: { to, edited } }));
-    await pressMore("Save");
+    await press("Save");
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog").getByText(to[0]!)).toBeVisible();
     await expect.element(page.getByText("Edited by you")).toBeVisible();
 
     // Meera changes the card meanwhile: the words typed here stay, over the card as it is now.
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     hostHolds(mail({ revision: 4, send: { to, edited, from: BILLING, account: BILLING } }));
     state.saveAnswers.push({
       reason: "widget_changed",
       message: "This card changed or was answered. Look at it again.",
     });
-    await pressMore("Save");
+    await press("Save");
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     hostHolds(mail({ revision: 5, send: { to, edited, subject: "Invoice for November" } }));
-    await pressMore("Save");
+    await press("Save");
     expect(state.saved.map((one) => one.revision)).toEqual([2, 3, 4]);
     await expect.element(page.getByText("Invoice for November")).toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
