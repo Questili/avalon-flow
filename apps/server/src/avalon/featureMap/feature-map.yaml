@@ -1700,7 +1700,7 @@ features:
 
   - id: space-from-app
     name: Have a connected app fill a Space and keep it up to date, and link to that app
-    synonyms: [From an app, Live data, Sync a Space, Read now, Open the app]
+    synonyms: [From an app, Live records, Sync a Space, Read now, Open the app]
     tab: spaces
     web: [home, "section:Spaces"]
     phone: [AvalonEngine, AvalonEngineManage]
