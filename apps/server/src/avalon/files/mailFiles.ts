@@ -92,17 +92,14 @@ const goneFor = Effect.fnUntraced(function* (
   if (Option.isNone(held))
     return { why: `${one.name} isn't open to the person confirming any more` };
   if (held.value.item.trashed !== undefined)
-    return {
-      why: `${one.name} is in the Trash now`,
-      next: " Restore it and ask again to send it.",
-    };
+    return { why: `${one.name} is in the Bin now`, next: " Restore it and ask again to send it." };
   if (held.value.open === undefined) return { why: `${one.name} can't be read from Files now` };
   return undefined;
 });
 
 /**
  * Why the Files items on the card may not go on this Confirm, or null: any one not open to the
- * person confirming, in the Trash or unreadable; else `changed` when one differs from the card.
+ * person confirming, in the Bin or unreadable; else `changed` when one differs from the card.
  */
 export const mailFilesBlocked = Effect.fn("AvalonFiles.mailFilesBlocked")(function* (
   files: Files | undefined,
