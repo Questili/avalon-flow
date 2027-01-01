@@ -165,11 +165,11 @@ describe("the hosted phone link page", () => {
       expect(openLink(link).shown, link).toBe(false);
   });
 
-  it("names a sign-in link's host above its button, and offers no button for a changed one", () => {
+  it("names a device link's host above its button, and offers no button for a changed one", () => {
     expect(openLink("https://team.example/pair#token=t")).toEqual({
       shown: true,
-      title: "Open your sign-in link",
-      host: "This sign-in link is for team.example",
+      title: "Open your device link",
+      host: "This device link is for team.example",
       href: "https://team.example/pair#token=t",
     });
     for (const link of [

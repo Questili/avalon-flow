@@ -112,13 +112,13 @@
             document.getElementById("host").textContent = "This invite is for " + invite.host;
           } else {
             show(
-              "Open your sign-in link",
-              "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the sign-in link in it. Or continue in the browser.",
+              "Open your device link",
+              "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the device link in it. Or continue in the browser.",
             );
-            document.getElementById("host").textContent = "This sign-in link is for " + pair.host;
-            document.getElementById("copy").textContent = "Copy sign-in link";
+            document.getElementById("host").textContent = "This device link is for " + pair.host;
+            document.getElementById("copy").textContent = "Copy device link";
             document.getElementById("browser").textContent = "Continue in the browser";
-            document.getElementById("link").setAttribute("aria-label", "Sign-in link");
+            document.getElementById("link").setAttribute("aria-label", "Device link");
           }
           document.getElementById("invite").hidden = false;
           document.getElementById("browser").href = (invite || pair).href;
