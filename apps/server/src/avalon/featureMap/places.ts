@@ -2092,7 +2092,7 @@ export const AVALON_PLACES = [
     "name": "Have a connected app fill a Space and keep it up to date, and link to that app",
     "synonyms": [
       "From an app",
-      "Live data",
+      "Live records",
       "Sync a Space",
       "Read now",
       "Open the app"
