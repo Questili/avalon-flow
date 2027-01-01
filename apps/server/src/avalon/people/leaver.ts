@@ -589,7 +589,7 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
       news: {
         id: `${STORED_ID.leaverRoutines}${gone.personId}:${removedAt}`,
         title: `${gone.displayName} left`,
-        line: `${plural(paused.length, "scheduled task", "scheduled tasks")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}`,
+        line: `${plural(paused.length, "routine", "routines")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}`,
       },
     });
 });

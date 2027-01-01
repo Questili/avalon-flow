@@ -331,7 +331,7 @@ export const makeDeferral = Effect.fn("AvalonHandler.makeDeferral")(function* ()
         chatId,
         messageId: AvalonMessageId.make(`deferral-failed:${orgId}:${fire.fireId}`),
         audience: recipient === undefined ? "owner" : "chat",
-        body: `I couldn't handle the scheduled task ${name}, due ${ownerDateTime(dueAt, clock)}.`,
+        body: `I couldn't handle the deferral ${name} due ${ownerDateTime(dueAt, clock)}.`,
       });
     },
     (effect, fire) =>

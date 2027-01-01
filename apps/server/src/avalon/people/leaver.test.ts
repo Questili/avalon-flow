@@ -941,7 +941,7 @@ it.effect(
           [{ pending: 0 }, { pending: 0 }],
         );
         assert.deepStrictEqual(yield* allTold, [
-          'kin-default-owner: Arjun left · 2 scheduled tasks they set up are paused: "Invented: open tasks" in Plans, "Invented: money look"',
+          'kin-default-owner: Arjun left · 2 routines they set up are paused: "Invented: open tasks" in Plans, "Invented: money look"',
         ]);
       }),
     ),

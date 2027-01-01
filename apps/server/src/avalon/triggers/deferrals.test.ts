@@ -1655,8 +1655,7 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
     // A fire that can't be handled is consumed after telling the owner.
     assert.isTrue(
       messages.some(
-        ({ body }) =>
-          body === "I couldn't handle the scheduled task def-x, due Fri, 13 Nov, 9:00 am.",
+        ({ body }) => body === "I couldn't handle the deferral def-x due Fri, 13 Nov, 9:00 am.",
       ),
     );
     assert.equal((yield* runOf("def-x"))?.state, "armed");
@@ -2793,10 +2792,7 @@ it.effect(
       WHERE org_id = ${orgId} AND message_id LIKE 'deferral-failed:%' ORDER BY message_id`;
       assert.lengthOf(notices, 1);
       assert.deepInclude(notices[0], { kind: "system", authorKind: "system", chatId: "chat-a" });
-      assert.include(
-        notices[0]?.body,
-        "I couldn't handle the scheduled task def-failing-ask, due ",
-      );
+      assert.include(notices[0]?.body, "I couldn't handle the deferral def-failing-ask due ");
     }).pipe(Effect.provide(layerFor([failingAsk]))),
 );
 
@@ -3113,7 +3109,7 @@ it.effect.each(["co_owner", "member", "archived"] as const)(
               body:
                 kind === "remind"
                   ? 'Reminder "Renewal 9911 remind" did not run.'
-                  : `I couldn't handle the scheduled task Renewal 9911 ${kind}, due Fri, 13 Nov, 3:30 am.`,
+                  : `I couldn't handle the deferral Renewal 9911 ${kind} due Fri, 13 Nov, 3:30 am.`,
             })),
       );
     }).pipe(
