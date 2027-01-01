@@ -12,7 +12,12 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AvalonAvatar } from "../components/AvalonAvatar";
 import { AvalonLoadFailedRow } from "../components/AvalonLoadFailed";
-import { avalonLines, useAvalonTextGrows } from "../components/avalonTextGrows";
+import { cn } from "../../../lib/cn";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonRecordPins } from "../state/useAvalonPins";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
@@ -26,6 +31,7 @@ export function EnginePinSheet(props: {
 }) {
   const m = useMessages();
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const host = useAvalonHostAt(props.target.environmentId);
   const online = avalonHostLink(host) === "connected";
   const pins = useAvalonRecordPins(props.target, props.record, avalonDirectory(host));
@@ -49,7 +55,7 @@ export function EnginePinSheet(props: {
         ) : pins.chats === null ? (
           <View className="flex-row items-center gap-2 py-4">
             <AppActivityIndicator size="small" />
-            <Text textRole="footnote" className="text-foreground-muted">
+            <Text textRole="footnote" className="min-w-0 shrink text-foreground-muted">
               {m(AVALON_PINS_COPY.loadingChats)}
             </Text>
           </View>
@@ -61,16 +67,21 @@ export function EnginePinSheet(props: {
           pins.chats.map((chat) => (
             <View
               key={chat.chatId}
-              className="min-h-14 flex-row items-center gap-3 border-b border-border-subtle py-2"
+              className={cn(
+                "min-h-14 border-b border-border-subtle py-2",
+                stacks ? "gap-2" : "flex-row items-center gap-3",
+              )}
             >
-              <AvalonAvatar avatar={chat.avatar} size="small" />
-              <Text
-                textRole="body"
-                numberOfLines={avalonLines(1, grows)}
-                className="min-w-0 flex-1 text-foreground"
-              >
-                {chat.title}
-              </Text>
+              <View className={cn("flex-row items-center gap-3", !stacks && "min-w-0 flex-1")}>
+                <AvalonAvatar avatar={chat.avatar} size="small" />
+                <Text
+                  textRole="body"
+                  numberOfLines={avalonLines(1, grows)}
+                  className="min-w-0 flex-1 text-foreground"
+                >
+                  {chat.title}
+                </Text>
+              </View>
               <Button
                 size="compact"
                 tone={chat.pinId === null ? "secondary" : "text"}

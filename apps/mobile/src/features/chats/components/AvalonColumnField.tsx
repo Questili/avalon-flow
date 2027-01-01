@@ -3,6 +3,7 @@ import { Platform, Pressable, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
+import { useAvalonTextStacks } from "./avalonTextGrows";
 
 /** Android has no key for a minus or a comma on its decimal pad. */
 const SIGNED = Platform.OS === "android" ? "numeric" : "decimal-pad";
@@ -25,6 +26,7 @@ export function AvalonColumnField(props: {
 }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const { inputRef, numeric } = props;
+  const stacks = useAvalonTextStacks();
   return (
     <Pressable
       accessible={false}
@@ -32,10 +34,14 @@ export function AvalonColumnField(props: {
       onPress={() => input.current?.focus()}
       className={cn("px-4 py-2", props.separated && "border-t border-separator")}
     >
-      <View className="min-h-11 flex-row items-center gap-3">
+      <View className={stacks ? "gap-2" : "min-h-11 flex-row items-center gap-3"}>
         <Text
           textRole="body"
-          className={cn("min-w-0 flex-1 text-foreground", props.disabled && "opacity-45")}
+          className={cn(
+            "text-foreground",
+            !stacks && "min-w-0 flex-1",
+            props.disabled && "opacity-45",
+          )}
         >
           {props.label}
         </Text>
@@ -72,7 +78,7 @@ export function AvalonColumnField(props: {
           onChangeText={props.onChangeText}
           className={cn(
             "min-h-11 rounded-xl border bg-input px-3 py-2.5 text-end font-sans text-base text-foreground",
-            numeric ? "w-28" : "w-1/2",
+            stacks ? "w-full" : numeric ? "w-28" : "w-1/2",
             props.problem === null ? "border-input-border" : "border-danger-foreground",
           )}
         />

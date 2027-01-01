@@ -685,7 +685,7 @@ function AvalonDocBody(
           className="min-h-32 rounded-lg border border-border px-3 py-2 font-sans text-base text-foreground"
         />
         {edit.problem === null ? null : <Notice tone="danger" message={edit.problem} />}
-        <View className="flex-row gap-2">
+        <View className="flex-row flex-wrap gap-2">
           <Button
             tone="primary"
             size="compact"
