@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { avalonJoinReadProblem } from "@t3tools/client-runtime/avalon/avalonJoin";
+import { avalonRecoverySaved } from "@t3tools/client-runtime/avalon/avalonRecovery";
 
 import { avalonJoinTyped } from "./avalonJoinTyped";
 
@@ -19,7 +20,15 @@ it("one field tells an invite, a pairing link and either code apart", () => {
     ),
   ).toEqual({ _tag: "pairing", host: "https://flow.example", code: "AAAABBBB2222" });
   expect(avalonJoinTyped(" AAAABBBB2222 ")).toEqual({ _tag: "code", code: "AAAABBBB2222" });
-  expect(of("0A1B-2C3D-4E5F-6G7H-8J9K-0M1N-2P3Q")).toBe("recovery");
+  const code = "0A1B-2C3D-4E5F-6G7H-8J9K-0M1N-2P3Q";
+  expect(of(code)).toBe("recovery");
+  expect(of(code.replaceAll("-", " "))).toBe("recovery");
+  // The whole of what was saved, address and all.
+  expect(avalonJoinTyped(avalonRecoverySaved(code, "https://flow.example/pair"))).toEqual({
+    _tag: "recovery",
+    code,
+    address: "https://flow.example",
+  });
   // An address alone says nothing about who is joining.
   expect(of("https://flow.example")).toBe("problem");
   expect(of("flow.example")).toBe("problem");

@@ -258,7 +258,10 @@ export const make = Effect.gen(function* () {
     Effect.mapError(fail("AvalonRecoveryCodes.remove")),
   );
 
-  const ownerSignIn = Effect.fn("AvalonRecoveryCodes.ownerSignIn")(function* (lastsMs: number) {
+  const ownerSignIn = Effect.fn("AvalonRecoveryCodes.ownerSignIn")(function* (
+    lastsMs: number,
+    proofKeyThumbprint: string | null,
+  ) {
     if (Option.isNone(auth)) return yield* unavailable;
     const link = yield* auth.value
       .createPairingLink({
@@ -266,6 +269,7 @@ export const make = Effect.gen(function* () {
         subject: "one-time-token",
         label: "Recovery code",
         ttl: Duration.millis(lastsMs),
+        ...(proofKeyThumbprint === null ? {} : { proofKeyThumbprint }),
       })
       .pipe(Effect.mapError(() => unavailable));
     return { signIn: "pair", credential: link.credential } as const;
@@ -281,7 +285,8 @@ export const make = Effect.gen(function* () {
     },
     now: number,
   ) {
-    if (isOwnerHimself(identity.owner, person.personId)) return yield* ownerSignIn(SIGN_IN_MS);
+    if (isOwnerHimself(identity.owner, person.personId))
+      return yield* ownerSignIn(SIGN_IN_MS, null);
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     const inviteId = AvalonInviteId.make(NodeCrypto.randomUUID());
     // An owner-made link for this person: `AvalonPeople.accept` signs them in as themself.
@@ -346,12 +351,17 @@ export const make = Effect.gen(function* () {
         AND consumed_at IS NULL AND revoked_at IS NULL`;
       return open.length > 0 ? held.result : null;
     }
-    const [link] = yield* sql<{ spent: number; sessionId: string | null }>`SELECT
-        l.consumed_at IS NOT NULL AS spent, s.session_id AS "sessionId"
+    const [link] = yield* sql<{
+      spent: number;
+      sessionId: string | null;
+      proofKey: string | null;
+    }>`SELECT l.consumed_at IS NOT NULL AS spent, s.session_id AS "sessionId",
+        k.proof_key_thumbprint AS "proofKey"
       FROM auth_pairing_links l
         LEFT JOIN avalon_auth_paired_sessions p ON p.pairing_link_id = l.id
         LEFT JOIN auth_sessions s ON s.session_id = p.session_id
           AND s.revoked_at IS NULL AND s.last_connected_at IS NULL
+        LEFT JOIN avalon_auth_session_keys k ON k.session_id = s.session_id
       WHERE l.credential = ${held.result.credential} AND l.revoked_at IS NULL`;
     if (link === undefined) return null;
     if (link.spent === 0) return held.result;
@@ -360,7 +370,9 @@ export const make = Effect.gen(function* () {
     // device; only the row, since a revoke would keep the device's own key out.
     yield* sql`UPDATE auth_sessions SET revoked_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
       WHERE session_id = ${link.sessionId}`;
-    return yield* ownerSignIn(held.until - now);
+    // A phone's goes to the key that spent the first: on a plain http network others saw the code
+    // and the attempt go by, and its session was never any use to them.
+    return yield* ownerSignIn(held.until - now, link.proofKey);
   });
 
   const redeem = Effect.fn("AvalonRecoveryCodes.redeem")(

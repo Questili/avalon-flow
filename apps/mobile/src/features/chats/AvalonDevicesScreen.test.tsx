@@ -547,7 +547,7 @@ it("guards an unsaved recovery code on Done, back navigation, and Link a device,
   expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
 
   // Copying shows visible "Copied" feedback and releases the unsaved guard.
-  await act(async () => button(container, "Copy code")?.click());
+  await act(async () => button(container, "Copy code and address")?.click());
   expect(button(container, "Copied")).not.toBeNull();
   expect(host.preventEnabled).toBe(false);
 

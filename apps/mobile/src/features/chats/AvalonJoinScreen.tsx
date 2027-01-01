@@ -186,7 +186,12 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
       case "pairing":
         return askPairing(pairingTarget(typed.host, typed.code));
       case "recovery":
-        return navigation.dispatch(StackActions.replace("AvalonRecover", { code: typed.code }));
+        return navigation.dispatch(
+          StackActions.replace("AvalonRecover", {
+            code: typed.code,
+            ...(typed.address === undefined ? {} : { address: typed.address }),
+          }),
+        );
       case "problem":
         return setProblem(typed.problem);
       case "code":

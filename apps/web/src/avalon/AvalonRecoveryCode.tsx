@@ -2,14 +2,22 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_RECOVERY_COPY,
   avalonRecoveryCodeLine,
+  avalonRecoveryPage,
+  avalonRecoverySaved,
   avalonRecoverySignInLink,
+  makeAvalonRecoveryAttempt,
+  pairAvalonRecovery,
+  readAvalonRecoverySaved,
   redeemAvalonRecoveryCode,
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { avalonRecoveryPairPage } from "@t3tools/client-runtime/avalon/avalonRecoveryAddress";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonRecoveryCodeMade } from "@t3tools/contracts/avalonPeople";
+import type {
+  AvalonRecoveryCodeMade,
+  AvalonRecoveryRedeemResult,
+} from "@t3tools/contracts/avalonPeople";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -38,10 +46,12 @@ import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClip
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
+import { useAvalonGuardedLeave } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsRow, AvalonSettingsSection } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
-import { useAvalonShownOnce } from "./useAvalonShownOnce";
+import { useAvalonPublicUrl } from "./useAvalonOwnerLevel";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "./useAvalonShownOnce";
 
 interface Target {
   readonly environmentId: EnvironmentId;
@@ -187,7 +197,7 @@ function AvalonRecoveryCodeSection(props: Target) {
   );
 }
 
-/** The code, once: copied or saved off this device, then gone from the screen. */
+/** The code, once, with where to use it: copied or saved off this device, then gone. */
 function AvalonRecoveryCodeDialog(
   props: Target & {
     readonly made: AvalonRecoveryCodeMade;
@@ -195,7 +205,14 @@ function AvalonRecoveryCodeDialog(
   },
 ) {
   const m = useMessages();
-  const { madeAt, unseenUntil } = props.made;
+  const { code, madeAt, unseenUntil } = props.made;
+  const connection = useAvalonHeldConnection(props.environmentId);
+  const publicUrl = useAvalonPublicUrl(props.environmentId);
+  const page =
+    connection === null
+      ? null
+      : avalonRecoveryPage({ publicUrl, httpBaseUrl: connection.httpBaseUrl });
+  const saved = avalonRecoverySaved(code, page, m);
   const once = useAvalonShownOnce({
     what: "recoveryCode",
     id: madeAt,
@@ -214,7 +231,7 @@ function AvalonRecoveryCodeDialog(
     onCopy: once.take,
   });
   const save = () => {
-    const url = URL.createObjectURL(new Blob([`${props.made.code}\n`], { type: "text/plain" }));
+    const url = URL.createObjectURL(new Blob([`${saved}\n`], { type: "text/plain" }));
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = "avalon-flow-recovery-code.txt";
@@ -240,10 +257,15 @@ function AvalonRecoveryCodeDialog(
             className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider select-all"
             onCopy={once.take}
           >
-            {props.made.code}
+            {code}
           </p>
+          {page === null ? null : (
+            <p className="mt-2 text-center text-sm break-words text-muted-foreground">
+              {m(AVALON_RECOVERY_COPY.useAt(page))}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => copyToClipboard(props.made.code)}>
+            <Button size="sm" variant="outline" onClick={() => copyToClipboard(saved)}>
               {m(isCopied ? AVALON_RECOVERY_COPY.copied : AVALON_RECOVERY_COPY.copy)}
             </Button>
             <Button size="sm" variant="outline" onClick={save}>
@@ -262,30 +284,67 @@ function AvalonRecoveryCodeDialog(
 
 export { AvalonRecoveryEntry } from "./AvalonRecoveryEntry";
 
+const recoveryAttempt = makeAvalonRecoveryAttempt(
+  (size) => globalThis.crypto.getRandomValues(new Uint8Array(size)),
+  () => window.sessionStorage,
+);
+
+const pairHere = (credential: string) =>
+  submitServerAuthCredential(credential).then(
+    () => ({ ok: true, error: null }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+
 export function AvalonRecoveryRedeem(props: { readonly onBack: () => void }) {
   const m = useMessages();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [next, setNext] = useState<(() => Promise<void>) | null>(null);
+  const [accepted, setAccepted] = useState<AvalonRecoveryRedeemResult | null>(null);
+  const leaving = useAvalonGuardedLeave(
+    accepted === null
+      ? null
+      : {
+          title: m(AVALON_RECOVERY_COPY.leave),
+          detail: m(AVALON_RECOVERY_COPY.leaveDetail),
+          keep: m(AVALON_RECOVERY_COPY.stay),
+          leave: m(AVALON_RECOVERY_COPY.leaveAnyway),
+        },
+  );
+  const redeem = () =>
+    redeemAvalonRecoveryCode(
+      window.location.origin,
+      code,
+      (url, init) => globalThis.fetch(url, init),
+      recoveryAttempt(),
+    );
   const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || code.trim() === "") return;
     setBusy(true);
     setProblem(null);
-    const answer = await redeemAvalonRecoveryCode(window.location.origin, code);
+    const answer = await redeem();
     setBusy(false);
-    if (!answer.ok) return setProblem(m(answer.problem));
-    const { result } = answer;
-    // Spent the usual way: the owner's pairing exchange, or a teammate's join page.
-    setNext(() =>
-      result.signIn === "pair"
-        ? async () => {
-            await submitServerAuthCredential(result.credential);
-            window.location.replace("/");
-          }
-        : async () => window.location.assign(avalonRecoverySignInLink("", result)),
-    );
+    if (answer.ok) setAccepted(answer.result);
+    else setProblem(m(answer.problem));
+  };
+  // Spent the usual way: the owner's pairing exchange, or a teammate's join page.
+  const proceed = async (result: AvalonRecoveryRedeemResult) => {
+    setBusy(true);
+    setProblem(null);
+    if (result.signIn === "invite") {
+      leaving.release();
+      return window.location.assign(avalonRecoverySignInLink("", result));
+    }
+    const paired = await pairAvalonRecovery<unknown>(result.credential, pairHere, redeem);
+    if (paired.ok) {
+      leaving.release();
+      return window.location.replace("/");
+    }
+    setBusy(false);
+    const ranOut = isCredentialRejected(paired.error);
+    if (ranOut) setAccepted(null);
+    setProblem(m(ranOut ? AVALON_RECOVERY_COPY.pairExpired : AVALON_RECOVERY_COPY.unreachable));
   };
   return (
     <StandalonePage>
@@ -293,32 +352,21 @@ export function AvalonRecoveryRedeem(props: { readonly onBack: () => void }) {
         title={m(AVALON_RECOVERY_COPY.entry)}
         description={m(AVALON_RECOVERY_COPY.entryDetail)}
       />
-      {next !== null ? (
+      {leaving.ask}
+      {accepted !== null ? (
         <div className="mt-6 space-y-4">
           <Alert variant="success">
-            <AlertDescription>{m(AVALON_RECOVERY_COPY.spent)}</AlertDescription>
+            <AlertDescription>
+              <p>{m(AVALON_RECOVERY_COPY.spent)}</p>
+              <p>{m(AVALON_RECOVERY_COPY.pairOpen)}</p>
+            </AlertDescription>
           </Alert>
           {problem === null ? null : (
             <Alert variant="error">
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
           )}
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              next().catch((error) => {
-                setBusy(false);
-                if (isCredentialRejected(error)) {
-                  setNext(null);
-                  setProblem(m(AVALON_RECOVERY_COPY.pairExpired));
-                  return;
-                }
-                setProblem(m(AVALON_RECOVERY_COPY.unreachable));
-              });
-            }}
-          >
+          <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void proceed(accepted)}>
             {m(AVALON_RECOVERY_COPY.continue)}
           </Button>
         </div>
@@ -336,7 +384,8 @@ export function AvalonRecoveryRedeem(props: { readonly onBack: () => void }) {
               disabled={busy}
               nativeInput
               onChange={(event) => {
-                setCode(event.currentTarget.value);
+                const typed = event.currentTarget.value;
+                setCode(readAvalonRecoverySaved(typed)?.code ?? typed);
                 setProblem(null);
               }}
               spellCheck={false}
@@ -419,7 +468,9 @@ export function AvalonRecoveryAddressEntry(props: {
           inputMode="url"
           nativeInput
           onChange={(event) => {
-            setAddress(event.currentTarget.value);
+            const typed = event.currentTarget.value;
+            // Of what was saved only the address is taken: the code is typed on the host's own page.
+            setAddress(readAvalonRecoverySaved(typed)?.address ?? typed);
             setProblem(null);
           }}
           placeholder="https://"

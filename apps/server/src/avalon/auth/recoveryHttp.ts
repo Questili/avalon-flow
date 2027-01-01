@@ -45,7 +45,7 @@ export const layer = Layer.effectDiscard(
       const input = yield* request.json.pipe(
         Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
         Effect.flatMap(decode),
-        Effect.orElseSucceed((): typeof AvalonRecoveryRedeemRequest.Type => ({ code: "" })),
+        Effect.orElseSucceed((): AvalonRecoveryRedeemRequest => ({ code: "" })),
       );
       const outcome = yield* Recovery.make.pipe(
         Effect.flatMap((recovery) => recovery.redeem(input.code, input.attempt)),

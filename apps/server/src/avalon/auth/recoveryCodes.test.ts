@@ -337,6 +337,9 @@ describe("recovery codes", () => {
         assert.notStrictEqual(second, first);
         assert.strictEqual(yield* signInsLive, 0);
         assert.isTrue(yield* Effect.isFailure(pair(first!, key)));
+        // Of no use to whoever only saw the phone's requests go by.
+        assert.isTrue(yield* Effect.isFailure(pair(second!)));
+        assert.isTrue(yield* Effect.isFailure(pair(second!, "another-phone-key")));
         const held = yield* pair(second!, key);
         assert.notStrictEqual(held.sessionId, unheard.sessionId);
         assert.strictEqual(yield* signInsLive, 1);
