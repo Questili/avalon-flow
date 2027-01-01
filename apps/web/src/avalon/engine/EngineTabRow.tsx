@@ -27,6 +27,8 @@ const Count = (props: { readonly tab: AvalonTabLook; readonly active?: boolean }
 /** Every list of a page in one row. Those past what fits a line wait under More. */
 export function EngineTabRow(props: {
   readonly tabs: Pick<AvalonTabsLook, "lists">;
+  /** Those that come first where few fit, settled as the page opened. */
+  readonly held: ReadonlyArray<string> | undefined;
   readonly current: string;
   /** How many the open list holds as it is narrowed now. */
   readonly count?: number | undefined;
@@ -59,7 +61,7 @@ export function EngineTabRow(props: {
   const tabsKey = `${wide ? "w" : "n"}|${current}|${count ?? ""}|${props.tabs.lists.map((tab) => `${tab.id}:${tab.label}:${tab.count}`).join(",")}`;
   const limit =
     fit !== null && fit.key === tabsKey && fit.width === rowWidth ? fit.limit : undefined;
-  const row = avalonTabRow(props.tabs, current, wide ? "wide" : "narrow", limit);
+  const row = avalonTabRow(props.tabs, current, wide ? "wide" : "narrow", limit, props.held);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- spills clipped tabs into More before paint so no label is sliced mid-word
   useLayoutEffect(() => {

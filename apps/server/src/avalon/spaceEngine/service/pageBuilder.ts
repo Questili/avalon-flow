@@ -46,6 +46,7 @@ import { stageSaidBy } from "./stageSaid.ts";
 import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { formLookup } from "./formStarts.ts";
 import { pickNone } from "./pickNone.ts";
+import { reopens } from "./reopening.ts";
 import {
   type Drawing,
   type ListSpec,
@@ -310,6 +311,8 @@ const aboutView = (
   /** Kinds that could point at it and that no list here shows, as there are none yet. */
   unlisted: ReadonlyArray<string>,
   alreadyMade: ReadonlySet<string>,
+  /** Its move that opens it again, once it is finished. */
+  reopening: string | undefined,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
@@ -326,6 +329,7 @@ const aboutView = (
     row: about,
   }).map((one) => {
     const count = adds.get(one.id);
+    if (one.id === reopening) return { ...one, reopens: true };
     return one.adds === undefined || count === undefined
       ? one
       : { ...one, adds: { count, what: kindCountLabel(c, kind.makes[one.id]!.kind, count) } };
@@ -648,6 +652,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
             locked,
             [...new Set(linked.map((spec) => spec.kind))].filter((kind) => !listed.has(kind)),
             alreadyMade,
+            yield* reopens(room, about),
           ),
         }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),

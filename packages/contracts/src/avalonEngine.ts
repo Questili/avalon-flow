@@ -188,6 +188,8 @@ export const AvalonEngineDoable = Schema.Struct({
    * On the record's own page only while all of those are empty, and then `labels` names them.
    */
   blanks: Schema.optional(Schema.Struct({ labels: Schema.optional(Schema.Array(Words)) })),
+  /** On a finished record's own page, the move that opens it again and would go through now. */
+  reopens: Schema.optional(Schema.Boolean),
   /**
    * On removing what was posted, such as a payment: what goes, "₹20,000, Orbit Dental Care". Only the
    * record's own page says it; a list says that there is something to say.
@@ -328,6 +330,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
+  /** It is only what is finished, with nothing in it still to do. */
+  past: Schema.optional(Schema.Literal(true)),
   /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
   later: Schema.optional(Schema.Literal(true)),
   /** Reading it took too long and was stopped: what to say in its place. It may well hold records. */

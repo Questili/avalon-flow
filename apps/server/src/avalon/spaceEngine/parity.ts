@@ -179,7 +179,8 @@ function throwaway(c: C, names: Names) {
   db.exec("PRAGMA temp_store = MEMORY");
   addSqlFunctions(db);
   db.exec(`CREATE TABLE avalon_engine_ids (rid INTEGER PRIMARY KEY, kind INTEGER NOT NULL, id TEXT NOT NULL UNIQUE) STRICT;
-    CREATE TABLE avalon_engine_links (from_rid INTEGER NOT NULL, field INTEGER NOT NULL, to_rid INTEGER NOT NULL) STRICT;`);
+    CREATE TABLE avalon_engine_links (from_rid INTEGER NOT NULL, field INTEGER NOT NULL, to_rid INTEGER NOT NULL) STRICT;
+    CREATE TABLE avalon_engine_changes (seq INTEGER PRIMARY KEY, rid INTEGER, op TEXT, by_id TEXT, owner_only INTEGER) STRICT;`);
   const facts = ["stage", "cur", "added_by", "added_at", "changed_at", "stage_since", "gone_at"];
   for (const k of Object.values(c.kinds)) {
     const own = Object.values(k.fields).map((f) => {

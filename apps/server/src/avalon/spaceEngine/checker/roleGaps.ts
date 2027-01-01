@@ -6,6 +6,7 @@ import {
   directReads,
   grantsOf,
   isLink,
+  listOpen,
   mayRead,
   maySet,
   shows,
@@ -68,7 +69,7 @@ export function roleGaps(c: C): Gaps {
       const { space } = c.kinds[kind]!;
       if (grantsOf(c, who, kind).length === 0) continue;
       const own = lists.filter((l) => !l.id.includes("__") || l.id.startsWith(`${space}__`));
-      const lost = own.filter((l) => l.where && !mayRead(c, who, l.where, kind));
+      const lost = own.filter((l) => !listOpen(c, who, l));
       const place = (id: string) => `screens.${id.replace(/^\w+?__/, "")}`;
       for (const l of own)
         if (!lost.includes(l) && l.sort && !canHave(c, who, kind, l.sort))

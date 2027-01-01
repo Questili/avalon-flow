@@ -38,7 +38,33 @@ export function avalonLandedList(
   );
 }
 
+type Held = Readonly<Record<string, ReadonlyArray<string>>>;
+
+/**
+ * In each place, the lists that held something when it was first drawn, and those of what is
+ * finished, where whoever ticks a record next will look for it. It stays as it was then, so no tab
+ * moves under a finger when a record changes.
+ */
+export function avalonTabsHeld(held: Held, places: ReadonlyArray<AvalonTabsLook>): Held {
+  const fresh = places.filter((one) => held[one.id] === undefined);
+  return fresh.length === 0
+    ? held
+    : {
+        ...held,
+        ...Object.fromEntries(
+          fresh.map((one) => [
+            one.id,
+            one.lists
+              .filter((list) => avalonListHolds(list) || list.block.past === true)
+              .map(({ id }) => id),
+          ]),
+        ),
+      };
+}
+
 export interface AvalonPageTabsState {
+  /** By the place, its lists that come first where few fit, settled as the page opens (`avalonTabRow`). */
+  readonly held: Held;
   /** The list picked in each place that several share, by the place. */
   readonly picked: Readonly<Record<string, string>>;
   readonly shown: (tabs: AvalonTabsLook) => AvalonListLook;
@@ -89,8 +115,12 @@ export function useAvalonPageTabs(
   if (isNew || (landed === null && seen !== undefined)) setSeen(landed?.at);
   if (turned.some(([place, list]) => picked[place] !== list))
     setPicked({ ...picked, ...Object.fromEntries(turned) });
+  const [settled, setSettled] = useState<Held>({});
+  const held = avalonTabsHeld(settled, places);
+  if (held !== settled) setSettled(held);
   const [first] = places;
   return {
+    held,
     picked,
     shown: listOf,
     pick: (place, list) => setPicked((held) => ({ ...held, [place]: list })),

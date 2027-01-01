@@ -6,7 +6,7 @@
 import { everyName } from "./asleep.ts";
 import { asksWho, grantsIn, named, type C, type CGrant, type Node, type T } from "./lang.ts";
 import { cx, empty, run, type Rec, type State } from "./reader.ts";
-import { allReads, topKind } from "./sight.ts";
+import { allReads, seer, topKind } from "./sight.ts";
 import { all, ALWAYS, any, truthOf, type Truth } from "./truth.ts";
 import type { Who } from "./types.ts";
 
@@ -364,4 +364,24 @@ export const withKeyRole = (c: C): C => {
     value: grants,
   });
   return { ...c, roles };
+};
+
+/**
+ * Of what one save wrote, the records that were or became somebody's private matter with it. Its
+ * history keeps those changes from others, even once they can open the record.
+ */
+export const writtenHidden = (
+  c: C,
+  before: { readonly state: State; readonly rec: (id: string) => Rec | undefined },
+  after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
+  who: Who,
+): ReadonlySet<string> => {
+  const key = throughKey(who.id);
+  const [opened, opens] = [seer(c, before.state, key), seer(c, after.state, key)];
+  return new Set(
+    after.wrote.flatMap((rec) => {
+      const was = before.rec(rec.id);
+      return (was && opened && !opened(was)) || (opens && !opens(rec)) ? [rec.id] : [];
+    }),
+  );
 };
