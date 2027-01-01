@@ -175,6 +175,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrls } from "../assets/assetUrls";
@@ -1071,6 +1072,7 @@ function AvalonChoiceCard(props: {
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
+  const toField = useRef<HTMLInputElement>(null);
   const yes = choice.options.find((option) => option.kind === "yes");
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
@@ -1256,7 +1258,11 @@ function AvalonChoiceCard(props: {
     if (id === AVALON_SEND_EDIT_ROW.discard) return void discardEdit();
     const missingTo =
       id === yes?.id && editable ? avalonSendEditMissingTo(choice, shownEdit, ack) : null;
-    if (missingTo !== null) return setEditing(missingTo);
+    if (missingTo !== null) {
+      setEditing(missingTo);
+      // Already open and already saying so, the editor has nothing new to react to.
+      return toField.current?.focus();
+    }
     if (id === yes?.id && avalonSendEditDirty(choice, shownEdit)) return void sendEdit();
     const button = blocks?.buttons.find((one) => one.id === id);
     if (blocks === null || button === undefined) return void press(id);
@@ -1358,6 +1364,7 @@ function AvalonChoiceCard(props: {
                 editor={
                   shownEdit === null ? null : (
                     <AvalonSendEditor
+                      to={toField}
                       draft={shownEdit.draft}
                       busy={busy}
                       problem={avalonSendEditProblem(shownEdit)}
@@ -1548,19 +1555,19 @@ function AvalonSendTapOwnerLine(props: {
 }
 
 function AvalonSendEditor(props: {
+  readonly to: RefObject<HTMLInputElement | null>;
   readonly draft: AvalonSendEditDraft;
   readonly busy: boolean;
   readonly problem: ReturnType<typeof avalonSendEditProblem>;
   readonly onChange: (draft: AvalonSendEditDraft) => void;
 }) {
-  const { draft, busy, problem } = props;
+  const { to, draft, busy, problem } = props;
   const id = useId();
-  const to = useRef<HTMLInputElement>(null);
   const noTo = problem.to !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the field Send found empty, which may only now be on screen
   useEffect(() => {
     if (noTo) to.current?.focus();
-  }, [noTo]);
+  }, [noTo, to]);
   return (
     <>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 rounded-lg border border-border px-2 focus-within:border-ring">

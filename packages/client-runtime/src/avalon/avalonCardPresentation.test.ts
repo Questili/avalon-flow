@@ -961,6 +961,10 @@ describe("choice cards", () => {
         { about: null, ended: null, undone: "Undone by you." },
       ),
     ).toEqual({ status: "Undone by you.", summary: "Ship today?" });
+    // With no question to name, nothing follows the status: not a bare " · ".
+    expect(
+      folded({ ...answeredDifferentHeading, asked: "", outcome: null }, "rhea").summary,
+    ).toBeNull();
   });
 
   it("says what an answered card of Avalon's own did, in a past-tense title, not the button", () => {

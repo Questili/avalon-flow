@@ -410,14 +410,16 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const sameZone = (a: string, b: string) => {
   if (a === b) return true;
   const now = Date.now();
+  // Clock readings, not offset names: an iPhone's engine cuts every offset's name to "GMT".
+  const clock = (at: number, zone: string) => {
+    const { isoDay, hour, minute } = avalonWhenParts(at, zone);
+    return `${isoDay} ${hour}:${minute}`;
+  };
   try {
-    // Clock readings, not offset names: an iPhone's engine cuts every offset's name to "GMT".
-    const clocks = (zone: string) =>
-      Array.from({ length: 13 }, (_, month) => {
-        const { isoDay, hour, minute } = avalonWhenParts(now + month * 30 * 86_400_000, zone);
-        return `${isoDay} ${hour}:${minute}`;
-      });
-    return clocks(a).join() === clocks(b).join();
+    // Weekly: Cairo and Beirut are apart for only 26 days in the spring of 2030.
+    return Array.from({ length: 53 }, (_, week) => now + week * 7 * 86_400_000).every(
+      (at) => clock(at, a) === clock(at, b),
+    );
   } catch {
     return false;
   }
