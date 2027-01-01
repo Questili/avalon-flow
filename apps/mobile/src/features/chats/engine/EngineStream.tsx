@@ -253,6 +253,7 @@ function Entry(props: {
           : `${label}: ${from} ${gt`to`} ${to}`,
     ),
   ].join(", ");
+  const opens = !entry.record.own && entry.record.gone !== true;
   const body = (
     <View className="flex-row items-start gap-3 px-4 py-3">
       <View className="min-h-6 w-6 items-center justify-center">
@@ -274,7 +275,7 @@ function Entry(props: {
           <Change key={change.field} change={change} whole={all} />
         ))}
       </View>
-      {entry.record.own ? null : (
+      {!opens ? null : (
         <View className="min-h-6 justify-center">
           <SymbolView
             name="chevron.right"
@@ -289,7 +290,7 @@ function Entry(props: {
   );
   return (
     <>
-      {entry.record.own ? (
+      {!opens ? (
         <View accessible accessibilityLabel={spoken}>
           {body}
         </View>
