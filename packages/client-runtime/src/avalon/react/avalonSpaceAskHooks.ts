@@ -85,6 +85,12 @@ export function makeAvalonSpaceAskHooks(registry: AtomRegistry.AtomRegistry) {
     };
   }
 
+  /** Whether anything asked on this host waits for an AI account, for where one is signed in. */
+  function useAvalonSpaceAskWaits(environmentId: EnvironmentId) {
+    const held = useAtomValue(asks.asksAtom).get(environmentId);
+    return [...(held?.values() ?? [])].some((ask) => ask.waiting && ask.words.trim() !== "");
+  }
+
   /** Mounted where the first agent is made: what waited for it goes as soon as it is there. */
   function useAvalonSpaceAskSends(
     target: AvalonScreenTarget,
@@ -106,5 +112,5 @@ export function makeAvalonSpaceAskHooks(registry: AtomRegistry.AtomRegistry) {
     return waiting;
   }
 
-  return { useAvalonSpaceAsk, useAvalonSpaceAskSends };
+  return { useAvalonSpaceAsk, useAvalonSpaceAskSends, useAvalonSpaceAskWaits };
 }

@@ -24,6 +24,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
+import { cn } from "../../lib/cn";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./components/avalonTextGrows";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 
@@ -48,6 +50,8 @@ export function AvalonVisualHosts(props: Target) {
 
 function VisualHosts(props: Target) {
   const { environmentId, orgId } = props;
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const m = useMessages();
   const gt = useGT();
   const hostsAtom = avalonClient.visualHosts({ environmentId, input: { orgId } });
@@ -181,12 +185,15 @@ function VisualHosts(props: Target) {
           {hosts.map((host) => (
             <View
               key={host}
-              className="flex-row items-center gap-3 border-b border-border-subtle px-4 py-3"
+              className={cn(
+                "border-b border-border-subtle px-4 py-3",
+                stacks ? "gap-2" : "flex-row items-center gap-3",
+              )}
             >
               <Text
                 textRole="body"
-                numberOfLines={1}
-                className="min-w-0 flex-1 font-mono text-foreground"
+                numberOfLines={avalonLines(1, grows)}
+                className={cn("font-mono text-foreground", !stacks && "min-w-0 flex-1")}
               >
                 {host}
               </Text>
@@ -194,6 +201,7 @@ function VisualHosts(props: Target) {
                 accessibilityRole="button"
                 accessibilityLabel={`${m(COPY.remove)} ${host}`}
                 hitSlop={12}
+                className={stacks ? "self-start" : ""}
                 disabled={busy}
                 onPress={() => void change(host, false)}
               >
@@ -203,7 +211,7 @@ function VisualHosts(props: Target) {
               </Pressable>
             </View>
           ))}
-          <View className="flex-row items-center gap-3 px-4 py-3">
+          <View className={cn("px-4 py-3", stacks ? "gap-2" : "flex-row items-center gap-3")}>
             <TextInput
               accessibilityLabel={m(COPY.inputLabel)}
               value={draft}
@@ -216,11 +224,15 @@ function VisualHosts(props: Target) {
               onSubmitEditing={add}
               placeholder={COPY.placeholder}
               placeholderTextColorClassName="accent-placeholder"
-              className="min-h-8 min-w-0 flex-1 font-sans text-base text-foreground"
+              className={cn(
+                "min-h-8 font-sans text-base text-foreground",
+                !stacks && "min-w-0 flex-1",
+              )}
             />
             <Pressable
               accessibilityRole="button"
               hitSlop={12}
+              className={stacks ? "self-start" : ""}
               disabled={busy || draft.trim() === ""}
               onPress={add}
             >

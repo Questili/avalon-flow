@@ -26,6 +26,8 @@ import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { avalonHookApp } from "./state/avalonHookApp";
+import { cn } from "../../lib/cn";
+import { useAvalonTextStacks } from "./components/avalonTextGrows";
 
 interface AvalonReachTarget {
   readonly environmentId: EnvironmentId;
@@ -234,6 +236,7 @@ export function AvalonPersonReachSections(props: {
 
 function PersonReachBody(props: Parameters<typeof AvalonPersonReachSections>[0]) {
   const navigation = useNavigation();
+  const stacks = useAvalonTextStacks();
   const state = useAvalonReach(props);
   const view = state.input === null ? null : avalonPersonReach(state.input, props.personId);
   // Someone no longer here has nothing to restrict.
@@ -257,8 +260,8 @@ function PersonReachBody(props: Parameters<typeof AvalonPersonReachSections>[0])
             rows={view.agents}
             keyOf={(agent) => agent.agentId}
             render={(agent) => (
-              <View className="flex-row items-center bg-grouped-card">
-                <View className="flex-1">
+              <View className={cn("bg-grouped-card", stacks ? "pb-2" : "flex-row items-center")}>
+                <View className={stacks ? "" : "flex-1"}>
                   <ListRow
                     label={agent.name}
                     description={
@@ -280,7 +283,7 @@ function PersonReachBody(props: Parameters<typeof AvalonPersonReachSections>[0])
                     }
                   />
                 </View>
-                <View className="pr-2">
+                <View className={stacks ? "self-start" : "pr-2"}>
                   <Button
                     tone="text"
                     size="compact"

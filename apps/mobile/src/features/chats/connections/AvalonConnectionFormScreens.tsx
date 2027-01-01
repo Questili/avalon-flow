@@ -6,6 +6,9 @@ import {
   AVALON_OWNER_CLIENT_SETUP,
   avalonConnectionChange,
   avalonConnectionDraft,
+  avalonConnectionDraftLeft,
+  avalonConnectionDraftReady,
+  avalonConnectionKeyCleared,
   avalonConnectionDraftTyped,
   avalonIsMailConnection,
   avalonIsOwnerClientService,
@@ -16,6 +19,7 @@ import {
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_KEY_CLEARED } from "@t3tools/client-runtime/avalon/avalonKeyAddress";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { AvalonConnectionKey, type AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
@@ -125,6 +129,9 @@ function AddForm(props: {
     avalonConnectionDraftTyped(shown) || clientId.trim() !== "" || clientSecret.trim() !== "",
   );
 
+  const gone = avalonConnectionKeyCleared(shown);
+  const said = problem ?? (gone === null ? null : m(gone));
+
   const saveClient = async () => {
     if (busy || ownerClient === null) return;
     setBusy(true);
@@ -139,11 +146,14 @@ function AddForm(props: {
 
   const connect = async (typed?: string, allowInside?: string) => {
     if (busy || view === null || service === undefined || setup) return;
+    const ready = avalonConnectionDraftReady({ ...shown, key: typed ?? shown.key });
+    setDraft(ready.draft);
+    if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
     setBusy(true);
     setProblem(null);
     const outcome = signIn
       ? await (async () => {
-          const started = await actions.signInNew(shown, services, avalonSignInReturn());
+          const started = await actions.signInNew(ready.draft, services, avalonSignInReturn());
           if (!started.ok) return started;
           const response = await avalonSignInInApp(
             started.value.authorizationUrl,
@@ -153,7 +163,7 @@ function AddForm(props: {
             return { ok: false as const, problem: "The sign-in was closed before it finished." };
           return actions.signInFinish(response);
         })()
-      : await actions.add({ ...shown, key: typed ?? shown.key }, services, allowInside);
+      : await actions.add(ready.draft, services, allowInside);
     setBusy(false);
     if (!outcome.ok && "insideHost" in outcome)
       return Dialog.confirm({
@@ -204,7 +214,7 @@ function AddForm(props: {
               <Text textRole="body" className="px-2 text-foreground-muted">
                 {m(COPY.intro)}
               </Text>
-              {problem === null ? null : <ErrorBanner message={problem} />}
+              {said === null ? null : <ErrorBanner message={said} />}
               <View className="gap-2">
                 <AvalonFoldSection
                   title={m(COPY.serviceLabel)}
@@ -245,7 +255,9 @@ function AddForm(props: {
                           setProblem(null);
                           setChangingClient(false);
                           setOwnClient(false);
-                          setDraft({ ...avalonConnectionDraft(entry.service), key: shown.key });
+                          setClientId("");
+                          setClientSecret("");
+                          setDraft(avalonConnectionDraft(entry.service));
                         }}
                       />
                     );
@@ -270,6 +282,11 @@ function AddForm(props: {
                     placeholder={m(COPY.urlPlaceholder)}
                     placeholderTextColorClassName="accent-placeholder"
                     onChangeText={(url) => setDraft({ ...shown, url })}
+                    onBlur={() => {
+                      setDraft((now) => now && avalonConnectionDraftLeft(now));
+                      if (avalonConnectionKeyCleared(avalonConnectionDraftLeft(shown)))
+                        setProblem(null);
+                    }}
                     className="min-h-8 font-sans text-base text-foreground"
                   />
                 </Field>

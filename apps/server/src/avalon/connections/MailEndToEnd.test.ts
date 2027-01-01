@@ -103,6 +103,7 @@ import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { AvalonLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import { outsideStamp, renderSource, stampKey, stampReads } from "../lead/OutsideContent.ts";
+import { pruneOldOperations } from "../operations/Operations.ts";
 import { webPage } from "../sales/read.ts";
 import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { AvalonWebPages } from "../sales/webPage.ts";
@@ -11285,6 +11286,138 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.isTrue(log.calls.some((one) => one.toolName === "mail_search"));
       }),
     ),
+  );
+
+  it.effect(
+    "the daily clean keeps every send and who tapped it, and drops old reads and refused words",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const mailbox = yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          yield* sql`UPDATE avalon_chats SET last_seq = MAX(last_seq, ${wakes})
+          WHERE org_id = ${orgId}`;
+          const search = (query: string) => callTool(ACCOUNTS, "mail_search", { query });
+          const send = (subject: string) =>
+            callTool(ACCOUNTS, "mail_send", {
+              to: ["ravi@lumen.example"],
+              subject,
+              body: "Hello.",
+            });
+          // Saved before the turn reads outside mail, so it needs no card.
+          yield* connections.note(scope, { connection: ACCOUNTS, note: "Bills only" });
+          yield* search("old");
+          yield* send("Kickoff");
+          yield* tap(cards.at(-1)!.widgetId, owner);
+          yield* send("Cancelled");
+          yield* tap(cards.at(-1)!.widgetId, owner, false);
+          yield* send("Waiting");
+          // Confirmed, then no clear answer: it may have gone. An older log line held its words, and
+          // so did one still marked as started when the server died.
+          yield* send("May have gone");
+          fake.setDown(ACCOUNTS, true);
+          yield* tap(cards.at(-1)!.widgetId, owner);
+          fake.setDown(ACCOUNTS, false);
+          const words = {
+            to: ["ravi@lumen.example"],
+            subject: "May have gone",
+            body: "Our offer.",
+          };
+          yield* sql`UPDATE avalon_operations SET args_json = ${JSON.stringify(words)}
+            WHERE operation = 'mail.send' AND status = 'error'`;
+          yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind,
+            actor_id, via, target, status, args_json, error)
+          SELECT org_id, 'op-cut-off', at, operation, mark, actor_kind, actor_id, via, target, status,
+            args_json, 'It was started, and no answer has come back.'
+          FROM avalon_operations WHERE operation = 'mail.send' AND status = 'error'`;
+          // Marked a read like the note above, yet kept: one a person allowed, one a person was asked
+          // for, and an outside service's call from before a plain write had its own mark.
+          yield* search("allowed");
+          yield* sql`UPDATE avalon_operations SET tapped_by = ${owner} WHERE args_json LIKE '%allowed%'`;
+          yield* search("asked");
+          yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
+            pin_digest, payload_json, agent_id, wakeup_id, chat_id, state, proposed_at)
+          SELECT org_id, op_id, target, 'mail_search', '', '{}', actor_id, 'wake', 'cos-owner',
+            'declined', at FROM avalon_operations WHERE args_json LIKE '%asked%'`;
+          yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host,
+            auth, reach, state, created_at, updated_at)
+          VALUES (${orgId}, 'crm', 'CRM', 'remote', 'crm.example', 'key', 'closed', 'active', 1, 1)`;
+          yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind,
+            actor_id, via, target, status)
+          VALUES (${orgId}, 'op-deal', ${NOW}, 'mcp:crm/create_deal', 'read', 'agent', ${lead},
+            'turn:wake-old', 'crm', 'ok')`;
+
+          // Refused, each logged as the agent made it: a wrong mailbox name, then a paused mailbox.
+          const pause = (paused: boolean) =>
+            connections.update(people(owner), { orgId, connectionId: mailbox, paused });
+          const unsent = { to: ["zoya@tidewater.example"], subject: "Slots" };
+          const refusedSend = (connection: string, body: string) =>
+            callTool(connection, "mail_send", { body, ...unsent }).pipe(Effect.flip);
+          const refusedSearch = (connection: string) =>
+            callTool(connection, "mail_search", { query: "refused words" }).pipe(Effect.flip);
+          yield* refusedSend("nobody@invented.example", "Our secret words.");
+          yield* refusedSearch("nobody@invented.example");
+          yield* pause(true);
+          yield* refusedSend(ACCOUNTS, "Our secret words.");
+          // Long enough for the log to cut it, and it quotes an argument's name.
+          yield* refusedSend(ACCOUNTS, `"subject":"Our secret words" ${"again ".repeat(2_000)}`);
+          yield* callTool(ACCOUNTS, "mail_send", {
+            ...unsent,
+            body: "Our secret words. ".repeat(1_000),
+          }).pipe(Effect.flip);
+          yield* refusedSearch(ACCOUNTS);
+          yield* pause(false);
+
+          yield* TestClock.adjust("91 days");
+          yield* search("recent");
+          const clean = Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => pruneOldOperations(sql, now - 90 * DAY_MS)),
+          );
+          assert.strictEqual(yield* clean, 3);
+          assert.strictEqual(yield* clean, 0);
+          yield* connections.remove(people(owner), { orgId, connectionId: mailbox });
+
+          // Settings' log reads the same, with the mailbox gone.
+          const { calls } = yield* connections.calls(people(owner), { orgId });
+          const shown = (toolName: string) =>
+            calls.filter((one) => one.toolName === toolName).map((one) => one.status);
+          assert.sameMembers(shown("mail_send"), [
+            "ok",
+            "error",
+            "error",
+            ...Array(6).fill("refused"),
+          ]);
+          const mayHaveGone = calls.filter(
+            (one) => one.toolName === "mail_send" && one.status === "error",
+          );
+          for (const one of mayHaveGone) assert.deepStrictEqual(JSON.parse(one.args!), words);
+          // What was refused keeps its line, whom it was for and its subject, not its words.
+          assert.notInclude(JSON.stringify(calls), "secret words");
+          const kept = calls.filter((one) => one.args?.includes("zoya@tidewater.example"));
+          assert.lengthOf(kept, 3);
+          for (const one of kept) assert.deepStrictEqual(JSON.parse(one.args!), unsent);
+          assert.include(
+            calls.find((one) => one.toolName === "mail_send" && one.status === "ok")!.args,
+            "ravi@lumen.example",
+          );
+          assert.deepStrictEqual(shown("create_deal"), ["ok"]);
+          assert.deepStrictEqual(shown("avalon_connection_note"), ["ok"]);
+          const searches = calls.filter((one) => one.toolName === "mail_search");
+          assert.lengthOf(searches, 3);
+          assert.isFalse(searches.some((one) => one.args?.includes("old")));
+          // What was sent, to whom, and who tapped.
+          assert.deepStrictEqual(
+            yield* sql`SELECT o.mark, o.tapped_by AS "tappedBy",
+              json_extract(k.payload_json, '$.subject') AS subject
+            FROM avalon_operations o JOIN avalon_connection_asks k
+              ON k.org_id = o.org_id AND k.ask_id = o.op_id
+            WHERE o.status = 'ok' AND o.operation = 'mail.send'`,
+            [{ mark: "sendsMail", tappedBy: owner, subject: "Kickoff" }],
+          );
+        }),
+      ),
   );
 
   it.effect(

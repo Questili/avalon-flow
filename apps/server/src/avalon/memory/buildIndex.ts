@@ -1,6 +1,7 @@
 import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 
+import { isCardDecision } from "./cardWords.ts";
 import { endedBy, memoryDateMillis, openBy, reviewOverdueBy } from "./frontMatter.ts";
 import type { SharedItem } from "./sensitivity.ts";
 import { WEEK_MS } from "../durations.ts";
@@ -18,24 +19,10 @@ type IndexItem = MemoryItemHead & {
   readonly body?: string;
 };
 
-const isOwnerCardDecision = (item: {
-  readonly kind: string;
-  readonly trust?: string;
-  readonly links?: ReadonlyArray<string>;
-  readonly cardDecision?: boolean;
-}) =>
-  item.kind === "decision" &&
-  (item.cardDecision === true ||
-    (item.trust === "owner" &&
-      item.links !== undefined &&
-      item.links.length === 1 &&
-      (item.links[0]?.startsWith("card:") ?? false)));
-
 /**
- * A settled owner choice-card decision is stored under its question; in the index, show its
- * button label so it reads as decided rather than still open. It says what was chosen, never
- * that it was carried out: a tap is saved whether or not anything then ran. Restricted to
- * server-written card decisions (trust: "owner", a single card: link, cardDecision's exact line).
+ * A card's decision is listed as what an agent asked and the button the owner tapped, so it reads
+ * as decided and nothing of the question as theirs. It says what was chosen, never that it was
+ * carried out: a tap is saved whether or not anything then ran.
  */
 const decisionTitle = (item: {
   readonly kind: string;
@@ -46,13 +33,11 @@ const decisionTitle = (item: {
   readonly body?: string;
 }) => {
   const title = oneLine(item.title);
-  if (!isOwnerCardDecision(item) || item.body === undefined) return title;
+  if (!(item.cardDecision === true || isCardDecision(item)) || item.body === undefined)
+    return title;
   const firstLine = item.body.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? "";
   const chosen = /^Chose “([^”]{1,80})”(?: over “[^”]+”(?:, “[^”]+”)*)?\.$/u.exec(firstLine)?.[1];
-  if (chosen === undefined) return title;
-  const choice = oneLine(chosen).trim();
-  const stem = title.trim().replace(/\?+$/u, "").trim();
-  return stem === "" ? choice : `${stem}: ${choice}`;
+  return chosen === undefined ? title : `${title.trim()} Chose “${oneLine(chosen).trim()}”.`;
 };
 
 export const OUTSIDE_INDEX_ID_PREFIX = "ref-";
@@ -82,6 +67,10 @@ export function indexIsStale(index: string, now: number): boolean {
   const at = memoryDateMillis(asOf);
   return !Number.isFinite(at) || at > now || now - at >= 36 * 60 * 60 * 1000;
 }
+
+/** Built before `at`: one an earlier version of Avalon Flow stored says things as it said them. */
+export const indexBuiltBefore = (index: string, at: number) =>
+  !(memoryDateMillis(/^As of ([^\r\n]+)/.exec(index)?.[1] ?? null) >= at);
 
 /**
  * A reminder that already went out, and any reminder or scheduled task that was cancelled, done

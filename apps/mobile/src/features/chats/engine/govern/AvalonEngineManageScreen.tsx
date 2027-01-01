@@ -436,7 +436,13 @@ function Parts(props: {
               onPress={() => onPart("status")}
             />
           </ListSection>
-          <EngineRulesByChat name={props.name} draft={false} chief={chief} online={props.online} />
+          <EngineRulesByChat
+            target={props.target}
+            name={props.name}
+            draft={false}
+            chief={chief}
+            online={props.online}
+          />
           {inside.length === 0 ? null : (
             <ListSection title={gt`Inside it`} footer={gt`Each is managed on its own.`}>
               {inside.map((one) => (

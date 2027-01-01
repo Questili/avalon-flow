@@ -23,6 +23,7 @@ const { serverConfig } = vi.hoisted(() => ({
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: ({ children }: Props) => <div>{children}</div>,
 }));
