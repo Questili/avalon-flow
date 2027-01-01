@@ -1754,6 +1754,17 @@ describe("SpacePrints", () => {
       );
       yield* Effect.gen(function* () {
         const { invoiceId } = yield* seedCompany();
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { record } = store;
+        // Read again, its values come in another order, which changes nothing either.
+        Object.assign(store, {
+          record: (...asked: Parameters<typeof record>) =>
+            Effect.map(record(...asked), (row) =>
+              row === undefined || drawing < 2
+                ? row
+                : { ...row, cells: Object.fromEntries(Object.entries(row.cells).toReversed()) },
+            ),
+        });
         const prints = yield* SpacePrints.SpacePrints;
         const print = prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
         const made = yield* Effect.all([print, print], { concurrency: 2 });

@@ -538,7 +538,10 @@ const make = Effect.gen(function* () {
       stableStringify({
         stage,
         currency,
-        cells: Object.entries(cells).filter(([name]) => name !== filed && name !== "changed_at"),
+        // An object, so that the order its values were read in makes no difference.
+        cells: Object.fromEntries(
+          Object.entries(cells).filter(([name]) => name !== filed && name !== "changed_at"),
+        ),
       });
     const check = Effect.fnUntraced(
       function* (revision: number) {
