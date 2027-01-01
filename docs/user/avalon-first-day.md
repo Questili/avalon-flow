@@ -27,7 +27,7 @@ Devices & sign-in**, on the phone under **Settings → This phone**.
 Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. A new company's
 first page asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
 want your agents: on the web it stays at the top of **Notifications** until there is one, and what needs you shows
-under it. You can also go there yourself under **Settings → AI accounts**. Agents can use this account for your whole team, even when no one is online. Choose an account that allows both.
+under it. You can also go there yourself under **Settings → AI accounts**. On your own, use your AI plan or a pay-per-use key. Once someone joins you, your agents need your company's own API key.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -65,8 +65,9 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join your team** in the phone app, or paste it
 into the desktop app.
 
-A personal AI plan is fine while you work alone. For a team, use a business plan or an API key. The form reminds
-you when it can tell your agents run on a personal plan, and you can still add people.
+Your own AI plan is fine while you work alone. From the second person on, your agents run on
+[your company's own AI key](./avalon.md#a-team-uses-the-companys-own-ai-key), so add it before you invite anyone. The form reminds
+you when your agents are on a plan.
 
 When they join, **Notifications** tells you. A new teammate opens no Space until you choose one, so tap the notice
 and give them theirs under **Spaces**.

@@ -57,8 +57,12 @@ export interface AvalonProviderFacts {
   readonly limits: ReadonlyArray<AvalonProviderLimit>;
   /** Words in a model id that mark its heaviest, costliest models; the owner is told what they cost. */
   readonly heavyModels: ReadonlyArray<string>;
-  /** Words in its sign-in label that mark a plan sold to one person. Empty: it doesn't name the plan. */
-  readonly personalPlans: ReadonlyArray<string>;
+  /**
+   * Its sign-in types that are paid by use, so a whole company may share them. Anything else signed
+   * in is a plan, which is for the person who bought it. Empty: its sign-in doesn't say which, so
+   * only a key saved in AI accounts counts. Absent: it has no account at all.
+   */
+  readonly paidByUse?: ReadonlyArray<string>;
   /** When its ready model list says all it offers (`hasFinalModelList`); absent: whenever ready. */
   readonly modelList?: {
     /** Only after its full check: before that a ready snapshot lists a placeholder. */
@@ -78,7 +82,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     lacks: [],
     limits: [],
     heavyModels: ["opus", "mythos", "fable"],
-    personalPlans: ["free", "pro", "max", "ultra"],
+    paidByUse: ["apiKey", "customEndpoint", "bedrock", "cloudProvider"],
     // Every first-party list says it may be incomplete; only an endpoint's own models are missing.
     modelList: { incompleteOn: ["customEndpoint", "bedrock"] },
   },
@@ -92,7 +96,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     lacks: ["backgroundShell", "webFetch"],
     limits: [],
     heavyModels: ["-sol"],
-    personalPlans: ["free", "go", "plus", "pro"],
+    paidByUse: ["apiKey", "amazonBedrock", "gcp"],
   },
   {
     driver: "acpRegistry",
@@ -104,7 +108,6 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     lacks: [...AVALON_CAPABILITIES],
     limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
     heavyModels: [],
-    personalPlans: [],
     modelList: { afterFullCheck: true },
   },
   {
@@ -116,7 +119,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     lacks: [...AVALON_CAPABILITIES],
     limits: ["ownToolsStay"],
     heavyModels: [],
-    personalPlans: [],
+    paidByUse: ["gemini-api-key", "agent-platform"],
   },
   {
     driver: "opencode",
@@ -127,7 +130,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     lacks: ["backgroundShell", "subAgents"],
     limits: [],
     heavyModels: [],
-    personalPlans: [],
+    paidByUse: [],
   },
 ];
 
@@ -152,10 +155,21 @@ export const avalonHeavyModel = (driver: string | undefined, model: string) => {
   return avalonProviderFacts(driver)?.heavyModels.some((word) => slug.includes(word)) ?? false;
 };
 
-/** Whether a signed-in account is on a plan sold to one person; false when its plan isn't known. */
-export const avalonPersonalPlan = ({ driver, auth }: Pick<ServerProvider, "driver" | "auth">) => {
-  const label = auth.status === "authenticated" ? (auth.label ?? "").toLowerCase().split(" ") : [];
-  return avalonProviderFacts(driver)?.personalPlans.some((plan) => label.includes(plan)) ?? false;
+/**
+ * What pays for an account's work: the company's `key` (or another sign-in paid by use), one
+ * person's `plan`, or `none` when nobody is signed in. `unknown` while its check hasn't said.
+ */
+export const avalonAccountKind = ({
+  driver,
+  auth,
+  setup,
+}: Pick<ServerProvider, "driver" | "auth" | "setup">): "key" | "plan" | "none" | "unknown" => {
+  const paidByUse = avalonProviderFacts(driver)?.paidByUse;
+  if (paidByUse === undefined) return "none";
+  if (setup?.apiKey === "configured") return "key";
+  if (auth.status === "unauthenticated") return "none";
+  if (auth.type === undefined) return auth.status === "authenticated" ? "plan" : "unknown";
+  return paidByUse.includes(auth.type) && auth.subscriptionSharing !== true ? "key" : "plan";
 };
 
 // New drivers stay unavailable on key-only hosts until they have an isolated launch profile.

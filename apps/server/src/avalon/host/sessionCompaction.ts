@@ -31,6 +31,7 @@ import { laneFor } from "../reply/replyLane.ts";
 import { AvalonSessionContext, type SeenSession } from "../lead/turn/sessionContext.ts";
 import { leadThreadInstructions } from "../lead/turn/session.ts";
 import { avalonProviderOf } from "../lead/turn/providers.ts";
+import { accountRefused } from "../people/companyKey.ts";
 import { AvalonCacheSessions } from "./cacheSessions.ts";
 import { recordUse, type CachePart } from "./cacheParts.ts";
 import { PingUsage, send, type Ping } from "./sessionUpkeepQuery.ts";
@@ -146,6 +147,7 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
           const own = Option.getOrUndefined(decodeModel(candidate.modelsJson));
           if (own === undefined || prior.standing === undefined) return false;
           const model = (yield* turnModel(orgId, own)).model;
+          if ((yield* accountRefused(model.instanceId)) !== undefined) return false;
           const driver = driverOf(settings, model);
           const toolListSha = input.roster(candidate);
           if (

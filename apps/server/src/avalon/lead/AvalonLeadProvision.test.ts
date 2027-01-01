@@ -36,6 +36,7 @@ import * as Repository from "../chat/AvalonChatRepository.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import * as HostCare from "../host/AvalonHostCare.ts";
+import { AvalonCompanyKey } from "../people/companyKey.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
@@ -1488,6 +1489,19 @@ describe("AvalonLeadProvision", () => {
         const [row] = yield* sql<{ model: string }>`SELECT models_json AS model FROM avalon_leads
           WHERE org_id = ${tech.orgId} AND agent_id = ${tech.agentId}`;
         assert.strictEqual(JSON.parse(row!.model).model, "claude-sonnet-4-6");
+        // A team can't be moved back onto an account that is one person's plan.
+        const onPlan = yield* edit({ model: sonnet }).pipe(
+          Effect.provide(listed),
+          Effect.provideService(AvalonCompanyKey, {
+            rule: Effect.succeed((account: string) =>
+              account === sonnet.instanceId ? "A plan is for one person." : undefined,
+            ),
+            accountsChanged: Effect.succeed(false),
+            attach: () => Effect.void,
+          }),
+          Effect.flip,
+        );
+        assert.strictEqual(onPlan.message, "A plan is for one person.");
         const unsupported = { instanceId: ProviderInstanceId.make("missing"), model: "gpt" };
         assert.strictEqual(yield* refusal(edit({ model: unsupported })), "unsupported_model");
 

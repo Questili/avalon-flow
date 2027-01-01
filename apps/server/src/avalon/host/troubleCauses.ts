@@ -126,6 +126,7 @@ export function troubleCause(failure: unknown): AvalonTroubleCause {
       found ??= cause;
     }
     if ("_tag" in value && value._tag === "MemoryCheckoutInvalid") found ??= "memory";
+    if ("_tag" in value && value._tag === "AvalonCompanyKeyNeeded") found ??= "company_key";
     if ("code" in value && NETWORK_CODES.has(value.code)) found ??= "unreachable";
     return (
       ("cause" in value && visit(value.cause)) ||
@@ -141,6 +142,7 @@ export function troubleCause(failure: unknown): AvalonTroubleCause {
 export const HELD_CAUSES: ReadonlySet<AvalonTroubleCause> = new Set([
   "space",
   "signin",
+  "company_key",
   "access",
   "model",
   "program",

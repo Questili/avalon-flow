@@ -1,6 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the provider uses independent native UUIDs.
 import * as NodeCrypto from "node:crypto";
 import { AvalonWakeupId } from "@t3tools/contracts/avalonChat";
+import { AvalonLead } from "@t3tools/contracts/avalonLead";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
@@ -18,6 +19,7 @@ import { AvalonDevClock } from "../DevClock.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import { driverOf } from "../lead/leadModels.ts";
 import { avalonProviderOf } from "../lead/turn/providers.ts";
+import { accountRefused } from "../people/companyKey.ts";
 import type { CachePart } from "./cacheParts.ts";
 import { tick as compactIdleSessions } from "./sessionCompaction.ts";
 import { PingUsage, send, type Ping } from "./sessionUpkeepQuery.ts";
@@ -30,6 +32,7 @@ const LOOKBACK = 14 * DAY_MS;
 const STARTUP_WINDOWS = 3;
 
 const UsageJson = Schema.fromJsonString(PingUsage);
+const decodeModel = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonLead.fields.model));
 const encodeUsage = Schema.encodeEffect(UsageJson);
 const decodeUsage = Schema.decodeUnknownOption(UsageJson);
 
@@ -46,6 +49,12 @@ interface Due extends Candidate {
 }
 
 type SendPing = (due: Due, stillDue: Effect.Effect<boolean>) => Effect.Effect<Ping>;
+
+/** A team's agents wait on a plan, so nothing is spent there to keep their sessions warm. */
+const onPlan = Effect.fn("AvalonSessionUpkeep.onPlan")(function* (modelsJson: string) {
+  const model = Option.getOrUndefined(decodeModel(modelsJson));
+  return model !== undefined && (yield* accountRefused(model.instanceId)) !== undefined;
+});
 
 const costUnits = (usage: Omit<typeof PingUsage.Type, "cost">) =>
   usage.read * 0.1 + usage.written * 2 + usage.input + usage.output * 5;
@@ -214,6 +223,7 @@ export const check = Effect.fn("AvalonSessionUpkeep.check")(function* (input: {
       return (
         active !== undefined &&
         input.current(part) === part.fingerprint &&
+        !(yield* onPlan(part.modelsJson)) &&
         (yield* budget.admit(part.orgId, "P4")).allowed
       );
     });

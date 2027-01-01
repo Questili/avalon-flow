@@ -69,6 +69,7 @@ import * as Status from "./statusRows.ts";
 export const HOLD_MS: Readonly<Partial<Record<AvalonTroubleCause, number>>> = {
   space: 5 * 60_000,
   signin: 15 * 60_000,
+  company_key: 15 * 60_000,
   access: 15 * 60_000,
   model: 15 * 60_000,
   program: 15 * 60_000,
@@ -90,6 +91,7 @@ const spaceAction = "Free up space in Settings › Avalon Flow's computer or on 
 const troubleActions: Partial<Record<AvalonTroubleCause, string>> = {
   space: spaceAction,
   signin: "Sign in again in Settings → AI accounts.",
+  company_key: "Add the company's own AI key in Settings → AI accounts.",
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
   program: hostAction,
@@ -101,6 +103,7 @@ const troubleSentences: Record<AvalonTroubleCause, string> = {
   space: "Avalon Flow's computer is out of space.",
   backup: "Avalon Flow's computer has no recent good backup.",
   signin: "An AI account needs to be signed in again.",
+  company_key: "The team's agents need the company's own AI key.",
   access: "An AI account cannot use its agent's model.",
   model: "An agent's model is unavailable on its AI account.",
   program: "An agent's AI program could not start.",
@@ -279,6 +282,8 @@ export class AvalonHostCare extends Context.Service<
       agentId: AvalonAgentId,
       startedAt?: number,
     ) => Effect.Effect<void>;
+    /** What a cause waited for is done: its notice closes and the turns it held run. */
+    readonly fixed?: (orgId: AvalonOrgId, cause: AvalonTroubleCause) => Effect.Effect<void>;
     /** Whether a notice for `cause` is open in the org. */
     readonly troubleOpen: (orgId: AvalonOrgId, cause: AvalonTroubleCause) => Effect.Effect<boolean>;
     /** The open trouble that stops `agentId` now, if one does, and whether the owner was told. */
@@ -1094,6 +1099,14 @@ const make = Effect.gen(function* () {
     if (closed) yield* projectQuietly(orgId, troubleId, false);
   });
 
+  const fixed = Effect.fn("AvalonHostCare.fixed")(
+    function* (orgId: AvalonOrgId, cause: AvalonTroubleCause) {
+      for (const open of yield* openTroubles(orgId))
+        if (open.cause === cause) yield* close(orgId, open.troubleId);
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Avalon trouble not closed", { cause })),
+  );
+
   const closeMailboxTrouble = Effect.fn("AvalonHostCare.closeMailboxTrouble")(
     function* ({ orgId }: { readonly orgId: AvalonOrgId }) {
       yield* troubleLock.withPermits(1)(
@@ -1665,6 +1678,7 @@ const make = Effect.gen(function* () {
     mailboxStopped,
     mailboxesRead,
     succeeded,
+    fixed,
     troubleOpen,
     causeFor,
     refresh,

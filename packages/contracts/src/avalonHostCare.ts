@@ -21,11 +21,12 @@ import {
 /**
  * Why an agent's turn could not run, read by the server from the error itself, never from a
  * model's words. `signin`, `access`, `model` and `program` are `setupFailure`'s; `backup` is no
- * recent good backup.
+ * recent good backup; `company_key` is a team whose agents are on one person's plan.
  */
 export const AvalonTroubleCause = Schema.Literals([
   "space",
   "signin",
+  "company_key",
   "access",
   "model",
   "program",
@@ -118,6 +119,7 @@ const them = (count: number) => (count === 1 ? "it" : "them");
 export const AVALON_TROUBLE_WHY: Readonly<Record<AvalonTroubleCause, string>> = {
   space: "Avalon Flow's computer ran out of space",
   signin: "its AI account is signed out",
+  company_key: "a team's agents need the company's own AI key",
   access: "its AI account can't use the model it's set to use",
   model: "its AI account doesn't offer the model it's set to use",
   program: "Avalon Flow couldn't run its AI program",
@@ -210,6 +212,13 @@ function wordsByCause(card: TroubleFacts, at: (iso: string) => string): TroubleW
         what: `The AI account behind ${who} is signed out, so ${card.agents.length > 1 ? "they" : "it"} couldn't work.`,
         doing: `Avalon Flow keeps ${turns(card.count)} and runs ${them(card.count)} once the account is signed in again. If Avalon Flow's settings can't sign it in, whoever set up its computer can.`,
         actions: ["sign_in", "retry"],
+      };
+    case "company_key":
+      return {
+        what: `There is more than one person here now, and ${who} ${card.agents.length === 1 ? "isn't" : "aren't"} on your company's own AI key. An AI plan is for one person.`,
+        doing: `Avalon Flow keeps ${turns(card.count)} and runs ${them(card.count)} once you add a key. Chats and Spaces carry on.`,
+        actions: ["sign_in", "retry"],
+        actionLabels: { sign_in: "Add a key" },
       };
     case "access":
       return {

@@ -17,6 +17,7 @@ import { isExplicitModelError } from "../reply/classify.ts";
 import { ServerConfig } from "../../config.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../../provider/ProviderInstanceRegistryHydration.ts";
+import { AvalonCompanyKey } from "../people/companyKey.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 
 // These read and mark; neither drafts for a person nor decides what to bring.
@@ -338,10 +339,13 @@ export const turnModel = Effect.fn("AvalonLeadModels.turnModel")(function* (
   const registry = yield* Effect.serviceOption(ProviderRegistry);
   const providers = Option.isSome(registry) ? yield* registry.value.getProviders : null;
   const devServer = yield* isDevServer;
+  const key = yield* Effect.serviceOption(AvalonCompanyKey);
+  const onPlan = Option.isNone(key) ? undefined : yield* key.value.rule;
   const chosen = chooseLeadModel({
     own,
     companyDefault: yield* companyDefaultModel(orgId),
-    problemOf: (model) => leadModelProblem(settings, providers, model, devServer),
+    problemOf: (model) =>
+      leadModelProblem(settings, providers, model, devServer) ?? onPlan?.(model.instanceId),
   });
   return { ...chosen, providers };
 });

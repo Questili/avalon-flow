@@ -104,6 +104,7 @@ import * as AvalonWhy from "./agentReasons/AvalonWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
+import * as CompanyKey from "./people/companyKey.ts";
 import * as RoutineModel from "./reader/routineAsk.ts";
 
 /** The host's blob store, under its state folder. */
@@ -329,6 +330,7 @@ const enabled = Layer.effect(
       Layer.merge(AvalonScheduled.layer),
       Layer.merge(OwnerNotices.layer),
       Layer.provideMerge(RoutineModel.layer),
+      Layer.provideMerge(CompanyKey.layer),
       Layer.provideMerge(AvalonChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
       (core) => Spaces.chatLayer.pipe(Layer.provideMerge(core)),
@@ -429,11 +431,15 @@ const attachModels = Layer.unwrap(
     Option.match(services, {
       onNone: () => Layer.empty,
       onSome: (running) =>
-        RoutineModel.attachModels.pipe(
+        Layer.merge(RoutineModel.attachModels, CompanyKey.attachAccounts).pipe(
           Layer.provide(
-            Layer.succeed(
-              RoutineModel.RoutineModel,
-              Context.get(running, RoutineModel.RoutineModel),
+            Layer.succeedContext(
+              Context.pick(
+                RoutineModel.RoutineModel,
+                CompanyKey.AvalonCompanyKey,
+                AvalonHostCare.AvalonHostCare,
+                AvalonIdentity,
+              )(running),
             ),
           ),
         ),

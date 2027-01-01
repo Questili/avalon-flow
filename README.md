@@ -6,7 +6,7 @@
 
 Avalon Flow is the place where a team's people and AI agents work together. The owner, teammates and a few agents, one for each part of the business such as engineering, finance or growth, talk in chats the way colleagues do. Around the chats are the team's tasks, docs, clients and money, and the agents keep them current and prepare the next step for a person to confirm.
 
-It runs on your team's own computer, and its agents use your team's own AI subscriptions.
+It runs on your team's own computer, and its agents use your own AI account. On your own, that can be your AI plan or a pay-per-use key. Once a second person joins, it is your company's own key.
 
 **Avalon Flow is an independent product built on the [T3 Code](https://github.com/pingdotgg/t3code#readme) source code.** It is not an official T3 Code product and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.; T3 Code and its name and marks belong to them. Please don't take Avalon Flow's questions or problems to T3 Code.
 

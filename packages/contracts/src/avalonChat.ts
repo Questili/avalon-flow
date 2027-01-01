@@ -144,7 +144,8 @@ export const AvalonMessageLinkTarget = Schema.Union([
     id: AvalonFileId,
     folder: Schema.optionalKey(Schema.Literal(true)),
   }),
-  Schema.TaggedStruct("settings", {}),
+  /** `page` is one of its pages, such as "ai_accounts": text, so a new one never fails an older app. */
+  Schema.TaggedStruct("settings", { page: Schema.optional(Schema.String) }),
 ]);
 export type AvalonMessageLinkTarget = typeof AvalonMessageLinkTarget.Type;
 /**

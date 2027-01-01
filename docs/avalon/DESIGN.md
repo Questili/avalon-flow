@@ -18,7 +18,7 @@ Goals:
 - Several agents per team, on different models, that work together in the open without drowning out the people.
 - Interactive widgets in chat: native cards, generated widgets, live widgets.
 - Only the owner can approve privileged actions, and nothing a group member writes can be turned into the owner's approval (section 9).
-- Runs on the owner's machines and subscriptions; cost stays flat.
+- Runs on the owner's machines. One person may use their own AI plan; a team uses the company's own pay-per-use key.
 
 Non-goals:
 
@@ -267,7 +267,7 @@ The server keeps an internal permission gate (`AvalonLevels`, `LevelGate`) for c
 
 ## 10a. Organizations
 
-Each Avalon Flow setup belongs to one **organization**: a company, or one person's own setup. The organization owns its chats, agents, memory and audit log, and its agents run on its own machines and subscriptions.
+Each Avalon Flow setup belongs to one **organization**: a company, or one person's own setup. The organization owns its chats, agents, memory and audit log, and its agents run on its own machines and its own AI accounts.
 
 **Organization policy** follows T3's managed policy (`packages/contracts/src/managedPolicy.ts`, upstream #27197): an admin sets a value for each setting, and `locked: true` stops members and agents from changing it. Avalon Flow adds:
 
@@ -327,7 +327,7 @@ Fix in code:
 
 Review before release:
 
-- **Who pays for other people's requests.** For now Avalon Flow uses whatever providers and sign-ins the owner's T3 Code is set up with. Before anyone else uses it, check the providers' terms (consumer plans are for one person) and decide between an organization API key, a Team plan, and members' own plans through their own agents (section 9.8).
+- **Who pays for other people's requests.** Decided: one person alone may use their own AI plan or a pay-per-use key. From the second person on, the agents use the company's own key, on every provider; there are no per-person plans (`apps/server/src/avalon/people/companyKey.ts`). A team already on a plan when the rule came in keeps working until it has a key.
 - **Where Avalon Flow runs.** Decided: one always-on Avalon Flow host, reached from the laptop and phone through T3's remote environments. For now it's `nishchay-linux`, a Linux machine; a Mac mini may replace it later (triggers spec, "Running on the Avalon Flow host"). A missed `once` trigger runs on wake-up with "This was due at 9:00".
 - **The code is public, memory is not.** `Questili/avalon-flow` is a public fork of `pingdotgg/t3code`. Organization data, memory and credentials never go in it.
 

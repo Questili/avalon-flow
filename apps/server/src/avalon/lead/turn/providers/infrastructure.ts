@@ -11,11 +11,13 @@ import { ProviderAdapterRegistryV2 } from "../../../../orchestration-v2/Provider
 import { AvalonUnfencedLaunch } from "../../../fence/scope.ts";
 import { agentFenceSwitchedOn } from "../../../fence/switch.ts";
 import { AvalonServer } from "../../../AvalonServer.ts";
+import { AvalonCompanyKey } from "../../../people/companyKey.ts";
 import { SHARED_THREAD_PREFIX } from "../../Audience.ts";
 import { AvalonAgentSessionPolicy, workOfId } from "../../sessionPolicy.ts";
 import { acp } from "./acp.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
+import { onCompanyKey } from "./companyKeyGate.ts";
 import { opencode, openCodeSeat } from "./opencode.ts";
 
 /**
@@ -61,10 +63,21 @@ export const fencedAdapterRegistry = <E, R>(
       const policy = Option.flatMap(avalon.value.services, (services) =>
         Context.getOption(services, AvalonAgentSessionPolicy),
       );
+      const key = Option.flatMap(avalon.value.services, (services) =>
+        Context.getOption(services, AvalonCompanyKey),
+      );
       return ProviderAdapterRegistryV2.of({
         ...registry,
         get: Effect.fn("AvalonFencedAdapterRegistry.get")(function* (instanceId) {
-          const adapter = yield* registry.get(instanceId);
+          const adapter = onCompanyKey(
+            yield* registry.get(instanceId),
+            instanceId,
+            key,
+            Option.match(policy, {
+              onNone: () => (thread) => Effect.succeed(workOfId(thread)),
+              onSome: (found) => found.work,
+            }),
+          );
           const checkProtocol = adapter.driver === opencode.driver;
           if (!checkProtocol && FENCE_HOOKED_DRIVERS.has(adapter.driver)) return adapter;
           return {

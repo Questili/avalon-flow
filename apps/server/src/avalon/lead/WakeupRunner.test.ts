@@ -8,6 +8,7 @@ import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as ServerConfig from "../../config.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
@@ -112,6 +113,7 @@ import * as SessionCompaction from "../host/sessionCompaction.ts";
 import { WARM_SESSION_MS, AvalonBoot, carryFacts, decideCarry } from "./sessionCarry.ts";
 import { postQuietRunCard } from "./quietRunCard.ts";
 import * as HostCare from "../host/AvalonHostCare.ts";
+import * as CompanyKey from "../people/companyKey.ts";
 import * as RefusedModels from "./refusedModels.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -602,6 +604,68 @@ describe("WakeupRunner", () => {
                 Effect.succeed({ head: fixtureHead(orgId, id, "Call the bank"), body: "Body\n" }),
             },
             hostCare,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect("holds a team's work on a plan, and runs it once the company's key is there", () =>
+    Effect.gen(function* () {
+      let plan = true;
+      let turns = 0;
+      const changed = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
+      const accounts = () =>
+        [
+          {
+            ...backgroundProvider,
+            auth: { status: "authenticated", type: plan ? "max" : "apiKey" },
+          },
+        ] satisfies ReadonlyArray<ServerProvider>;
+      const registry = Layer.effect(
+        ProviderRegistry.ProviderRegistry,
+        Effect.map(ProviderRegistry.ProviderRegistry, (base) => ({
+          ...base,
+          getProviders: Effect.sync(accounts),
+          streamChanges: Stream.fromQueue(changed),
+        })),
+      ).pipe(Layer.provide(ProviderRegistryMock.layer()));
+      const identity = Layer.mock(AvalonIdentity.AvalonIdentity)({
+        owner: { _tag: "person", orgId, personId: AvalonPersonId.make("owner") },
+        registerAgentThread: () => Effect.void,
+        isAgentThread: () => true,
+        isLeadThread: () => true,
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+            VALUES ('zoya', 'org', 'zoya', 'Zoya', '2026-11-08T00:00:00.000Z')`;
+          yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(yield* ownerSays("on-a-plan"));
+          yield* (yield* WakeupRunner.WakeupRunner).start;
+          yield* TestClock.adjust("2 minutes");
+          const state = sql`SELECT state FROM avalon_events`;
+          const troubles = sql`SELECT cause, closed_at IS NULL AS open FROM avalon_troubles`;
+          assert.deepStrictEqual(yield* state, [{ state: "queued" }]);
+          assert.deepStrictEqual(yield* troubles, [{ cause: "company_key", open: 1 }]);
+          assert.strictEqual(turns, 0);
+          plan = false;
+          yield* Queue.offer(changed, accounts());
+          yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust("1 minute");
+          assert.deepStrictEqual(yield* state, [{ state: "done" }]);
+          assert.deepStrictEqual(yield* troubles, [{ cause: "company_key", open: 0 }]);
+          assert.strictEqual(turns, 1);
+        }),
+      ).pipe(
+        Effect.provide(
+          harnessWith(
+            { onTurn: () => Effect.sync(() => void turns++) },
+            CompanyKey.attachAccounts.pipe(
+              Layer.provideMerge(CompanyKey.layer),
+              Layer.provideMerge(Layer.mergeAll(registry, identity, hostCare)),
+            ),
           ),
         ),
       );
