@@ -121,16 +121,15 @@ it("marks Home's waiting list loading or failed only while supported and still w
     value: undefined,
     result: undefined,
     pending: null,
+    failed: false,
   });
   expect(avalonOpenState(true, AsyncResult.initial()).pending).toBe("loading");
   expect(
-    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("retry")), { waiting: true }))
-      .pending,
-  ).toBe("loading");
+    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("retry")), { waiting: true })),
+  ).toMatchObject({ pending: "loading", failed: true });
   expect(
-    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("down")), { waiting: false }))
-      .pending,
-  ).toBe("failed");
+    avalonOpenState(true, AsyncResult.failure(Cause.fail(new Error("down")), { waiting: false })),
+  ).toMatchObject({ pending: "failed", failed: true });
   expect(
     avalonOpenState(
       true,
@@ -139,7 +138,7 @@ it("marks Home's waiting list loading or failed only while supported and still w
         previousSuccess: Option.some(AsyncResult.success(held)),
       }),
     ),
-  ).toMatchObject({ value: held, pending: null });
+  ).toMatchObject({ value: held, pending: null, failed: false });
   expect(avalonOpenState(true, AsyncResult.success(held))).toMatchObject({
     value: held,
     pending: null,

@@ -2300,7 +2300,8 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
 const lapsedEventId = (orgId: string, questionId: string) =>
   AvalonEventId.make(`question_${hash(`${orgId}\0${questionId}\0lapsed`).slice(0, 32)}`);
 /** "Mon 16 Nov", on `zone`'s clock. */
-const dayOf = (at: number, zone: string, locale: string = AVALON_TEXT_LOCALE) =>
+/** A day as the company writes it, on that clock: "Tue 17 Nov". */
+export const dayOf = (at: number, zone: string, locale: string = AVALON_TEXT_LOCALE) =>
   formatAvalonWhen(at, "day", { zone, locale }).replace(/,/g, "");
 /** What a lapsed question's card says to a client that doesn't read `lapsed`. */
 const lapsedCardText = (who: string, day: string) => `Lapsed on ${day}: ${who} didn't answer.`;

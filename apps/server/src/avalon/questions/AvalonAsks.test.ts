@@ -1389,7 +1389,9 @@ it.effect(
       );
       assert.strictEqual(yield* asks.expire(orgId, saved!.expires), 1);
       assert.strictEqual(yield* asks.expire(orgId, saved!.expires + 1), 0);
-      assert.isNotNull((yield* asks.read(first.askId, [zoya])).widget.closedAt);
+      const { widget: ended } = yield* asks.read(first.askId, [zoya]);
+      assert.isNotNull(ended.closedAt);
+      assert.include(JSON.stringify(ended.state), "No answer by Mon 7 Dec.");
       assert.include(
         yield* text(chatId, "expired"),
         '"Which shipment should we move?" ended: expired. Decide: ask again in other words, or leave it closed.',

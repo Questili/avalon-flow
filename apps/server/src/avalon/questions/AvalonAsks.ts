@@ -94,13 +94,14 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
+import { textLocale } from "../work/companyProfile.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { cardForReaders, fieldsAsked, keepCardNames } from "../chat/refNames.ts";
 import { type ToldTurn, turnWords } from "../chat/turnWords.ts";
 import { chatPeople } from "../files/chatFiles.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
-import { personClock, personOfChat } from "./openQuestions.ts";
+import { dayOf, personClock, personOfChat } from "./openQuestions.ts";
 
 export type Recipient =
   | AvalonPersonId
@@ -2017,11 +2018,11 @@ const make = Effect.gen(function* () {
   const expire = Effect.fn("AvalonAsks.expire")(function* (orgId: AvalonOrgId, now: number) {
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
       WHERE org_id = ${orgId} AND ending IS NULL AND expires_at <= ${now} ORDER BY serial`;
-    for (const row of rows)
-      yield* end(row, "expired", now, {
-        title: "Expired",
-        text: `No answer by ${day(row.expiresAt)}.`,
-      });
+    for (const row of rows) {
+      const { zone } = yield* personClock(orgId, row.personId);
+      const by = dayOf(row.expiresAt, zone, yield* textLocale(orgId));
+      yield* end(row, "expired", now, { title: "Expired", text: `No answer by ${by}.` });
+    }
     return rows.length;
   }, transaction);
 
