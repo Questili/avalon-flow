@@ -19,7 +19,7 @@ import type { AvalonWorkTarget } from "./useAvalonWork";
 const useAvalonNeedsAiHere = makeAvalonNeedsAiHook(avalonClient);
 
 /** Whether the company's first agent waits for an AI account, and this person could add that agent. */
-export function useAvalonNeedsAi(target: AvalonWorkTarget): boolean {
+function useAvalonNeedsAi(target: AvalonWorkTarget): boolean {
   const { checking, offered } = useAvalonAgentModels(target.environmentId);
   const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
   return useAvalonNeedsAiHere(target, { offered, checking: checking && canSignIn });
