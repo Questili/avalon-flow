@@ -1,6 +1,7 @@
 name: Avalon security
 
 # Avalon Flow security checks on GitHub's hosted runners (not required checks).
+# On a draft only the secret scan runs; the rest starts when it is marked ready.
 # - secrets: scans commits added by every PR and push to main with a checksum-verified
 #   MIT gitleaks binary (no org licence key required) and redacts matched values.
 # - dependencies: runs on PRs and pushes that change a lockfile, package manifest, or the
@@ -14,6 +15,7 @@ name: Avalon security
 #   dispatch, reporting alerts to the repository Security tab.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
   push:
@@ -119,7 +121,10 @@ jobs:
           fi
 
   dependencies:
-    name: Dependency vulnerabilities
+    # Skipped on a draft, this name stays unevaluated, so no skipped check carries the real one
+    # (avalon-pr-reminders.yml does the same). CodeQL's matrix name does that by itself.
+    name: ${{ github.event_name && 'Dependency vulnerabilities' }}
+    if: ${{ !github.event.pull_request.draft }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -533,6 +538,7 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
+    if: ${{ !github.event.pull_request.draft }}
     permissions:
       contents: read
       security-events: write
