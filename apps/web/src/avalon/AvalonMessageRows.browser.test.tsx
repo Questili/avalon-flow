@@ -700,10 +700,12 @@ describe("a file an agent passed on with someone's words", () => {
       agentNames: new Map([[AvalonAgentId.make("chief"), "Chief of staff"]]),
     }).find((one) => one.type === "relay");
     if (row?.type !== "relay") throw new Error("no relay row");
+    const onReply = vi.fn();
     await using screen = await render(
       <>
         <AvalonRelayRow
           row={row}
+          onReply={onReply}
           environmentId={EnvironmentId.make("env-1")}
           orgId="ambermill"
           previewKey="relay"
@@ -714,6 +716,8 @@ describe("a file an agent passed on with someone's words", () => {
     await expect
       .element(screen.getByRole("article", { name: /^Sent by Rhea Kapoor, via Chief of staff/ }))
       .toBeVisible();
+    await screen.getByRole("button", { name: /^Reply to Rhea Kapoor: / }).click();
+    expect(onReply).toHaveBeenCalledOnce();
     await screen.getByRole("button", { name: "Preview Call notes.md" }).click();
     await expect.element(page.getByRole("dialog", { name: "Call notes.md" })).toBeVisible();
   });
