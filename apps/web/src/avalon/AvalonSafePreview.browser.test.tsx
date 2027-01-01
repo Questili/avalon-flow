@@ -1,5 +1,6 @@
 import { render } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { GlobalWorkerOptions } from "pdfjs-dist";
 import "~/index.css";
 
 // The real source view highlights through a worker pool; the text it is handed is what matters.
@@ -107,5 +108,11 @@ describe("a file someone uploaded, opened in Avalon", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  // Chrome here runs either build, so a phone that is behind would be the first to notice.
+  it("draws PDFs with the build that older phones can run", async () => {
+    await import("../components/files/pdfDocument");
+    expect(GlobalWorkerOptions.workerSrc).toContain("/legacy/build/");
   });
 });

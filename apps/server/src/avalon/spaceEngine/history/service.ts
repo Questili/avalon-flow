@@ -35,6 +35,7 @@ import {
   type HistoryLookup,
   type UndoPlan,
 } from "./describe.ts";
+import { removedUnder } from "./removed.ts";
 import { ownersOf } from "../service/pickNone.ts";
 import { staysWords, whyNot } from "./whyNot.ts";
 
@@ -137,9 +138,10 @@ export const makeSpaceHistory = () => {
     let left = 0;
     let some = false;
     const under = yield* underOf(viewer, about, ask.under);
+    const removed = ask.under ? yield* removedUnder(viewer, one.org, about) : [];
     do {
       const wanted = ask.limit - lines.length;
-      const found = yield* seenChanges(viewer, about, { under, before, limit: wanted });
+      const found = yield* seenChanges(viewer, about, { under, removed, before, limit: wanted });
       const refs = collectHistoryRefs(viewer.c, found.items);
       const [titles, people, files, wakeups, keys] = yield* Effect.all([
         viewer.titles(refs.records),

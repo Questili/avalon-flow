@@ -27,6 +27,7 @@ import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 import { avalonBrowserCommands } from "./src/avalon/avalonBrowserCommands";
 import { avalonBrowserInstances } from "./src/avalon/avalonBrowserInstances";
+import { avalonPdfBuild } from "./src/avalon/avalonPdfBuild";
 import { avalonWebStartupChunks } from "./src/avalon/avalonWebStartupChunks";
 
 const repoEnv = loadRepoEnv();
@@ -450,6 +451,7 @@ export default defineConfig(({ command, mode }) => {
     }),
     plugins: [
       avalonBrandDevPlugin(),
+      avalonPdfBuild(),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
