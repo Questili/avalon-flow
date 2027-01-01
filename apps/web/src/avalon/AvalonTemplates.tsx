@@ -28,6 +28,7 @@ import { toastManager } from "../components/ui/toast";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
 import { avalonClient } from "./avalonClient";
+import { AvalonPdfFrame } from "./AvalonPdfFrame";
 import {
   AvalonSettingsEmpty,
   AvalonSettingsLoadFailed,
@@ -262,7 +263,14 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
             <DialogTitle>{shown?.title}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            {shown === null ? null : (
+            {shown === null ? null : shown.file.mimeType === "application/pdf" ? (
+              <div className="flex h-[60vh] w-full flex-col overflow-hidden rounded-md border border-border">
+                <AvalonPdfFrame
+                  title={`${AVALON_TEMPLATES.preview}: ${shown.file.name}`}
+                  src={shown.url}
+                />
+              </div>
+            ) : (
               // oxlint-disable-next-line react/iframe-missing-sandbox -- Chrome will not render a PDF in a sandboxed frame; the src is a blob made here
               <iframe
                 title={`${AVALON_TEMPLATES.preview}: ${shown.file.name}`}

@@ -403,10 +403,15 @@ export function AvalonLivePage({
       ) : null}
       {printing === null || page.about === undefined ? null : (
         <EnginePrintSheet
+          key={printing.id}
           target={target}
           space={page.space.space}
           recordId={page.about.row.id}
           option={printing}
+          readAt={page.readAt}
+          link={link}
+          stale={state.stale}
+          onRefresh={refresh}
           onClose={() => setPrinting(null)}
         />
       )}

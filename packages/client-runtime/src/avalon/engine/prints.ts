@@ -1,7 +1,6 @@
 import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import type {
   AvalonEnginePrintInput,
-  AvalonEnginePrintMailInput,
   AvalonEnginePrintOption,
   AvalonEnginePrintResult,
 } from "@t3tools/contracts/avalonEnginePrints";
@@ -76,7 +75,7 @@ export function makeAvalonEnginePrintClient<R, ER>(
       R,
       ER,
       "avalon.engine.printMail",
-      AvalonEnginePrintMailInput
+      AvalonEnginePrintInput
     >(runtime, {
       label: "avalon:engine:printMail",
       tag: "avalon.engine.printMail",
@@ -128,12 +127,4 @@ export function avalonPrintMetaLine(
   const kb = `${Math.max(1, Math.round(result.bytes / 1024))} KB`;
   if (result.pages === null) return kb;
   return `${result.pages} ${result.pages === 1 ? "page" : "pages"} · ${kb}`;
-}
-
-/** Splits a comma, semicolon, or newline-separated recipient field into trimmed addresses. */
-export function avalonParseAddresses(text: string): ReadonlyArray<string> {
-  return text
-    .split(/[\s,;]+/)
-    .map((one) => one.trim())
-    .filter((one) => one !== "");
 }

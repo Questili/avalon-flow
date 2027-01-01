@@ -1,26 +1,26 @@
-import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engine/printHooks";
+import {
+  makeAvalonEnginePrintHooks,
+  useAvalonPrinted,
+} from "@t3tools/client-runtime/avalon/engine/printHooks";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
-  avalonParseAddresses,
   avalonPrintBytes,
   avalonPrintLacks,
   AVALON_LOOK_COPY,
   AVALON_PRINT_COPY,
   avalonPrintMetaLine,
-  makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
-import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import type { AvalonLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type {
   AvalonEnginePrintOption,
   AvalonEnginePrintResult,
 } from "@t3tools/contracts/avalonEnginePrints";
 import { useNavigation } from "@react-navigation/native";
 import { getMessages, useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -38,28 +38,18 @@ import {
   writeGeneratedAttachmentFile,
   type AttachmentPreviewFile,
 } from "../../../lib/attachmentDownload";
+import { AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonOpenChat, useAvalonOpenHome } from "../state/useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
-const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
-const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
-  useAvalonOpenChat,
-  useAvalonOpenHome,
-});
+const { useAvalonOpenMail, useAvalonSendPage, printPage, mailPage } = makeAvalonEnginePrintHooks(
+  avalonHookApp,
+  { useAvalonOpenChat, useAvalonOpenHome },
+);
 export { useAvalonSendPage };
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
-
-type ReadyFile = {
-  readonly result: AvalonEnginePrintResult;
-  readonly file: AttachmentPreviewFile;
-};
-
-type SheetState =
-  | { readonly _tag: "loading" }
-  | { readonly _tag: "failed"; readonly message: string }
-  | { readonly _tag: "ready"; readonly ready: ReadyFile };
 
 async function writePrintFile(
   result: AvalonEnginePrintResult,
@@ -83,37 +73,30 @@ async function sharePrintFile(file: AttachmentPreviewFile): Promise<string | nul
   }
 }
 
+// Not dropped here: another app it was opened in may still be reading it. The cache clears old ones.
+const PRINT_FILES = { make: writePrintFile };
+
 /** Preview, share, save or email a Space record's PDF: the email opens as its card in the chat. */
 export function EnginePrintSheet(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly recordId: string;
   readonly option: AvalonEnginePrintOption;
+  /** When the host last answered for this record: the page here follows it. */
+  readonly readAt: number;
+  readonly link: AvalonLink;
+  /** The host is reached but didn't answer for the record. */
+  readonly stale: boolean;
+  readonly onRefresh: () => void;
   readonly onClose: () => void;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  return (
-    <PrintSheetBody
-      key={`${props.recordId}:${props.option.id}:${attempt}`}
-      {...props}
-      onRetry={() => setAttempt((n) => n + 1)}
-    />
-  );
-}
-
-function PrintSheetBody(props: {
-  readonly target: AvalonWorkTarget;
-  readonly space: string;
-  readonly recordId: string;
-  readonly option: AvalonEnginePrintOption;
-  readonly onRetry: () => void;
-  readonly onClose: () => void;
-}) {
-  const { target, space, recordId, option, onRetry, onClose } = props;
+  const { target, space, recordId, option, readAt, link, stale, onClose } = props;
+  const online = link === "connected" && !stale;
+  const isDated = link === "offline" || stale;
   const gt = useGT();
   const m = useMessages();
-  const [state, setState] = useState<SheetState>({ _tag: "loading" });
-  const [viewing, setViewing] = useState(false);
+  /** Full screen, and whether it was opened knowing that the page may be old. */
+  const [viewing, setViewing] = useState<"now" | "dated" | null>(null);
   const [sharing, setSharing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [mailing, setMailing] = useState(false);
@@ -121,73 +104,29 @@ function PrintSheetBody(props: {
   const openMail = useAvalonOpenMail(target);
   const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the PDF from the host and writes a local preview file when this sheet mounts
-  useEffect(() => {
-    let active = true;
-    void avalonListSend({
-      online: () => avalonHookApp.avalonHostConnected(target.environmentId),
-      send: () =>
-        runAvalonCommand(avalonHookApp.registry, printClient.enginePrint, {
-          environmentId: target.environmentId,
-          input: {
-            orgId: target.orgId,
-            space,
-            record: recordId,
-            variant: option.id,
-          },
-        }),
-    }).then(async (answer) => {
-      if (!active) return;
-      if (!answer.ok) {
-        setState({
-          _tag: "failed",
-          message: answer.problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed),
-        });
-        return;
-      }
-      const written = await writePrintFile(answer.value);
-      if (!active) return;
-      if (typeof written === "string") {
-        setState({ _tag: "failed", message: written });
-        return;
-      }
-      setState({ _tag: "ready", ready: { result: answer.value, file: written } });
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [option.id, recordId, space, target.environmentId, target.orgId, m]);
+  const page = { space, record: recordId, variant: option.id };
+  const printed = useAvalonPrinted(
+    { print: () => printPage(target, page), online, readAt },
+    PRINT_FILES,
+  );
+  const { isCurrent } = printed;
+  const shown = printed.problem === null ? printed.page : null;
+  // Full screen has no room to say that a page may be old, so it goes back to where that is said.
+  if (viewing === "now" && isDated) setViewing(null);
 
   const handleShare = async () => {
-    if (state._tag !== "ready" || sharing) return;
+    if (shown === null || !isCurrent || sharing) return;
     setSharing(true);
     setProblem(null);
-    setProblem(await sharePrintFile(state.ready.file));
+    setProblem(await sharePrintFile(shown.file));
     setSharing(false);
   };
 
   const handleEmail = async () => {
-    if (state._tag !== "ready" || mailing) return;
-    const { result } = state.ready;
+    if (mailing) return;
     setMailing(true);
     setProblem(null);
-    const answer = await avalonListSend({
-      online: () => avalonHookApp.avalonHostConnected(target.environmentId),
-      send: () =>
-        runAvalonCommand(avalonHookApp.registry, printClient.enginePrintMail, {
-          environmentId: target.environmentId,
-          input: {
-            orgId: target.orgId,
-            space,
-            record: recordId,
-            variant: option.id,
-            to: avalonParseAddresses(result.mail?.to ?? ""),
-            subject: result.mail?.subject ?? result.title,
-            body: result.mail?.body ?? "",
-          },
-        }),
-    });
+    const answer = await mailPage(target, page);
     setMailing(false);
     if (!answer.ok) {
       setProblem(answer.problem || m(AVALON_ENGINE_PAGE_COPY.emailFailed));
@@ -197,7 +136,7 @@ function PrintSheetBody(props: {
     openMail(answer.value);
   };
 
-  const lacks = state._tag === "ready" ? avalonPrintLacks(state.ready.result, m) : null;
+  const lacks = shown === null ? null : avalonPrintLacks(shown.result, m);
   return (
     <Sheet title={option.label} onClose={onClose} dismissDisabled={mailing}>
       <SheetScrollView
@@ -205,26 +144,44 @@ function PrintSheetBody(props: {
         keyboardDismissMode="on-drag"
         contentContainerStyle={SHEET_CONTENT}
       >
-        {state._tag === "loading" ? (
+        {printed.problem !== null ? (
+          <View className="gap-4">
+            <Notice
+              tone="danger"
+              message={printed.problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed)}
+            />
+            <Button
+              fullWidth
+              tone="secondary"
+              label={m(AVALON_RETRY)}
+              onPress={() => {
+                if (stale) props.onRefresh();
+                printed.again();
+              }}
+            />
+          </View>
+        ) : shown === null ? (
           <View className="flex-row items-center gap-3 py-4">
             <AppActivityIndicator />
             <Text textRole="body" className="text-foreground-muted">
               {gt`Preparing PDF…`}
             </Text>
           </View>
-        ) : state._tag === "failed" ? (
-          <View className="gap-4">
-            <Notice tone="danger" message={state.message} />
-            <Button fullWidth tone="secondary" label={m(AVALON_RETRY)} onPress={onRetry} />
-          </View>
         ) : (
           <View className="gap-4">
-            {state.ready.result.plain === true ? (
+            {isDated ? (
+              <AvalonWorkStaleNotice
+                environmentId={target.environmentId}
+                readAt={shown.at}
+                onRetry={props.onRefresh}
+              />
+            ) : null}
+            {shown.result.plain === true ? (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
                 {m(AVALON_LOOK_COPY.plain)}
               </Text>
             ) : null}
-            {state.ready.result.saved === false ? (
+            {shown.result.saved === false ? (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </Text>
@@ -249,23 +206,25 @@ function PrintSheetBody(props: {
             <ListSection>
               <ListRow
                 icon="doc.text"
-                label={state.ready.result.name}
-                description={avalonPrintMetaLine(state.ready.result)}
-                onPress={() => setViewing(true)}
+                label={shown.result.name}
+                description={
+                  isCurrent || isDated ? avalonPrintMetaLine(shown.result) : gt`Preparing PDF…`
+                }
+                onPress={() => setViewing(isDated ? "dated" : "now")}
               />
               <ListActionRow
                 icon="square.and.arrow.up"
                 label={gt`Share or save`}
                 loading={sharing}
-                disabled={sharing}
+                disabled={sharing || !isCurrent}
                 onPress={() => void handleShare()}
               />
-              {state.ready.result.mail?.canSend ? (
+              {shown.result.mail?.canSend ? (
                 <ListActionRow
                   icon="envelope"
                   label={m(AVALON_ENGINE_PAGE_COPY.email)}
                   loading={mailing}
-                  disabled={mailing}
+                  disabled={mailing || !online}
                   onPress={() => void handleEmail()}
                 />
               ) : null}
@@ -275,16 +234,16 @@ function PrintSheetBody(props: {
       </SheetScrollView>
       <FilePreviewModal
         source={
-          state._tag !== "ready" || !viewing
+          shown === null || viewing === null
             ? null
             : {
                 kind: "pdf",
-                uri: state.ready.file.uri,
-                name: state.ready.result.name,
-                mimeType: state.ready.result.mimeType,
+                uri: shown.file.uri,
+                name: shown.result.name,
+                mimeType: shown.result.mimeType,
               }
         }
-        onRequestClose={() => setViewing(false)}
+        onRequestClose={() => setViewing(null)}
       />
     </Sheet>
   );

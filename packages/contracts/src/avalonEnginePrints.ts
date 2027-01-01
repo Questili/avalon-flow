@@ -50,21 +50,6 @@ export const AvalonEnginePrintResult = Schema.Struct({
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
 
-/** Mail fields initialize a new card. Reopening a waiting card keeps its edits, even a cleared address. */
-export const AvalonEnginePrintMailInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  space: Name,
-  record: RecordId,
-  variant: Schema.optional(Variant),
-  /** Empty when the record names nobody: the card asks for it before it sends. Absent: whom it names. */
-  to: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
-  cc: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
-  /** Absent: as the page itself is called. */
-  subject: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(300))),
-  body: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
-});
-export type AvalonEnginePrintMailInput = typeof AvalonEnginePrintMailInput.Type;
-
 export const AvalonEnginePrintMailResult = Schema.Struct({
   chatId: AvalonChatId,
   /** That chat is another owner's own: this one answers the card on Home. */
@@ -110,7 +95,8 @@ export const AvalonEnginePrintRpcs = [
     error,
   }),
   Rpc.make("avalon.engine.printMail", {
-    payload: AvalonEnginePrintMailInput,
+    // Only which page: the host says whom it goes to. What an older app sends besides is dropped.
+    payload: AvalonEnginePrintInput,
     success: AvalonEnginePrintMailResult,
     error,
   }),

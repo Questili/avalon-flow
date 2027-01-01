@@ -17,7 +17,6 @@ import type {
   AvalonEngineLooks,
   AvalonEngineLooksInput,
   AvalonEnginePrintInput,
-  AvalonEnginePrintMailInput,
   AvalonEnginePrintNext,
   AvalonEnginePrintMailResult,
   AvalonEnginePrintResult,
@@ -131,7 +130,7 @@ export class SpacePrints extends Context.Service<
     ) => Answer<AvalonEnginePrintResult>;
     readonly mail: (
       people: People,
-      input: AvalonEnginePrintMailInput,
+      input: AvalonEnginePrintInput,
     ) => Answer<AvalonEnginePrintMailResult>;
     /** Whether sending this record's page is the next thing, and to whom. Reads only; prints nothing. */
     readonly next: (people: People, input: AvalonEnginePrintInput) => Answer<AvalonEnginePrintNext>;
@@ -191,6 +190,8 @@ const settled = settledAs("Space prints failed", UNAVAILABLE);
 /** Past this a PDF is no way to read a list. */
 const MOST_ROWS = 2_000;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/;
+/** A record's mistyped address leaves To for its card to ask. */
+const sendable = (to: string | undefined) => (to !== undefined && EMAIL_RE.test(to) ? [to] : []);
 
 type MailConnectionRow = {
   readonly connectionId: string;
@@ -735,7 +736,10 @@ const make = Effect.gen(function* () {
     readonly chatId: AvalonChatId;
     readonly fileName: string;
     readonly send: AvalonSendCard;
-    /** The record, or what its page says of others such as payments, changed since. */
+    /**
+     * The record, or what its page says of others such as payments, changed since; or whom it names,
+     * while nobody has changed this card.
+     */
     readonly isOutdated: boolean;
   };
   /**
@@ -796,12 +800,28 @@ const make = Effect.gen(function* () {
           chatId: AvalonChatId.make(one.chatId),
           page,
           send,
+          follows: by === MADE_BY_PRINT && send.edited === undefined,
         },
       ];
     });
-    return yield* Effect.forEach(found, ({ page, ...one }) =>
+    const { who } = asker;
+    const { c } = yield* asker.store.company(asker.org);
+    const names = found.some((one) => one.follows)
+      ? sendable(
+          mailToOf({
+            c,
+            row,
+            rights: rightsOf(c, who),
+            ...(yield* addressedBy(asker, who, c, row, variant)),
+          }),
+        )
+      : [];
+    return yield* Effect.forEach(found, ({ page, follows, ...one }) =>
       Effect.gen(function* () {
-        const isOutdated = page.entryRev !== row.rev || !(yield* saysTheSame(asker, page));
+        const isOutdated =
+          page.entryRev !== row.rev ||
+          (follows && names.join() !== one.send.to.join()) ||
+          !(yield* saysTheSame(asker, page));
         return { ...one, fileName: page.name, isOutdated } satisfies Waiting;
       }),
     );
@@ -856,17 +876,12 @@ const make = Effect.gen(function* () {
 
   const mail: SpacePrints["Service"]["mail"] = Effect.fn("SpacePrints.mail")(
     function* (people, input) {
-      // Check owner access and basic mail inputs before rendering the PDF so non-owners cannot
-      // trigger renders or probe record existence through printMail.
+      // Check owner access before rendering the PDF so non-owners cannot trigger renders or probe
+      // record existence through printMail.
       const caller = yield* engine.asker(people, input.orgId);
       if (!caller.who.owner) return yield* ownersOnly;
       if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
         return yield* invalid("Email sending isn't set up on this host.");
-
-      const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
-      if (cc.some((addr) => !EMAIL_RE.test(addr)))
-        return yield* invalid("One of the Cc email addresses isn't valid.");
-      if (input.subject?.trim() === "") return yield* invalid("Add a subject line.");
 
       const before = yield* caller.store.record(caller.org, caller.who, input.record);
       if (before === undefined) return yield* notTheirs;
@@ -892,12 +907,8 @@ const make = Effect.gen(function* () {
       });
       const { asker, built, pdf, printed, entryRev, check, locale, zone, mailConnections, plain } =
         yield* rendered;
-      const typed = (input.to ?? (built.mail.to === undefined ? [] : [built.mail.to]))
-        .map((one) => one.trim())
-        .filter((one) => one !== "");
-      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
-      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
-      const subject = input.subject?.trim() ?? built.mail.subject;
+      // Whom the record names now, whatever a preview opened earlier had said.
+      const to = sendable(built.mail.to);
       if (!asker.who.owner) return yield* ownersOnly;
 
       const chosen = mailConnections[0];
@@ -957,9 +968,9 @@ const make = Effect.gen(function* () {
           _tag: "email",
           from,
           to,
-          cc,
-          subject,
-          body: input.body ?? built.mail.body,
+          cc: [],
+          subject: built.mail.subject,
+          body: built.mail.body,
           threadId: null,
           inReplyTo: null,
           references: null,
