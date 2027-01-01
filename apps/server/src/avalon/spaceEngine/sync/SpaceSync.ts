@@ -1,4 +1,5 @@
 import { AvalonChatError, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AVALON_SYNC_EVERY } from "@t3tools/contracts/avalonEngineSync";
 import type {
   AvalonEngineAppLink,
   AvalonEngineAppLinkInput,
@@ -205,7 +206,12 @@ const make = Effect.gen(function* () {
       ? MINUTE_MS
       : Math.max(
           waitMs ?? 0,
-          cappedBackoffMs(sync.plan.every * MINUTE_MS, tries - 1, LONGEST_WAIT_MS),
+          // One bad moment shouldn't cost a list read twice a day half of that day.
+          cappedBackoffMs(
+            Math.min(sync.plan.every, AVALON_SYNC_EVERY.usual) * MINUTE_MS,
+            tries - 1,
+            LONGEST_WAIT_MS,
+          ),
         );
     yield* sql`UPDATE avalon_engine_syncs SET why = ${why}, tries = ${tries},
         next_at = ${now + Math.min(wait, 24 * HOUR_MS)}
@@ -358,7 +364,16 @@ const make = Effect.gen(function* () {
       if (got._tag === "none") return { _tag: "problem", why: got.why } as const;
       const page = readPage(got.value);
       if (page === undefined) return { _tag: "problem", why: "answer" } as const;
-      const plan = { space, kind, connectionId, tool, ask, id: "", fields: [], every: 15 };
+      const plan = {
+        space,
+        kind,
+        connectionId,
+        tool,
+        ask,
+        id: "",
+        fields: [],
+        every: AVALON_SYNC_EVERY.usual,
+      };
       return suggest(c, page, readingOf(c, plan, yield* around(orgId)));
     },
     withSql,

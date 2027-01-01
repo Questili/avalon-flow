@@ -251,6 +251,9 @@ connection belongs to one company and changes without a check.
 - **No model reads it.** One read-only tool is asked for all its pages on a clock, through the
   connection's own sign-in and guard (`spaceRead` in `ConnectionsService`), and only while an agent's
   helper might run that tool unasked. Paused, signed out, changed or set to ask: it waits and says so.
+- **How often is each one's own choice,** 30 minutes unless an owner says otherwise, since a read costs the
+  service something too. "Late" is measured against it. After a failure it asks again sooner than a long
+  one would, then less and less often.
 - **Everything is read before anything is written.** A page that fails writes nothing. A list that
   broke off updates what came, and only a list the service calls `whole` says what is gone.
 - **The service's own id decides which record a row is**, never its name. A hash of the mapped values is
