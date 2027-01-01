@@ -42,6 +42,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
+import { useAvalonShownOnce } from "../state/useAvalonShownOnce";
 import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";
 
 interface AvalonTasksKeysTarget {
@@ -262,7 +263,6 @@ function AvalonTasksKeyMakeSheet(props: {
   readonly onMade: () => void;
   readonly onClose: () => void;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const typing = useAvalonSheetTyping();
   const issue = useAtomCommand(avalonClient.tasksKeyIssue, { reportFailure: false });
@@ -286,6 +286,7 @@ function AvalonTasksKeyMakeSheet(props: {
         label: checked.label,
         reach,
         ...(reach === "everything" && answerCards ? { answerCards: true } : {}),
+        untilSeen: true,
       },
     });
     setBusy(false);
@@ -309,21 +310,21 @@ function AvalonTasksKeyMakeSheet(props: {
     made,
     httpBaseUrl: props.httpBaseUrl,
     copiedSecret,
-    busy,
   });
 
-  const closeMade = () => {
-    if (!view.confirmClose) return props.onClose();
-    Dialog.alert(
-      gt`Have you copied this key?`,
-      gt`Avalon Flow won't show this key again once you close this sheet.`,
-      [
-        { text: gt`Keep open`, style: "cancel" },
-        { text: gt`Close anyway`, style: "destructive", onPress: props.onClose },
-      ],
-      { cancelable: true },
-    );
-  };
+  const once = useAvalonShownOnce({
+    what: "key",
+    unsaved: view.unsavedSecret,
+    over: made === null,
+    receipt:
+      made?.unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "key", sessionId: made.key.sessionId } },
+          },
+  });
+  const closeMade = () => once.close(props.onClose);
 
   return (
     <Sheet
@@ -332,7 +333,8 @@ function AvalonTasksKeyMakeSheet(props: {
           ? AVALON_TASKS_KEYS_COPY.makeTitle
           : AVALON_TASKS_KEYS_COPY.madeTitle(made.key.label)
       }
-      dismissDisabled={view.dismissDisabled}
+      dismissDisabled={busy}
+      {...(once.asks ? { onCloseRequest: closeMade } : {})}
       onClose={props.onClose}
     >
       <AvalonScrollView
@@ -341,6 +343,7 @@ function AvalonTasksKeyMakeSheet(props: {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
       >
+        {once.notice === null ? null : <ErrorBanner message={once.notice} />}
         {made === null ? (
           <>
             <Text textRole="body" className="text-foreground-muted">

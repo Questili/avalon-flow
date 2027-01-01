@@ -16,6 +16,10 @@ const host = vi.hoisted(() => ({
   canMakeRecovery: false,
   recoveryQuery: "none" as "none" | "failed",
   recoveryMade: "AAAA-BBBB-CCCC-DDDD",
+  /** Set when the host waits to hear that the code arrived. */
+  recoveryUnseenUntil: undefined as string | undefined,
+  /** Whether the host answers that it heard; it stays silent otherwise. */
+  hearsArrival: true,
   recoveryRefreshCount: 0,
   recoveryDeferred: null as null | { resolve: (value: unknown) => void },
   pairingDeferred: null as null | { resolve: (value: unknown) => void },
@@ -144,6 +148,15 @@ vi.mock("@effect/atom-react", async () => {
     },
   };
 });
+vi.mock("./state/avalonHookApp", () => ({
+  avalonHookApp: {
+    avalonClient: { received: {} },
+    useAtomCommand: () => () =>
+      host.hearsArrival
+        ? Promise.resolve({ _tag: "Success", value: { works: true } })
+        : new Promise(() => {}),
+  },
+}));
 vi.mock("./state/avalonClient", () => ({
   avalonClient: {
     devices: () => "devices",
@@ -177,7 +190,11 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
             deferred.resolve = (value) => resolve(AsyncResult.success(value));
           });
         }
-        return AsyncResult.success({ code: host.recoveryMade });
+        return AsyncResult.success({
+          code: host.recoveryMade,
+          madeAt: "2026-12-08T09:00:00.000Z",
+          unseenUntil: host.recoveryUnseenUntil,
+        });
       }
       if (command.label === "let-back-in") host.letIn.push(request);
       if (host.answer === "refused")
@@ -215,7 +232,12 @@ vi.mock("../../state/session", () => ({
 vi.mock("../../state/auth", () => ({
   authEnvironment: { createPairingCredential: { label: "pair" } },
 }));
-vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
+vi.mock("../../components/ui/AppBar", () => ({
+  AppBar: ({ confirm }: { readonly confirm?: { label: string; onPress: () => void } }) =>
+    confirm === undefined ? null : (
+      <button type="button" aria-label={confirm.label} onClick={confirm.onPress} />
+    ),
+}));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
@@ -267,13 +289,6 @@ vi.mock("../../components/ui/ScreenContent", () => ({
 vi.mock("./components/AvalonScrollView", () => ({
   AvalonScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
-vi.mock("./components/AvalonLoadFailed", () => ({
-  AvalonLoadFailedRow: ({ title, onRetry }: Props) => (
-    <button type="button" role="status" onClick={onRetry as () => void}>
-      {String(title)}
-    </button>
-  ),
-}));
 vi.mock("./components/AvalonQrCode", () => ({ AvalonQrCode: () => null }));
 
 const { AvalonBlockedDevices, AvalonDeviceList, AvalonDevicesScreen } =
@@ -316,6 +331,8 @@ beforeEach(() => {
   host.pairing = null;
   host.canMakeRecovery = false;
   host.recoveryQuery = "none";
+  host.recoveryUnseenUntil = undefined;
+  host.hearsArrival = true;
   host.recoveryRefreshCount = 0;
   host.recoveryDeferred = null;
   host.pairingDeferred = null;
@@ -438,13 +455,15 @@ it("says so when the owner's list fails to load, and stays out of a teammate's f
   host.devices = "failed";
   let container = await render(<AvalonBlockedDevices target={target} title="Your devices" />);
   expect(container.querySelector("section h3")?.textContent).toBe("Your devices");
-  expect(container.querySelector("[role=status]")?.textContent).toBe("Couldn't load devices");
+  expect(button(container, "Couldn't load devices. Try again.")).not.toBeNull();
   await unmount?.();
   unmount = null;
 
   // Under a teammate's list, that list says it once.
   container = await render();
-  expect(container.querySelectorAll("[role=status]")).toHaveLength(1);
+  expect(
+    container.querySelectorAll(`button[aria-label="Couldn't load devices. Try again."]`),
+  ).toHaveLength(1);
 });
 
 it("on a session that doesn't manage access, lists the owner's devices without a Remove the host would refuse", async () => {
@@ -484,6 +503,31 @@ it("says the owner's new device is linked once a session it didn't know signs in
     for (const listener of host.listeners) listener();
   });
   expect(container.querySelector("h2")?.textContent).toBe("Rhea's laptop is linked");
+});
+
+it("asks before a device link that wasn't copied or shared leaves the screen", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.pairing = {
+    id: "pair-3",
+    credential: "secret-3",
+    expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+  };
+  const container = await render(screen());
+  await act(async () => button(container, "Link a device")?.click());
+  expect(host.preventEnabled).toBe(true);
+
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.at(-1)?.title).toBe("Have you used this link?");
+  expect(button(container, "Copy link")).not.toBeNull();
+  await act(async () => host.preventHandler?.({ data: { action: { type: "GO_BACK" } } }));
+  expect(host.dispatched).toEqual([]);
+
+  const asked = host.asked.length;
+  await act(async () => button(container, "Copy link")?.click());
+  expect(host.preventEnabled).toBe(false);
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.length).toBe(asked);
+  expect(button(container, "Copy link")).toBeNull();
 });
 
 it("guards an unsaved recovery code on Done, back navigation, and Link a device, and shows Copied feedback", async () => {
@@ -527,14 +571,43 @@ it("guards an unsaved recovery code on Done, back navigation, and Link a device,
   expect(container.textContent).not.toContain("AAAA-BBBB-CCCC-DDDD");
 });
 
+it("asks as Done does before Link a device replaces a copied code the host hasn't answered about", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.canMakeRecovery = true;
+  host.recoveryUnseenUntil = "2026-12-08T09:10:00.000Z";
+  host.hearsArrival = false;
+  host.pairing = {
+    id: "pair-4",
+    credential: "secret-4",
+    expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+  };
+  const container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Copy code")?.click());
+  expect(button(container, "Copied")).not.toBeNull();
+
+  for (const press of ["Done", "Link a device"]) {
+    host.asked.length = 0;
+    await act(async () => button(container, press)?.click());
+    expect(
+      host.asked.map(({ title }) => title),
+      press,
+    ).toEqual(["Close before this is ready to use?"]);
+    expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
+  }
+  await act(async () => host.asked[0]?.onConfirm());
+  expect(container.textContent).not.toContain("AAAA-BBBB-CCCC-DDDD");
+  expect(button(container, "Copy link")).not.toBeNull();
+});
+
 it("shows recovery-code load failure with accurate copy and a Retry action", async () => {
   host.canMakeRecovery = true;
   host.recoveryQuery = "failed";
   const container = await render(screen());
-  const status = container.querySelector<HTMLButtonElement>("[role=status]");
-  expect(status?.textContent).toBe("Couldn't load recovery code");
+  const failed = button(container, "Couldn't load recovery code. Try again.");
+  expect(failed).not.toBeNull();
   expect(container.textContent).not.toContain("Couldn't make a recovery code");
-  await act(async () => status?.click());
+  await act(async () => failed?.click());
   expect(host.recoveryRefreshCount).toBe(1);
 });
 

@@ -53,11 +53,7 @@ import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClip
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { authEnvironment } from "../state/auth";
 import { useManagedPolicy } from "../state/managedPolicy";
-import {
-  useEnvironmentScope,
-  useEnvironmentSessionState,
-  usePreparedConnection,
-} from "../state/session";
+import { useEnvironmentScope, useEnvironmentSessionState } from "../state/session";
 import { useAvalonPublicUrl } from "./useAvalonOwnerLevel";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -70,6 +66,7 @@ import {
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "./useAvalonShownOnce";
 
 interface AvalonDevicesTarget {
   readonly environmentId: EnvironmentId;
@@ -576,9 +573,11 @@ function CopyButton(props: {
   readonly text: string;
   readonly label: string;
   readonly what: string;
+  readonly onCopied: () => void;
 }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(props.what),
+    onCopy: props.onCopied,
   });
   return (
     <Button size="sm" variant="outline" onClick={() => copyToClipboard(props.text)}>
@@ -604,7 +603,7 @@ function AvalonLinkDeviceDialog(props: {
 }) {
   const { made } = props;
   const m = useMessages();
-  const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
+  const connection = useAvalonHeldConnection(props.environmentId);
   const publicUrl = useAvalonPublicUrl(props.environmentId);
   // The minute tick can trail the link's end by a minute; its own deadline ends it on time.
   const deadline = deadlineStore(Date.parse(made.expiresAt));
@@ -627,11 +626,19 @@ function AvalonLinkDeviceDialog(props: {
         ? avalonOwnerPairLink(address, made.secret)
         : avalonShareLink(address, made.secret);
   const link = shared?.link ?? null;
+  // A lost answer leaves nothing to take back: these links run out by themselves in minutes.
+  const once = useAvalonShownOnce({
+    what: "device",
+    id: made.linkId,
+    receipt: null,
+    over: props.joined !== null || left.expired === true || link === null,
+    onClose: props.onClose,
+  });
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) props.onClose();
+        if (!open) once.close();
       }}
     >
       <DialogPopup className="max-w-md">
@@ -684,7 +691,12 @@ function AvalonLinkDeviceDialog(props: {
                     {props.owner ? left.text : `${left.text} ${AVALON_DEVICES_COPY.replaces}`}
                   </p>
                   <div>
-                    <CopyButton text={link} label="Copy link" what="device link" />
+                    <CopyButton
+                      text={link}
+                      label="Copy link"
+                      what="device link"
+                      onCopied={once.take}
+                    />
                   </div>
                 </div>
               </div>
@@ -707,8 +719,9 @@ function AvalonLinkDeviceDialog(props: {
               {AVALON_DEVICES_COPY.renew}
             </Button>
           ) : null}
-          <Button onClick={props.onClose}>Done</Button>
+          <Button onClick={once.close}>Done</Button>
         </DialogFooter>
+        {once.ask}
       </DialogPopup>
     </Dialog>
   );

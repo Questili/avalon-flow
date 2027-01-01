@@ -22,7 +22,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -46,6 +46,7 @@ import { usePreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "./useAvalonShownOnce";
 import {
   AvalonSettingsEmpty,
   AvalonSettingsLoadFailed,
@@ -283,6 +284,18 @@ function AvalonTasksKeyDialog(props: {
   const labelId = useId();
   const reachId = useId();
   const checked = avalonTasksKeyLabelCheck(label);
+  const once = useAvalonShownOnce({
+    what: "key",
+    id: made?.key.sessionId ?? null,
+    receipt:
+      made?.unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "key", sessionId: made.key.sessionId } },
+          },
+    onClose: props.onClose,
+  });
 
   const make = async () => {
     if (!checked.ok || busy) return;
@@ -295,6 +308,7 @@ function AvalonTasksKeyDialog(props: {
         label: checked.label,
         reach,
         ...(reach === "everything" && answerCards ? { answerCards: true } : {}),
+        untilSeen: true,
       },
     });
     setBusy(false);
@@ -316,7 +330,7 @@ function AvalonTasksKeyDialog(props: {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) props.onClose();
+        if (!open && !busy) once.close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -407,9 +421,12 @@ function AvalonTasksKeyDialog(props: {
           <AvalonTasksKeyOnce
             made={made}
             environmentId={props.environmentId}
-            onClose={props.onClose}
+            notice={once.notice}
+            onTaken={once.take}
+            onClose={once.close}
           />
         )}
+        {once.ask}
       </DialogPopup>
     </Dialog>
   );
@@ -418,9 +435,13 @@ function AvalonTasksKeyDialog(props: {
 function AvalonTasksKeyOnce(props: {
   readonly made: AvalonTasksKeysIssueResult;
   readonly environmentId: EnvironmentId;
+  /** What to know when the connection dropped while the key is on screen. */
+  readonly notice: ReactNode;
+  /** The key was copied, alone or inside a set-up line. */
+  readonly onTaken: () => void;
   readonly onClose: () => void;
 }) {
-  const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
+  const connection = useAvalonHeldConnection(props.environmentId);
   const panel =
     connection === null
       ? null
@@ -439,18 +460,33 @@ function AvalonTasksKeyOnce(props: {
       </DialogHeader>
       <DialogPanel>
         {panel === null ? (
-          <Alert variant="error">
-            <AlertDescription>{AVALON_TASKS_KEYS_COPY.dropped}</AlertDescription>
-          </Alert>
+          <div className="flex flex-col gap-4">
+            {props.notice}
+            <CopyField
+              label={AVALON_TASKS_KEYS_COPY.keyLabel}
+              value={props.made.secret}
+              rows={2}
+              onCopied={props.onTaken}
+            />
+            <Alert variant="warning">
+              <AlertDescription>{AVALON_TASKS_KEYS_COPY.addressUnknown}</AlertDescription>
+            </Alert>
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
+            {props.notice}
             <p className="text-sm font-medium text-foreground">{panel.reach}</p>
             {panel.lines.slice(1).map((line) => (
               <p key={line} className="text-sm text-muted-foreground">
                 {line}
               </p>
             ))}
-            <CopyField label={AVALON_TASKS_KEYS_COPY.keyLabel} value={panel.secret} rows={2} />
+            <CopyField
+              label={AVALON_TASKS_KEYS_COPY.keyLabel}
+              value={panel.secret}
+              rows={2}
+              onCopied={props.onTaken}
+            />
             <CopyField label={AVALON_TASKS_KEYS_COPY.addressLabel} value={panel.address} rows={1} />
             {panel.addressNote === null ? null : (
               <Alert variant="warning">
@@ -467,6 +503,7 @@ function AvalonTasksKeyOnce(props: {
                 hint={setup.where}
                 value={setup.text}
                 rows={Math.min(10, setup.text.split("\n").length + 1)}
+                onCopied={props.onTaken}
               />
             ))}
           </div>
@@ -549,10 +586,12 @@ function CopyField(props: {
   readonly hint?: string;
   readonly value: string;
   readonly rows: number;
+  readonly onCopied?: () => void;
 }) {
   const id = useId();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(props.label),
+    ...(props.onCopied === undefined ? {} : { onCopy: props.onCopied }),
   });
   return (
     <div className="flex flex-col gap-1.5">
@@ -577,6 +616,7 @@ function CopyField(props: {
         rows={props.rows}
         value={props.value}
         onFocus={(event) => event.currentTarget.select()}
+        onCopy={props.onCopied}
       />
     </div>
   );

@@ -12,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -125,6 +126,43 @@ const setup = Effect.gen(function* () {
 });
 
 describe("recovery codes", () => {
+  it.effect("a code whose answer was lost never replaces the one the person holds", () =>
+    Effect.gen(function* () {
+      const { recovery, sql, orgId } = yield* setup;
+      const held = yield* recovery.make(ownerSession, orgId);
+      const lost = yield* recovery.make(ownerSession, orgId, true);
+      assert.deepStrictEqual((yield* recovery.state(ownerSession, orgId)).code, {
+        madeAt: held.madeAt,
+        usedAt: null,
+      });
+      assert.deepStrictEqual(yield* recovery.redeem(lost.code), REFUSED);
+
+      yield* TestClock.adjust("1 second");
+      // The next one arrives. Saying so twice, as after a lost answer, is the same yes.
+      const seen = yield* recovery.make(ownerSession, orgId, true);
+      const say = (madeAt: string, sessionId = ownerSession.sessionId) =>
+        recovery.received({ ...ownerSession, sessionId }, { orgId, madeAt });
+      const phone = AuthSessionId.make("owner-phone");
+      yield* pairSession(phone);
+      assert.deepStrictEqual(yield* say(seen.madeAt, phone), { works: false });
+      assert.deepStrictEqual(yield* say(seen.madeAt), { works: true });
+      assert.deepStrictEqual(yield* say(seen.madeAt), { works: true });
+      assert.deepStrictEqual(yield* recovery.redeem(held.code), REFUSED);
+      assert.strictEqual((yield* recovery.redeem(seen.code))._tag, "signIn");
+
+      yield* TestClock.adjust("1 second");
+      const late = yield* recovery.make(ownerSession, orgId, true);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* say(late.madeAt), { works: false });
+
+      // Saying it again never brings back a code that was removed since.
+      const gone = yield* recovery.make(ownerSession, orgId, true);
+      assert.deepStrictEqual(yield* say(gone.madeAt), { works: true });
+      yield* sql`DELETE FROM avalon_recovery_codes`;
+      assert.deepStrictEqual(yield* say(gone.madeAt), { works: false });
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an owner's code is stored as a hash only, and a new one replaces it", () =>
     Effect.gen(function* () {
       const { recovery, sql, orgId } = yield* setup;

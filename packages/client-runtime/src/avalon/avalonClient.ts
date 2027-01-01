@@ -1027,6 +1027,11 @@ export function makeAvalonClient<R, ER>(
       tag: AVALON_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
+    /** Says a link, key or code made with `untilSeen` reached this screen, so the host keeps it. */
+    received: createAvalonRpcCommand(runtime, {
+      label: "avalon:received",
+      tag: AVALON_PEOPLE_WS_METHODS.peopleReceived,
+    }),
     /** A code and link for one more of your own devices; shown once, kept nowhere. */
     deviceLink: createAvalonRpcCommand(runtime, {
       label: "avalon:device:link",

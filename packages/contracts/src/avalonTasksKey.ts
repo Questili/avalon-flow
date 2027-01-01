@@ -40,6 +40,8 @@ export const AvalonTasksKeysIssueInput = Schema.Struct({
   ),
   reach: Schema.optional(AvalonTasksKeyReach),
   answerCards: Schema.optional(Schema.Boolean),
+  /** The client will say when the key arrived (`avalon.people.received`). Absent from older clients. */
+  untilSeen: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonTasksKeysIssueInput = typeof AvalonTasksKeysIssueInput.Type;
 /** The public address a coding agent anywhere reaches this host by, when the host knows one. */
@@ -51,6 +53,8 @@ export const AvalonTasksKeysIssueResult = Schema.Struct({
   secret: TrimmedNonEmptyString,
   path: Schema.Literal(AVALON_TASKS_KEY_PATH),
   origin: Schema.optional(AvalonTasksKeyOrigin),
+  /** Present when the host waits for `avalon.people.received`: the key ends then without one. */
+  unseenUntil: Schema.optional(IsoDateTime),
 });
 export type AvalonTasksKeysIssueResult = typeof AvalonTasksKeysIssueResult.Type;
 

@@ -21,6 +21,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDevices";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
+import { avalonShownOnceAsk } from "@t3tools/client-runtime/avalon/avalonShownOnce";
 import { avalonShareLink } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
@@ -32,8 +33,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Pressable, Share, View } from "react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Platform, Pressable, Share, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -49,7 +50,7 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentSession, useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonQrCode } from "./components/AvalonQrCode";
 import {
@@ -58,7 +59,15 @@ import {
   useAvalonPublicUrl,
 } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { AVALON_RECOVERY_UNSAVED_COPY, AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
+import {
+  useAvalonAskShownOnce,
+  useAvalonHeldConnection,
+  useAvalonShownOnce,
+  type AvalonShownOnceQuestion,
+} from "./state/useAvalonShownOnce";
+import { useAvalonPreventRemove } from "./avalonFormNavigation";
+import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
+import { AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
 
 export type AvalonDevicesParams = {
   readonly environmentId: string;
@@ -118,7 +127,9 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   const readOnly = owner && !managesAccess;
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<AvalonDeviceLinkMade | null>(null);
-  const [unsavedRecoveryCode, setUnsavedRecoveryCode] = useState(false);
+  const [unsavedLink, setUnsavedLink] = useState(false);
+  const askShownOnce = useAvalonAskShownOnce();
+  const [recoveryCodeAsk, setRecoveryCodeAsk] = useState<AvalonShownOnceQuestion | null>(null);
   const [makingRecoveryCode, setMakingRecoveryCode] = useState(false);
   const [linking, setLinking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -146,7 +157,6 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
             ),
           ),
         );
-        setUnsavedRecoveryCode(false);
         setMade({
           linkId: paired.value.id,
           secret: paired.value.credential,
@@ -167,30 +177,28 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
     );
     setLinking(false);
     if (AsyncResult.isSuccess(outcome)) {
-      setUnsavedRecoveryCode(false);
       setMade(outcome.value);
     } else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(outcome)));
   };
 
   const requestLink = () => {
     if (linking || makingRecoveryCode) return;
-    if (!unsavedRecoveryCode) return void link();
-    Dialog.confirm({
-      title: m(AVALON_RECOVERY_UNSAVED_COPY.title),
-      message: m(AVALON_RECOVERY_UNSAVED_COPY.detail),
-      confirmText: m(AVALON_RECOVERY_UNSAVED_COPY.leave),
-      destructive: true,
-      onConfirm: () => void link(),
-    });
+    if (recoveryCodeAsk === null) void link();
+    else askShownOnce(recoveryCodeAsk, () => void link());
+  };
+  const closeLink = () => {
+    const ask = avalonShownOnceAsk({ what: "device", unsaved: unsavedLink, arrival: "works" });
+    if (ask === null) setMade(null);
+    else askShownOnce(ask, () => setMade(null));
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={made === null ? m(AVALON_DEVICES_COPY.title) : m(AVALON_DEVICES_COPY.link)}
-        guardBack={made === null && (unsavedRecoveryCode || makingRecoveryCode)}
-        onBack={() => (made === null ? navigation.goBack() : setMade(null))}
-        {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
+        guardBack={made === null ? recoveryCodeAsk !== null || makingRecoveryCode : unsavedLink}
+        onBack={() => (made === null ? navigation.goBack() : closeLink())}
+        {...(made === null ? {} : { confirm: { label: "Done", onPress: closeLink } })}
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
@@ -212,6 +220,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
               target={target}
               linking={linking}
               problem={problem}
+              onUnsavedChange={setUnsavedLink}
               onRenew={() => void link()}
             />
           ) : (
@@ -234,7 +243,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                 orgId={target.orgId}
                 linkingDevice={linking}
                 onBusyChange={setMakingRecoveryCode}
-                onUnsavedChange={setUnsavedRecoveryCode}
+                onAskChange={setRecoveryCodeAsk}
               />
             </>
           )}
@@ -500,14 +509,15 @@ function AvalonDeviceLinkView(props: {
   readonly linking: boolean;
   /** Why the last "Make a new link" failed. */
   readonly problem: string | null;
+  /** Reports whether the link on screen is still to be used, copied or shared. */
+  readonly onUnsavedChange: (unsaved: boolean) => void;
   readonly onRenew: () => void;
 }) {
   const { made } = props;
   const m = useMessages();
+  const navigation = useNavigation();
   const { environmentId, orgId, personId } = props.target;
-  const connection = Option.getOrNull(
-    useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId)),
-  );
+  const connection = useAvalonHeldConnection(environmentId);
   const listed = Option.getOrNull(
     AsyncResult.value(
       useAtomValue(avalonClient.devices({ environmentId, input: { orgId, personId } })),
@@ -515,14 +525,8 @@ function AvalonDeviceLinkView(props: {
   );
   const publicUrl = useAvalonPublicUrl(environmentId);
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
   const nowMs = useNowMinuteMs();
-  if (connection === null) {
-    return <ErrorBanner message={AVALON_DEVICES_COPY.dropped} />;
-  }
-  const address = { publicUrl, httpBaseUrl: connection.httpBaseUrl };
-  const { link, note } = props.owner
-    ? avalonOwnerPairLink(address, made.secret)
-    : avalonShareLink(address, made.secret);
   const left = avalonDeviceLinkLeft(made.expiresAt, nowMs, made.owner?.lifetimeMinutes);
   const active = listed === null ? null : avalonActiveDevices(listed.devices, nowMs);
   const joined =
@@ -531,6 +535,29 @@ function AvalonDeviceLinkView(props: {
       : made.owner === undefined
         ? avalonDeviceJustLinked(active, made.linkId)
         : avalonOwnerDeviceJustPaired(active, made.owner.known);
+  // A lost answer leaves nothing to take back: these links run out by themselves in minutes.
+  const once = useAvalonShownOnce({
+    what: "device",
+    unsaved: !copied && !shared,
+    over: connection === null || joined !== null || left.expired === true,
+    receipt: null,
+  });
+  const reportUnsaved = useEffectEvent(props.onUnsavedChange);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the screen's own Back and Done asking only while the link is still to be used
+  useEffect(() => {
+    reportUnsaved(once.asks);
+    return () => reportUnsaved(false);
+  }, [once.asks]);
+  useAvalonPreventRemove(once.asks, ({ data }) =>
+    once.close(() => navigation.dispatch(data.action)),
+  );
+  if (connection === null) {
+    return <ErrorBanner message={AVALON_DEVICES_COPY.dropped} />;
+  }
+  const address = { publicUrl, httpBaseUrl: connection.httpBaseUrl };
+  const { link, note } = props.owner
+    ? avalonOwnerPairLink(address, made.secret)
+    : avalonShareLink(address, made.secret);
   if (joined !== null)
     return (
       <EmptyState
@@ -585,14 +612,29 @@ function AvalonDeviceLinkView(props: {
           icon="square.and.arrow.up"
           label="Share link"
           // Closing the share sheet without sending is not a failure.
-          onPress={() => void Share.share({ message: link }).catch(() => undefined)}
+          onPress={() =>
+            void Share.share({ message: link })
+              .then((outcome) => {
+                if (
+                  avalonShareConfirmsSave({
+                    platformOs: Platform.OS,
+                    action: outcome?.action,
+                    dismissedAction: Share.dismissedAction,
+                  })
+                )
+                  setShared(true);
+              })
+              .catch(() => undefined)
+          }
         />
         <Button
           tone="secondary"
           icon={copied ? "checkmark" : "doc.on.doc"}
           label={copied ? "Copied" : "Copy link"}
           onPress={() =>
-            void tryCopyTextWithHaptic(link, { target: "link" }).then((ok) => setCopied(ok))
+            void tryCopyTextWithHaptic(link, { target: "link" }).then((ok) => {
+              if (ok) setCopied(true);
+            })
           }
         />
       </View>

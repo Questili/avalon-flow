@@ -635,6 +635,8 @@ const AVALON_RPC_ACCESS = {
   "avalon.people.linkDevice": "person",
   "avalon.people.recoveryCode": "owner_level",
   "avalon.people.makeRecoveryCode": "owner_level",
+  // Only the session that made it: each kind is checked where it is kept.
+  "avalon.people.received": "person",
   "avalon.people.removeRecoveryCode": "owner_level",
   "avalon.people.removeAccess": avalonHandoverAccess("people"),
   "avalon.people.setGithubLogin": "person",
@@ -762,6 +764,7 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.people.linkDevice": "avalon-people",
   "avalon.people.recoveryCode": "avalon-people",
   "avalon.people.makeRecoveryCode": "avalon-people",
+  "avalon.people.received": "avalon-people",
   "avalon.people.removeRecoveryCode": "avalon-people",
   "avalon.people.removeAccess": "avalon-people",
   "avalon.people.setGithubLogin": "avalon-people",

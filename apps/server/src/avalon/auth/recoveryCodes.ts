@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import { AvalonChatError, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
+  AVALON_UNSEEN_MINUTES,
   AvalonInviteId,
   type AvalonRecoveryCodeMade,
   type AvalonRecoveryCodeState,
@@ -28,6 +29,7 @@ const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_CHARS = 28; // 140 bits, shown as seven groups of four.
 /** How long the one-time credential a redeem hands out lasts; the client spends it at once. */
 const SIGN_IN_TTL_MINUTES = 10;
+const UNSEEN_MS = AVALON_UNSEEN_MINUTES * 60_000;
 
 const newCode = () => {
   const bytes = NodeCrypto.randomBytes(18);
@@ -45,6 +47,16 @@ const normaliseRecoveryCode = (typed: string) => {
   const code = typed.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   return code.length === CODE_CHARS && [...code].every((c) => ALPHABET.includes(c)) ? code : null;
 };
+/**
+ * Codes made with `untilSeen` whose client hasn't said they arrived, one per person. In memory: a
+ * restart drops them, and the code each was to replace still works.
+ */
+interface Unseen {
+  readonly sessionId: string;
+  readonly hash: string;
+  readonly madeAt: number;
+}
+const unseenCodes = new WeakMap<SqlClient.SqlClient, Map<string, Unseen>>();
 const hashOf = (code: string) => NodeCrypto.createHash("sha256").update(code).digest("hex");
 
 type Failure = AvalonChatError | PersistenceSqlError;
@@ -79,11 +91,20 @@ export class AvalonRecoveryCodes extends Context.Service<
       session: AuthenticatedSession,
       orgId: AvalonOrgId,
     ) => Effect.Effect<AvalonRecoveryCodeState, Failure>;
-    /** Replaces any code the caller had; the answer is the only place the code is ever said. */
+    /**
+     * Replaces any code the caller had; the answer is the only place the code is ever said. With
+     * `untilSeen` the old one stands until `received`.
+     */
     readonly make: (
       session: AuthenticatedSession,
       orgId: AvalonOrgId,
+      untilSeen?: true,
     ) => Effect.Effect<AvalonRecoveryCodeMade, Failure>;
+    /** The code made at `madeAt` reached the session that asked: it takes the old one's place. */
+    readonly received: (
+      session: AuthenticatedSession,
+      input: { readonly orgId: AvalonOrgId; readonly madeAt: string },
+    ) => Effect.Effect<{ works: boolean }, Failure>;
     readonly remove: (
       session: AuthenticatedSession,
       orgId: AvalonOrgId,
@@ -137,29 +158,82 @@ export const make = Effect.gen(function* () {
     Effect.mapError(fail("AvalonRecoveryCodes.state")),
   );
 
+  const unseen = unseenCodes.get(sql) ?? new Map<string, Unseen>();
+  unseenCodes.set(sql, unseen);
+  const unseenKey = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
+    JSON.stringify([orgId, personId]);
+
+  const store = (orgId: AvalonOrgId, personId: AvalonPersonId, hash: string, madeAt: number) =>
+    sql`INSERT INTO avalon_recovery_codes (org_id, person_id, code_hash, made_at)
+      VALUES (${orgId}, ${personId}, ${hash}, ${madeAt})
+      ON CONFLICT (org_id, person_id) DO UPDATE SET code_hash = excluded.code_hash,
+        made_at = excluded.made_at, used_at = NULL`;
+
   const makeCode = Effect.fn("AvalonRecoveryCodes.make")(
-    function* (session: AuthenticatedSession, orgId: AvalonOrgId) {
+    function* (session: AuthenticatedSession, orgId: AvalonOrgId, untilSeen?: true) {
       const code = newCode();
       const madeAt = yield* sql.withTransaction(
         Effect.gen(function* () {
           // Read here, so a demotion or removal that lands first leaves nothing to make.
           const personId = yield* caller(session, orgId);
           const now = (yield* DateTime.now).epochMilliseconds;
-          yield* sql`INSERT INTO avalon_recovery_codes (org_id, person_id, code_hash, made_at)
-            VALUES (${orgId}, ${personId}, ${hashOf(code)}, ${now})
-            ON CONFLICT (org_id, person_id) DO UPDATE SET code_hash = excluded.code_hash,
-              made_at = excluded.made_at, used_at = NULL`;
+          const key = unseenKey(orgId, personId);
+          if (untilSeen === true)
+            unseen.set(key, { sessionId: session.sessionId, hash: hashOf(code), madeAt: now });
+          else {
+            unseen.delete(key);
+            yield* store(orgId, personId, hashOf(code), now);
+          }
           return now;
         }),
       );
-      return { code: grouped(code), madeAt: iso(madeAt) };
+      return {
+        code: grouped(code),
+        madeAt: iso(madeAt),
+        ...(untilSeen === true ? { unseenUntil: iso(madeAt + UNSEEN_MS) } : {}),
+      };
     },
     Effect.mapError(fail("AvalonRecoveryCodes.make")),
+  );
+
+  const received = Effect.fn("AvalonRecoveryCodes.received")(
+    function* (
+      session: AuthenticatedSession,
+      { orgId, madeAt }: { readonly orgId: AvalonOrgId; readonly madeAt: string },
+    ) {
+      const { works, key } = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const personId = yield* caller(session, orgId);
+          const key = unseenKey(orgId, personId);
+          const now = (yield* DateTime.now).epochMilliseconds;
+          const waiting = unseen.get(key);
+          if (
+            waiting !== undefined &&
+            waiting.sessionId === session.sessionId &&
+            iso(waiting.madeAt) === madeAt &&
+            now < waiting.madeAt + UNSEEN_MS
+          ) {
+            yield* store(orgId, personId, waiting.hash, waiting.madeAt);
+            return { works: true, key };
+          }
+          // Said twice, as when the first answer was lost: the code is already the person's.
+          const kept = yield* sql`SELECT 1 FROM avalon_recovery_codes
+            WHERE org_id = ${orgId} AND person_id = ${personId}
+              AND made_at = ${Date.parse(madeAt)} AND used_at IS NULL`;
+          return { works: kept.length > 0, key: null };
+        }),
+      );
+      // Gone once stored, so a code deleted since, as when its person is lowered, stays deleted.
+      if (key !== null) unseen.delete(key);
+      return { works };
+    },
+    Effect.mapError(fail("AvalonRecoveryCodes.received")),
   );
 
   const remove = Effect.fn("AvalonRecoveryCodes.remove")(
     function* (session: AuthenticatedSession, orgId: AvalonOrgId) {
       const personId = yield* caller(session, orgId);
+      unseen.delete(unseenKey(orgId, personId));
       const gone = yield* sql`DELETE FROM avalon_recovery_codes
         WHERE org_id = ${orgId} AND person_id = ${personId} RETURNING person_id`;
       return { removed: gone.length > 0 };
@@ -266,5 +340,5 @@ export const make = Effect.gen(function* () {
     Effect.mapError(fail("AvalonRecoveryCodes.redeem")),
   );
 
-  return AvalonRecoveryCodes.of({ state, make: makeCode, remove, redeem });
+  return AvalonRecoveryCodes.of({ state, make: makeCode, received, remove, redeem });
 });

@@ -24,6 +24,7 @@ import {
   avalonShareLink,
   avalonTeammateNameCheck,
   avalonTeammateNameMatch,
+  type AvalonInviteLiveState,
   type AvalonMadeInvite,
   type AvalonTeamActions,
   type AvalonTeamEdits,
@@ -34,10 +35,9 @@ import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonInviteId, AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
-import * as Option from "effect/Option";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ShareIcon } from "lucide-react";
 import { useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -57,13 +57,14 @@ import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { serverEnvironment } from "../state/server";
-import { useEnvironmentScope, usePreparedConnection } from "../state/session";
+import { useEnvironmentScope } from "../state/session";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { useAvalonOwnerLevel, useAvalonPublicUrl } from "./useAvalonOwnerLevel";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "./useAvalonShownOnce";
 
 /** What the dialog is showing: the name form, or a link the host just made. */
 export type AvalonInviteDialogState =
@@ -72,7 +73,7 @@ export type AvalonInviteDialogState =
 
 /**
  * Adds a teammate by name, then shows their link once. The link lives in the Team page's state
- * only, so closing the dialog is the last anyone sees of it.
+ * only, so closing the dialog is the last anyone sees of it, and asks unless the link was taken.
  */
 export function AvalonInviteDialog(props: {
   readonly state: AvalonInviteDialogState;
@@ -87,9 +88,26 @@ export function AvalonInviteDialog(props: {
   readonly onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  // Only the name form asks before closing; once the link is made there is nothing left to lose.
   const [typed, setTyped] = useState(false);
-  const { close, ask } = useAvalonFormDiscard(props.state.stage === "name" && typed, props.onClose);
+  const form = useAvalonFormDiscard(typed, props.onClose);
+  const made = props.state.stage === "link" ? props.state.invite : null;
+  const liveState = useInviteLiveState(made, props.list, props.edits);
+  const connection = useAvalonHeldConnection(props.environmentId);
+  const once = useAvalonShownOnce({
+    what: "invite",
+    id: made?.inviteId ?? null,
+    receipt:
+      made?.unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "invite", inviteId: made.inviteId } },
+          },
+    // With no address to build the link from, nobody has seen it: nothing to ask or say about it.
+    over: liveState !== "waiting" || connection === null,
+    onClose: props.onClose,
+  });
+  const { close } = made === null ? form : once;
   const { history } = useRouter();
   const toAiAccounts = useAvalonFormDiscard(typed, () => {
     props.onClose();
@@ -123,13 +141,17 @@ export function AvalonInviteDialog(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             list={props.list}
-            edits={props.edits}
+            liveState={liveState}
+            connection={connection}
+            notice={once.notice}
             workspaceName={props.workspaceName}
             inviterName={props.inviterName}
-            onClose={props.onClose}
+            onTaken={once.take}
+            onClose={close}
           />
         )}
-        {ask}
+        {form.ask}
+        {once.ask}
         {toAiAccounts.ask}
       </DialogPopup>
     </Dialog>
@@ -376,38 +398,56 @@ function NameForm(props: {
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
+/** Whether a made link still waits for its person; "waiting" while there is none. */
+function useInviteLiveState(
+  invite: AvalonMadeInvite | null,
+  list: AvalonTeamList,
+  edits: AvalonTeamEdits,
+): AvalonInviteLiveState {
+  const nowMs = useNowMinuteMs();
+  // What was so when this link came up: whether its person was on the team already.
+  const [start, setStart] = useState<{ id: AvalonInviteId; joined: boolean } | null>(null);
+  const [seenInviteId, setSeenInviteId] = useState<AvalonInviteId | null>(null);
+  if (invite === null) return "waiting";
+  if (start?.id !== invite.inviteId)
+    setStart({ id: invite.inviteId, joined: avalonInviteTargetJoined(invite, list) });
+  const inList = list.invites.some((held) => held.inviteId === invite.inviteId);
+  if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
+  return avalonInviteLiveState({
+    invite,
+    list,
+    edits,
+    seen: inList || seenInviteId === invite.inviteId,
+    targetWasJoined:
+      start?.id === invite.inviteId ? start.joined : avalonInviteTargetJoined(invite, list),
+    nowMs,
+  });
+}
+
 function InviteLink(props: {
   readonly invite: AvalonMadeInvite;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly list: AvalonTeamList;
-  readonly edits: AvalonTeamEdits;
+  readonly liveState: AvalonInviteLiveState;
+  /** Where the link leads; null when the connection dropped before the link could be shown. */
+  readonly connection: ReturnType<typeof useAvalonHeldConnection>;
+  /** What to know when the connection dropped while the link is on screen. */
+  readonly notice: ReactNode;
   readonly workspaceName?: string | null | undefined;
   readonly inviterName?: string | null | undefined;
+  /** The link was copied or shared. */
+  readonly onTaken: () => void;
   readonly onClose: () => void;
 }) {
-  const { invite } = props;
+  const { invite, liveState, connection } = props;
   const m = useMessages();
-  const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const publicUrl = useAvalonPublicUrl(props.environmentId);
-  const nowMs = useNowMinuteMs();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const person = avalonInvitePerson(invite, props.list);
-  const [seenInviteId, setSeenInviteId] = useState<AvalonInviteId | null>(null);
-  const inList = props.list.invites.some((held) => held.inviteId === invite.inviteId);
-  if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
-  const seen = inList || seenInviteId === invite.inviteId;
-  const [targetWasJoined] = useState(() => avalonInviteTargetJoined(invite, props.list));
-  const liveState = avalonInviteLiveState({
-    invite,
-    list: props.list,
-    edits: props.edits,
-    seen,
-    targetWasJoined,
-    nowMs,
-  });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget("invite link"),
+    onCopy: props.onTaken,
   });
   const linkId = useId();
   const copy = avalonInviteLinkCopy(invite);
@@ -473,6 +513,7 @@ function InviteLink(props: {
           </Alert>
         ) : (
           <div className="flex flex-col gap-3">
+            {props.notice}
             {shared.scannable ? (
               <div className="flex items-center gap-4">
                 <div className="shrink-0 rounded-lg bg-white p-1.5">
@@ -507,6 +548,7 @@ function InviteLink(props: {
               value={link}
               onFocus={(event) => event.currentTarget.select()}
               onClick={(event) => event.currentTarget.select()}
+              onCopy={props.onTaken}
             />
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => copyToClipboard(link)}>
@@ -524,7 +566,7 @@ function InviteLink(props: {
                         text: sharePayload.text,
                         url: sharePayload.url,
                       })
-                      .catch(() => undefined)
+                      .then(props.onTaken, () => undefined)
                   }
                 >
                   <ShareIcon />

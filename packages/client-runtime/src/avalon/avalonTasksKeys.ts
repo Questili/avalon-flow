@@ -89,7 +89,6 @@ export const AVALON_TASKS_KEYS_COPY = {
     "This is the address this phone reaches Avalon Flow by. If the computer running your AI app reaches Avalon Flow another way, use that address with the same ending.",
   localOnly:
     "This address only works on this computer. An AI app anywhere else needs the address your team reaches Avalon Flow by.",
-  dropped: `${ADDRESS_UNKNOWN} Remove this key and make another.`,
   addressUnknown: ADDRESS_UNKNOWN,
   setupHow: "How to set it up",
   setupDetail: "The MCP server address and setup steps for your AI app",

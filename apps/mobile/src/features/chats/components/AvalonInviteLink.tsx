@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   AVALON_TEAM_COPY,
@@ -19,23 +18,21 @@ import {
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonInviteId } from "@t3tools/contracts/avalonPeople";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Option from "effect/Option";
-import { useGT, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Platform, Share, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListSection } from "../../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
-import { environmentSession } from "../../../state/session";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { avalonInviteLinkUnsaved, avalonShareConfirmsSave } from "../avalonLeaveGuards";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
+import { useAvalonHeldConnection, useAvalonShownOnce } from "../state/useAvalonShownOnce";
 import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
 
@@ -56,11 +53,8 @@ export function AvalonInviteLink(props: {
 }) {
   const { invite } = props;
   const navigation = useNavigation();
-  const gt = useGT();
   const m = useMessages();
-  const connection = Option.getOrNull(
-    useAtomValue(environmentSession.preparedConnectionValueAtom(props.environmentId)),
-  );
+  const connection = useAvalonHeldConnection(props.environmentId);
   const publicUrl = useAvalonPublicUrl(props.environmentId);
   const nowMs = useNowMinuteMs();
   const [seenInviteId, setSeenInviteId] = useState<AvalonInviteId | null>(null);
@@ -84,27 +78,27 @@ export function AvalonInviteLink(props: {
     copied,
     shared,
   });
+  const once = useAvalonShownOnce({
+    what: "invite",
+    unsaved,
+    over: liveState !== "waiting" || connection === null,
+    receipt:
+      invite.unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "invite", inviteId: invite.inviteId } },
+          },
+  });
   const reportUnsaved = useEffectEvent((next: boolean) => props.onUnsavedChange?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps parent AppBar swipe-back guard aligned when the invite joins, expires, or disconnects
   useEffect(() => {
-    reportUnsaved(unsaved);
+    reportUnsaved(once.asks);
     return () => reportUnsaved(false);
-  }, [unsaved]);
-  useAvalonPreventRemove(unsaved, ({ data }) => {
-    Dialog.alert(
-      gt`Leave without sharing this link?`,
-      gt`Avalon Flow won't show this invite link again once you leave.`,
-      [
-        { text: gt`Stay`, style: "cancel" },
-        {
-          text: gt`Leave anyway`,
-          style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
-        },
-      ],
-      { cancelable: true },
-    );
-  });
+  }, [once.asks]);
+  useAvalonPreventRemove(once.asks, ({ data }) =>
+    once.close(() => navigation.dispatch(data.action)),
+  );
   const copy = avalonInviteLinkCopy(invite);
   if (liveState === "joined") {
     const person = avalonInvitePerson(invite, props.list);
@@ -156,6 +150,7 @@ export function AvalonInviteLink(props: {
   );
   return (
     <>
+      {once.notice === null ? null : <ErrorBanner message={once.notice} />}
       <View className="gap-2 px-2">
         <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
           {copy.title}

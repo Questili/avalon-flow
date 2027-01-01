@@ -218,6 +218,7 @@ const MEMBER = [
   "avalon.people.list",
   "avalon.people.listDevices",
   "avalon.people.profiles",
+  "avalon.people.received",
   "avalon.people.revokeDevice",
   "avalon.people.setGithubLogin",
   "avalon.people.updateProfile",
