@@ -31,6 +31,8 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
       "index.html",
       "src/bootstrap.ts",
       "src/avalon/avalonFromKin.ts",
+      "src/avalon/avalonOpeningTime.ts",
+      "src/avalon/avalonSlowStart.ts",
       "src/lib/bootError.ts",
       "src/lib/chunkReloadGuard.ts",
       "src/lib/chunkReloadGuard.avalon.ts",
@@ -53,7 +55,12 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
       publicDir: NodeURL.fileURLToPath(new URL("../public", import.meta.url)),
       logLevel: "silent",
       resolve: {
-        alias: { react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))) },
+        alias: {
+          react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))),
+          "@t3tools/shared/avalonBoundedTimer": NodeURL.fileURLToPath(
+            import.meta.resolve("@t3tools/shared/avalonBoundedTimer"),
+          ),
+        },
       },
       experimental: { bundledDev: true },
       plugins: [

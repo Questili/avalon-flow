@@ -18,7 +18,8 @@ async function bootThenFailLazyChunk(sessionStorage: Map<string, string>) {
     location: { reload },
   });
   vi.stubGlobal("window", page);
-  vi.stubGlobal("document", { getElementById: () => ({}) });
+  // The app's own element is there; the splash already went.
+  vi.stubGlobal("document", { getElementById: (id: string) => (id === "root" ? {} : null) });
   try {
     const { boot } = await import("./bootstrap");
     await boot;
