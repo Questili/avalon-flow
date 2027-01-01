@@ -93,7 +93,7 @@ never because of what the records hold, so the line itself gives nothing away.
 Any number made of counts and sums opens its records (`service/behind.ts`): a list whose test is the
 figure's own sums, read with the figure's own sight, so the two can't disagree and a definition says
 nothing for it. A record that adds nothing to a sum is left out. Only a record's own page keeps its
-parts apart. A long record or form folds. The less a definition says about layout, the less it can
+parts apart: all its figures stand on top, a search leaves them there, and its charts come last. A long record or form folds. The less a definition says about layout, the less it can
 get wrong. `instead_of` and other views are still read where a live definition says them, and refused
 in a draft (`build/retired.ts`). `checker/ease.ts` then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file
 is written, and no rule in it knows what a record is about.

@@ -1,5 +1,6 @@
 // The records behind a figure: every number it says can be opened as a list of what it counts.
 import { AVALON_ENGINE_BEHIND } from "@t3tools/contracts/avalonEngine";
+import * as Option from "effect/Option";
 
 import { topAggs } from "../engine.ts";
 import type { C } from "../lang.ts";
@@ -29,6 +30,8 @@ export const behindOf = (room: Room, space: string, written: string) => {
     }));
 };
 
+const decoded = Option.liftThrowable(decodeURIComponent);
+
 const splitsBy = (c: C, figure: string, by: string) => {
   const held = c.figures[figure]!;
   return by === "month" ? held.dated : held.splits.includes(by);
@@ -50,6 +53,8 @@ export const behindSpec = (
   const span = how === "in" ? periodSpan(period, room.today) : undefined;
   if (known === undefined || (how === "in" && span === undefined)) return undefined;
   if (part !== undefined && (how !== "by" || !splitsBy(room.c, figure, period))) return undefined;
+  const key = decoded(part ?? "");
+  if (Option.isNone(key)) return undefined;
   const like = blocksOf(room, outline, input.screen).find(({ list }) => list?.kind === kind);
   const as = like?.block.as;
   // Rows come first: a board folds away what is finished, and a calendar what has no day.
@@ -66,9 +71,7 @@ export const behindSpec = (
     behind: {
       figure,
       ...span,
-      ...(part === undefined
-        ? {}
-        : { part: { by: period, key: part === "" ? null : decodeURIComponent(part) } }),
+      ...(part === undefined ? {} : { part: { by: period, key: part === "" ? null : key.value } }),
       ...(currency === undefined ? {} : { currency }),
     },
     size: FIRST_PAGE,
