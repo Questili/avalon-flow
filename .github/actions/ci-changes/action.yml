@@ -52,6 +52,7 @@ runs:
         if [[ "$DRAFT" == true ]]; then
           printf '%s=false\n' build desktop_launch test test_mobile test_web test_server rust \
             release_smoke mobile_native >> "$GITHUB_OUTPUT"
+          echo "::notice::Draft: the full checks start when it is marked ready."
           exit 0
         fi
 
