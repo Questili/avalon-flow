@@ -23,7 +23,7 @@ import { buildModelOptions, type ModelOption } from "../../lib/modelOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 
 /** The models this server offers that agents may run on, as T3's own model menu lists them. */
-export function useAvalonAgentModelOptions(environmentId: EnvironmentId) {
+export function useAvalonAgentModelOptions(environmentId: EnvironmentId | null) {
   const config = useEnvironmentServerConfig(environmentId);
   const { signedIn, checking } = avalonLeadAccounts(
     config?.providers ?? null,

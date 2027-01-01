@@ -26,9 +26,11 @@ import { EngineChangeLines, EnginePublish } from "./EngineChangeCard";
 import { engineIcon } from "./engineIcon";
 import { engineLocale } from "./enginePage";
 import { EngineRulesByChat } from "./EngineRulesByChat";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EngineAskChief } from "./useEngineBuild";
 
 export interface EngineDraftProps {
+  readonly target: AvalonWorkTarget;
   readonly draft: AvalonEngineDraftView;
   /** Who changed it and what; null until the host has said. */
   readonly studio: AvalonEngineDraftStudio | null;
@@ -130,6 +132,7 @@ export function EngineDraft(props: EngineDraftProps) {
         <EngineDraftWrong name={draft.name ?? draft.draftId} chief={chief} online={props.online} />
       ) : null}
       <EngineRulesByChat
+        target={props.target}
         name={draft.name ?? draft.draftId}
         draft
         chief={chief}
