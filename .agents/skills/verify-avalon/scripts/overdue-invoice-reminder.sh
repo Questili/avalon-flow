@@ -16,7 +16,8 @@ due="$(kv as owner rpc avalon.engine.page '{"space":"invoices"}' |
   fail "Money doesn't say when $NUMBER is due"
 today="$(now_local)" || exit 1
 days="$(node -e 'const at=(d)=>Date.parse(d.slice(0,10));process.stdout.write(String((at(process.argv[2])-at(process.argv[1]))/864e5))' "$due" "$today")"
-eventually on_page owner "$NUMBER $days days late" || fail "Money doesn't say $NUMBER is $days days late"
+late="$days $([[ "$days" == 1 ]] && echo day || echo days) late"
+eventually on_page owner "$NUMBER $late" || fail "Money doesn't say $NUMBER is $late"
 # The invoice's thread: its first sending, made here if no earlier script sent it.
 first() { kv mail sent | grep "invoice $NUMBER from Ambermill" | grep -v inReplyTo | tail -1 || true; }
 invoice="$(first)"

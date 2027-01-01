@@ -108,6 +108,8 @@ describe("client-runtime engine waits helpers", () => {
     ["2027-01-01", "2027-01-01T09:00Z", null, "Due today"],
     ["2026-01-01", "2027-01-01T09:00Z", "365 days late", "due Jan 1, 2026"],
     ["2027-01-03", "2027-01-01T09:00Z", null, "Due Jan 3"],
+    // The new year has begun where the company is, and nowhere west of it.
+    ["2027-01-03", "2026-12-31T19:00Z", null, "Due Jan 3"],
     // New Year's Day has begun in Kolkata, not yet in Los Angeles or London.
     ["2026-12-31", "2026-12-31T19:00Z", "1 day late", "due Dec 31"],
     ["2026-12-31", "2026-12-31T18:00Z", null, "Due today"],

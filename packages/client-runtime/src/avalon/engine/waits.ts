@@ -104,13 +104,17 @@ export function avalonOpenSpaceWaitsSummary(
   return { items, asked, total, bySpace, batches };
 }
 
-const formatDay = (by: string, now: number, zone: string, locale: string | undefined) => {
+const formatDay = (
+  by: string,
+  { locale, now, zone }: Pick<AvalonLookContext, "locale" | "now" | "zone">,
+  timeZone = "",
+) => {
   const day = by.slice(0, 10);
   const parsed = Date.parse(`${day}T12:00:00Z`);
   if (Number.isNaN(parsed)) return by;
-  const style = day.slice(0, 4) === formatAvalonWhen(now, "year") ? "date" : "dateYear";
+  const style = day.slice(0, 4) === formatAvalonWhen(now, "year", { zone }) ? "date" : "dateYear";
   const text = formatAvalonWhen(parsed, style, { zone: "UTC", locale });
-  return by.length > 10 ? `${text} at ${avalonTimeName(by, locale)}${zone}` : text;
+  return by.length > 10 ? `${text} at ${avalonTimeName(by, locale)}${timeZone}` : text;
 };
 
 type DueContext = Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">;
@@ -132,7 +136,7 @@ function dueParts(
   if (since !== null) return { late: since.late, due: since.due };
   if (isGuess && item.late) {
     const m = context.m ?? mSource;
-    const day = formatDay(by, context.now, "", context.locale);
+    const day = formatDay(by, company);
     return { late: m(COPY.late), due: m(COPY.dueOn(day)) };
   }
   const at = isTimed ? avalonTimeName(by, context.locale) : null;
@@ -155,7 +159,7 @@ function dueParts(
         ? at === null
           ? "Due today"
           : `Due today at ${at}${zone}`
-        : `Due ${formatDay(by, context.now, zone, context.locale)}`,
+        : `Due ${formatDay(by, company, zone)}`,
   };
 }
 
