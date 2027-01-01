@@ -8500,7 +8500,7 @@
   "f566af156e484375": ["Pin to ", ["chat"]],
   "ce66e0add1719591": ["Unpin from ", ["chat"]],
   "7242f5173f69f064": "No chats you can pin to.",
-  "2d619b7a9b5019bc": "Your agents run on a personal AI plan. For a team, use a business plan or an API key.",
+  "18143cb3efe89227": "Your agents run on an AI plan, which is for one person. A team needs your company's own API key.",
   "ca31a524af20ad2e": "Scheduled",
   "89fbcaca4b63be36": "Set up a morning check-in",
   "12c7f146187d3148": "Mine",

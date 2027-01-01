@@ -9679,7 +9679,7 @@
   "f566af156e484375": ["Pin to ", ["chat"]],
   "ce66e0add1719591": ["Unpin from ", ["chat"]],
   "7242f5173f69f064": "No chats you can pin to.",
-  "2d619b7a9b5019bc": "Twoi agenci korzystają z osobistego planu AI. W zespole użyj planu firmowego lub klucza API.",
+  "18143cb3efe89227": "Twoi agenci działają na planie AI, który jest przeznaczony dla jednej osoby. Zespół potrzebuje własnego klucza API firmy.",
   "ca31a524af20ad2e": "Zaplanowane",
   "89fbcaca4b63be36": "Skonfiguruj poranny check-in",
   "12c7f146187d3148": "Moje",

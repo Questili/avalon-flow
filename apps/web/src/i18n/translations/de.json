@@ -14802,7 +14802,7 @@
   "f566af156e484375": ["Pin to ", ["chat"]],
   "ce66e0add1719591": ["Unpin from ", ["chat"]],
   "7242f5173f69f064": "No chats you can pin to.",
-  "2d619b7a9b5019bc": "Deine Agenten laufen über ein persönliches KI-Abo. Nutze für ein Team ein Business-Abo oder einen API-Schlüssel.",
+  "18143cb3efe89227": "Deine Agenten laufen über ein KI-Abo, das für eine Person gedacht ist. Ein Team braucht einen eigenen API-Schlüssel deines Unternehmens.",
   "fa081cfca6657e83": "Unmute",
   "fdacfa462e6fa207": "Mute",
   "ff21dc1d868693ae": "Die Aufgabe, um die es in diesem Chat geht",

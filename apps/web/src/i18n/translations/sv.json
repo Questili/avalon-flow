@@ -14275,7 +14275,7 @@
   "f566af156e484375": ["Pin to ", ["chat"]],
   "ce66e0add1719591": ["Unpin from ", ["chat"]],
   "7242f5173f69f064": "No chats you can pin to.",
-  "2d619b7a9b5019bc": "Dina agenter använder ett personligt AI-abonnemang. Använd ett företagsabonnemang eller en API-nyckel för ett team.",
+  "18143cb3efe89227": "Dina agenter körs på ett AI-abonnemang som är till för en person. Ett team behöver företagets egen API-nyckel.",
   "fa081cfca6657e83": "Unmute",
   "fdacfa462e6fa207": "Mute",
   "ff21dc1d868693ae": "Uppgiften som chatten handlar om",
