@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 
 import { observeResize } from "../lib/observeResize";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 /**
  * Long text shown by its start, the whole of it a Show more away, as a workflow's summary folds:
@@ -49,14 +50,17 @@ export function AvalonFoldText(props: {
         </div>
       )}
       {!folds ? null : (
-        <button
-          type="button"
-          aria-expanded={whole}
-          className="mt-1 self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          onClick={() => setWhole((current) => !current)}
-        >
-          {whole ? gt`Show less` : gt`Show more`}
-        </button>
+        // Folding slides what is below up to the finger, such as a card's Send.
+        <AvalonCardPresses row={whole ? "whole" : "start"} className="contents">
+          <button
+            type="button"
+            aria-expanded={whole}
+            className="mt-1 self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            onClick={() => setWhole((current) => !current)}
+          >
+            {whole ? gt`Show less` : gt`Show more`}
+          </button>
+        </AvalonCardPresses>
       )}
     </>
   );

@@ -190,7 +190,12 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
           <div className="mt-2 flex flex-col gap-2">
             {view.detail === null ? null : <p className="break-words font-mono">{view.detail}</p>}
             {others.length === 0 ? null : (
-              <div className="flex flex-wrap gap-2">{others.map(button)}</div>
+              <AvalonCardPresses
+                row={others.map((one) => one.action).join(" ")}
+                className="flex flex-wrap gap-2"
+              >
+                {others.map(button)}
+              </AvalonCardPresses>
             )}
           </div>
         </details>

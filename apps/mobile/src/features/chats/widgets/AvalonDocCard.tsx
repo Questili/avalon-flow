@@ -39,6 +39,7 @@ import { avalonDocFilePreview, avalonDocFileResource } from "../avalonDocFileLoo
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonWorkLink } from "../state/avalonWorkLink";
 import { avalonHostConnected } from "../state/useAvalonHost";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
@@ -299,7 +300,10 @@ export const AvalonDocCard = memo(function AvalonDocCard(props: {
         )}
         {/* The card itself opens the doc; its chips are the other things to do with it. */}
         {draft === null && changes === null && file === null ? null : (
-          <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
+          <AvalonCardPresses
+            row={[draft !== null, draft?.sendTo != null, changes !== null, file !== null].join(" ")}
+            className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1"
+          >
             {draft === null ? null : (
               <Chip
                 size="small"
@@ -331,7 +335,7 @@ export const AvalonDocCard = memo(function AvalonDocCard(props: {
                 onPress={() => void share()}
               />
             )}
-          </View>
+          </AvalonCardPresses>
         )}
       </Pressable>
       {file === null ? null : (

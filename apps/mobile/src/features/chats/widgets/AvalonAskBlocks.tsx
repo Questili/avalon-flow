@@ -157,16 +157,13 @@ function AvalonAskFacts(props: {
           >
             <Text
               textRole="footnote"
-              className={cn("min-w-0 text-foreground-muted", !stacked && "flex-1")}
+              className={cn("text-foreground-muted", !stacked && "w-2/5 shrink-0")}
             >
               {row.label}
             </Text>
             <Text
               textRole="body"
-              className={cn(
-                "font-t3-medium text-foreground",
-                stacked ? "text-left" : "shrink text-right",
-              )}
+              className={cn("font-t3-medium text-foreground", !stacked && "min-w-0 flex-1")}
               style={TABULAR}
             >
               {row.was === null ? null : (

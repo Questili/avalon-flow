@@ -30,6 +30,7 @@ import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { cn } from "../../lib/utils";
 import { ACTION_ICONS } from "../avalonActionIcons";
+import { AvalonCardPresses } from "../AvalonCardPresses";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { ShareBar } from "../space/values";
@@ -113,15 +114,17 @@ function ChangeGroup({ group }: { readonly group: AvalonChangeGroup }) {
       )}
       <EngineChangeLines lines={open ? group.lines : first} />
       {rest === 0 ? null : (
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          className="self-start"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
-        </Button>
+        <AvalonCardPresses row={open ? "whole" : "start"} className="contents">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            className="self-start"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
+          </Button>
+        </AvalonCardPresses>
       )}
     </section>
   );
@@ -152,15 +155,19 @@ function EngineChangeBar(props: {
   readonly ready?: boolean;
   readonly checking?: boolean;
   readonly onWhy?: (() => void) | undefined;
+  /** The act's own words, null with none: what stands first in the row. */
+  readonly act: string | null;
   /** The act. */
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { outs, onWhy } = props;
+  const starts = outs?.starter === true && props.checking !== true;
+  const row = [props.act, starts && (outs.onKeep ? "keep" : "close")].join("\n");
   if (outs && (outs.starter || props.checking))
     return (
-      <div className="flex flex-wrap gap-2">
+      <AvalonCardPresses row={row} className="flex flex-wrap gap-2">
         {props.children}
         {!props.checking && outs.onKeep ? (
           <Button
@@ -182,10 +189,10 @@ function EngineChangeBar(props: {
             {m(COPY.workOut)}
           </Button>
         ) : null}
-      </div>
+      </AvalonCardPresses>
     );
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <AvalonCardPresses row={row} className="flex flex-wrap items-center gap-1.5">
       {props.children}
       {outs === null ? null : (
         <Button size="sm-multiline" variant="outline" onClick={outs.onClose}>
@@ -215,7 +222,7 @@ function EngineChangeBar(props: {
           </MenuPopup>
         </Menu>
       )}
-    </div>
+    </AvalonCardPresses>
   );
 }
 
@@ -241,7 +248,12 @@ export function EngineChangeWaits(props: {
         </p>
         {online && checked !== undefined ? <ShareBar share={checked} /> : null}
       </div>
-      <EngineChangeBar checking={checked !== undefined} outs={props.outs} blocked={blocked}>
+      <EngineChangeBar
+        act={act?.label ?? null}
+        checking={checked !== undefined}
+        outs={props.outs}
+        blocked={blocked}
+      >
         {act === undefined ? null : (
           <Button size="sm-multiline" disabled={blocked} onClick={act.run}>
             {act.label}
@@ -333,6 +345,7 @@ export function EnginePublish(props: {
         )}
         <EngineChangeBar
           ready
+          act={act}
           outs={outs}
           blocked={busy || !online}
           onWhy={mayPublish && why === null ? () => setWhy("") : undefined}

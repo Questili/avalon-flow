@@ -826,7 +826,10 @@ function AvalonDocCard(props: {
           {problem}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+      <AvalonCardPresses
+        row={[draft !== null, draft?.sendTo != null, file !== null].join(" ")}
+        className="flex flex-wrap items-center gap-2 empty:hidden"
+      >
         {draft === null ? null : (
           <Button size="xs" variant="outline" disabled={copying} onClick={() => copyDraft(draft)}>
             {copying ? AVALON_DOCS.copying : AVALON_DOCS.copyText}
@@ -873,7 +876,7 @@ function AvalonDocCard(props: {
             {AVALON_DOCS.changes}
           </Button>
         )}
-      </div>
+      </AvalonCardPresses>
     </CardFrame>
   );
 }
@@ -2019,9 +2022,11 @@ function AvalonChoiceDraft(props: {
           outsideMedia={avalonMessageOutsideMedia(props.choice)}
         />
         {draft.folds ? (
-          <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
-            {open ? AVALON_CHOICE_DRAFT_COPY.showLess : AVALON_CHOICE_DRAFT_COPY.showAll}
-          </Button>
+          <AvalonCardPresses row={open ? "whole" : "start"} className="contents">
+            <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
+              {open ? AVALON_CHOICE_DRAFT_COPY.showLess : AVALON_CHOICE_DRAFT_COPY.showAll}
+            </Button>
+          </AvalonCardPresses>
         ) : null}
       </div>
       {line(draft.after)}

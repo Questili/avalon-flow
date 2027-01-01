@@ -42,6 +42,8 @@ const harness = vi.hoisted(() => ({
   atomValues: new Map<object, unknown>(),
   atomListeners: new Set<() => void>(),
   atomVersion: 0,
+  /** Android's button is a native one, which React Native can't keep a touch from. */
+  android: false,
   /** What `avalon.asks.get` gives this reader, by ask id; any other id reads as a line. */
   asks: new Map<string, AvalonWidget>(),
   askReads: [] as Array<string>,
@@ -70,6 +72,7 @@ vi.mock("react-native", () => {
       ref,
       className,
       onStartShouldSetResponderCapture: takes,
+      onResponderRelease: released,
     }: Props) => {
       const Tag = tag;
       return (
@@ -77,8 +80,10 @@ vi.mock("react-native", () => {
           // A finger is a click with a count, unlike a screen reader's. A view that takes the touch
           // for itself leaves none for what is in it.
           onClickCapture={(event) => {
-            if (event.detail > 0 && (takes as (() => boolean) | undefined)?.() === true)
-              event.stopPropagation();
+            const taken = event.detail > 0 && (takes as (() => boolean) | undefined)?.() === true;
+            if (!taken || harness.android) return;
+            event.stopPropagation();
+            (released as (() => void) | undefined)?.();
           }}
           ref={ref as Ref<HTMLDivElement>}
           data-class={className as string | undefined}
@@ -276,21 +281,24 @@ vi.mock("../../../components/ui/AppText", async () => ({
     </span>
   ),
 }));
-vi.mock("../../../components/ui/Button", () => ({
-  Button: (props: Props) => (
-    <button
-      type="button"
-      aria-label={(props.accessibilityLabel ?? props.label) as string}
-      aria-description={props.accessibilityHint as string | undefined}
-      data-tone={props.tone as string}
-      data-loading={props.loading === true ? "yes" : "no"}
-      disabled={props.disabled === true}
-      onClick={props.onPress as () => void}
-    >
-      {props.label as string}
-    </button>
-  ),
-}));
+vi.mock("../../../components/ui/Button", async () => {
+  const { useAvalonPress } = await import("../../../lib/avalonPress");
+  return {
+    Button: (props: Props) => (
+      <button
+        type="button"
+        aria-label={(props.accessibilityLabel ?? props.label) as string}
+        aria-description={props.accessibilityHint as string | undefined}
+        data-tone={props.tone as string}
+        data-loading={props.loading === true ? "yes" : "no"}
+        disabled={props.disabled === true}
+        onClick={useAvalonPress(props.onPress as () => void)}
+      >
+        {props.label as string}
+      </button>
+    ),
+  };
+});
 vi.mock("../../../components/ui/ScreenScrollView", () => ({
   ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
@@ -580,6 +588,7 @@ function setup() {
     [Symbol.dispose]() {
       act(() => root.unmount());
       container.remove();
+      harness.android = false;
     },
   };
 }
@@ -1054,12 +1063,8 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
   expect(field("To")).toBeNull();
-  expect(screen.buttons().map((one) => one.textContent)).toEqual([
-    "Read the whole email",
-    "Send",
-    "Edit",
-    "No",
-  ]);
+  expect(screen.text("Read the whole email")?.closest('[role="button"]')).toBeTruthy();
+  expect(screen.buttons().map((one) => one.textContent)).toEqual(["Send", "Edit", "No"]);
   act(() => screen.button("Edit").click());
   // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
   for (const name of ["Mail message", "To"]) {
@@ -1093,11 +1098,15 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
 let now = 50_000;
 it.each(
   (["Discard edits", "Save", "Edit"] as const).flatMap((first) =>
-    [120, 300, 450].map((gap) => [first, gap] as const),
+    [120, 300, 450].flatMap((gap) => [
+      [first, gap, "iPhone"] as const,
+      [first, gap, "Android"] as const,
+    ]),
   ),
 )(
-  "a second tap on %s, %i ms after the first, does nothing wherever it lands",
-  async (first, gap) => {
+  "a second tap on %s, %i ms after the first, does nothing wherever it lands on %s",
+  async (first, gap, phone) => {
+    harness.android = phone === "Android";
     now += 50_000;
     using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     using screen = setup();

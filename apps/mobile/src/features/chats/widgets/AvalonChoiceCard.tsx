@@ -138,6 +138,7 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
 import {
@@ -403,44 +404,47 @@ function SendDetail(props: {
         }
       />
       {pickFrom !== null && choosing ? (
-        <View accessibilityRole="radiogroup" className="gap-1 rounded-xl bg-subtle p-2">
-          {accounts.map((account) => (
-            <View key={account} className="gap-0.5">
-              {accounts.length > 1 ? (
-                <Text textRole="caption" className="px-2 pt-1 text-foreground-muted">
-                  {account}
-                </Text>
-              ) : null}
-              {send.fromChoices
-                .filter((one) => one.account === account)
-                .map((one) => (
-                  <Pressable
-                    key={one.id}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: one.current, disabled: pickFrom.busy }}
-                    disabled={pickFrom.busy}
-                    className="min-h-11 justify-center rounded-lg px-2"
-                    onPress={() => {
-                      if (!one.current) pickFrom.pick(one.id);
-                      setChoosing(false);
-                    }}
-                  >
-                    <Text
-                      textRole="footnote"
-                      className={one.current ? "font-t3-bold text-foreground" : "text-foreground"}
+        <View accessibilityRole="radiogroup" className="rounded-xl bg-subtle p-2">
+          {/* A pick closes the list, and the card's buttons slide up to the finger. */}
+          <AvalonCardPresses row="from" className="gap-1">
+            {accounts.map((account) => (
+              <View key={account} className="gap-0.5">
+                {accounts.length > 1 ? (
+                  <Text textRole="caption" className="px-2 pt-1 text-foreground-muted">
+                    {account}
+                  </Text>
+                ) : null}
+                {send.fromChoices
+                  .filter((one) => one.account === account)
+                  .map((one) => (
+                    <Pressable
+                      key={one.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: one.current, disabled: pickFrom.busy }}
+                      disabled={pickFrom.busy}
+                      className="min-h-11 justify-center rounded-lg px-2"
+                      onPress={() => {
+                        if (!one.current) pickFrom.pick(one.id);
+                        setChoosing(false);
+                      }}
                     >
-                      {one.label}
-                      {one.current ? (
-                        <Text textRole="footnote" className="text-foreground-muted">
-                          {" "}
-                          · in use
-                        </Text>
-                      ) : null}
-                    </Text>
-                  </Pressable>
-                ))}
-            </View>
-          ))}
+                      <Text
+                        textRole="footnote"
+                        className={one.current ? "font-t3-bold text-foreground" : "text-foreground"}
+                      >
+                        {one.label}
+                        {one.current ? (
+                          <Text textRole="footnote" className="text-foreground-muted">
+                            {" "}
+                            · in use
+                          </Text>
+                        ) : null}
+                      </Text>
+                    </Pressable>
+                  ))}
+              </View>
+            ))}
+          </AvalonCardPresses>
         </View>
       ) : null}
       {pickFrom?.problem == null ? null : (
@@ -571,14 +575,14 @@ function ChoiceDraft(props: {
           />
         </AvalonOutsideMediaPlaceContext>
         {draft.folds ? (
-          <View className="flex-row">
+          <AvalonCardPresses row={open ? "whole" : "start"} className="flex-row">
             <Button
               tone="text"
               size="compact"
               label={open ? AVALON_CHOICE_DRAFT_COPY.showLess : AVALON_CHOICE_DRAFT_COPY.showAll}
               onPress={() => setOpen(!open)}
             />
-          </View>
+          </AvalonCardPresses>
         ) : null}
       </View>
       {line(draft.after)}
@@ -600,15 +604,17 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
   const [open, setOpen] = useState(false);
   return (
     <View className="gap-2">
-      {/* The words line up with the text above, not the button's own padding. */}
-      <View className="-ml-5 flex-row">
-        <Button
-          tone="text"
-          size="compact"
-          label={open ? AVALON_SEND_COPY.hideAll : AVALON_SEND_COPY.readAll}
-          onPress={() => setOpen(!open)}
-        />
-      </View>
+      {/* No button's padding, so the words line up with the text above. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        className="min-h-11 justify-center self-start active:opacity-70"
+        onPress={() => setOpen(!open)}
+      >
+        <Text className="font-t3-medium text-primary-text">
+          {open ? AVALON_SEND_COPY.hideAll : AVALON_SEND_COPY.readAll}
+        </Text>
+      </Pressable>
       {open ? <SendMessage body={props.send.body} quoted={props.send.quoted} /> : null}
     </View>
   );

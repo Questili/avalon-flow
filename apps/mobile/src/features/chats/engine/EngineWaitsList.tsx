@@ -26,6 +26,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { AvalonNoticeMark } from "../components/AvalonNoticeMark";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { AvalonCardPresses } from "../widgets/AvalonCardPresses";
 import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
@@ -155,7 +156,7 @@ function WaitRow(props: {
     <View>
       {props.children}
       {step === undefined ? null : (
-        <View className="pl-13 pr-4 pb-3">
+        <AvalonCardPresses row={step.label} className="pl-13 pr-4 pb-3">
           <Button
             size="compact"
             tone="outline"
@@ -164,7 +165,7 @@ function WaitRow(props: {
             loading={step.busy}
             onPress={() => props.onStep(step.press)}
           />
-        </View>
+        </AvalonCardPresses>
       )}
     </View>
   );

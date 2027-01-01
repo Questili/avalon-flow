@@ -1,5 +1,5 @@
 /** How long a card's buttons stand before a press on them counts: a slow double press takes up to half a second. */
-export const AVALON_PRESS_SETTLE_MS = 500;
+const AVALON_PRESS_SETTLE_MS = 500;
 
 /** When a card someone pressed last changed or left: the cards beside it slide under the finger then. */
 let slid = Number.NEGATIVE_INFINITY;

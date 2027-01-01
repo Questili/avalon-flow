@@ -1,3 +1,4 @@
+import "./avalonButtonsStood.testkit";
 import { AVALON_MESSAGE_MAX_LENGTH } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_CARD_REREAD_COPY } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";

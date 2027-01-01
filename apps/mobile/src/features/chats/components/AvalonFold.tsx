@@ -5,6 +5,7 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { MOBILE_TYPOGRAPHY } from "../../../lib/typography";
+import { AvalonCardPresses } from "../widgets/AvalonCardPresses";
 
 /**
  * Long text shown by its start, the whole of it a Show more away, as a pull request's description
@@ -46,16 +47,19 @@ export function AvalonFoldText(props: {
         </View>
       )}
       {!folds ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: whole }}
-          onPress={() => (props.held?.onWhole ?? setOwn)(!whole)}
-          className="min-h-11 justify-center self-start active:opacity-70"
-        >
-          <Text className="text-xs font-t3-medium text-foreground">
-            {whole ? gt`Show less` : gt`Show more`}
-          </Text>
-        </Pressable>
+        // Folding slides what is below up to the finger, such as a card's Send.
+        <AvalonCardPresses row={whole ? "whole" : "start"} className="self-start">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: whole }}
+            onPress={() => (props.held?.onWhole ?? setOwn)(!whole)}
+            className="min-h-11 justify-center active:opacity-70"
+          >
+            <Text className="text-xs font-t3-medium text-foreground">
+              {whole ? gt`Show less` : gt`Show more`}
+            </Text>
+          </Pressable>
+        </AvalonCardPresses>
       )}
     </>
   );
