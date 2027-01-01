@@ -117,7 +117,7 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
       tell({
         rule: "tabs",
         at: `screens.${screen}`,
-        say: `${tabs} lists and charts share one row of tabs${forRole}, and a phone shows three of them. Put those people open every day first, and move some to a screen of their own.`,
+        say: `${tabs} lists share one row of tabs${forRole}, and a phone shows three of them. Put those people open every day first, and move some to a screen of their own.`,
         blocks: false,
       });
   }

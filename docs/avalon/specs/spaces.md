@@ -281,6 +281,10 @@ connection belongs to one company and changes without a check.
 - **Written 250 at a time**, each part with what is known of its rows, so others can write in between and a
   restart goes on from there.
 
+- **An agent is told where it is from, and when it is old.** `space_find` and figures answer with a `from` line:
+  the service and as of when, or that it is not current, why, and to say so. `space_map` names the fields
+  that are changed there. Kinds people keep themselves get no such line.
+
 It fills text, numbers, money, dates, choices and yes/no. Links, people, files and steps need more than a
 value to be told. Kinds that are posted, repeat or are parts can't be kept this way.
 

@@ -234,6 +234,8 @@ lists it again.
   removes what the app brought.
 - **Pause** it with its switch. **Disconnect** keeps the records, which people can then change, and says
   that they are no longer kept up to date.
+- **Agents** answer from these records like any others, with what you may see. When the app couldn't be
+  read, they say how old their answer is.
 - **Link to the app**, in the same place, puts a button that opens it on the Space's page, and in the
   **…** menu on the phone. A record opens at its own page there when the app gives its address.
 
