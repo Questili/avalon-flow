@@ -1447,6 +1447,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   avalon_pr_review_posts: "agent_id",
   // Whose private turn handed this event on: kept, so the turn it wakes stays theirs.
   avalon_private_events: "person_id",
+  // Whose reading a PDF was made for: a mail holds it to what they could read when they left.
+  avalon_printed_pages: "person_id",
   // Whose own mailbox a turn read: a mark that keeps that turn's writes in their chat.
   avalon_private_turns: "person_id",
   avalon_profile_changes: "agent_id",

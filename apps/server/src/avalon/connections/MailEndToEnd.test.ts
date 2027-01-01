@@ -54,6 +54,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -148,6 +149,7 @@ import {
   ASKED,
   CALL_ARGUMENTS_REFUSAL,
   EDITED_OVER,
+  KEPT_FOR_OUTSIDE,
   type EditCards,
   AvalonConnections,
   NOT_CHECKED,
@@ -180,6 +182,7 @@ import {
   SOMEONE_ELSES_MAILBOX,
 } from "./turnMailbox.ts";
 import { AvalonFiles, make as makeFiles } from "../files/AvalonFiles.ts";
+import { mailFileBytes } from "../files/mailFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
 import { type FakeMail, makeFakeMail } from "./FakeMail.ts";
@@ -198,6 +201,8 @@ const lead = AvalonAgentId.make("cos");
 const finance = AvalonAgentId.make("fin");
 const stamp = "2026-11-01T00:00:00.000Z";
 const NOW = Date.UTC(2026, 10, 16, 9);
+/** When a person writes after the cards a test drew at `NOW`. */
+const later = "2026-11-16T10:00:00.000Z";
 const ACCOUNTS = "accounts@invented-co.example";
 const HELLO = "hello@invented-co.example";
 const CLIENT = "Ravi Menon <ravi@lumen.example>";
@@ -595,7 +600,12 @@ let wakes = 0;
 /** One running turn of a lead: a person's message in their chat, or the pulse event queued. */
 const wake = (
   from:
-    | { readonly person: AvalonPersonId; readonly says?: string; readonly chatId?: string }
+    | {
+        readonly person: AvalonPersonId;
+        readonly says?: string;
+        readonly chatId?: string;
+        readonly at?: string;
+      }
     | { readonly eventId: string },
   agentId: AvalonAgentId = lead,
 ) =>
@@ -620,7 +630,7 @@ const wake = (
         created_at)
       VALUES (${messageId}, ${orgId}, ${chatId}, ${wakes}, 'human', ${from.person},
         ${`${chatId}-person`}, ${from.person === owner ? "owner" : "member"}, 'text',
-        ${from.says ?? "Send Ravi the November invoice."}, '[]', 'posted', ${stamp})`;
+        ${from.says ?? "Send Ravi the November invoice."}, '[]', 'posted', ${from.at ?? stamp})`;
     const event = {
       _tag: "chat.message",
       orgId,
@@ -814,9 +824,10 @@ const tap = (
     return asked?._tag === "send" ? yield* connections.sendAsk(orgId, asked.askId) : asked;
   });
 /** The chat, the level gate and the tap's own handler, as a running server wires them. */
-const served = () =>
+const served = () => servedIn(LevelGate.layer.pipe(Layer.provideMerge(ChatService.layer)));
+const servedIn = <A, E, R>(gate: Layer.Layer<A, E, R>) =>
   Layer.mergeAll(
-    LevelGate.layer.pipe(Layer.provideMerge(ChatService.layer)),
+    gate,
     Layer.mock(AvalonDocRenderer)({}),
     Layer.mock(AvalonWorkspace)({}),
     Layer.mock(AvalonBudget)({}),
@@ -4447,8 +4458,9 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.deepInclude(card.send?.thread, { subject: "Launch date", replyingTo: CLIENT });
         assert.lengthOf(fake.sent(), 0);
 
-        // The owner saved words of their own on it; a corrected reply on the same thread to the
-        // same person replaces the first card (H05), and the agent is handed the owner's words.
+        // The owner saved words of their own on it: they stand, until the owner asks for more. Then a
+        // corrected reply on the same thread to the same person replaces the first card (H05), and
+        // the agent is handed the owner's words.
         yield* stored(card);
         const theirs = "Thanks Ravi, Friday works. I'll confirm the time tomorrow.";
         yield* saveEdited(card, owner, 1, {
@@ -4456,10 +4468,14 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           subject: "Re: Launch date",
           body: theirs,
         });
-        const redrafted = yield* callTool(ACCOUNTS, "mail_reply", {
+        const correct = callTool(ACCOUNTS, "mail_reply", {
           threadId: inbound.threadId,
           body: "Friday works. I'll confirm 11:00 tomorrow.",
         });
+        assert.deepStrictEqual(yield* correct, { note: KEPT_FOR_OUTSIDE });
+        assert.isFalse(yield* isClosed(card.widgetId));
+        yield* wake({ person: owner, says: "Say 11:00 in it.", at: later });
+        const redrafted = yield* correct;
         assert.strictEqual(
           redrafted.note,
           `${withButtons(ASKED)} ${REPLACED(1)} ${EDITED_OVER("Arjun")}`,
@@ -4471,7 +4487,9 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.deepStrictEqual(
           (yield* sql<{
             state: string;
-          }>`SELECT state FROM avalon_connection_asks ORDER BY rowid`).map((one) => one.state),
+          }>`SELECT state FROM avalon_connection_asks WHERE widget_id IS NOT NULL ORDER BY rowid`).map(
+            (one) => one.state,
+          ),
           ["stale", "open"],
         );
         const [first] = yield* sql<{ state: string; closedAt: string | null }>`SELECT
@@ -8561,69 +8579,92 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  /** The studio's invoice to Kaveri Foods for ₹1,00,000, its printed page, and money received on it. */
+  const billedKaveri = Effect.fnUntraced(function* (fake: FakeMail) {
+    const sql = yield* SqlClient.SqlClient;
+    // The chat numbers its real cards itself, away from the messages `wake` and `stored` write.
+    yield* sql`UPDATE avalon_chats SET last_seq = 100000`;
+    const { files, prints, build } = yield* printing;
+    const connections = yield* AvalonConnections;
+    yield* connections.attachFiles(files);
+    const store = yield* SpaceRecords.spaceStore();
+    const published = yield* store.publish(orgId, {
+      sources: starterSources(),
+      over: (yield* store.company(orgId)).definition,
+      checkId: "starters",
+      by: owner,
+    });
+    assert.isTrue(published.ok);
+    yield* setProfile(orgId, { _tag: "person", personId: owner }, { country: "IN" }, undefined);
+    yield* connect(fake, "google", ACCOUNTS);
+    const { wrote } = yield* inStudio(
+      orgId,
+      owner,
+      { do: "add", kind: "clients", as: "client", with: { name: "Kaveri Foods" } },
+      {
+        do: "add",
+        kind: "invoices",
+        as: "invoice",
+        with: {
+          what: "Packaging",
+          client: "$client",
+          bill_to_email: "billing@kaveri.example",
+          tax_percent: 0,
+          typed_total: 10000000,
+          due: "2026-12-16",
+        },
+      },
+      { do: "move", id: "$invoice", by: "issue", with: { issued: "2026-11-15" } },
+    );
+    const record = wrote.find((one) => one.as === "invoice")!.id;
+    const print = Effect.gen(function* () {
+      const { mail } = yield* SpacePrints.SpacePrints;
+      return (yield* mail(people(owner), { orgId, space: "invoices", record })).widgetId;
+    }).pipe(Effect.provide(prints));
+    const confirm = (widgetId: string) => tap(widgetId, owner).pipe(Effect.provide(prints));
+    const pay = (amount: number) =>
+      inStudio(orgId, owner, {
+        do: "add",
+        kind: "payments",
+        with: { invoice: record, how: "money received", amount, paid_on: "2026-11-16" },
+      });
+    const bytesSent = () => Buffer.from(fake.sent().at(-1)!.files![0]!.data, "base64").toString();
+    // A running server puts a refused mail's next card up itself, or gives it up; `confirm` doesn't.
+    const settled = sql`UPDATE avalon_connection_asks SET owes_card = 0`;
+    return {
+      sql,
+      files,
+      prints,
+      build,
+      connections,
+      record,
+      print,
+      confirm,
+      pay,
+      bytesSent,
+      settled,
+    };
+  });
+
   it.effect("an invoice's PDF never leaves once a payment or an edit has made it out of date", () =>
     setUp((fake, cards, gates) =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const { files, prints, build } = yield* printing;
-        const connections = yield* AvalonConnections;
-        yield* connections.attachFiles(files);
-        const store = yield* SpaceRecords.spaceStore();
-        const published = yield* store.publish(orgId, {
-          sources: starterSources(),
-          over: (yield* store.company(orgId)).definition,
-          checkId: "starters",
-          by: owner,
-        });
-        assert.isTrue(published.ok);
-        yield* setProfile(orgId, { _tag: "person", personId: owner }, { country: "IN" }, undefined);
-        yield* connect(fake, "google", ACCOUNTS);
-        const { wrote } = yield* inStudio(
-          orgId,
-          owner,
-          { do: "add", kind: "clients", as: "client", with: { name: "Kaveri Foods" } },
-          {
-            do: "add",
-            kind: "invoices",
-            as: "invoice",
-            with: {
-              what: "Packaging",
-              client: "$client",
-              bill_to_email: "billing@kaveri.example",
-              tax_percent: 0,
-              typed_total: 10000000,
-              due: "2026-12-16",
-            },
-          },
-          { do: "move", id: "$invoice", by: "issue", with: { issued: "2026-11-15" } },
-        );
-        const record = wrote.find((one) => one.as === "invoice")!.id;
-        const print = Effect.gen(function* () {
-          const { mail } = yield* SpacePrints.SpacePrints;
-          return (yield* mail(people(owner), { orgId, space: "invoices", record })).widgetId;
-        }).pipe(Effect.provide(prints));
-        const confirm = (widgetId: string) => tap(widgetId, owner).pipe(Effect.provide(prints));
-        const pay = (amount: number) =>
-          inStudio(orgId, owner, {
-            do: "add",
-            kind: "payments",
-            with: { invoice: record, how: "money received", amount, paid_on: "2026-11-16" },
-          });
+        const { sql, prints, build, connections, record, print, confirm, pay, bytesSent, settled } =
+          yield* billedKaveri(fake);
         const rename = (what: string) =>
           inStudio(orgId, owner, { do: "move", id: record, by: "rename", with: { what } });
-        const bytesSent = () =>
-          Buffer.from(fake.sent().at(-1)!.files![0]!.data, "base64").toString();
-        const isOutdated = (outcome: unknown) => {
+        const isOutdated = Effect.fnUntraced(function* (outcome: unknown) {
           const { reason, fresh } = outcome as { reason: string; fresh?: unknown };
           assert.include(reason, "is out of date: its record changed since this card was made");
           assert.isUndefined(fresh, "the same old PDF doesn't come back");
-        };
+          yield* settled;
+        });
 
         // Paid in part since: refused, and the next one says what is left and goes.
         const first = yield* print;
         yield* pay(1000000);
         const refused = yield* confirm(first);
-        isOutdated(refused);
+        yield* isOutdated(refused);
         assert.propertyVal(refused, "_tag", "stale", "the tap itself is refused");
         assert.lengthOf(fake.sent(), 0);
         assert.deepStrictEqual(yield* confirm(yield* print), { state: "sent", reason: null });
@@ -8636,7 +8677,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         const edited = yield* print;
         yield* old;
         yield* rename("Cartons");
-        isOutdated(yield* confirm(edited));
+        yield* isOutdated(yield* confirm(edited));
         const same = yield* print;
         yield* old;
         assert.deepStrictEqual(yield* confirm(same), { state: "sent", reason: null });
@@ -8660,7 +8701,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         const outcome = yield* Fiber.join(sending);
         fake.failWith(ACCOUNTS, null);
         delete gates.send;
-        isOutdated(outcome);
+        yield* isOutdated(outcome);
         assert.strictEqual(tries, 1);
         assert.lengthOf(fake.sent(), 2);
 
@@ -8676,7 +8717,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         yield* again.bind("w-again");
         yield* stored({ ...cards.at(-1)!, widgetId: "w-again", send: again.card.send });
         yield* pay(500000);
-        isOutdated(yield* confirm("w-again"));
+        yield* isOutdated(yield* confirm("w-again"));
         assert.lengthOf(fake.sent(), 2);
 
         // The agent's own mail with the invoice is held to the same page, also on a card from before.
@@ -8694,7 +8735,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           );
         const agents = yield* agentMail("Your invoice");
         yield* pay(3000000);
-        isOutdated(yield* confirm(agents));
+        yield* isOutdated(yield* confirm(agents));
         for (const [subject, change] of [
           ["Your invoice, edited", rename("Labels")],
           ["Your invoice, paid in part", pay(1500000)],
@@ -8707,7 +8748,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           assert.include(bare!.keys, "entryRev");
           assert.notMatch(bare!.keys, /fileId|printed/);
           yield* change;
-          isOutdated(yield* confirm(before));
+          yield* isOutdated(yield* confirm(before));
         }
         assert.lengthOf(fake.sent(), 2);
         // Paid, then its PDF filed again while the older card waits: that card is a version behind.
@@ -8726,11 +8767,794 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             json_extract(payload_json, '$.attachments[0].version') AS version
           FROM avalon_connection_asks WHERE widget_id = ${behind}`;
         assert.strictEqual(written.version.version, shown!.version + 1);
-        isOutdated(yield* confirm(behind));
+        yield* isOutdated(yield* confirm(behind));
         assert.lengthOf(fake.sent(), 2);
         const unchanged = yield* agentMail("Your invoice, as it is");
         yield* old;
         assert.deepStrictEqual(yield* confirm(unchanged), { state: "sent", reason: null });
+      }),
+    ),
+  );
+
+  /** An invoice's PDF as it reaches Files, and every way a mail comes to carry it from there. */
+  const invoiceInFiles = Effect.fnUntraced(function* (
+    cards: ReadonlyArray<Card>,
+    { sql, files, prints, build, print }: Effect.Success<ReturnType<typeof billedKaveri>>,
+  ) {
+    const actor = { _tag: "person" as const, personId: owner, ownTap: true as const };
+    const { own } = files;
+    const root = yield* own.rootOf(orgId);
+    yield* print;
+    const idOf = (where: Statement.Fragment) =>
+      sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+        WHERE org_id = ${orgId} AND kind = 'file' AND ${where}`.pipe(
+        Effect.map((rows) => rows.at(-1)!.id),
+      );
+    const kept = idOf(sql`source_key LIKE 'print:%'`);
+    const inPrints = idOf(sql`parent_id IN (SELECT p.file_id FROM avalon_files p
+      WHERE p.role = 'space_prints')`);
+    const textOf = Effect.fnUntraced(function* (fileId: string) {
+      const read = yield* mailFileBytes(files, orgId, owner)(fileId, 1_000_000);
+      return "bytes" in read ? new TextDecoder().decode(read.bytes) : assert.fail(read.error);
+    });
+    /** A file a person puts in Files themselves. */
+    const uploaded = Effect.fnUntraced(function* (name: string, text: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* fs.makeTempFileScoped();
+      yield* fs.writeFileString(path, text);
+      const content = yield* own.keepStoreFile(orgId, path);
+      return yield* own.addFile(orgId, actor, own.newBatch(), [root], name, content, {
+        mimeType: "application/pdf",
+      });
+    });
+    const copied = Effect.fnUntraced(function* (fileId: string, name: string) {
+      const before = new Set(
+        (yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files`).map((row) => row.id),
+      );
+      const folder = yield* own.ensureFolder(orgId, `test_${name}`, name, root.fileId, "owners");
+      yield* files.copy(orgId, actor, [fileId], folder);
+      const rows = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+        WHERE kind = 'file'`;
+      const copy = rows.find((row) => !before.has(row.id))!.id;
+      yield* files.rename(orgId, actor, copy, name);
+      return copy;
+    });
+    let sends = 0;
+    const attach = (
+      attachment: string,
+      body = "Hi,\n\nThe balance due is ₹1,00,000. Please pay.",
+      threadId?: string,
+    ) =>
+      Effect.gen(function* () {
+        yield* wake({ person: owner, says: "send it to billing@kaveri.example" });
+        const said = { body, attachments: [attachment] };
+        const to = ["billing@kaveri.example"];
+        yield* (
+          threadId === undefined
+            ? callTool(ACCOUNTS, "mail_send", { ...said, to, subject: `Your invoice ${++sends}` })
+            : callTool(ACCOUNTS, "mail_reply", { ...said, threadId })
+        ).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+        const card = cards.at(-1)!;
+        yield* stored(card);
+        return card;
+      });
+    return { actor, kept, inPrints, textOf, uploaded, copied, attach };
+  });
+
+  it.effect("an invoice's PDF attached from Files is held to its record like any other", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const billed = yield* billedKaveri(fake);
+        const { sql, prints, confirm, pay, bytesSent, print } = billed;
+        const { kept, inPrints, textOf, copied, attach } = yield* invoiceInFiles(cards, billed);
+        const refused = Effect.fnUntraced(function* (door: string, widgetId: string) {
+          const sent = fake.sent().length;
+          const answer = (yield* confirm(widgetId)) as { reason?: string };
+          assert.include(answer.reason ?? "", "is out of date: its record changed", door);
+          assert.lengthOf(fake.sent(), sent, door);
+          yield* billed.settled;
+        });
+
+        // As it is, it goes.
+        const now = yield* attach(yield* kept);
+        assert.deepStrictEqual(yield* confirm(now.widgetId), { state: "sent", reason: null });
+        assert.include(bytesSent(), "₹1,00,000.00");
+
+        // A payment after the mail was written, whichever file of that page it carries.
+        let paid = 1000000;
+        for (const [door, file] of [
+          ["the PDF its record keeps", kept],
+          ["the one its own Email button filed", inPrints],
+          ["a copy under another name", Effect.flatMap(kept, (id) => copied(id, "For Kaveri.pdf"))],
+        ] as const) {
+          yield* print;
+          const card = yield* attach(yield* file);
+          yield* pay(++paid);
+          yield* refused(door, card.widgetId);
+        }
+
+        // An old one named after the payment is made again as the mail is written.
+        const old = yield* inPrints;
+        assert.notInclude(yield* textOf(old), "₹69,999.94");
+        const made = yield* attach(old);
+        assert.deepStrictEqual(yield* confirm(made.widgetId), { state: "sent", reason: null });
+        assert.include(bytesSent(), "₹69,999.94");
+
+        // On a reply, and on a mail whose letter a person changed.
+        yield* print;
+        const { threadId } = fake.sent().at(-1)!;
+        const reply = yield* attach(yield* kept, "The invoice again.", threadId);
+        yield* pay(++paid);
+        yield* refused("a reply", reply.widgetId);
+        yield* print;
+        const edited = yield* attach(yield* kept);
+        yield* pay(++paid);
+        const sent = fake.sent().length;
+        yield* sendEdited(cards, edited, owner, {
+          to: ["billing@kaveri.example"],
+          body: "Hi,\n\nPlease pay what is left.",
+        }).pipe(Effect.provide(prints));
+        assert.lengthOf(fake.sent(), sent, "an edited mail");
+        yield* billed.settled;
+
+        // Kept from before pages were known by their bytes: what changed since says it.
+        yield* print;
+        const forget = sql`DELETE FROM avalon_printed_pages`;
+        yield* forget;
+        const same = yield* attach(yield* kept);
+        assert.deepStrictEqual(yield* confirm(same.widgetId), { state: "sent", reason: null });
+        const before = yield* attach(yield* kept);
+        yield* TestClock.adjust("1 minute");
+        yield* pay(++paid);
+        yield* refused("one from before", before.widgetId);
+
+        // Paid in full.
+        yield* print;
+        const last = yield* attach(yield* kept);
+        yield* pay(10000000 - (1000001 + 1000002 + 1000003 + 1000004 + 1000005 + 1000006));
+        yield* refused("paid in full", last.widgetId);
+      }),
+    ),
+  );
+
+  it.effect("an old page a person chose to keep in Files still goes", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const billed = yield* billedKaveri(fake);
+        const { files, sql, confirm, pay, bytesSent, print } = billed;
+        const { actor, kept, textOf, uploaded, attach } = yield* invoiceInFiles(cards, billed);
+        const goes = Effect.fnUntraced(function* (what: string, fileId: string) {
+          const { widgetId } = yield* attach(fileId);
+          yield* pay(++paid);
+          assert.deepStrictEqual(yield* confirm(widgetId), { state: "sent", reason: null }, what);
+        });
+        let paid = 1000000;
+        const page = yield* textOf(yield* kept);
+        yield* goes("a signed copy", yield* uploaded("Signed.pdf", `${page} signed`));
+        yield* goes("the same PDF uploaded by a person", yield* uploaded("As sent.pdf", page));
+        assert.include(bytesSent(), "₹1,00,000.00");
+
+        // An earlier version brought back by hand, after the record's page moved on.
+        yield* print;
+        const file = yield* kept;
+        assert.notStrictEqual(yield* textOf(file), page);
+        const [first] = yield* sql<{ batch: string }>`SELECT batch_id AS batch
+          FROM avalon_file_changes WHERE file_id = ${file} AND op = 'make'`;
+        yield* files.bringBack(orgId, actor, file, `${first!.batch}/make/${file}`);
+        assert.strictEqual(yield* textOf(file), page);
+        yield* goes("a version brought back", file);
+        assert.strictEqual(bytesSent(), page);
+      }),
+    ),
+  );
+
+  it.effect("two mails to one person stay two, whatever file or invoice they share", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const billed = yield* billedKaveri(fake);
+        const { sql, prints, build, record } = billed;
+        const { uploaded } = yield* invoiceInFiles(cards, billed);
+        const email = (invoice: string) =>
+          Effect.flatMap(SpacePrints.SpacePrints, ({ mail }) =>
+            mail(people(owner), { orgId, space: "invoices", record: invoice }),
+          ).pipe(
+            Effect.provide(prints),
+            Effect.map((made) => made.widgetId),
+          );
+        const fileOf = (invoice: string) =>
+          sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+            WHERE kind = 'file' AND source_key LIKE ${`print:${invoice}:%`}`.pipe(
+            Effect.map(([file]) => file!.id),
+          );
+        const send = Effect.fnUntraced(function* (subject: string, ...attachments: string[]) {
+          yield* wake({ person: owner, says: "send it to billing@kaveri.example" });
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["billing@kaveri.example"],
+            subject,
+            body: `${subject}. Please find it attached.`,
+            attachments,
+          }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+          const card = cards.at(-1)!;
+          assert.strictEqual(card.send!.subject, subject, "its own card");
+          yield* stored(card);
+          return card;
+        });
+        const areOpen = Effect.fnUntraced(function* (...waiting: ReadonlyArray<Card>) {
+          const open = yield* sql<{ id: string }>`SELECT widget_id AS id
+            FROM avalon_connection_asks WHERE state = 'open' ORDER BY rowid`;
+          assert.deepStrictEqual(
+            open.map((one) => one.id),
+            waiting.map((one) => one.widgetId),
+          );
+          for (const one of waiting) yield* tap(one.widgetId, owner, false);
+        });
+        const { wrote } = yield* inStudio(
+          orgId,
+          owner,
+          {
+            do: "add",
+            kind: "invoices",
+            as: "other",
+            with: { what: "Labels", bill_to_email: "billing@kaveri.example", typed_total: 500000 },
+          },
+          { do: "move", id: "$other", by: "issue", with: { issued: "2026-11-15" } },
+        );
+        const other = wrote.find((one) => one.as === "other")!.id;
+        for (const invoice of [record, other]) yield* tap(yield* email(invoice), owner, false);
+
+        // One brochure under two subjects, with words a person saved on the first.
+        const brochure = yield* uploaded("Brochure.pdf", "%PDF-1.4 brochure");
+        const first = yield* send("Our brochure", brochure);
+        const body = "Hi,\n\nOur brochure, as you asked. Rhea";
+        yield* saveEdited(first, owner, 1, {
+          to: ["billing@kaveri.example"],
+          subject: "Our brochure",
+          body,
+        });
+        const second = yield* send("Prices for next year", brochure);
+        const [kept] = yield* sql<{ state: string }>`SELECT state_json AS state
+          FROM avalon_widgets WHERE widget_id = ${first.widgetId}`;
+        assert.include(kept!.state, "as you asked. Rhea");
+        yield* areOpen(first, second);
+
+        // Two invoices on one mail, and one of them on another.
+        const both = yield* send("Both invoices", yield* fileOf(record), yield* fileOf(other));
+        const own = yield* email(other);
+        assert.notStrictEqual(own, both.widgetId, "its Email button opens no other invoice's mail");
+        yield* tap(own, owner, false);
+        yield* areOpen(both, yield* send("The labels", yield* fileOf(other)));
+        yield* areOpen(
+          yield* send("Both invoices again", record, other),
+          yield* send("The labels again", other),
+        );
+      }),
+    ),
+  );
+
+  /** An invoice's mail refused on a running server, and what its agent does of its own accord after. */
+  const refusals = Effect.fnUntraced(function* (fake: FakeMail, cards: ReadonlyArray<Card>) {
+    const billed = yield* billedKaveri(fake);
+    const { sql, connections, pay, print, record } = billed;
+    const { kept, attach } = yield* invoiceInFiles(cards, billed);
+    const printed = yield* Layer.build(billed.prints);
+    const withPrints = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideContext(printed),
+        Effect.provideService(SpaceBuildHost, billed.build),
+      );
+    const chat = yield* ChatService.AvalonChatService;
+    const testScope = yield* Effect.scope;
+    const answerServices =
+      yield* Effect.context<Effect.Services<ReturnType<typeof answerChoice>>>();
+    // How the mail is made again, which one case below breaks.
+    let { remade } = connections;
+    const ended = yield* Queue.unbounded<void>();
+    yield* chat.attachChoiceAnswers((input) =>
+      answerChoice(input, testScope).pipe(
+        Effect.provideService(AvalonConnections, {
+          ...connections,
+          remade: (...args) => remade(...args),
+          notBack: (...args) =>
+            connections.notBack(...args).pipe(Effect.ensuring(Queue.offer(ended, undefined))),
+        }),
+        withPrints,
+        Effect.provideContext(answerServices),
+      ),
+    );
+    const posted = yield* Queue.unbounded<string>();
+    yield* (yield* (yield* ChatHub.AvalonChatHub).subscribeAll).pipe(
+      Stream.runForEach((event) =>
+        event.type === "widget.updated" &&
+        (event.widget.state as { send?: { outcome?: { state?: string } } }).send?.outcome?.state ===
+          "failed"
+          ? Queue.offer(posted, `failed:${event.widget.widgetId}`)
+          : event.type === "message.posted" && event.message.widgetId != null
+            ? Queue.offer(posted, event.message.widgetId)
+            : Effect.void,
+      ),
+      Effect.forkIn(testScope),
+    );
+    /** Waits for the card's refusal, then for the next card. */
+    const refused = (widgetId: string): Effect.Effect<void> =>
+      Queue.take(posted).pipe(
+        Effect.flatMap((one) => (one === `failed:${widgetId}` ? Effect.void : refused(widgetId))),
+      );
+    const nextCard = (after: string): Effect.Effect<void> =>
+      Queue.take(posted).pipe(
+        Effect.flatMap((one) =>
+          one === after || one.startsWith("failed:") ? nextCard(after) : Effect.void,
+        ),
+      );
+    const press = (card: Card, clientActionId = `press-${card.widgetId}`) =>
+      Effect.gen(function* () {
+        const [shown] = yield* sql<{ revision: number }>`SELECT revision FROM avalon_widgets
+          WHERE widget_id = ${card.widgetId}`;
+        return yield* chat.act(people(owner), {
+          widgetId: AvalonWidgetId.make(card.widgetId),
+          revision: shown!.revision,
+          actionId: AVALON_CHOICE_CARD_ACTION,
+          value: "option-1",
+          clientActionId,
+        });
+      });
+    const told = sql<{ json: string }>`SELECT json FROM avalon_events
+      WHERE tag = 'deferral.due' AND event_id NOT LIKE 'own-%'`.pipe(
+      Effect.map((rows) => rows.length),
+    );
+    const open = sql<{ widgetId: string }>`SELECT k.widget_id AS "widgetId"
+      FROM avalon_connection_asks k JOIN avalon_widgets w ON w.widget_id = k.widget_id
+      WHERE k.state = 'open' AND w.closed_at IS NULL ORDER BY k.rowid`.pipe(
+      Effect.map((rows) => rows.map((row) => row.widgetId)),
+    );
+    /** Its agent's own turn, which no person wrote to, asks for the same mail in its own words. */
+    const secondTry = (attachment: string) =>
+      Effect.gen(function* () {
+        const eventId = `own-${++wakes}`;
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state)
+          SELECT ${eventId}, org_id, agent_id, 'deferral.due', 'P1', json_object(
+            '_tag', 'deferral.due', 'orgId', org_id, 'agentId', agent_id, 'eventId', ${eventId},
+            'receivedAt', ${stamp}, 'dedupeKey', ${eventId}, 'chatId', 'cos-owner',
+            'provenance', json_object('_tag', 'system'), 'lateByMs', 0,
+            'subject', json_object('type', 'ask', 'askId', ask_id, 'ending', 'answered')),
+            0, 0, 'queued'
+          FROM avalon_asks WHERE ending = 'answered' ORDER BY rowid DESC LIMIT 1`;
+        yield* wake({ eventId });
+        return yield* callTool(ACCOUNTS, "mail_send", {
+          to: ["billing@kaveri.example"],
+          subject: "Your invoice, corrected",
+          body: "The invoice is attached again.",
+          attachments: [attachment],
+        }).pipe(withPrints);
+      });
+    let paid = 1000000;
+    /** The invoice's mail, attached so, with a payment recorded after it was written. */
+    const outdated = Effect.fnUntraced(function* <E>(attached: Effect.Effect<string, E>) {
+      // Only its PDF in Files is wanted: the Email button's own card is another mail.
+      yield* tap(yield* print, owner, false);
+      const card = yield* attach(yield* Effect.orDie(attached));
+      yield* pay(++paid);
+      return card;
+    });
+    /** Pressed, the mail's next card. */
+    const comesBack = Effect.fnUntraced(function* (card: Card, pressed?: Effect.Effect<unknown>) {
+      yield* pressed ?? press(card);
+      yield* refused(card.widgetId);
+      yield* nextCard(card.widgetId);
+      return cards.at(-1)!;
+    });
+    const doors = [
+      ["its id in Files", kept],
+      ["its record", Effect.succeed(record)],
+    ] as const;
+    return {
+      ...billed,
+      kept,
+      attach,
+      doors,
+      outdated,
+      comesBack,
+      press,
+      secondTry,
+      told,
+      open,
+      withPrints,
+      ended,
+      breakRemade: () => {
+        remade = () =>
+          Effect.fail(new AvalonChatError({ reason: "unavailable", message: "Not now." }));
+      },
+    };
+  });
+  // The chat that keeps each card in `cards`, not one of the gate's own.
+  const running = () => servedIn(LevelGate.layer);
+
+  it.effect("a mail back with a new PDF wakes its agent only if it couldn't come back", () =>
+    setUpWithGate(running, (fake, cards) =>
+      Effect.gen(function* () {
+        const on = yield* refusals(fake, cards);
+        const { sql, connections, doors, kept, outdated, comesBack, told, open, withPrints } = on;
+        for (const [by, attached] of doors) {
+          const card = yield* outdated(attached);
+          const before = yield* told;
+          const back = yield* comesBack(card);
+          assert.deepStrictEqual(yield* open, [back.widgetId], by);
+          assert.strictEqual(yield* told, before, `nothing is left for its agent to do, by ${by}`);
+          yield* tap(back.widgetId, owner, false);
+        }
+
+        // Out of date only as it was about to leave: the same.
+        yield* on.print;
+        const late = yield* on.attach(yield* kept);
+        const asked = yield* sql
+          .withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: late.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          )
+          .pipe(withPrints);
+        yield* sql`UPDATE avalon_asks SET ending = 'answered', ended_at = ${NOW}
+          WHERE widget_id = ${late.widgetId}`;
+        yield* on.pay(77);
+        const before = yield* told;
+        const gone = yield* connections.sendAsk(orgId, asked!.askId).pipe(withPrints);
+        assert.isDefined(gone.outdated);
+        assert.strictEqual(yield* told, before);
+        yield* on.settled;
+
+        // One that can't be made again is its agent's to make.
+        on.breakRemade();
+        const broken = yield* outdated(kept);
+        const unheard = yield* told;
+        yield* Queue.clear(on.ended);
+        yield* on.press(broken);
+        yield* Queue.take(on.ended);
+        assert.strictEqual(yield* told, unheard + 1);
+        assert.lengthOf(fake.sent(), 0);
+      }),
+    ),
+  );
+
+  it.effect("a mail made again beside the one that came back is one mail, and goes once", () =>
+    setUpWithGate(running, (fake, cards) =>
+      Effect.gen(function* () {
+        const { doors, outdated, comesBack, press, print, secondTry, open, withPrints } =
+          yield* refusals(fake, cards);
+        for (const [by, attached] of doors) {
+          const sent = fake.sent().length;
+          yield* comesBack(yield* outdated(attached));
+          yield* print;
+          yield* secondTry(yield* attached);
+          for (const widgetId of yield* open)
+            yield* tap(widgetId, owner).pipe(withPrints, Effect.exit);
+          assert.lengthOf(fake.sent(), sent + 1, `attached by ${by}`);
+        }
+
+        // A double tap, or web and phone at once: one of them counts.
+        const card = yield* outdated(doors[0][1]);
+        const shown = cards.length;
+        const both = Effect.all(
+          [press(card, "on web").pipe(Effect.exit), press(card, "on the phone").pipe(Effect.exit)],
+          { concurrency: "unbounded" },
+        );
+        yield* comesBack(
+          card,
+          Effect.map(both, (taps) => assert.lengthOf(taps.filter(Exit.isSuccess), 1)),
+        );
+        assert.lengthOf(yield* open, 1);
+        assert.lengthOf(cards, shown + 1);
+      }),
+    ),
+  );
+
+  it.effect(
+    "two mails with one invoice, both waiting as its PDF went out of date, both come back",
+    () =>
+      setUpWithGate(running, (fake, cards) =>
+        Effect.gen(function* () {
+          const { kept, attach, print, pay, comesBack, open, withPrints } = yield* refusals(
+            fake,
+            cards,
+          );
+          yield* tap(yield* print, owner, false);
+          const invoice = yield* attach(yield* kept, "Hi,\n\nYour invoice.");
+          const thanks = yield* attach(yield* kept, "Hi,\n\nThank you for the order.");
+          assert.deepStrictEqual(yield* open, [invoice.widgetId, thanks.widgetId]);
+          yield* TestClock.adjust("1 minute");
+          yield* pay(5);
+          const first = yield* comesBack(invoice);
+          yield* TestClock.adjust("1 minute");
+          const second = yield* comesBack(thanks);
+          assert.deepStrictEqual(yield* open, [first.widgetId, second.widgetId]);
+          assert.include(second.send!.body, "Thank you for the order.");
+
+          // Both pressed before either is back.
+          yield* pay(6);
+          for (const one of [first, second]) yield* tap(one.widgetId, owner).pipe(withPrints);
+          yield* resumeInterruptedSends(orgId, NOW + 1).pipe(withPrints);
+          // A restart puts them up in the order of their ids, which is any order.
+          const back = cards.slice(-2);
+          assert.sameMembers(
+            back.map((one) => one.send!.body),
+            [first.send!.body, second.send!.body],
+          );
+          assert.deepStrictEqual(
+            yield* open,
+            back.map((one) => one.widgetId),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "a mail from a person's own mailbox comes back though another was edited and sent",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const billed = yield* billedKaveri(fake);
+          const { sql, connections, prints, build, pay } = billed;
+          const { kept } = yield* invoiceInFiles(cards, billed);
+          fake.addAccount({ provider: "google", address: "rhea@tidewater.example", name: "Rhea" });
+          const mailbox = yield* connectOwn(fake, owner, "rhea@tidewater.example");
+          const now = Clock.currentTimeMillis;
+          const draft = Effect.fnUntraced(function* (body: string) {
+            yield* wake({
+              person: owner,
+              says: "send it to billing@kaveri.example from my own mail",
+            });
+            yield* callTool(mailbox, "mail_send", {
+              to: ["billing@kaveri.example"],
+              subject: body,
+              body,
+              attachments: [yield* kept],
+            }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+            const card = cards.at(-1)!;
+            assert.strictEqual(card.send!.body, body);
+            yield* stored(card);
+            return card;
+          });
+          const first = yield* draft("Your invoice.");
+          const second = yield* draft("Thank you for the order.");
+          yield* TestClock.adjust("1 minute");
+          yield* pay(5);
+          // Pressed, and not back yet.
+          const asked = yield* sql
+            .withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: first.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: yield* now,
+              }),
+            )
+            .pipe(Effect.provide(prints));
+          if (asked?._tag !== "stale" || asked.outdated === undefined)
+            return assert.fail(`not refused for its PDF: ${JSON.stringify(asked)}`);
+          yield* TestClock.adjust("1 second");
+          yield* sendEdited(cards, second, owner, {
+            to: ["billing@kaveri.example"],
+            body: "Thank you for the order. Rhea",
+          }).pipe(Effect.provide(prints));
+          const back = yield* connections
+            .remade(orgId, asked.outdated, asked.reason)
+            .pipe(Effect.provide(prints));
+          assert.isDefined(back.fresh, "the first mail is made again");
+          const fresh = yield* connections
+            .freshAsk(orgId, back.fresh!, yield* now)
+            .pipe(Effect.provide(prints));
+          assert.strictEqual(fresh?.card.send.body, "Your invoice.");
+        }),
+      ),
+  );
+
+  it.effect("words a person saved on a mail that came back outlast its agent's second try", () =>
+    setUpWithGate(running, (fake, cards) =>
+      Effect.gen(function* () {
+        const { doors, outdated, comesBack, print, secondTry, open, withPrints } = yield* refusals(
+          fake,
+          cards,
+        );
+        for (const [by, attached] of doors) {
+          const back = yield* comesBack(yield* outdated(attached));
+          const body = `Hi,\n\nPlease pay what is left. Rhea, ${by}`;
+          yield* saveEdited(back, owner, 1, {
+            to: ["billing@kaveri.example"],
+            subject: back.send!.subject,
+            body,
+          });
+          // The invoice's own Email button finds that card too.
+          assert.strictEqual(yield* print, back.widgetId);
+          const { note } = yield* secondTry(yield* attached);
+          assert.deepStrictEqual(yield* open, [back.widgetId], `attached by ${by}`);
+          assert.strictEqual(note, KEPT_FOR_OUTSIDE);
+          assert.deepStrictEqual(yield* tap(back.widgetId, owner).pipe(withPrints), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(fake.sent().at(-1)!.body, body);
+        }
+      }),
+    ),
+  );
+
+  it.effect("a server stopped between a refusal and the new card still puts up one", () =>
+    setUpWithGate(running, (fake, cards) =>
+      Effect.gen(function* () {
+        const { kept, outdated, secondTry, open, withPrints } = yield* refusals(fake, cards);
+        const cut = yield* outdated(kept);
+        yield* tap(cut.widgetId, owner).pipe(withPrints);
+        assert.strictEqual((yield* secondTry(yield* kept)).note, KEPT_FOR_OUTSIDE);
+        assert.lengthOf(yield* open, 0);
+        for (const start of [1, 2]) {
+          yield* resumeInterruptedSends(orgId, NOW + start).pipe(withPrints);
+          assert.deepStrictEqual(yield* open, [cards.at(-1)!.widgetId]);
+        }
+        assert.notStrictEqual(cards.at(-1)!.widgetId, cut.widgetId);
+      }),
+    ),
+  );
+
+  it.effect("a mail refused for its old PDF comes back with the PDF as it is now", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const billed = yield* billedKaveri(fake);
+        const { sql, connections, prints, confirm, pay, bytesSent, print, record } = billed;
+        const { kept, attach } = yield* invoiceInFiles(cards, billed);
+        let back = 0;
+        const comesBack = Effect.fnUntraced(function* (widgetId: string) {
+          const answer = yield* confirm(widgetId);
+          if (answer === undefined || !("outdated" in answer) || answer.outdated === undefined)
+            return assert.fail(`the mail didn't come back: ${JSON.stringify(answer)}`);
+          const { outdated } = answer;
+          const now = yield* connections
+            .remade(orgId, outdated, answer.reason!)
+            .pipe(Effect.provide(prints));
+          // What its agent is told of the refusal stays as it was.
+          const [told] = yield* sql<{ reason: string }>`SELECT reason FROM avalon_connection_asks
+            WHERE widget_id = ${widgetId}`;
+          assert.strictEqual(told!.reason, answer.reason);
+          // Where someone reads along who may not open the invoice, no card names an amount.
+          const row = { ...outdated.row, chatId: `cos-${member}` };
+          const among = yield* connections
+            .remade(orgId, { ...outdated, row }, answer.reason!)
+            .pipe(Effect.provide(prints));
+          assert.notMatch(among.reason, /₹|Payment|left to pay/);
+          const fresh =
+            now.fresh === undefined
+              ? undefined
+              : yield* connections.freshAsk(orgId, now.fresh, NOW).pipe(Effect.provide(prints));
+          if (fresh === undefined) return { reason: now.reason };
+          const next = `w-back-${++back}`;
+          yield* fresh.bind(next);
+          const card = { ...cards.at(-1)!, widgetId: next, send: fresh.card.send };
+          yield* stored(card);
+          return { reason: now.reason, card };
+        });
+
+        for (const [attached, amount, left] of [
+          [yield* kept, 1000000, "₹90,000.00"],
+          [record, 500000, "₹85,000.00"],
+        ] as const) {
+          const card = yield* attach(attached);
+          yield* pay(amount);
+          const received = attached === record ? "₹5,000.00" : "₹10,000.00";
+          const { reason, card: fresh } = yield* comesBack(card.widgetId);
+          assert.strictEqual(
+            reason,
+            `Payment of ${received} was recorded after the PDF was made. Nothing was sent. The mail is below with the updated PDF.`,
+          );
+          assert.strictEqual(fresh!.send!.body, card.send!.body, "the letter is as it was written");
+          assert.include(fresh!.send!.letterNote, `The PDF is updated: Balance due ${left}.`);
+          // ₹1,00,000 is the invoice's total still, so the letter may be right.
+          assert.include(fresh!.send!.letterNote, "Check that the letter still fits.");
+          const sent = fake.sent().length;
+          assert.deepStrictEqual(yield* confirm(fresh!.widgetId), { state: "sent", reason: null });
+          assert.lengthOf(fake.sent(), sent + 1);
+          assert.include(bytesSent(), left);
+        }
+
+        // The letter's old amount is named beside it until someone changes the letter.
+        yield* print;
+        const card = yield* attach(yield* kept, "Hi,\n\nPlease pay ₹85,000 today.");
+        yield* pay(1500000);
+        const { card: fresh } = yield* comesBack(card.widgetId);
+        assert.include(
+          fresh!.send!.letterNote,
+          "The letter was written with ₹85,000, so change it before you send.",
+        );
+        yield* saveEdited(fresh!, owner, 1, {
+          to: ["billing@kaveri.example"],
+          subject: fresh!.send!.subject,
+          body: "Hi,\n\nPlease pay ₹70,000 today.",
+        });
+        const [now] = yield* sql<{ send: string }>`SELECT json_extract(state_json, '$.send') AS send
+          FROM avalon_widgets WHERE widget_id = ${fresh!.widgetId}`;
+        assert.notInclude(now!.send, "letterNote");
+        assert.deepStrictEqual(yield* confirm(fresh!.widgetId), { state: "sent", reason: null });
+        assert.include(bytesSent(), "₹70,000.00");
+
+        // Nothing left to pay: it says so, and a mail asking for money isn't offered again.
+        yield* print;
+        const late = yield* attach(yield* kept, "Please pay today.");
+        yield* pay(7000000);
+        const sent = fake.sent().length;
+        const { reason, card: none } = yield* comesBack(late.widgetId);
+        assert.match(
+          reason,
+          /^Payment of ₹70,000\.00 was recorded after the PDF was made\. Nothing is left to pay on \S+, so nothing was sent\.$/,
+        );
+        assert.isUndefined(none);
+        assert.lengthOf(fake.sent(), sent);
+
+        // Paid already when it was written, it comes back: also one printed before that was kept.
+        for (const isKept of [true, false]) {
+          yield* print;
+          if (!isKept) yield* sql`UPDATE avalon_printed_pages SET facts_json = NULL`;
+          const copy = yield* attach(yield* kept, "Your paid invoice, for your records.");
+          yield* inStudio(orgId, owner, {
+            do: "move",
+            id: record,
+            by: "rename",
+            with: { what: `Packaging, kept ${isKept}` },
+          });
+          const { reason, card } = yield* comesBack(copy.widgetId);
+          assert.match(
+            reason,
+            isKept
+              ? /^\S+ changed after the PDF was made\. Nothing was sent\. The mail is/
+              : /^The PDF of \S+ is out of date\. Nothing was sent\. The mail is/,
+          );
+          assert.deepStrictEqual(yield* confirm(card!.widgetId), { state: "sent", reason: null });
+          assert.include(bytesSent(), `Packaging, kept ${isKept}`);
+        }
+
+        // A draft has no number yet and follows the company's details: it says which of them changed.
+        const { wrote } = yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "invoices",
+          as: "draft",
+          with: { what: "Labels", bill_to_email: "billing@kaveri.example", typed_total: 500000 },
+        });
+        const draft = wrote.find((one) => one.as === "draft")!.id;
+        yield* Effect.flatMap(SpacePrints.SpacePrints, ({ mail }) =>
+          mail(people(owner), { orgId, space: "invoices", record: draft }),
+        ).pipe(Effect.provide(prints));
+        const moveOffice = (address: string) =>
+          setProfile(orgId, { _tag: "person", personId: owner }, { address }, undefined);
+        const reword = (what: string) =>
+          inStudio(orgId, owner, { do: "edit", id: draft, with: { what } });
+        const company = "Your company details changed after the PDF was made.";
+        const itself = "The invoice changed after the PDF was made.";
+        for (const [says, change] of [
+          [company, moveOffice("12 Lake Road, Pune")],
+          [itself, reword("Labels, large")],
+          [
+            `${itself} ${company}`,
+            Effect.andThen(moveOffice("14 Lake Road, Pune"), reword("Labels, small")),
+          ],
+          [
+            "The PDF of the invoice is out of date.",
+            setPrintLook(orgId, owner, "invoices", { look: { accent: "#7a1f3d" } }),
+          ],
+        ] as const) {
+          const card = yield* attach(draft, "Your draft invoice.");
+          yield* change;
+          const { reason, card: fresh } = yield* comesBack(card.widgetId);
+          assert.strictEqual(
+            reason,
+            `${says} Nothing was sent. The mail is below with the updated PDF.`,
+          );
+          assert.include(fresh!.send!.letterNote, says);
+          assert.notInclude(`${reason} ${fresh!.send!.letterNote}`, draft);
+          yield* tap(fresh!.widgetId, owner, false);
+        }
       }),
     ),
   );
@@ -12654,7 +13478,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
-    "a redraft anywhere replaces a card with a person's saved words, and only the agent that drew it, in its chat, reads them",
+    "a person's saved words stand until they ask for the mail again, and only the agent that drew the card, in its chat, reads them",
     () =>
       setUp((fake, cards) =>
         Effect.gen(function* () {
@@ -12739,6 +13563,11 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* sql`DROP TABLE crowd`;
           yield* wake({ person: owner }, finance);
           assert.deepStrictEqual(yield* reply("Friday works, from Finance.", financeScope), {
+            note: KEPT_FOR_OUTSIDE,
+          });
+          assert.strictEqual(yield* stateOf(saved), "open");
+          yield* wake({ person: owner, at: later }, finance);
+          assert.deepStrictEqual(yield* reply("Friday works, from Finance.", financeScope), {
             note: `${withButtons(ASKED)} ${REPLACED(1)}`,
           });
           const fromFinance = cards.findLast((one) => !one.widgetId.startsWith("closed:"))!;
@@ -12752,10 +13581,17 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           assert.lengthOf(fake.sent(), 1);
           assert.include(fake.sent()[0]!.body, "from Finance");
 
-          // The same agent in the co-owner's chat: the newer card confirmed first, then the older.
+          // The co-owner asking the same agent doesn't undo the owner's words. Once the
+          // owner takes them back, hers replaces it: the newer card confirmed first, then the older.
           const ours = "Thanks Ravi, Friday works. Arjun will bring the samples.";
           const again = yield* savedReply(ours);
-          yield* wake({ person: coOwner });
+          yield* wake({ person: coOwner, at: later });
+          assert.deepStrictEqual(yield* reply("Friday works, Asha here."), {
+            note: KEPT_FOR_OUTSIDE,
+          });
+          assert.strictEqual(yield* stateOf(again), "open");
+          yield* saveEdited(again, owner, 2, null);
+          yield* wake({ person: coOwner, at: later });
           assert.deepStrictEqual(yield* reply("Friday works, Asha here."), {
             note: `${withButtons(ASKED)} ${CARD_IN_OWNER_CHAT} ${REPLACED(1)}`,
           });
@@ -12766,7 +13602,8 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             state: "sent",
             reason: null,
           });
-          yield* replacedKeeping(again, ours);
+          assert.strictEqual(yield* stateOf(again), "stale");
+          assert.isTrue(yield* closed(again.widgetId));
           assert.lengthOf(fake.sent(), 2);
           assert.include(fake.sent()[1]!.body, "Asha here");
 
@@ -12809,6 +13646,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             subject: "Re: Launch date",
             body: "Friday it is, at the studio.",
           });
+          yield* wake({ person: owner, at: later });
           const both = yield* callTool(ACCOUNTS, "mail_reply", {
             threadId: inbound.threadId,
             body: "Friday it is. The invoice is attached.",

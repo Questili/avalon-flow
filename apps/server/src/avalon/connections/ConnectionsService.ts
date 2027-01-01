@@ -132,6 +132,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { type AgentIdentity, AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AVALON_MAIL_FILE_OWNER } from "../chat/AvalonAttachmentStore.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { chatShared } from "../chat/sharing.ts";
 import {
   peopleBehind,
@@ -297,7 +298,15 @@ import {
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { openToAll } from "../docs/homes.ts";
+import { chatReaders } from "../chat/messageLinks.ts";
 import { kindCarriesMoney, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import {
+  letterNote,
+  type PageChange,
+  paidSince,
+  unnamed,
+  updatedBelow,
+} from "../spaceEngine/prints/changed.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import {
@@ -314,7 +323,10 @@ import {
   type FromChoice,
   fromOf,
   prepareMail,
+  recordsOn,
   printedChanged,
+  withPagesRemade,
+  type FileOf,
   type Prepared,
   PreparedJson,
   sendCard,
@@ -330,6 +342,7 @@ import {
   subjectClosed,
   subjectOff,
 } from "./Sending.ts";
+import { isPrintRefusal, MAKE_AGAIN } from "../files/printedPages.ts";
 import type { AvalonFiles } from "../files/AvalonFiles.ts";
 import {
   mailFileBytes,
@@ -407,7 +420,7 @@ export const CARD_IN_OWNER_CHAT =
 /** The owner's own chat with the agent has someone else in it: no Confirm card can go there. */
 export const OWNER_CHAT_SHARED =
   "Nothing was sent: the owner's own chat with you has someone else in it now, so its Confirm card can't go there. Tell them in one line; the owner can take the other person out of that chat.";
-/** A turn that read outside text found a card already up for the same mail: it stands. */
+/** The card already up for the same mail stands: outside text was read, or a person saved words on it. */
 export const KEPT_FOR_OUTSIDE =
   "Nothing new was drawn: a card for this mail is already waiting. Tell them in one short line that it is waiting; they can change its words there with Edit.";
 /** What an identical call is told once its card was answered or closed: nothing new is drawn. */
@@ -1125,6 +1138,8 @@ export type StaleAsk = {
   readonly row: AskRow;
   readonly label: string;
   readonly account: string | null;
+  /** What changed on its PDFs, made again since the mail was written. */
+  readonly changes?: ReadonlyArray<PageChange>;
 };
 export type AskAnswer =
   | { readonly _tag: "declined" | "send"; readonly askId: string }
@@ -1132,7 +1147,9 @@ export type AskAnswer =
       readonly _tag: "stale";
       readonly askId: string;
       readonly reason: string;
-      readonly fresh: StaleAsk | undefined;
+      readonly fresh?: StaleAsk;
+      /** In place of `fresh`, a mail whose PDF is out of date: it comes back through `remade`. */
+      readonly outdated?: StaleAsk;
     };
 export type FreshAsk = {
   readonly askId: string;
@@ -1151,6 +1168,8 @@ export type AskOutcome = {
   readonly reason: string | null;
   /** A mail its account's sign-in refused: the same mail again, for after the sign-in. */
   readonly fresh?: StaleAsk;
+  /** In place of `fresh`, a mail whose PDF is out of date: it comes back through `remade`. */
+  readonly outdated?: StaleAsk;
   /** A held call's answer: where it went beyond the card's chat, or why its confirmer got none. */
   readonly answer?: AvalonSendAnswer;
 };
@@ -1421,6 +1440,20 @@ export class AvalonConnections extends Context.Service<
       stale: StaleAsk,
       now: number,
     ) => Effect.Effect<FreshAsk | undefined, AvalonChatError>;
+    /**
+     * A refused mail with its out-of-date PDFs made again for whoever confirmed it, and what its card
+     * says to people of what changed. `reason` as it was, and no mail, when they can't be made.
+     */
+    readonly remade: (
+      orgId: AvalonOrgId,
+      outdated: StaleAsk,
+      reason: string,
+    ) => Effect.Effect<
+      { readonly reason: string; readonly fresh: StaleAsk | undefined },
+      AvalonChatError
+    >;
+    /** A mail that was to come back (`remade`) got no card: it isn't owed one, and its agent hears. */
+    readonly notBack: (orgId: AvalonOrgId, askId: string) => Effect.Effect<void, AvalonChatError>;
     /** A failed card's outcome line: why its mail can't come back, when it no longer fits. */
     readonly freshOutcome: (
       orgId: AvalonOrgId,
@@ -6272,6 +6305,10 @@ const make = Effect.gen(function* () {
     ((a.entry !== null && a.entry === b.entry) ||
       (a.mail.threadId !== null && a.mail.threadId === b.mail.threadId) ||
       subjectKeyOf(a) === subjectKeyOf(b));
+  const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    a.size === b.size && [...a].every((one) => b.has(one));
+  const toSamePeople = (a: Email, b: Email) =>
+    sameSet(audienceOf({ to: a.to, cc: [] }), audienceOf({ to: b.to, cc: [] }));
   /**
    * The narrow rule: one mail, drawn again. A document's mail is one mail whoever it goes to;
    * a task's or a thread's, one for each set of people; a new mail, only the very same words. Two
@@ -6279,15 +6316,13 @@ const make = Effect.gen(function* () {
    * and a failed send stays offered unless its own mail was drawn again.
    */
   const sameMail = (a: MailSide, b: MailSide) => {
-    const to = audienceOf({ to: a.mail.to, cc: [] });
-    const theirTo = audienceOf({ to: b.mail.to, cc: [] });
-    const samePeople = to.size === theirTo.size && [...to].every((one) => theirTo.has(one));
+    const isToSame = toSamePeople(a.mail, b.mail);
     if (a.entry !== null && a.entry === b.entry)
       return (
-        samePeople ||
+        isToSame ||
         [a, b].some((side) => side.mail.attachments.some((file) => file.entryRecordId === a.entry))
       );
-    if (!samePeople) return false;
+    if (!isToSame) return false;
     if (a.mail.threadId !== b.mail.threadId) return false;
     if (a.mail.threadId !== null) return true;
     // Untied, other documents make another mail; a newer version of the same one does not.
@@ -6306,28 +6341,41 @@ const make = Effect.gen(function* () {
       a.mail.body.trim() === b.mail.body.trim()
     );
   };
-  /** Both asks' words, when both are mails: then `sameMail` can say. */
-  const sameMailAsks = (
-    a: { readonly payload: string; readonly entry: string | null },
-    b: { readonly payload: string; readonly entry: string | null },
-  ) => {
-    const one = wordsOf(a.payload);
-    const other = wordsOf(b.payload);
+  /**
+   * Whether a newer mail is this one made again. One refused for its out-of-date PDF, also once it
+   * came back (`isBack`), is known as well by its chat, its people and its records, whichever id
+   * attached each: its agent makes it again in other words. Any other two are judged by `sameMail`,
+   * as two mails may well go to one person with the same file.
+   */
+  const madeAgain = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    older: MailSide & { readonly chatId: string; readonly isBack: boolean },
+    newer: MailSide & { readonly chatId: string },
+  ) {
+    if (sameMail(newer, older)) return true;
+    if (!older.isBack || older.chatId !== newer.chatId || !toSamePeople(older.mail, newer.mail))
+      return false;
+    const records = yield* recordsOn(orgId, older.mail.attachments).pipe(provideSql);
     return (
-      one !== undefined &&
-      other !== undefined &&
-      sameMail({ entry: a.entry, mail: one }, { entry: b.entry, mail: other })
+      records.size > 0 &&
+      sameSet(records, yield* recordsOn(orgId, newer.mail.attachments).pipe(provideSql))
     );
-  };
+  });
   /**
    * Asks that could be `mayBeSameMail`, only on mailboxes of the same authority (`mailbox`: a
    * person's own, or null for the company's), so a card never replaces, or warns from, another
-   * person's. `heldOn`: a holder's card meets only teammate-held cards on that mailbox.
+   * person's. `heldOn`: a holder's card meets only teammate-held cards on that mailbox. `chatId`:
+   * any mail of that chat, for `madeAgain`.
    */
-  const maybeSameMail = (side: MailSide, mailbox: string | null, heldOn?: string) =>
+  const maybeSameMail = (
+    side: MailSide & { readonly chatId?: string },
+    mailbox: string | null,
+    heldOn?: string,
+  ) =>
     sql`((entry_record_id = ${side.entry}
       OR json_extract(payload_json, '$.threadId') = ${side.mail.threadId}
-      OR mail_key = ${subjectKeyOf(side)})
+      OR mail_key = ${subjectKeyOf(side)}
+      ${side.chatId === undefined ? sql`` : sql`OR k.chat_id = ${side.chatId}`})
       AND ${
         heldOn === undefined
           ? sql`connection_id IN (SELECT m.connection_id FROM avalon_connections m
@@ -6343,17 +6391,47 @@ const make = Effect.gen(function* () {
     return row?.personId ?? null;
   });
   /** Whether the agent asked for the same mail again after this ask: then that card stands. */
-  const superseded = Effect.fnUntraced(function* (orgId: AvalonOrgId, askId: string) {
-    const [ask] = yield* sql<{ payload: string; entry: string | null; at: number }>`SELECT
-        payload_json AS payload, entry_record_id AS entry, rowid AS at
+  const superseded = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    askId: string,
+    /** Why it is being refused, before that is stored. */
+    refusal?: string,
+  ) {
+    const [ask] = yield* sql<{
+      payload: string;
+      entry: string | null;
+      chatId: string;
+      at: number;
+      reason: string | null;
+      cameBack: number;
+      decidedAt: number | null;
+    }>`SELECT payload_json AS payload, entry_record_id AS entry, chat_id AS "chatId", rowid AS at,
+        reason, came_back AS "cameBack", decided_at AS "decidedAt"
       FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${askId}`;
     const mail = ask === undefined ? undefined : wordsOf(ask.payload);
     if (ask === undefined || mail === undefined) return false;
-    const later = yield* sql<{ payload: string; entry: string | null }>`SELECT
-        payload_json AS payload, entry_record_id AS entry FROM avalon_connection_asks
+    const side = { entry: ask.entry, mail, chatId: ask.chatId };
+    const isBack = ask.cameBack === 1 || isPrintRefusal(refusal ?? ask.reason ?? "");
+    const later = yield* sql<{
+      payload: string;
+      entry: string | null;
+      chatId: string;
+      at: number;
+      cameBack: number;
+    }>`SELECT payload_json AS payload, entry_record_id AS entry, chat_id AS "chatId",
+        proposed_at AS at, came_back AS "cameBack"
+      FROM avalon_connection_asks k
       WHERE org_id = ${orgId} AND rowid > ${ask.at} AND widget_id IS NOT NULL
-        AND ${maybeSameMail({ entry: ask.entry, mail }, yield* mailboxOfAsk(orgId, askId))}`;
-    return later.some((one) => sameMailAsks(ask, one));
+        AND ${maybeSameMail(side, yield* mailboxOfAsk(orgId, askId))}`;
+    for (const one of later) {
+      const theirs = wordsOf(one.payload);
+      if (theirs === undefined) continue;
+      // One up already when this was pressed, or come back from another mail, is no second try.
+      const isLater = ask.decidedAt !== null && one.at >= ask.decidedAt && one.cameBack === 0;
+      const older = { ...side, isBack: isBack && isLater };
+      if (yield* madeAgain(orgId, older, { ...one, mail: theirs })) return true;
+    }
+    return false;
   });
   type EndedTry = {
     askId: string;
@@ -6481,13 +6559,23 @@ const make = Effect.gen(function* () {
     reason: string,
     prepared: Prepared | undefined,
   ) {
-    const again = reason.endsWith(FRESH_BELOW);
-    const newer = again && (yield* superseded(orgId, askId));
+    const again = reason.endsWith(FRESH_BELOW) || isPrintRefusal(reason);
+    const newer = again && (yield* superseded(orgId, askId, reason));
     return {
-      told: newer ? reason.replace(FRESH_BELOW, REPLACED_SINCE) : reason,
+      told: newer
+        ? reason.replace(FRESH_BELOW, REPLACED_SINCE).replace(MAKE_AGAIN, REPLACED_SINCE)
+        : reason,
       owes: prepared?._tag === "email" && again && !newer,
     };
   });
+
+  /** A refused mail that is owed a card: as it is, or only once its out-of-date PDF is made again. */
+  const cameBack = (reason: string | null, back: StaleAsk | undefined) =>
+    back !== undefined && reason !== null && isPrintRefusal(reason)
+      ? { outdated: back }
+      : back === undefined
+        ? {}
+        : { fresh: back };
 
   /** The ask on a card, while the card is an ask's: its id, and whether it still takes a tap. */
   const askOnCard = Effect.fnUntraced(function* (orgId: AvalonOrgId, widgetId: string) {
@@ -6617,10 +6705,10 @@ const make = Effect.gen(function* () {
   });
 
   /** A mail's attached records as PDFs of what they say now. */
-  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>, fileOf: FileOf) =>
     // Loaded here: printing a record draws its own send card with this module.
     Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
-      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args, fileOf)),
       provideSql,
     );
 
@@ -6656,6 +6744,10 @@ const make = Effect.gen(function* () {
         (yield* ownerLevel(turn.orgId, AvalonPersonId.make(row.personId)).pipe(provideSql)))
         ? yield* chatWhos(turn.orgId, asked.chatId).pipe(provideSql)
         : [];
+    const fileOf: FileOf = (id) =>
+      mailFiles === undefined
+        ? Effect.fail(noFiles)
+        : mailFileForTurn(mailFiles, turn, id).pipe(provideSql);
     const {
       prepared: called,
       picked,
@@ -6672,11 +6764,8 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args: yield* recordsPrinted(turn, args),
-              fileOf: (id) =>
-                mailFiles === undefined
-                  ? Effect.fail(noFiles)
-                  : mailFileForTurn(mailFiles, turn, id).pipe(provideSql),
+              args: yield* recordsPrinted(turn, args, fileOf),
+              fileOf,
             }).pipe(
               provideSql,
               Effect.catch((error) =>
@@ -7028,8 +7117,8 @@ const make = Effect.gen(function* () {
         // in the card's own transaction: no Confirm lands on the older once the newer shows.
         const olderCards = Effect.fnUntraced(function* () {
           if (prepared._tag !== "email") return [];
-          const mail = { entry: entryRecordId, mail: prepared };
-          return (yield* sql<{
+          const mail = { entry: entryRecordId, mail: prepared, chatId: chat.chatId };
+          const waiting = yield* sql<{
             askId: string;
             widgetId: string;
             payload: string;
@@ -7037,25 +7126,60 @@ const make = Effect.gen(function* () {
             agentId: string;
             chatId: string;
             card: string | null;
+            drawnAt: string | null;
+            isOpen: number;
+            cameBack: number;
           }>`
           SELECT k.ask_id AS "askId", k.widget_id AS "widgetId", k.payload_json AS payload,
             k.entry_record_id AS entry, k.agent_id AS "agentId", k.chat_id AS "chatId",
-            w.state_json AS card
+            w.state_json AS card, w.updated_at AS "drawnAt", k.state = 'open' AS "isOpen",
+            k.came_back AS "cameBack"
           FROM avalon_connection_asks k
           LEFT JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
-          WHERE k.org_id = ${turn.orgId} AND k.ask_id <> ${askId} AND k.state = 'open'
-            AND k.widget_id IS NOT NULL AND w.closed_at IS NULL
+          WHERE k.org_id = ${turn.orgId} AND k.ask_id <> ${askId} AND k.widget_id IS NOT NULL
+            AND ((k.state = 'open' AND w.closed_at IS NULL)
+              OR (k.owes_card = 1 AND k.reason LIKE ${`%${MAKE_AGAIN}`}))
             AND ${maybeSameMail(mail, row.personId ?? null, holder === null ? undefined : row.connectionId)}
-          ORDER BY k.proposed_at`).filter((one) => {
+          ORDER BY k.proposed_at`;
+          return yield* Effect.filter(waiting, (one) => {
             // An older card is judged on the words it shows, a person's saved edit included.
             const theirs = wordsOf(one.payload);
             const shown =
               one.card === null ? undefined : Option.getOrUndefined(decodeChoice(stored(one.card)));
-            return (
-              theirs !== undefined &&
-              sameMail(mail, { entry: one.entry, mail: shownMail(theirs, shown?.send) })
-            );
+            if (theirs === undefined) return Effect.succeed(false);
+            const older = {
+              ...one,
+              mail: shownMail(theirs, shown?.send),
+              isBack: one.isOpen === 0 || one.cameBack === 1,
+            };
+            return madeAgain(turn.orgId, older, mail);
           });
+        });
+        /**
+         * Whether an older card stays and this one isn't drawn: a mail on its way back with its PDF
+         * made again is that mail's next card, and words a person saved stand until they write to
+         * this agent themselves.
+         */
+        const stands = Effect.fnUntraced(function* (
+          mail: Effect.Success<ReturnType<typeof olderCards>>,
+        ) {
+          for (const one of mail) {
+            if (one.isOpen === 0) return true;
+            const edited =
+              one.card === null
+                ? undefined
+                : Option.getOrUndefined(decodeChoice(stored(one.card)))?.send?.edited;
+            if (edited === undefined) continue;
+            const [since] = yield* sql`SELECT 1 FROM avalon_events e
+              JOIN avalon_messages m ON m.org_id = e.org_id
+                AND m.message_id = json_extract(e.json, '$.messageId')
+              WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
+                AND e.tag = 'chat.message' AND ${sql.literal(typedSql("m"))}
+                AND m.author_person_id = ${edited.personId} AND m.created_at > ${one.drawnAt}
+              LIMIT 1`;
+            if (since === undefined) return true;
+          }
+          return false;
         });
         // The same people asking again for the same call: the newer card replaces the waiting one.
         const teammateTwins = Effect.fnUntraced(function* () {
@@ -7109,7 +7233,7 @@ const make = Effect.gen(function* () {
               ),
             ];
             // Outside text never displaces a card the owner may be reading or has edited.
-            if (outside !== undefined && older.length > 0) {
+            if ((outside !== undefined && older.length > 0) || (yield* stands(mail))) {
               yield* sql`UPDATE avalon_connection_asks SET state = 'stale', reason = ${KEPT_FOR_OUTSIDE},
                 decided_at = ${now}
               WHERE org_id = ${turn.orgId} AND ask_id = ${askId} AND state = 'open'`;
@@ -7334,6 +7458,7 @@ const make = Effect.gen(function* () {
           ...card.send,
           ...(was?.mayHaveGone === undefined ? {} : { mayHaveGone: was.mayHaveGone }),
           ...(was?.edited === undefined ? {} : { edited: was.edited }),
+          ...(was?.letterNote === undefined ? {} : { letterNote: was.letterNote }),
         };
         const asked = yield* askOnCard(input.orgId, input.widgetId);
         const done =
@@ -7457,6 +7582,16 @@ const make = Effect.gen(function* () {
       });
       if (reason !== null) {
         const { told, owes } = yield* staleTold(input.orgId, row.askId, reason, drafted);
+        const back: StaleAsk | undefined =
+          owes && drafted?._tag === "email" && connection !== undefined
+            ? {
+                prepared: drafted,
+                // The fresh card is drawn as this tap's person may see each file.
+                row: { ...row, decidedBy: input.personId },
+                label: connection.label,
+                account: connection.accountLabel,
+              }
+            : undefined;
         yield* decide("stale", told, owes);
         yield* Operations.syncAskOperations(
           tx,
@@ -7471,16 +7606,7 @@ const make = Effect.gen(function* () {
           _tag: "stale" as const,
           askId: row.askId,
           reason: told,
-          fresh:
-            owes && drafted?._tag === "email" && connection !== undefined
-              ? {
-                  prepared: drafted,
-                  // The fresh card is drawn as this tap's person may see each file.
-                  row: { ...row, decidedBy: input.personId },
-                  label: connection.label,
-                  account: connection?.accountLabel ?? null,
-                }
-              : undefined,
+          ...cameBack(told, back),
         };
       }
       if (drafted?._tag === "email") {
@@ -7763,14 +7889,16 @@ const make = Effect.gen(function* () {
         }
         // The new ask is the old one, the agent's draft included, with the person's words over it
         // on its card as Save leaves them: the same connection, tool, account, sign-in and outside
-        // mark as its card showed, and the same try it came back from.
+        // mark as its card showed, and the same try it came back from. Proposed when the old one was:
+        // it is that mail still, so no later try at another (`superseded`).
         const [made] = yield* sql<{ askId: string }>`INSERT INTO avalon_connection_asks (org_id,
             ask_id, connection_id, tool_name, pin_digest, payload_json, agent_id, wakeup_id,
             chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from, result_json,
-            teammate_held, shared_held, asked_by, mail_key)
+            teammate_held, shared_held, asked_by, mail_key, came_back)
           SELECT org_id, ${askId}, connection_id, tool_name, pin_digest, payload_json, agent_id,
-            wakeup_id, chat_id, entry_record_id, ${now}, account, sign_in_gen, outside_from,
-            result_json, teammate_held, shared_held, asked_by, ${mailKey(edited.subject)}
+            wakeup_id, chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from,
+            result_json, teammate_held, shared_held, asked_by, ${mailKey(edited.subject)},
+            came_back
           FROM avalon_connection_asks WHERE org_id = ${input.orgId} AND ask_id = ${row.askId}
           ON CONFLICT (org_id, ask_id) DO NOTHING RETURNING ask_id AS "askId"`;
         const [replaced] = yield* sql<{ askId: string }>`UPDATE avalon_connection_asks
@@ -7943,7 +8071,11 @@ const make = Effect.gen(function* () {
           tool: row.toolName,
           prepared: edited,
         });
-        const { fromChoices } = card.value.send;
+        const { fromChoices, letterNote: note } = card.value.send;
+        // What is said of the letter stands until its words change.
+        const isSameLetter =
+          drawn.send.body === card.value.send.body &&
+          drawn.send.subject === card.value.send.subject;
         // The words decide where it goes, so whether an earlier try there may have gone.
         const gone = yield* earlierGone(input.orgId, {
           askId: row.askId,
@@ -7955,6 +8087,7 @@ const make = Effect.gen(function* () {
         const send = {
           ...drawn.send,
           ...(fromChoices === undefined ? {} : { fromChoices }),
+          ...(note === undefined || !isSameLetter ? {} : { letterNote: note }),
           ...goneOn(gone),
           ...(sameWords(prepared, edited)
             ? {}
@@ -7999,10 +8132,12 @@ const make = Effect.gen(function* () {
       _tag: "stale" as const,
       askId,
       reason: row.reason ?? "Nothing was sent.",
-      fresh:
+      ...cameBack(
+        row.reason,
         owed?.owes === 1 && prepared?._tag === "email" && connection !== undefined
           ? { prepared, row, label: connection.label, account: connection.accountLabel }
           : undefined,
+      ),
     };
   }, settle);
 
@@ -8010,6 +8145,29 @@ const make = Effect.gen(function* () {
   const settled = (orgId: AvalonOrgId, askId: string) =>
     sql`UPDATE avalon_connection_asks SET owes_card = 0
       WHERE org_id = ${orgId} AND ask_id = ${askId}`.pipe(Effect.asVoid);
+
+  /** A refused mail that won't come back by itself: only now has its agent something to do. */
+  const notBack = Effect.fn("AvalonConnections.notBack")(function* (
+    orgId: AvalonOrgId,
+    askId: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const [owed] = yield* sql<{
+          widgetId: string | null;
+          reason: string | null;
+          teammateHeld: number;
+        }>`UPDATE avalon_connection_asks SET owes_card = 0
+          WHERE org_id = ${orgId} AND ask_id = ${askId} AND owes_card = 1
+          RETURNING widget_id AS "widgetId", reason, teammate_held AS "teammateHeld"`;
+        if (owed === undefined || owed.widgetId === null || !isPrintRefusal(owed.reason ?? ""))
+          return;
+        yield* tellSend(orgId, owed.widgetId, now);
+        if (owed.teammateHeld === 1) yield* tellAsker(orgId, owed.widgetId, now, undefined);
+      }),
+    );
+  }, settle);
 
   /** The fresh card for a stale ask: the same mail with each file as it is now. */
   /** The mail a fresh card would carry: its files made again, a person's saved words kept. */
@@ -8056,6 +8214,50 @@ const make = Effect.gen(function* () {
       was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
     return { attachments, connection, named, prepared, mail, kept };
   });
+  const remade = Effect.fn("AvalonConnections.remade")(function* (
+    orgId: AvalonOrgId,
+    outdated: StaleAsk,
+    reason: string,
+  ) {
+    const { row, prepared } = outdated;
+    if (yield* superseded(orgId, row.askId)) {
+      yield* settled(orgId, row.askId);
+      return { reason, fresh: undefined };
+    }
+    const made =
+      row.decidedBy === null
+        ? undefined
+        : yield* withPagesRemade(orgId, prepared, row.decidedBy).pipe(
+            provideSql,
+            Effect.catchCause((cause) =>
+              Effect.logInfo("Avalon couldn't make a mail's out-of-date PDF again", { cause }).pipe(
+                Effect.as(undefined),
+              ),
+            ),
+          );
+    if (made === undefined) {
+      yield* notBack(orgId, row.askId);
+      return { reason, fresh: undefined };
+    }
+    // Closed or paid since, there is no mail to make again: the card says why, and nobody is asked.
+    if (typeof made === "string") {
+      yield* settled(orgId, row.askId);
+      return { reason: made, fresh: undefined };
+    }
+    const { mail } = made;
+    // What was paid is for owners: others here may not open the record.
+    const isOwners = (yield* chatReaders(orgId, row.chatId).pipe(provideSql))._tag === "ownerLevel";
+    const changes = isOwners ? made.changes : made.changes.map(unnamed);
+    if (mail === undefined) {
+      yield* settled(orgId, row.askId);
+      return { reason: isOwners ? paidSince(changes) : reason, fresh: undefined };
+    }
+    return {
+      reason: changes.length === 0 ? reason : updatedBelow(changes),
+      fresh: { ...outdated, prepared: mail, changes },
+    };
+  }, settle);
+
   /**
    * The failed card's outcome line when its mail would come back: the size words in place of
    * "a fresh card is below" when the files made again no longer fit, so no card goes up.
@@ -8065,7 +8267,8 @@ const make = Effect.gen(function* () {
     stale: StaleAsk,
     reason: string,
   ) {
-    const below = /(?:A fresh card is below\.|The same mail is below[^.]*\.)$/u;
+    const below =
+      /(?:A fresh card is below\.|The same mail is below[^.]*\.|The mail is below with the updated PDF\.)$/u;
     const confirmBelow = / before you confirm the same mail below\.$/u;
     if (!below.test(reason) && !confirmBelow.test(reason)) return reason;
     // Only words: a mail that can't be read back keeps the outcome as it was.
@@ -8101,20 +8304,24 @@ const make = Effect.gen(function* () {
         (yield* sql`SELECT 1 FROM avalon_connections WHERE org_id = ${orgId} AND removed_at IS NULL
           AND account_key = ${canonicalAddress(retired.accountLabel ?? "")} LIMIT 1`).length > 0);
     // A correction the agent made meanwhile stands; the older mail does not come back beside it.
-    if (disconnected || (yield* superseded(orgId, stale.row.askId))) {
+    if (yield* superseded(orgId, stale.row.askId)) {
       yield* settled(orgId, stale.row.askId);
+      return undefined;
+    }
+    if (disconnected) {
+      yield* notBack(orgId, stale.row.askId);
       return undefined;
     }
     const made = yield* freshMail(orgId, stale);
     // Files made again since may no longer fit, or one is gone: no card goes up for that mail
     // (`freshOutcome` says so on the failed card).
     if ("gone" in made) {
-      yield* settled(orgId, stale.row.askId);
+      yield* notBack(orgId, stale.row.askId);
       return undefined;
     }
     const { attachments, connection, named, prepared, mail, kept } = made;
     if (mail !== undefined && oversize(mail, shownMail(prepared, kept)) !== undefined) {
-      yield* settled(orgId, stale.row.askId);
+      yield* notBack(orgId, stale.row.askId);
       return undefined;
     }
     const payload = encodePrepared(prepared);
@@ -8136,11 +8343,12 @@ const make = Effect.gen(function* () {
     yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
         pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
         account, sign_in_gen, outside_from, result_json, teammate_held, shared_held, asked_by,
-        mail_key)
+        mail_key, came_back)
       SELECT k.org_id, ${askId}, k.connection_id, k.tool_name, k.pin_digest, ${payload}, k.agent_id,
         k.wakeup_id, k.chat_id, ${entry}, ${now}, c.account_label, c.sign_in_gen, k.outside_from,
         ${after === null ? null : toJson({ after })}, k.teammate_held, k.shared_held, k.asked_by,
-        ${mailKey(shownMail(prepared, kept).subject)}
+        ${mailKey(shownMail(prepared, kept).subject)},
+        k.came_back = 1 OR COALESCE(k.reason LIKE ${`%${MAKE_AGAIN}`}, 0)
       FROM avalon_connection_asks k
       JOIN avalon_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
       WHERE k.org_id = ${orgId} AND k.ask_id = ${stale.row.askId}
@@ -8177,6 +8385,14 @@ const make = Effect.gen(function* () {
         ...drawn.send,
         ...goneOn(gone),
         ...(kept?.edited === undefined ? {} : { edited: kept.edited }),
+        ...(stale.changes === undefined || stale.changes.length === 0
+          ? {}
+          : {
+              letterNote: capText(
+                letterNote(stale.changes, `${drawn.send.subject}\n${drawn.send.body}`),
+                1000,
+              ),
+            }),
       },
     };
     return {
@@ -8359,7 +8575,8 @@ const make = Effect.gen(function* () {
             });
             yield* settled;
           }
-          const [held] = updated;
+          // A mail that comes back by itself is no news to its agent (`notBack` tells it otherwise).
+          const held = owes && reason !== null && isPrintRefusal(reason) ? undefined : updated[0];
           // A result, or a tool's own error text, is what the service said. Its stamp is kept
           // with it, so whatever later shows it to the chat told marks that turn.
           const source =
@@ -8429,7 +8646,12 @@ const make = Effect.gen(function* () {
       prepared?._tag === "email" && connection !== undefined
         ? {
             ...failed,
-            fresh: { prepared, row, label: connection.label, account: connection.accountLabel },
+            ...cameBack(failed.reason, {
+              prepared,
+              row,
+              label: connection.label,
+              account: connection.accountLabel,
+            }),
           }
         : failed;
     const claim = yield* sql.withTransaction(
@@ -8788,8 +9010,11 @@ const make = Effect.gen(function* () {
         );
         return email ? again(failed, row, drafted, connection) : failed;
       }
-      // The same mail would carry the same old PDF, so it doesn't come back.
-      if (outdated !== undefined) return yield* finish(true, "failed", outdated, null);
+      if (outdated !== undefined) {
+        const owes = !(yield* superseded(orgId, askId, outdated));
+        const failed = yield* finish(true, "failed", outdated, null, owes);
+        return owes ? again(failed, row, drafted, connection) : failed;
+      }
       const after = yield* connectionById(orgId, row.connectionId).pipe(provideSql);
       // A refusal or a request that never left sent nothing, so when the retry it forced ended
       // here, that reason says what to do.
@@ -9208,25 +9433,25 @@ const make = Effect.gen(function* () {
         if (outcomes.some((one) => one.widgetId === row.widgetId)) continue;
         const prepared = Option.getOrUndefined(decodePrepared(row.payload));
         if (prepared?._tag !== "email") {
-          yield* settled(orgId, row.askId);
+          yield* notBack(orgId, row.askId);
           continue;
         }
         // A connection removed since keeps its name on the card that still owes the mail.
         const connection = yield* connectionEverById(orgId, row.connectionId).pipe(provideSql);
         if (connection === undefined) {
-          yield* settled(orgId, row.askId);
+          yield* notBack(orgId, row.askId);
           continue;
         }
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
           reason: row.reason,
-          fresh: {
+          ...cameBack(row.reason, {
             prepared,
             row,
             label: connection.label,
             account: connection.accountLabel,
-          },
+          }),
         });
       }
     }
@@ -9633,6 +9858,8 @@ const make = Effect.gen(function* () {
     sendEdited,
     saveEdited,
     freshAsk,
+    remade,
+    notBack,
     freshOutcome,
     sendAsk,
     openWarnings,
