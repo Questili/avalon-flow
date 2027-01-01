@@ -1,4 +1,6 @@
-import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+// oxlint-disable effecttsgo/node-builtin-import -- a synchronous hash, as invites.
+import * as NodeCrypto from "node:crypto";
+import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { AVALON_REFRESH_TOPICS, type AvalonRefreshTopic } from "@t3tools/contracts/avalonRefresh";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -52,8 +54,11 @@ export class AvalonRefreshHub extends Context.Service<
     /** The org's revisions now, then after each settled burst. Server only: callers filter by viewer. */
     readonly changes: (orgId: AvalonOrgId) => Stream.Stream<AvalonRevisions>;
     readonly stopRevision: (orgId: AvalonOrgId) => number;
-    /** This run of the host: revisions count from zero in each. */
-    readonly boot: string;
+    /**
+     * This run of the host for one person: revisions count from zero in each. Counts are per person,
+     * so a browser whose next session is someone else's must not take their numbers for its own.
+     */
+    readonly bootFor: (personId: AvalonPersonId) => string;
     /**
      * A count under `key` that moves each time `view` differs from the last one told, kept for the
      * run so a viewer's reconnect reads the same number when nothing they see moved. Null moves it.
@@ -94,7 +99,11 @@ const make = Effect.gen(function* () {
     yield* sql.afterCommit(bump(orgId, topic));
   });
   const hub = AvalonRefreshHub.of({
-    boot,
+    bootFor: (personId) =>
+      NodeCrypto.createHash("sha256")
+        .update(`${boot}\0${personId}`)
+        .digest("base64url")
+        .slice(0, 8),
     stopRevision: (orgId) => current(orgId).stop,
     lastCount: (key) => views.get(key)?.count,
     counted: (key, view) => {

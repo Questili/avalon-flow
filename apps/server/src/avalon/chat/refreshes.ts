@@ -75,6 +75,7 @@ export const subscribeRefreshes = (
       if (person.orgId !== owner.orgId) return yield* notFound;
       const hub = yield* AvalonRefreshHub;
       const changes = hub.changes(input.orgId);
+      const boot = hub.bootFor(person.personId);
       const kind = accessOf(person.orgId, person.personId).pipe(
         Effect.orElseSucceed(() => undefined),
       );
@@ -130,7 +131,7 @@ export const subscribeRefreshes = (
               heard = undefined;
               return {
                 ...now,
-                boot: hub.boot,
+                boot,
                 streams: AVALON_STREAMS,
               } satisfies AvalonRefreshes;
             }
@@ -170,7 +171,7 @@ export const subscribeRefreshes = (
               bell: now.bell,
               // Only a company that waited on its country: no other gains a byte.
               ...(waited ? { company } : {}),
-              boot: hub.boot,
+              boot,
               streams: AVALON_STREAMS,
             } satisfies AvalonRefreshes;
           }),

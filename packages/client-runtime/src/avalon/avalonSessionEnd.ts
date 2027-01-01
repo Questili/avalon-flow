@@ -66,6 +66,8 @@ export function createAvalonSessionEnds(options?: {
   >();
   // Each destructive end retires its own session, so a successor never outlives its end.
   const successors = new Map<string, string | null>();
+  // Hosts whose last destructive end was someone else signing in there, not access ending.
+  const passedOn = new Set<EnvironmentId>();
   const endListeners = new Set<(end: AvalonSessionEnd) => void>();
   const revokeListeners = new Set<() => void>();
 
@@ -99,6 +101,8 @@ export function createAvalonSessionEnds(options?: {
       chats.evict(namespace);
       epochs.set(environmentId, Number(namespace.sessionId) + 1);
       if (successor !== undefined) successors.set(keyOf(target), successor);
+      if (successor == null) passedOn.delete(environmentId);
+      else passedOn.add(environmentId);
       const ended: AvalonSessionEnd = successor === undefined ? target : { ...target, successor };
       for (const listener of endListeners) listener(ended);
     }
@@ -198,7 +202,10 @@ export function createAvalonSessionEnds(options?: {
     };
   };
 
-  return { register, end, onEnd, chatScope, chats, namespaceOf };
+  /** Whether the host's last end here was an identity switch: the next person's session is live. */
+  const hasSuccessor = (environmentId: EnvironmentId) => passedOn.has(environmentId);
+
+  return { register, end, onEnd, hasSuccessor, chatScope, chats, namespaceOf };
 }
 
 export type AvalonSessionEnds = ReturnType<typeof createAvalonSessionEnds>;

@@ -495,6 +495,20 @@ export const AvalonInviteLookResult = Schema.Struct({
   companyName: Schema.optional(AvalonTrimmedText),
   /** Absent for someone's own link for another device, and one the host itself made. */
   inviterName: Schema.optional(AvalonTrimmedText),
+  /**
+   * Whom the link would switch this browser from and to, told only to a browser already signed in
+   * here as a teammate. `same` is a person's own link.
+   */
+  switching: Schema.optional(
+    Schema.Struct({
+      from: AvalonTrimmedText,
+      to: AvalonTrimmedText,
+      same: Schema.Boolean,
+      /** Live coding agent keys and unused join links made in this browser, which the switch ends. */
+      keysMade: Schema.optional(NonNegativeInt),
+      invitesMade: Schema.optional(NonNegativeInt),
+    }),
+  ),
 });
 export type AvalonInviteLookResult = typeof AvalonInviteLookResult.Type;
 
