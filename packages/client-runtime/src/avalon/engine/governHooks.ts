@@ -26,13 +26,14 @@ import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isAvalonChatError } from "../avalonWork.ts";
-import { squashAtomCommandFailure, type AtomCommandResult } from "../../state/runtime.ts";
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import {
   makeAvalonLiveHooks,
   type AvalonHookApp,
   useAvalonReread,
 } from "../react/avalonHookApp.ts";
 import { avalonListSend } from "../avalonLists.ts";
+import { makeAvalonSending } from "../react/avalonSending.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
@@ -93,29 +94,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   const client = makeAvalonEngineGovernClient(app.runtime, engine);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
 
-  /** Sends one change at a time; `problem` is what the host said when it refused. */
-  function useSending(environmentId: AvalonScreenTarget["environmentId"]) {
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const run = async <A>(
-      send: () => Promise<AtomCommandResult<A, unknown>>,
-    ): Promise<A | null> => {
-      setBusy(true);
-      setProblem(null);
-      try {
-        const result = await avalonListSend({
-          online: () => app.avalonHostConnected(environmentId),
-          send,
-        });
-        if (result.ok) return result.value;
-        setProblem(result.problem);
-        return null;
-      } finally {
-        setBusy(false);
-      }
-    };
-    return { busy, problem, clear: () => setProblem(null), fail: setProblem, run };
-  }
+  const useSending = makeAvalonSending(app);
 
   /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
   function useSettingRoles(target: AvalonScreenTarget, refresh: () => void) {

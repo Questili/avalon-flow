@@ -38,6 +38,7 @@ import {
   useAvalonTaskAccessCalls,
 } from "./avalonEngineGovernHooks";
 import { EngineManageMenu } from "./EngineManage";
+import { EngineSource } from "./EngineSource";
 import { EngineWhatIPaid } from "./EngineWhatIPaid";
 import {
   LiveListRead,
@@ -174,6 +175,7 @@ function ViewerPage(
     letIn: useAvalonTaskAccessCalls(target, owner),
     // The list every company has stays as it is, so there is nothing to manage.
     ...(space === AVALON_PROMISES_SPACE ? {} : { Manage: EngineManageMenu }),
+    Source: EngineSource,
     WhatIPaid: EngineWhatIPaid,
     open: (row, how) => onOpen(row?.id ?? null, how),
     leave: props.onLeave,

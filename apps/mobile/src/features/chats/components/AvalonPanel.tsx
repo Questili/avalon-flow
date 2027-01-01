@@ -87,19 +87,27 @@ export function AvalonPanel(props: {
   readonly look: AvalonPanelLook;
   /** Opens what a number counts; absent where nothing can be read for it. */
   readonly behind?: AvalonPanelPress | undefined;
+  /** The line on top where more is known than who changed it last. */
+  readonly top?: ReactNode;
 }) {
   const { charts, fresh, lead, rest } = props.look;
+  const top =
+    props.top != null ? (
+      <View className="py-1">{props.top}</View>
+    ) : fresh === null ? null : (
+      <Text textRole="caption" className="px-4 py-2 text-foreground-muted">
+        {fresh}
+      </Text>
+    );
   return (
     <PressContext value={props.behind}>
       <View
         className="overflow-hidden border-continuous bg-grouped-card"
         style={{ borderRadius: LIST_SECTION_RADIUS }}
       >
-        {fresh === null ? null : (
+        {top === null ? null : (
           <>
-            <Text textRole="caption" className="px-4 py-2 text-foreground-muted">
-              {fresh}
-            </Text>
+            {top}
             <Hairline />
           </>
         )}

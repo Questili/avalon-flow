@@ -2088,6 +2088,33 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
+    "id": "space-from-app",
+    "name": "Have a connected app fill a Space and keep it up to date, and link to that app",
+    "synonyms": [
+      "From an app",
+      "Live records",
+      "Sync a Space",
+      "Read now",
+      "Open the app"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineManage"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "In a Space's menu, From an app. An owner picks the app, its list and which field fills which. The Space then says how new it is, and whoever opens it can have it read now. What comes from the app is changed there. The app must be connected first, with that list's tool set to Allowed.",
+    "form": false
+  },
+  {
     "id": "space-own-mail",
     "name": "Have what you paid yourself added from your own mail or statement, owed back to you",
     "synonyms": [

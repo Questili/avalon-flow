@@ -3,6 +3,7 @@ import { avalonSpaceOrigin } from "@t3tools/client-runtime/avalon/engine/changeC
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
+import { AVALON_ENGINE_SYNC_COPY } from "@t3tools/client-runtime/avalon/engine/syncCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import {
   avalonManageAutomations,
@@ -34,6 +35,8 @@ import { useEngineAskChief } from "../useEngineBuild";
 import { EngineWaiting } from "../EngineWaiting";
 import { useAvalonEnginePage, useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
+import { EngineGovernApp } from "./EngineGovernApp";
+import { EngineGovernAppPlan } from "./EngineGovernAppPlan";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
 import { EngineGovernMail } from "./EngineGovernMail";
 import { EngineGovernMailPlan } from "./EngineGovernMailPlan";
@@ -65,6 +68,8 @@ export type AvalonEngineManageParams = {
   readonly pickIcon?: boolean;
   /** In `mail`: the sender whose mail is being set up, or `new`. Of their own, also `statement`. */
   readonly feed?: string;
+  /** In `app`: what an app fills that is being set up, or `new`. */
+  readonly sync?: string;
   /** In `mail`: their own mailbox, for what they paid themselves. Not an owner's alone. */
   readonly own?: boolean;
   /** With `own`: how many lines of a statement were just added. */
@@ -260,6 +265,18 @@ function Manage({ target, params }: ManageProps) {
       );
     case "automations":
       return <Automations {...shared} />;
+    case "app":
+      return params.sync === undefined ? (
+        <EngineGovernApp
+          {...shared}
+          gathers={card?.kinds.length === 0}
+          parts={inside}
+          onPart={(one) => open({ space: one.space, name: one.name, part: chosen })}
+          onEdit={(sync) => open({ space, name: shared.spaceName, part: chosen, sync })}
+        />
+      ) : (
+        <EngineGovernAppPlan {...shared} sync={params.sync} />
+      );
     case "mail":
       // What mail can become is asked of the Space itself, so it has to be here first.
       if (card === undefined)
@@ -367,6 +384,11 @@ function Parts(props: {
                     tone: does.stuck ? ("warning" as const) : ("ok" as const),
                   })}
               onPress={() => onPart("automations")}
+            />
+            <ListRow
+              icon="cable.connector"
+              label={m(AVALON_ENGINE_SYNC_COPY.tab)}
+              onPress={() => onPart("app")}
             />
             <AvalonBadgeRow
               icon="envelope"

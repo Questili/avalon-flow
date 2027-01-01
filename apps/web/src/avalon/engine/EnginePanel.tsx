@@ -80,11 +80,17 @@ export function EnginePanel(props: {
   readonly look: AvalonPanelLook;
   /** Opens what a number counts; absent where nothing can be read for it. */
   readonly behind?: EnginePress | undefined;
+  /** Draws the line on top where more is known than who changed it last. */
+  readonly top?: ((fresh: string | null, className: string) => React.ReactNode) | undefined;
 }) {
   const gt = useGT();
   const { charts, fresh, id, lead, rest } = props.look;
   const hasNumbers = lead !== null || rest.length > 0;
   const [first, second] = charts;
+  const line = cn(
+    "border-b px-4 py-2 text-xs text-muted-foreground @md/panel:px-5",
+    SPACE_HAIRLINE,
+  );
   return (
     <PressContext value={props.behind}>
       <section
@@ -92,15 +98,10 @@ export function EnginePanel(props: {
         className={cn("@container/panel min-w-0 overflow-hidden rounded-xl", SPACE_RAISED)}
         data-avalon-block={id}
       >
-        {fresh === null ? null : (
-          <p
-            className={cn(
-              "border-b px-4 py-2 text-xs text-muted-foreground @md/panel:px-5",
-              SPACE_HAIRLINE,
-            )}
-          >
-            {fresh}
-          </p>
+        {props.top !== undefined ? (
+          props.top(fresh, line)
+        ) : fresh === null ? null : (
+          <p className={line}>{fresh}</p>
         )}
         <div
           className={cn(

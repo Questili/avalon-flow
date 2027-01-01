@@ -208,6 +208,38 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   cleanly waits for you to look, as does a refund, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 
+### Filled by another app
+
+If your company already keeps something in another app, such as stock or orders, a Space can show it and
+stay up to date. The app needs a connection with a read-only tool that lists its rows, set to **Allowed**.
+
+1. In the Space's menu choose **From an app** (on the phone **Manage Space**, **All settings**,
+   **From an app**), then **Set up**.
+2. Pick the app and the list, and choose **Show what it has**.
+3. Say which of its fields fills which field here, and which one tells two rows apart, such as its own
+   number. Names that match are filled in for you. Then choose **Start**.
+
+It is read every 30 minutes, or as often as you choose, without an AI model. New rows are added, changed rows
+change, and a row the app no longer lists leaves the Space. It comes back, with its history, if the app
+lists it again.
+
+- **What comes from the app is changed there.** Nobody can edit those fields here, and each record says
+  which they are. Other fields, such as who looks after it or a note, are yours to fill.
+- **How new it is** stands on top of its page, in place of who changed it last, with **Read now**
+  beside it. It turns amber and says why when the app can't be reached, refuses its key or sends only
+  part of its list.
+- **Who sees it** is up to the Space: whoever can open it sees what was read, even without access to
+  the app.
+- **Records you had** are put away when the first rows arrive. **Take it all out** brings them back and
+  removes what the app brought.
+- **Pause** it with its switch. **Disconnect** keeps the records, which people can then change, and says
+  that they are no longer kept up to date.
+- **Link to the app**, in the same place, puts a button that opens it on the Space's page, and in the
+  **…** menu on the phone. A record opens at its own page there when the app gives its address.
+
+Text, numbers, amounts, dates, choices and yes or no can come from an app. People, files, links to other
+records and steps can't.
+
 ### Money nobody was billed for
 
 A gift, a grant, a salary or bank interest needs no invoice. In **Money**, open the arrow beside the
