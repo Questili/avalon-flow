@@ -200,8 +200,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
       return;
     }
     // Someone who manages it with no chat with it stays where they are.
-    const unopened = Option.getOrNull(AsyncResult.value(leads))?.unopened ?? [];
-    if (lead !== null && unopened.some((one) => one.agentId === lead.agentId)) return;
+    if (saved.chatId === undefined) return;
     void navigate({
       to: "/avalon/$environmentId/$orgId/$chatId",
       params: { environmentId, orgId, chatId: saved.chatId },

@@ -215,9 +215,11 @@ export type AvalonLeadProfile = typeof AvalonLeadProfile.Type;
 export const AvalonLeadUnopened = AvalonLeadProfile.mapFields(Struct.omit(["ownerChatId"]));
 export type AvalonLeadUnopened = typeof AvalonLeadUnopened.Type;
 /** An agent as the people who manage agents see it, with their own chat with it once there is one. */
-export type AvalonManagedLead = AvalonLeadUnopened & {
-  readonly ownerChatId?: AvalonLeadProfile["ownerChatId"] | undefined;
-};
+export const AvalonManagedLead = Schema.Struct({
+  ...AvalonLeadUnopened.fields,
+  ownerChatId: Schema.optional(AvalonChatId),
+});
+export type AvalonManagedLead = typeof AvalonManagedLead.Type;
 // includeRetired: the owner's retired ones too, after the live ones. Teammates never get them.
 export const AvalonLeadsListInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -326,7 +328,7 @@ export type AvalonAgentPageInput = typeof AvalonAgentPageInput.Type;
  * is the contact card.
  */
 export const AvalonAgentPage = Schema.Struct({
-  profile: AvalonLeadProfile,
+  profile: AvalonManagedLead,
   // What the owner chose, and what its turns run on now; they differ when a choice is unavailable.
   model: ModelSelection,
   runsOn: ModelSelection,

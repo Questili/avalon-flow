@@ -44,7 +44,7 @@ import {
   AvalonBudgetSetInput,
   AvalonLeadCreated,
   AvalonLeadCreateInput,
-  AvalonLeadProfile,
+  AvalonManagedLead,
   AvalonLeadRetireInput,
   AvalonLeadsListInput,
   AvalonLeadsListResult,
@@ -158,18 +158,18 @@ const AvalonLeadRpcs = [
   }),
   Rpc.make("avalon.lead.update", {
     payload: AvalonLeadUpdateInput,
-    success: AvalonLeadProfile,
+    success: AvalonManagedLead,
     error: AvalonError,
   }),
   // Retire keeps everything the agent has said and done; restore brings it back.
   Rpc.make("avalon.lead.retire", {
     payload: AvalonLeadRetireInput,
-    success: AvalonLeadProfile,
+    success: AvalonManagedLead,
     error: AvalonError,
   }),
   Rpc.make("avalon.lead.restore", {
     payload: AvalonLeadRetireInput,
-    success: AvalonLeadProfile,
+    success: AvalonManagedLead,
     error: AvalonError,
   }),
   // An agent's whole page, pausing it, and the models new agents start on: owner level.
@@ -201,12 +201,12 @@ const AvalonLeadRpcs = [
   }),
   Rpc.make("avalon.lead.pause", {
     payload: AvalonLeadRetireInput,
-    success: AvalonLeadProfile,
+    success: AvalonManagedLead,
     error: AvalonError,
   }),
   Rpc.make("avalon.lead.resume", {
     payload: AvalonLeadRetireInput,
-    success: AvalonLeadProfile,
+    success: AvalonManagedLead,
     error: AvalonError,
   }),
   Rpc.make("avalon.agents.defaults", {

@@ -52,7 +52,12 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import { isOwnerHimself, ownerLevelSql, ownsAgent } from "../people/AvalonAccess.ts";
+import {
+  isOwnerHimself,
+  isOwnerLevelSql,
+  ownerLevelSql,
+  ownsAgent,
+} from "../people/AvalonAccess.ts";
 import { askingOwner } from "../work/companyChange.ts";
 import { changingCompany } from "../work/companyHistory.ts";
 import { holders, holds } from "../people/handoverRows.ts";
@@ -525,6 +530,25 @@ export const waitingFor = Effect.fn("AvalonLeadProvision.waitingFor")(function* 
     });
 });
 
+/** The agents on a run `personId` may know of: the owner level's any, else one in a chat they are in. */
+const workingFor = Effect.fn("AvalonLeadProvision.workingFor")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ agentId: string }>`SELECT DISTINCT w.agent_id AS "agentId"
+    FROM avalon_wakeups w
+    JOIN avalon_people p ON p.org_id = w.org_id AND p.person_id = ${personId}
+    WHERE w.org_id = ${orgId} AND w.status = 'running'
+      AND (${sql.literal(isOwnerLevelSql("p"))} OR EXISTS (SELECT 1 FROM avalon_chat_members m
+        WHERE m.org_id = w.org_id AND m.chat_id = w.reply_chat_id AND m.principal_kind = 'person'
+          AND m.person_id = p.person_id AND m.left_at IS NULL))
+    ORDER BY w.agent_id`.pipe(
+    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.workingFor")),
+  );
+  return new Set(rows.map((row) => row.agentId));
+});
+
 const profileOf = (
   lead: LeadSummary,
   working: ReadonlySet<string>,
@@ -609,11 +633,7 @@ export const managed = Effect.fn("AvalonLeadProvision.managed")(function* (
     }
   }
   if (own.length === 0 && others.length === 0) return { leads: [], unopened: [] };
-  const running = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM avalon_wakeups
-    WHERE org_id = ${person.orgId} AND status = 'running' ORDER BY agent_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.managed")),
-  );
-  const working = new Set(running.map((row) => row.agentId));
+  const working = yield* workingFor(person.orgId, person.personId);
   const items = yield* tracked(person.orgId);
   const sees = yield* readableBy(person.orgId, person.personId);
   const waits = yield* waitingFor(person.orgId, person.personId);
@@ -709,28 +729,25 @@ export const update = Effect.fn("AvalonLeadProvision.update")(function* (input: 
   );
 });
 
-/** One lead's profile as `reader` may see it, in the caller's transaction. */
+/** One lead's profile as `reader` may see it, in the caller's transaction: their own chat, or none. */
 export const profileIn = Effect.fn("AvalonLeadProvision.profileIn")(function* (
   lead: LeadSummary,
   reader: AvalonPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const running = yield* sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${lead.orgId}
-    AND agent_id = ${lead.agentId} AND status = 'running' ORDER BY wakeup_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profileIn")),
-  );
   const chatId = ownsAgent(lead, reader)
-    ? undefined
+    ? lead.ownerChatId
     : yield* directChatWith(sql, lead.orgId, reader, lead.agentId).pipe(
         Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profileIn")),
       );
-  return profileOf(
-    chatId === undefined ? lead : { ...lead, ownerChatId: chatId },
-    new Set(running.length > 0 ? [lead.agentId] : []),
+  const { ownerChatId: _owners, ...profile } = profileOf(
+    lead,
+    yield* workingFor(lead.orgId, reader),
     yield* tracked(lead.orgId),
     yield* readableBy(lead.orgId, reader),
     yield* waitingFor(lead.orgId, reader, lead.agentId),
   );
+  return { ...profile, ...(chatId === undefined ? {} : { ownerChatId: chatId }) };
 });
 
 /** Checks management access inside the transaction. The host command acts as the owner. */
