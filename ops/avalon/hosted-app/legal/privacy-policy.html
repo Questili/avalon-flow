@@ -86,8 +86,15 @@
           files or to the database.
         </li>
         <li>
-          <strong>Audit records:</strong> a record of key actions and confirmations, kept until the
-          host is wiped. Shorter records of each operation are removed after 90 days.
+          <strong>Audit records:</strong> a record of what agents sent, changed or looked up through
+          connected services, who confirmed it, when, to whom and with what result. It includes the
+          addresses, subjects and words of emails that agents sent or asked someone to approve. It
+          stays until the company's data is deleted from the host, even if chats are cleared. Some
+          parts go sooner. After 90 days we remove mailbox and calendar reads through Avalon Flow's
+          own mail connection that nobody was asked to approve, and the words of emails that were
+          refused before anyone was asked. Emails still waiting for an answer lose their words when
+          chats are cleared. Backups keep their own copies until they are deleted (sections 7 and
+          8).
         </li>
         <li>
           <strong>AI provider records:</strong> the AI providers' own programs on the host keep
@@ -282,10 +289,14 @@
       <h2 id="retention">7. How long information is kept</h2>
       <ul>
         <li>
-          <strong>Work content</strong> stays until someone deletes it or clears a chat. Messages
-          can't be deleted one by one. When an agent withdraws a message, people no longer see it,
-          but its words stay stored until the chat is cleared. Files in Trash are deleted for good
-          after 30 days.
+          <strong>Work content</strong> stays until someone deletes it or clears a chat. You can
+          delete your own chat messages. The words leave the chat, search and later exports, and
+          "Message deleted" stays in their place. You can't delete someone else's message or an
+          agent's. Deleting a message doesn't remove files sent with it, or anything an agent
+          already did, wrote, remembered or passed on to another chat. Copies can also stay in
+          alerts already delivered, in agents' and AI providers' own records, and in backups until
+          they expire. When an agent withdraws a message, people no longer see it, but its words
+          stay stored until the chat is cleared. Files in Trash are deleted for good after 30 days.
         </li>
         <li>
           <strong>Memory:</strong> "Forget" stops agents using an item. Older copies can stay in
