@@ -1,10 +1,18 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { forgetIdleAvalonReads } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { AVALON_PAGE_FAILED, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_HELP_COPY } from "@t3tools/client-runtime/avalon/avalonHelp";
+import { useAvalonTryAgain } from "@t3tools/client-runtime/avalon/react/useAvalonTryAgain";
 import { useGT, useMessages } from "gt-react-native";
-import { createElement, useState, type ComponentType, type ReactNode } from "react";
-import { View } from "react-native";
+import {
+  createElement,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { AccessibilityInfo, Platform, View } from "react-native";
 
 import {
   RenderErrorBoundary,
@@ -15,8 +23,8 @@ import { Button } from "../../../components/ui/Button";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { isPresentedRoute } from "../../../native/workspace-stack-projection";
-import { appAtomRegistry } from "../../../state/atom-registry";
-import { AppBar } from "./AvalonAppBar";
+import { AppBar, AvalonDrawnTitle } from "./AvalonAppBar";
+import { AvalonRouteTitle, type AvalonNamedRoute } from "./AvalonScreenTitle";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { avalonTabFoot, useAvalonTab } from "./AvalonTab";
 
@@ -28,40 +36,61 @@ type AvalonPlace = "tab" | "page" | "sheet";
  * app stays. What breaks outside it, or in this message, still reaches the root stack's own screen.
  */
 export function AvalonScreenBoundary(props: {
-  readonly title: string;
+  /** A tab's name, or the route whose page this is. */
+  readonly title: string | AvalonNamedRoute;
   readonly place: AvalonPlace;
-  readonly resetKeys?: ReadonlyArray<unknown>;
   readonly children: ReactNode;
 }) {
+  const { title, place } = props;
+  const [drawn] = useState(() => {
+    let last: string | undefined;
+    return { read: () => last, draw: (next: string) => void (last = next) };
+  });
+  const failed = (name: string, failure: RenderFailureProps) => (
+    <AvalonDrawnTitle value={null}>
+      <AvalonScreenFailed {...failure} title={name} place={place} />
+    </AvalonDrawnTitle>
+  );
   return (
-    <RenderErrorBoundary
-      {...(props.resetKeys === undefined ? {} : { resetKeys: props.resetKeys })}
-      renderFallback={({ details, retry }) => (
-        <AvalonScreenFailed
-          details={details}
-          retry={() => {
-            forgetIdleAvalonReads(appAtomRegistry);
-            retry();
-          }}
-          title={props.title}
-          place={props.place}
-        />
-      )}
-    >
-      {props.children}
-    </RenderErrorBoundary>
+    <AvalonDrawnTitle value={drawn.draw}>
+      <RenderErrorBoundary
+        {...(typeof title === "string" ? {} : { resetKeys: [title.params] })}
+        renderFallback={(failure) =>
+          typeof title === "string" ? (
+            failed(title, failure)
+          ) : (
+            <AvalonRouteTitle route={title} drawn={drawn.read()}>
+              {(name) => failed(name, failure)}
+            </AvalonRouteTitle>
+          )
+        }
+      >
+        {props.children}
+      </RenderErrorBoundary>
+    </AvalonDrawnTitle>
   );
 }
 
 function AvalonScreenFailed(
   props: RenderFailureProps & { readonly title: string; readonly place: AvalonPlace },
 ) {
-  const { details, place, retry, title } = props;
+  const { details, place, title } = props;
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const tab = useAvalonTab();
   const [copied, setCopied] = useState<boolean | null>(null);
+  const { asking, tryAgain } = useAvalonTryAgain(props.retry);
+  const message = m(AVALON_PAGE_FAILED);
+  const seen = useRef(false);
+  const onShown = useEffectEvent(() => {
+    // Live regions reach TalkBack; VoiceOver needs an explicit announcement.
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+    if (seen.current) tryAgain();
+    seen.current = true;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hidden tab's effects run again when the person comes back to it: VoiceOver hears the message, and the page is tried again
+  useEffect(() => onShown(), []);
   const canGoBack = navigation.canGoBack();
   const leave = canGoBack
     ? () => navigation.goBack()
@@ -90,13 +119,20 @@ function AvalonScreenFailed(
         >
           <Text
             accessibilityRole="header"
+            accessibilityLiveRegion="polite"
             textRole="body"
             className="max-w-xs text-center text-foreground"
           >
-            {m(AVALON_PAGE_FAILED)}
+            {message}
           </Text>
           <View className="w-full max-w-xs gap-2">
-            <Button label={m(AVALON_RETRY)} onPress={retry} tone="primary" fullWidth />
+            <Button
+              label={m(AVALON_RETRY)}
+              onPress={tryAgain}
+              loading={asking}
+              tone="primary"
+              fullWidth
+            />
             <Button
               label={m(copied === true ? AVALON_HELP_COPY.copied : AVALON_HELP_COPY.copy)}
               onPress={() =>
@@ -124,20 +160,19 @@ function AvalonScreenFailed(
   );
 }
 
-type RouteProps = { readonly route: { readonly params?: object } };
+type RouteProps = { readonly route: AvalonNamedRoute };
 type ScreenConfig = {
   readonly screen: ComponentType<RouteProps>;
-  readonly options?: { readonly title?: string; readonly presentation?: string };
+  readonly options?: { readonly presentation?: string };
 };
 
 /** Avalon's routes, each inside its own boundary. */
 export function withAvalonScreenBoundary(screens: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(screens as Record<string, ScreenConfig>).map(([name, config]) => {
-      const title = config.options?.title ?? "Avalon Flow";
       const place = isPresentedRoute(config.options) ? "sheet" : "page";
       const Guarded = (props: RouteProps) => (
-        <AvalonScreenBoundary title={title} place={place} resetKeys={[props.route.params]}>
+        <AvalonScreenBoundary title={props.route} place={place}>
           {createElement(config.screen, props)}
         </AvalonScreenBoundary>
       );

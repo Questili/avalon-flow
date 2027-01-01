@@ -1,4 +1,3 @@
-import { forgetIdleAvalonReads } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useMessages, T, useGT } from "gt-react";
 import {
@@ -14,9 +13,8 @@ import {
 import { Button } from "../components/ui/button";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { reportClientError } from "../lib/clientErrorReporting";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonPageLine } from "./AvalonPageLine";
-import { AvalonScreenFailed } from "./AvalonScreenBoundary";
+import { AvalonDialogFailed, AvalonScreenFailed } from "./AvalonScreenBoundary";
 
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
@@ -110,11 +108,7 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
     if (error === null) return this.props.children;
     if (!this.keeps(error)) throw error;
     const broke = !isChunkLoadError(error);
-    const { shape, onDismiss, Frame } = this.props;
-    const onRetry = () => {
-      if (broke) forgetIdleAvalonReads(appAtomRegistry);
-      this.props.onRetry();
-    };
+    const { shape, onRetry, onDismiss, Frame } = this.props;
     const dismiss = () => {
       onDismiss?.();
       askFailedPartsAgain();
@@ -123,12 +117,10 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
     const failure =
       shape === "compact" ? (
         <AvalonLazyFailedButton onRetry={onRetry} />
+      ) : broke && onDismiss !== undefined ? (
+        <AvalonDialogFailed error={error} onRetry={onRetry} onDismiss={dismiss} />
       ) : shape === "line" ? (
-        <AvalonLazyFailedLine
-          broke={broke}
-          onRetry={onRetry}
-          onDismiss={onDismiss ? dismiss : null}
-        />
+        <AvalonLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />
       ) : broke ? (
         <AvalonScreenFailed error={error} onRetry={onRetry} />
       ) : (
@@ -189,21 +181,13 @@ function AvalonLazyFailedButton(props: { readonly onRetry: () => void }) {
 }
 
 function AvalonLazyFailedLine(props: {
-  /** It arrived and then broke, so the connection is not what to check. */
-  readonly broke: boolean;
   readonly onRetry: () => void;
   readonly onDismiss: (() => void) | null;
 }) {
   const m = useMessages();
   return (
     <AvalonPageLine>
-      {props.broke ? (
-        <T>This couldn’t open.</T>
-      ) : (
-        <>
-          <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}
-        </>
-      )}{" "}
+      <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}{" "}
       <Button size="xs" variant="outline" onClick={props.onRetry}>
         <RetryLabel />
       </Button>{" "}
