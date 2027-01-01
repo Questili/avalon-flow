@@ -17,6 +17,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import {
   AVALON_FILES,
+  avalonDocItem,
   avalonFilesDisplay,
   avalonFilesDisplayControls,
   type AvalonFilesDisplay,
@@ -38,6 +39,7 @@ export interface AvalonFilesHit {
 
 const SEARCH_WAIT_MS = 250;
 const noRecentFiles = Atom.make(null);
+const noReaders = Atom.make(null);
 
 /** Files' hooks for one app: its files client, and the app's command runner. */
 export function makeAvalonFilesHooks<R, ER>(
@@ -99,6 +101,28 @@ export function makeAvalonFilesHooks<R, ER>(
   /** One file's own Activity lines: its versions, each with who saved it (`avalonFileVersions`). */
   function useAvalonFileLines({ environmentId, orgId }: AvalonScreenTarget, fileId: AvalonFileId) {
     return useAtomValue(files.activity({ environmentId, input: { orgId, fileId, limit: 50 } }));
+  }
+
+  /** Who can see one folder (`avalonFolderReadersText`); null until the host says, or if it can't. */
+  function useAvalonFolderReaders(
+    { environmentId, orgId }: AvalonScreenTarget,
+    id: AvalonFileId | null,
+  ) {
+    const result = useAtomValue(
+      id === null ? noReaders : files.readers({ environmentId, input: { orgId, id } }),
+    );
+    // A failed read says nothing: an earlier answer may no longer be true.
+    return result !== null && AsyncResult.isSuccess(result) ? result.value : null;
+  }
+
+  /** Finds a doc's own item in Files (`avalonDocItem`), for its page to copy or delete it. */
+  function useAvalonDocItem({ environmentId, orgId }: AvalonScreenTarget) {
+    const search = useAtomCommand(files.search, { reportFailure: false });
+    return (doc: Parameters<typeof avalonDocItem>[0]) =>
+      avalonDocItem(doc, async (query) => {
+        const found = await search({ environmentId, input: { orgId, query, limit: 100 } });
+        return AsyncResult.isSuccess(found) ? found.value.hits : null;
+      });
   }
 
   /**
@@ -179,6 +203,7 @@ export function makeAvalonFilesHooks<R, ER>(
         parentId: AvalonFileId,
         attachments: ReadonlyArray<AvalonAttachment>,
         ask: (names: ReadonlyArray<string>) => Promise<"version" | "beside" | null>,
+        kind: "upload" | "note" = "upload",
       ): Promise<Exclude<AvalonFilesOutcome, { readonly _tag: "wider" }> | null> => {
         const send = (same: "ask" | "version" | "beside") =>
           run.upload({ environmentId, input: { orgId, parentId, attachments, same } });
@@ -189,7 +214,7 @@ export function makeAvalonFilesHooks<R, ER>(
           answer = await send(same);
         }
         const outcome = settle(
-          "upload",
+          kind,
           AsyncResult.map(answer, (value) => value as AvalonFilesChanged),
           null,
         );
@@ -360,6 +385,8 @@ export function makeAvalonFilesHooks<R, ER>(
     useAvalonFilesUnder,
     useAvalonFileItem,
     useAvalonFileLines,
+    useAvalonFolderReaders,
+    useAvalonDocItem,
     useAvalonFilesChanges,
     useAvalonFilesSearch,
   };

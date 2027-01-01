@@ -48,7 +48,7 @@ export function avalonFileMenuActions(
   },
   resolve: MessageResolver,
 ) {
-  const offered = avalonFileActions(item)
+  const offered = avalonFileActions(item, may.label === true)
     .filter((one) => may.change && one.action !== "open" && one.action !== "restore")
     .map((one) => ({
       id: one.action,

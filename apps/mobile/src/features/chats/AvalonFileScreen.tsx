@@ -5,6 +5,7 @@ import {
   avalonFileRow,
   avalonFilesRefusal,
   avalonFileVersions,
+  avalonNoteMine,
   type AvalonFileVersionView,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import {
@@ -27,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -44,6 +46,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEngineMayImport } from "./engine/importCalls";
+import { AvalonFilesDoneToast } from "./components/AvalonFilesDoneToast";
 import { AvalonFileText } from "./components/AvalonFileText";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
@@ -160,7 +163,9 @@ function AvalonFileView(
   // What is opening, shown on its own row so nothing below moves.
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [sending, setSending] = useState(false);
-  const { canPost } = useAvalonFilesChanges(props, m);
+  const { canChange, canPost } = useAvalonFilesChanges(props, m);
+  const lines = Option.getOrNull(AsyncResult.value(useAvalonFileLines(props, fileId)));
+  const insets = useSafeAreaInsets();
   const canImport = useEngineMayImport(environmentId);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
@@ -279,130 +284,160 @@ function AvalonFileView(
     });
   };
 
+  // Only what this person alone ever wrote: anything else the host keeps beside it, not over it.
+  const changes =
+    reads !== null && canChange && avalonNoteMine(item, lines?.changes ?? [], names.me)
+      ? item.parentId
+      : null;
+
   return (
-    <AvalonFileFrame title={item.name} subtitle={subtitle === "" ? null : subtitle} onBack={back}>
-      {item.untrusted === true ? (
-        <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-          {m(AVALON_FILES.fromOutsideNote)}
-          {item.afterReading === undefined
-            ? null
-            : ` ${m(AVALON_FILES.savedAfterReading(item.afterReading))}`}
-        </Text>
-      ) : null}
-      {problem === null ? null : (
-        <Notice
-          tone="danger"
-          message={problem}
-          onDismiss={() => setProblem(null)}
-          {...(again === null
-            ? {}
-            : {
-                action: {
-                  label: m(AVALON_RETRY),
-                  onPress: () => retry(() => void (again === "share" ? share() : view())),
-                  pending: reconnecting,
-                },
-              })}
-        />
-      )}
-      {open === undefined ? (
-        <EmptyState variant="plain" {...closed(AVALON_FILES.viewerGone)} />
-      ) : tooLarge ? (
-        <Text textRole="body" className="px-3 text-foreground-muted">
-          {m(AVALON_FILES.tooLarge)}
-        </Text>
-      ) : reads !== null ? (
-        <AvalonFileText
-          key={pictureKey}
-          environmentId={environmentId}
-          url={open.url}
-          name={item.name}
-          reads={reads}
-        />
-      ) : open.mimeType.startsWith("image/") ? (
-        <AvalonFilePicture
-          key={pictureKey}
-          environmentId={environmentId}
-          open={open}
-          name={item.name}
-          busy={busy === "view"}
-          onPress={() => {
-            if (!waiting) void view();
+    <>
+      <AvalonFileFrame title={item.name} subtitle={subtitle === "" ? null : subtitle} onBack={back}>
+        {item.untrusted === true ? (
+          <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+            {m(AVALON_FILES.fromOutsideNote)}
+            {item.afterReading === undefined
+              ? null
+              : ` ${m(AVALON_FILES.savedAfterReading(item.afterReading))}`}
+          </Text>
+        ) : null}
+        {problem === null ? null : (
+          <Notice
+            tone="danger"
+            message={problem}
+            onDismiss={() => setProblem(null)}
+            {...(again === null
+              ? {}
+              : {
+                  action: {
+                    label: m(AVALON_RETRY),
+                    onPress: () => retry(() => void (again === "share" ? share() : view())),
+                    pending: reconnecting,
+                  },
+                })}
+          />
+        )}
+        {open === undefined ? (
+          <EmptyState variant="plain" {...closed(AVALON_FILES.viewerGone)} />
+        ) : tooLarge ? (
+          <Text textRole="body" className="px-3 text-foreground-muted">
+            {m(AVALON_FILES.tooLarge)}
+          </Text>
+        ) : reads !== null ? (
+          <AvalonFileText
+            key={pictureKey}
+            environmentId={environmentId}
+            url={open.url}
+            name={item.name}
+            reads={reads}
+          />
+        ) : open.mimeType.startsWith("image/") ? (
+          <AvalonFilePicture
+            key={pictureKey}
+            environmentId={environmentId}
+            open={open}
+            name={item.name}
+            busy={busy === "view"}
+            onPress={() => {
+              if (!waiting) void view();
+            }}
+          />
+        ) : null}
+        {open === undefined ? null : (
+          <ListSection>
+            {/* The bar already names the file; a picture opens from itself, and one this phone
+              can't draw has only Share. */}
+            {reads !== null || tooLarge || picture ? null : (
+              <ListRow
+                icon="doc.text"
+                label={m(AVALON_FILES.open)}
+                {...(busy === "view" ? { detail: m(AVALON_FILES.opening) } : {})}
+                disabled={waiting}
+                onPress={() => void view()}
+              />
+            )}
+            {changes === null ? null : (
+              <ListRow
+                icon="pencil"
+                label={m(AVALON_FILES.noteChange)}
+                disabled={waiting}
+                onPress={() =>
+                  navigation.navigate("AvalonFileNote", {
+                    environmentId: String(environmentId),
+                    orgId: String(orgId),
+                    parent: changes,
+                    id: fileId,
+                  })
+                }
+              />
+            )}
+            <ListRow
+              icon="square.and.arrow.up"
+              label={m(AVALON_FILES.share)}
+              {...(busy === "share" ? { detail: m(AVALON_FILES.opening) } : {})}
+              disabled={waiting}
+              onPress={() => void share()}
+            />
+            {rows === null || !canImport ? null : (
+              <ListRow
+                icon="tray.and.arrow.down"
+                label={m(AVALON_IMPORT_FILE.action)}
+                disabled={waiting}
+                onPress={() =>
+                  navigation.navigate("AvalonEngineImportTo", {
+                    environmentId: String(environmentId),
+                    orgId: String(orgId),
+                    name: rows,
+                    file: { from: "files", id: String(fileId) },
+                  })
+                }
+              />
+            )}
+            {!canPost || !avalonFileSendable(item) ? null : (
+              <ListRow
+                icon="bubble.left"
+                label={m(AVALON_FILE_SEND.action)}
+                disabled={waiting}
+                onPress={() => {
+                  setAgain(null);
+                  setProblem(null);
+                  setSending(true);
+                }}
+              />
+            )}
+          </ListSection>
+        )}
+        <AvalonFileVersions {...props} names={names} now={now} fixed={item.bySpace === true} />
+        {sending ? (
+          <Suspense fallback={null}>
+            <AvalonFileSendSheet
+              environmentId={environmentId}
+              orgId={orgId}
+              item={item}
+              onClose={() => setSending(false)}
+            />
+          </Suspense>
+        ) : null}
+        <FilePreviewModal
+          source={viewing?.source ?? null}
+          onRequestClose={() => {
+            viewing?.dispose();
+            setViewing(null);
+          }}
+          onOpenError={(cause) => {
+            setAgain(null);
+            setProblem(nativeViewerErrorMessage(cause, m));
           }}
         />
-      ) : null}
-      {open === undefined ? null : (
-        <ListSection>
-          {/* The bar already names the file; a picture opens from itself, and one this phone
-              can't draw has only Share. */}
-          {reads !== null || tooLarge || picture ? null : (
-            <ListRow
-              icon="doc.text"
-              label={m(AVALON_FILES.open)}
-              {...(busy === "view" ? { detail: m(AVALON_FILES.opening) } : {})}
-              disabled={waiting}
-              onPress={() => void view()}
-            />
-          )}
-          <ListRow
-            icon="square.and.arrow.up"
-            label={m(AVALON_FILES.share)}
-            {...(busy === "share" ? { detail: m(AVALON_FILES.opening) } : {})}
-            disabled={waiting}
-            onPress={() => void share()}
-          />
-          {rows === null || !canImport ? null : (
-            <ListRow
-              icon="tray.and.arrow.down"
-              label={m(AVALON_IMPORT_FILE.action)}
-              disabled={waiting}
-              onPress={() =>
-                navigation.navigate("AvalonEngineImportTo", {
-                  environmentId: String(environmentId),
-                  orgId: String(orgId),
-                  name: rows,
-                  file: { from: "files", id: String(fileId) },
-                })
-              }
-            />
-          )}
-          {!canPost || !avalonFileSendable(item) ? null : (
-            <ListRow
-              icon="bubble.left"
-              label={m(AVALON_FILE_SEND.action)}
-              disabled={waiting}
-              onPress={() => {
-                setAgain(null);
-                setProblem(null);
-                setSending(true);
-              }}
-            />
-          )}
-        </ListSection>
-      )}
-      <AvalonFileVersions {...props} names={names} now={now} fixed={item.bySpace === true} />
-      {sending ? (
-        <Suspense fallback={null}>
-          <AvalonFileSendSheet
-            environmentId={environmentId}
-            orgId={orgId}
-            item={item}
-            onClose={() => setSending(false)}
-          />
-        </Suspense>
-      ) : null}
-      <FilePreviewModal
-        source={viewing?.source ?? null}
-        onRequestClose={() => {
-          viewing?.dispose();
-          setViewing(null);
-        }}
-        onOpenError={(cause) => {
-          setAgain(null);
-          setProblem(nativeViewerErrorMessage(cause, m));
-        }}
+      </AvalonFileFrame>
+      <AvalonFilesDoneToast
+        over
+        environmentId={environmentId}
+        orgId={orgId}
+        bottom={insets.bottom + 8}
+        onUndone={refresh}
       />
-    </AvalonFileFrame>
+    </>
   );
 }
 

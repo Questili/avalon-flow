@@ -9,6 +9,7 @@ import {
   AVALON_ATTACHMENT_TILE_QUERY,
   type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
+import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import {
   AVALON_FILES_ROUTE,
   type AvalonFileBy,
@@ -18,6 +19,7 @@ import {
   type AvalonFilesChanged,
   type AvalonFilesChangeResult,
   type AvalonFilesListResult,
+  type AvalonFilesReadersResult,
   type AvalonFileStep,
   type AvalonFilesWider,
 } from "@t3tools/contracts/avalonFiles";
@@ -32,6 +34,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { squashAtomCommandFailure } from "../state/runtime.ts";
 import { avalonFailure } from "./avalonAnswers.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
+import { avalonListed } from "./avalonList.ts";
 import { avalonWorkName, type AvalonWhoNames } from "./avalonWork.ts";
 
 export const AVALON_FILES_RECENT_LIMIT = 3;
@@ -82,6 +85,17 @@ export const AVALON_FILES = {
   searchNothing: msg("No files match that name."),
   searchFailed: msg("Couldn't search Files."),
   upload: msg("Upload"),
+  newNote: msg("New note"),
+  noteName: msg("Name"),
+  noteText: msg("Write your note here"),
+  noteSave: msg("Save"),
+  noteUnnamed: msg("Give the note a name to save it."),
+  noteEmpty: msg("Write something to save it."),
+  noteNotSaved: msg("Your note wasn't saved. Everything you wrote is still here."),
+  noteChange: msg("Change this"),
+  noteOffline: msg("You're offline. Save it when the connection is back; your note stays here."),
+  noteMoved: msg("This changed since you opened it. Copy your words, then open it again."),
+  noteCopyText: msg("Copy text"),
   newFolder: msg("New folder"),
   newFolderName: msg("Folder name"),
   make: msg("Make folder"),
@@ -101,7 +115,7 @@ export const AVALON_FILES = {
   cancel: msg("Cancel"),
   undo: msg("Undo"),
   emptyFolder: msg("This folder is empty"),
-  emptyFolderDetail: msg("Upload files or drop them here, or make a folder."),
+  emptyFolderDetail: msg("Write a note, upload files or drop them here, or make a folder."),
   emptyFolderReadOnly: msg("Nothing here yet."),
   emptyTrashView: msg("Trash is empty"),
   emptyTrashViewDetail: msg(
@@ -165,7 +179,7 @@ export const AVALON_FILES = {
   takePhoto: msg("Take a photo"),
   share: msg("Share or save"),
   opening: msg("Opening…"),
-  emptyFolderPhone: msg("Add a file or a photo, or make a folder."),
+  emptyFolderPhone: msg("Write a note, add a file or a photo, or make a folder."),
   history: msg("Versions"),
   historyDetail: msg("Who saved each version. Bring back any earlier one for 30 days."),
   historyEmpty: msg("No earlier versions."),
@@ -608,11 +622,12 @@ export function avalonFilesCrumbs(
 export type AvalonFileAction = "open" | "rename" | "move" | "copy" | "trash" | "restore";
 
 /**
- * What a person is offered on one item; Trash offers Restore. A doc is renamed, moved and deleted
- * in Files like any file, but never copied: its versions and history belong to the one doc.
+ * What a person is offered on one item; Trash offers Restore. A copy of a doc is a plain file, free
+ * of who may read the doc, so the host lets only the Files holders make one (`copyDocs`).
  */
 export function avalonFileActions(
   item: Pick<AvalonFileItem, "doc" | "trashed" | "parentId" | "canTrash" | "bySpace">,
+  copyDocs: boolean,
 ): ReadonlyArray<{ readonly action: AvalonFileAction; readonly off: string | null }> {
   const can = item.doc?.can;
   if (item.trashed !== undefined)
@@ -622,7 +637,7 @@ export function avalonFileActions(
     { action: "open", off: null },
     ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),
     ...(can?.move === false ? [] : [{ action: "move" as const, off: null }]),
-    ...(item.doc === undefined ? [{ action: "copy" as const, off: null }] : []),
+    ...(item.doc === undefined || copyDocs ? [{ action: "copy" as const, off: null }] : []),
     ...(item.canTrash === false || can?.trash === false
       ? []
       : [{ action: "trash" as const, off: null }]),
@@ -670,6 +685,7 @@ export function avalonFileOwnersOnlySwitch(
 export type AvalonFileChangeKind =
   | "ownersOnly"
   | "upload"
+  | "note"
   | "makeFolder"
   | "rename"
   | "move"
@@ -696,6 +712,8 @@ export function avalonFilesChangedText(
         : resolve(msg`${{ name }} is no longer owners only`);
     case "upload":
       return one ? resolve(msg`Uploaded ${{ name }}`) : resolve(msg`Uploaded ${{ count }} files`);
+    case "note":
+      return resolve(msg`Saved ${{ name }}`);
     case "makeFolder":
       return resolve(msg`Made the folder ${{ name }}`);
     case "rename":
@@ -839,6 +857,109 @@ export function avalonFilesNameTaken(
   return clash === undefined
     ? null
     : resolve(msg`There's already something called ${{ name: clash.name }} in this folder.`);
+}
+
+/** The largest text Files shows as a plain page and lets its writer change in place. */
+export const AVALON_NOTE_MAX_BYTES = 200_000;
+
+/** A note's file name: what was typed, as a text file unless it already ends as one. */
+export const avalonNoteFileName = (typed: string) => {
+  const name = typed.trim();
+  return name === "" || /\.(txt|md)$/i.test(name) ? name : `${name}.txt`;
+};
+
+/** Plain text small enough to read and change in place. */
+export const avalonFileIsNote = (item: Pick<AvalonFileItem, "kind" | "doc" | "name" | "bytes">) =>
+  item.kind === "file" &&
+  item.doc === undefined &&
+  /\.(txt|md)$/i.test(item.name) &&
+  (item.bytes ?? 0) <= AVALON_NOTE_MAX_BYTES;
+
+/**
+ * Whether this person may change a note in place: the host keeps an upload as the next version only
+ * of a file every version of which is theirs, so its whole history (`changes`) must say so.
+ */
+export function avalonNoteMine(
+  item: AvalonFileItem,
+  changes: ReadonlyArray<AvalonFileChange>,
+  me: string | null,
+): boolean {
+  if (!avalonFileIsNote(item) || me === null) return false;
+  if (item.parentId === null || item.trashed !== undefined || item.bySpace === true) return false;
+  const saves = changes.filter((line) => ["make", "write", "copy"].includes(line.op));
+  return (
+    saves.some((line) => line.op !== "write") &&
+    saves.every(
+      ({ by }) => by._tag === "person" && by.personId === me && by.codingAgent === undefined,
+    )
+  );
+}
+
+const READERS_SHOWN = 5;
+/**
+ * Who can see the folder on screen, as the host worked it out for each person, the viewer first.
+ * `more`: names were left out, which `all` shows.
+ */
+export function avalonFolderReadersText(
+  readers: AvalonFilesReadersResult,
+  view: {
+    readonly me: string | null;
+    readonly locale: string;
+    readonly top: boolean;
+    readonly all: boolean;
+  },
+  resolve: M = mSource,
+): { readonly text: string; readonly more: boolean } {
+  const { people } = readers;
+  if (readers.everyone && people.length > 1)
+    return {
+      text: resolve(
+        view.top
+          ? msg("Everyone on the team can see what you add here.")
+          : msg("Everyone on the team can see this folder."),
+      ),
+      more: false,
+    };
+  const others = people.filter((person) => person.personId !== view.me).map(({ name }) => name);
+  const mine = others.length < people.length;
+  if (mine && others.length === 0)
+    return { text: resolve(msg("Only you can see this folder.")), more: false };
+  const names = [...(mine ? [resolve(AVALON_FILES.you)] : []), ...others];
+  if (names.length === 1)
+    return { text: resolve(msg`Only ${{ name: names[0]! }} can see this folder.`), more: false };
+  if (view.all || names.length <= READERS_SHOWN)
+    return {
+      text: resolve(
+        msg`${{ names: avalonListed(names, view.locale, resolve) }} can see this folder.`,
+      ),
+      more: false,
+    };
+  const shown = names.slice(0, READERS_SHOWN - 2);
+  return {
+    text: resolve(
+      msg`${{ names: shown.join(", ") }} and ${{ more: names.length - shown.length }} others can see this folder.`,
+    ),
+    more: true,
+  };
+}
+
+/**
+ * A doc's own item in Files, found by the names it may be filed under: Files moves, copies and
+ * deletes a doc by it. Null when Files couldn't say.
+ */
+export async function avalonDocItem(
+  doc: Pick<AvalonDocDetail, "key" | "title" | "latest" | "version">,
+  search: (query: string) => Promise<ReadonlyArray<{ readonly item: AvalonFileItem }> | null>,
+): Promise<AvalonFileItem | null> {
+  const names = [doc.latest.file?.name, doc.version.file?.name, doc.title]
+    .map((name) => name?.trim() ?? "")
+    .filter((name) => name !== "");
+  for (const name of new Set(names)) {
+    const hits = await search(name.slice(0, 200));
+    const hit = hits?.find((one) => one.item.doc?.key === doc.key);
+    if (hit !== undefined) return hit.item;
+  }
+  return null;
 }
 
 /** What an upload under way says from its first moment: the file, or how many. */

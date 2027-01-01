@@ -17,8 +17,6 @@ import {
   avalonFilesEmptyTrashTitle,
   avalonFilesNameTaken,
   avalonFilesNotUploaded,
-  avalonFilesPickerProblem,
-  avalonFilesSorted,
   avalonFilesStemEnd,
   avalonFilesUploadRefused,
   avalonFilesProgress,
@@ -54,14 +52,13 @@ import { useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  ChevronLeftIcon,
   MessageSquareIcon,
   FileIcon,
   FileTextIcon,
   FilePlusIcon,
   FolderIcon,
   FolderPlusIcon,
-  LockIcon,
+  NotebookPenIcon,
   MoreHorizontalIcon,
   SearchIcon,
   Trash2Icon,
@@ -81,15 +78,6 @@ import {
 } from "../components/ui/alert-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -127,6 +115,14 @@ import { avalonKeepFocus, avalonTakeLostFocus } from "./avalonFocus";
 import { avalonImportFromFiles } from "./engine/importFile";
 import { AvalonFileMark } from "./AvalonFileMark";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
+import { AvalonFolderReaders } from "./AvalonFolderReaders";
+import {
+  AVALON_FILE_ROW,
+  AvalonFolderPicker,
+  type AvalonFilesPicking,
+  AvalonOwnersOnlyBadge,
+} from "./AvalonFolderPicker";
+import { AvalonNoteDialog, openAvalonNote } from "./AvalonNoteDialog";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -158,9 +154,6 @@ const notUploadedAtom = Atom.family((_key: string) =>
 /** What was opened from a list or its path goes with it: the keyboard then starts at the new list. */
 const keepFilesFocus = avalonKeepFocus((page) => page.querySelector("[data-avalon-files]"));
 
-const ROW =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
-
 type Wider = {
   readonly text: string;
   readonly gains: ReadonlyArray<{ readonly name: string }>;
@@ -190,8 +183,6 @@ type Again = {
   readonly names: ReadonlyArray<string>;
   readonly answer: (same: "version" | "beside" | null) => void;
 };
-
-type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<AvalonFileItem> };
 
 /**
  * Files on the web: the company's folders in list or grid view, with a path back up, the
@@ -249,7 +240,7 @@ export function AvalonFilesPage(
   } | null>(null);
   const [making, setMaking] = useState(false);
   const [renaming, setRenaming] = useState<AvalonFileItem | null>(null);
-  const [picking, setPicking] = useState<Picking | null>(null);
+  const [picking, setPicking] = useState<AvalonFilesPicking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
   const [again, setAgain] = useState<Again | null>(null);
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
@@ -421,6 +412,11 @@ export function AvalonFilesPage(
       );
     }
   }, [props.hidden, place, listed, props.selected]);
+
+  const noteAt = folder === null ? null : `${environmentId}:${orgId}:${folder.id}`;
+  const newNote = () => {
+    if (noteAt !== null) openAvalonNote(noteAt, null);
+  };
 
   // One upload at a time, however it starts: a second would take over the first's banner, and the
   // files its Retry sends. Held from the drop itself, before `busy` is drawn.
@@ -616,6 +612,15 @@ export function AvalonFilesPage(
                       <Button
                         size="sm"
                         variant="ghost"
+                        aria-label={m(AVALON_FILES.newNote)}
+                        onClick={newNote}
+                      >
+                        <NotebookPenIcon />
+                        <span className="hidden @2xl:inline">{m(AVALON_FILES.newNote)}</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
                         aria-label={m(AVALON_FILES.newFolder)}
                         onClick={() => setMaking(true)}
                       >
@@ -757,7 +762,11 @@ export function AvalonFilesPage(
         </EmptyHeader>
         {canAdd ? (
           <EmptyContent>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="ghost" onClick={newNote}>
+                <NotebookPenIcon />
+                {m(AVALON_FILES.newNote)}
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setMaking(true)}>
                 <FolderPlusIcon />
                 {m(AVALON_FILES.newFolder)}
@@ -873,6 +882,16 @@ export function AvalonFilesPage(
             {!searching && listed !== null ? <AvalonFilesDisplayControls {...display} /> : null}
           </div>
         )}
+        {trash || gone || searching || folder === null ? null : (
+          <AvalonFolderReaders
+            key={folder.id}
+            environmentId={environmentId}
+            orgId={orgId}
+            folderId={folder.id}
+            top={folder.parentId === null}
+            me={names.me ?? null}
+          />
+        )}
         {problem === null ? null : (
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <Alert variant="error">
@@ -919,6 +938,19 @@ export function AvalonFilesPage(
           </p>
         ) : null}
       </div>
+      {folder === null || noteAt === null || trash ? null : (
+        <AvalonNoteDialog
+          environmentId={environmentId}
+          orgId={orgId}
+          at={noteAt}
+          folderId={folder.id}
+          taken={(name) => avalonFilesNameTaken(items, name, null, m)}
+          onSaved={(outcome) => {
+            setArriving({ place, listed });
+            settle(outcome);
+          }}
+        />
+      )}
       {making && folder !== null ? (
         <NameDialog
           title={m(AVALON_FILES.newFolder)}
@@ -950,7 +982,7 @@ export function AvalonFilesPage(
         />
       )}
       {picking === null ? null : (
-        <FolderPicker
+        <AvalonFolderPicker
           {...props}
           picking={picking}
           start={folder?.id ?? null}
@@ -1116,7 +1148,10 @@ function AvalonWhatWeSellEmpty(props: {
           <MenuTrigger
             disabled={busy}
             render={
-              <button type="button" className={cn(ROW, "flex-col gap-1.5 pt-5 pb-3 text-center")} />
+              <button
+                type="button"
+                className={cn(AVALON_FILE_ROW, "flex-col gap-1.5 pt-5 pb-3 text-center")}
+              />
             }
           >
             <FilePlusIcon aria-hidden className="size-11 text-muted-foreground" strokeWidth={1.5} />
@@ -1157,7 +1192,7 @@ function AvalonWhatWeSellEmpty(props: {
                 disabled={busy}
                 aria-busy={busy}
                 onClick={() => void start(way.draft)}
-                className={ROW}
+                className={AVALON_FILE_ROW}
               >
                 <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="text-sm text-foreground">{way.label}</span>
@@ -1267,7 +1302,7 @@ function FileRow(
   );
   // Clicking the row opens it, so its menu holds only the changes.
   const actions = props.canChange
-    ? avalonFileActions(item).filter((one) => one.action !== "open")
+    ? avalonFileActions(item, props.canLabel).filter((one) => one.action !== "open")
     : [];
   const label = (action: AvalonFileAction) => avalonFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
@@ -1298,14 +1333,14 @@ function FileRow(
       }
     >
       {inTrash ? (
-        <div className={cn(ROW, "hover:bg-transparent")}>
+        <div className={cn(AVALON_FILE_ROW, "hover:bg-transparent")}>
           <RowName mark={mark} row={row} where={props.where} meta={row.trashed ?? meta} />
         </div>
       ) : (
         <button
           type="button"
           className={cn(
-            ROW,
+            AVALON_FILE_ROW,
             "aria-[current=true]:bg-accent",
             grid &&
               "flex-col gap-1.5 pt-5 pb-3 text-center aria-[current=true]:ring-1 aria-[current=true]:ring-primary/50",
@@ -1457,7 +1492,7 @@ function RowName(props: {
           {grid && props.showDate && (
             <span className="w-full text-xs text-muted-foreground">{row.when}</span>
           )}
-          {row.ownersOnly ? <OwnersOnlyBadge /> : null}
+          {row.ownersOnly ? <AvalonOwnersOnlyBadge /> : null}
           {row.untrusted ? (
             <Badge size="sm" variant="warning">
               {m(AVALON_FILES.fromOutside)}
@@ -1478,16 +1513,6 @@ function RowName(props: {
         )}
       </span>
     </>
-  );
-}
-
-function OwnersOnlyBadge() {
-  const m = useMessages();
-  return (
-    <Badge size="sm" variant="outline">
-      <LockIcon />
-      {m(AVALON_FILES.ownersOnly)}
-    </Badge>
   );
 }
 
@@ -1549,135 +1574,6 @@ function NameDialog(props: {
         }}
       />
     </AvalonSettingsFormDialog>
-  );
-}
-
-/** "Move to…" and "Make a copy": walk the folders, then put it here. */
-function FolderPicker(
-  props: AvalonWorkTarget & {
-    readonly picking: Picking;
-    readonly start: AvalonFileId | null;
-    readonly onPick: (to: AvalonFileStep) => Promise<string | null>;
-    readonly onClose: () => void;
-  },
-) {
-  const m = useMessages();
-  const [at, setAt] = useState<AvalonFileId | null>(props.start);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const result = useAtomValue(
-    avalonFiles.list({
-      environmentId: props.environmentId,
-      input: at === null ? { orgId: props.orgId } : { orgId: props.orgId, folderId: at },
-    }),
-  );
-  const listed = Option.getOrNull(AsyncResult.value(result));
-  const here = listed?.folder ?? null;
-  const folders =
-    listed === null ? [] : avalonFilesSorted(listed.items).filter((item) => item.kind === "folder");
-  const copy = props.picking.kind === "copy";
-  const notHere =
-    here === null || listed === null
-      ? null
-      : avalonFilesPickerProblem(props.picking.items, { id: here.id, path: listed.path }, copy, m);
-  const hereName = here === null ? "" : here.parentId === null ? m(AVALON_FILES.top) : here.name;
-  const up = listed?.path.at(-1) ?? null;
-  const name = props.picking.items[0]?.name ?? "";
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) props.onClose();
-      }}
-    >
-      <DialogPopup className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {m(copy ? AVALON_FILES.pickerCopyTitle : AVALON_FILES.pickerTitle)}
-          </DialogTitle>
-          <DialogDescription>
-            <span className="block truncate">{name}</span>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {up === null ? null : (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={m(AVALON_FILES.pickerUp)}
-                  onClick={() => {
-                    setProblem(null);
-                    setAt(listed?.path.length === 1 ? null : up.id);
-                  }}
-                >
-                  <ChevronLeftIcon />
-                </Button>
-              )}
-              <FolderIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-sm font-medium">{hereName}</span>
-            </div>
-            <ul className="flex max-h-72 min-h-24 flex-col overflow-y-auto rounded-md border border-border/70 p-1">
-              {listed === null ? (
-                <li className="flex justify-center p-4" role="status">
-                  <Spinner />
-                </li>
-              ) : folders.length === 0 ? (
-                <li className="px-2 py-3 text-xs text-muted-foreground">
-                  {m(AVALON_FILES.pickerEmpty)}
-                </li>
-              ) : (
-                folders.map((one) => (
-                  <li key={one.id}>
-                    <button
-                      type="button"
-                      className={cn(ROW, "w-full py-1.5")}
-                      onClick={() => {
-                        setProblem(null);
-                        setAt(one.id);
-                      }}
-                    >
-                      <FolderIcon aria-hidden className="size-4 shrink-0" />
-                      <span className="truncate text-sm">{one.name}</span>
-                      {one.narrower === true ? <OwnersOnlyBadge /> : null}
-                    </button>
-                  </li>
-                ))
-              )}
-            </ul>
-            {problem === null ? (
-              notHere === null ? null : (
-                <p className="text-xs text-muted-foreground">{notHere}</p>
-              )
-            ) : (
-              <Alert variant="error">
-                <AlertDescription role="alert">{problem}</AlertDescription>
-              </Alert>
-            )}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={props.onClose}>
-            {m(AVALON_FILES.cancel)}
-          </Button>
-          <Button
-            disabled={busy || here === null || notHere !== null}
-            onClick={() => {
-              if (here === null) return;
-              setBusy(true);
-              void props.onPick({ id: here.id, name: here.name }).then((refusal) => {
-                setBusy(false);
-                if (refusal === null) props.onClose();
-                else setProblem(refusal);
-              });
-            }}
-          >
-            {m(copy ? AVALON_FILES.copyHere : AVALON_FILES.moveHere)}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }
 

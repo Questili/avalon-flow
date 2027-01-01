@@ -84,6 +84,7 @@ vi.mock(import("./useAvalonFiles"), async () => {
     useAvalonFilesDisplay: hooks.useAvalonFilesDisplay,
     useAvalonRecentFiles: hooks.useAvalonRecentFiles,
     useAvalonFilesSearch: hooks.useAvalonFilesSearch,
+    useAvalonFolderReaders: () => null,
     uploadAvalonFile: (async () => {
       throw new Error("not in this test");
     }) as never,

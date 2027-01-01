@@ -90,6 +90,13 @@ vi.mock("react-native", () => ({
       {props.children}
     </button>
   ),
+  TextInput: (props: Props) => (
+    <textarea
+      aria-label={props.accessibilityLabel as string}
+      value={String(props.value)}
+      onChange={(event) => (props.onChangeText as (text: string) => void)(event.target.value)}
+    />
+  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -125,7 +132,7 @@ vi.mock("@react-navigation/native", () => ({
   },
   useIsFocused: () => true,
   useNavigation: () => ({
-    goBack: () => {},
+    goBack: () => state.pushed.push({ name: "goBack", params: {} }),
     isFocused: () => true,
     getState: () => ({ routes: state.routes }),
     navigate: (name: string, params: Record<string, unknown>) =>
@@ -212,6 +219,7 @@ vi.mock("./state/useAvalonFiles", async () => {
       await state.pickWait;
       return { drafts: state.drafts, error: null };
     },
+    avalonNoteDraft: async (name: string, text: string) => ({ name, text }),
     avalonFilesHoldDrafts: () => () => void (state.letGo += 1),
     avalonFilesReleaseUploads: async () => {},
     avalonFilesReportDone: (
@@ -234,6 +242,7 @@ vi.mock("./state/useAvalonFiles", async () => {
     },
     useAvalonFileItem: () => held(state.item),
     useAvalonFileLines: () => held(state.lines),
+    useAvalonFolderReaders: () => null,
     useAvalonFilesUnder: () => held(state.under),
     useAvalonFilesChanges: () => ({
       canChange: true,
@@ -308,7 +317,10 @@ vi.mock("./state/useAvalonCamera", () => ({
 vi.mock("../../components/ui/Progress", () => ({
   Progress: (props: Props) => <progress aria-label={String(props.label)} />,
 }));
-vi.mock("./state/useAvalonHost", () => ({ useAvalonHostAt: () => state.host }));
+vi.mock("./state/useAvalonHost", () => ({
+  useAvalonHostAt: () => state.host,
+  avalonHostConnected: () => state.host.connected === true,
+}));
 // As the chat's Reconnect: off the host, a retry reconnects first, then reads.
 vi.mock("./state/useAvalonReconnect", () => ({
   useAvalonRetry: () => ({
@@ -568,6 +580,28 @@ vi.mock("./components/AvalonScreenState", () => ({
   AvalonLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
 }));
 vi.mock("./components/AvalonWorkPieces", () => ({
+  AvalonWorkFrame: (props: Props) => {
+    const confirm = props.confirm as Props | undefined;
+    return (
+      <>
+        <h1>{String(props.title)}</h1>
+        {confirm === undefined ? null : (
+          <button type="button" disabled={confirm.disabled === true} onClick={press(confirm)}>
+            {String(confirm.label)}
+          </button>
+        )}
+        {props.children}
+      </>
+    );
+  },
+  AvalonWorkTextField: (props: Props) => (
+    <textarea
+      aria-label={String(props.label)}
+      value={String(props.value)}
+      onChange={(event) => (props.onChangeText as (text: string) => void)(event.target.value)}
+    />
+  ),
+  useAvalonAskBeforeDiscard: () => () => {},
   AvalonWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   AvalonWorkStaleNotice: () => null,
   AvalonFoldSection: function Fold(props: Props) {
@@ -589,6 +623,7 @@ vi.mock("./components/AvalonWorkPieces", () => ({
 
 import { AvalonTabContext } from "./components/AvalonTab";
 import { AvalonFileMoveScreen } from "./AvalonFileSheets";
+import { AvalonFileNoteScreen } from "./AvalonFileNoteScreen";
 import { AvalonFileScreen } from "./AvalonFileScreen";
 import { AvalonFilesPage, AvalonFilesScreen } from "./AvalonFilesScreen";
 import { EngineFileRow } from "./engine/EngineFileRow";
@@ -1184,6 +1219,44 @@ describe("adding a file on the phone", () => {
     await redraw(page("visible"));
     await click(screen, "Add a file");
     expect([state.filed.length, state.reported.length, state.letGo]).toEqual([1, 1, 1]);
+  });
+});
+
+describe("a note written on the phone", () => {
+  const write = async (screen: HTMLElement, label: string, text: string) => {
+    const field = screen.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const words = (screen: HTMLElement) =>
+    [...screen.querySelectorAll("textarea")].map((field) => field.value);
+
+  it("keeps its words through being offline and a failed save, then is saved once", async () => {
+    state.list = { folder: company, path: [], items: [] };
+    state.fileSays = [{ _tag: "refused", text: "Avalon Flow isn't answering right now." }];
+    const screen = await render(
+      <AvalonFileNoteScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", parent: "F-1" } } as never}
+      />,
+    );
+    await write(screen, "Name", "Gate code");
+    await write(screen, "Write your note here", "Ask Ana on Monday.");
+    state.host = { _tag: "host", connected: false };
+    await click(screen, "Save");
+    expect(screen.querySelector("[role=alert]")?.textContent).toContain("You're offline.");
+    expect(state.uploaded).toEqual([]);
+    state.host = { _tag: "host", connected: true };
+    await click(screen, "Save");
+    expect(screen.querySelector("[role=alert]")?.textContent).toContain("isn't answering");
+    expect(words(screen)).toEqual(["Gate code", "Ask Ana on Monday."]);
+    expect(state.pushed).toEqual([]);
+    await click(screen, "Save");
+    expect(state.uploaded.at(-1)).toEqual([{ name: "Gate code.txt", text: "Ask Ana on Monday." }]);
+    expect(state.filed).toHaveLength(2);
+    expect(state.pushed).toEqual([{ name: "goBack", params: {} }]);
   });
 });
 

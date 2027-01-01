@@ -235,6 +235,8 @@ export function AvalonDocReader(
     readonly onExportPdf: (() => void) | null;
     /** Null where this browser may not restore. */
     readonly onRestore: ((version: number) => void) | null;
+    /** A copy as its own file in Files; null where this reader may not make one. */
+    readonly onCopy: (() => void) | null;
     /** Null where this reader may not delete it, or it is deleted already. */
     readonly onDelete: (() => void) | null;
     /** Where the page header's own buttons go. */
@@ -375,6 +377,12 @@ export function AvalonDocReader(
                       {AVALON_DOCS.copyText}
                     </MenuItem>
                   )}
+                  {props.onCopy === null ? null : (
+                    <MenuItem onClick={props.onCopy}>
+                      <ACTION_ICONS.copy />
+                      {m(AVALON_FILES.copy)}
+                    </MenuItem>
+                  )}
                   <MenuItem onClick={props.onHistory}>
                     <ACTION_ICONS.history />
                     {AVALON_DOCS.history}
@@ -407,7 +415,7 @@ export function AvalonDocReader(
                       <MenuSeparator />
                       <MenuItem variant="destructive" onClick={props.onDelete}>
                         <ACTION_ICONS.remove />
-                        {AVALON_DOCS.delete}
+                        {m(AVALON_FILES.toTrash)}
                       </MenuItem>
                     </>
                   )}

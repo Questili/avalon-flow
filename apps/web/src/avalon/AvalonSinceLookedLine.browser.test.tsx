@@ -293,7 +293,7 @@ describe("AvalonDocPage since-looked line", () => {
     await screen.rerender(renderDoc(false));
     await userEvent.click(page.getByRole("button", { name: "Doc actions" }));
     expect(page.getByRole("menuitem", { name: /Export/ }).query()).toBeNull();
-    await userEvent.click(page.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Move to Trash" }));
 
     await vi.waitFor(() => expect(state.trashed).toEqual([["F-99"]]));
     expect(onGo).toHaveBeenCalledWith(null);

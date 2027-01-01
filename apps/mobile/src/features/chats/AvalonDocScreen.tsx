@@ -103,7 +103,9 @@ import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { AvalonDocFileRows } from "./components/AvalonDocFileRows";
 import { AvalonLinkedSection, useAvalonOpenLinked } from "./components/AvalonLinkedSection";
 import { avalonClient } from "./state/avalonClient";
+import { AvalonFilesDoneToast } from "./components/AvalonFilesDoneToast";
 import { AvalonUndoToast } from "./components/AvalonUndoToast";
+import { useAvalonDocFile } from "./state/useAvalonDocFile";
 import { useAvalonDocOpening } from "./state/useAvalonDocOpening";
 import { useAvalonDoc } from "./state/useAvalonDocs";
 import { useAvalonWorkLink } from "./state/avalonWorkLink";
@@ -240,42 +242,61 @@ function AvalonDocStates(props: DocTarget) {
   const navigation = useNavigation();
   const { state, refresh } = useAvalonDoc(props, props.docKey, props.version, props.card ?? null);
   const { retry, reconnecting } = useAvalonRetry(props.environmentId);
+  const insets = useSafeAreaInsets();
+  // Beside every state: a doc moved to Trash may close to its reader, and its Undo still stands.
+  const done = (
+    <AvalonFilesDoneToast
+      over
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      bottom={insets.bottom + 8}
+      onUndone={refresh}
+    />
+  );
   if (state._tag === "ready")
-    return <AvalonDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />;
+    return (
+      <>
+        <AvalonDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />
+        {done}
+      </>
+    );
   return (
-    <AvalonWorkFrame title="Doc" onBack={() => navigation.goBack()}>
-      {state._tag === "loading" ? (
-        <AvalonLoading
-          label="Loading doc"
-          onRetry={() => retry(refresh)}
-          skeleton={<AvalonDetailSkeleton />}
-        />
-      ) : state._tag === "gone" ? (
-        <EmptyState variant="plain" {...closed(AVALON_DOCS.gone)} />
-      ) : state._tag === "private" ? (
-        <EmptyState variant="plain" {...AVALON_DOCS.privateNow(state.by)} />
-      ) : state._tag === "refused" ? (
-        <EmptyState
-          variant="plain"
-          title={m(AVALON_DOCS.unavailable.title)}
-          detail={m(AVALON_DOCS.unavailable.detail)}
-        />
-      ) : (
-        <EmptyState
-          variant="plain"
-          {...AVALON_DOCS.failed}
-          action={
-            <Button
-              tone="secondary"
-              label={m(AVALON_RETRY)}
-              loading={reconnecting}
-              disabled={reconnecting}
-              onPress={() => retry(refresh)}
-            />
-          }
-        />
-      )}
-    </AvalonWorkFrame>
+    <>
+      <AvalonWorkFrame title="Doc" onBack={() => navigation.goBack()}>
+        {state._tag === "loading" ? (
+          <AvalonLoading
+            label="Loading doc"
+            onRetry={() => retry(refresh)}
+            skeleton={<AvalonDetailSkeleton />}
+          />
+        ) : state._tag === "gone" ? (
+          <EmptyState variant="plain" {...closed(AVALON_DOCS.gone)} />
+        ) : state._tag === "private" ? (
+          <EmptyState variant="plain" {...AVALON_DOCS.privateNow(state.by)} />
+        ) : state._tag === "refused" ? (
+          <EmptyState
+            variant="plain"
+            title={m(AVALON_DOCS.unavailable.title)}
+            detail={m(AVALON_DOCS.unavailable.detail)}
+          />
+        ) : (
+          <EmptyState
+            variant="plain"
+            {...AVALON_DOCS.failed}
+            action={
+              <Button
+                tone="secondary"
+                label={m(AVALON_RETRY)}
+                loading={reconnecting}
+                disabled={reconnecting}
+                onPress={() => retry(refresh)}
+              />
+            }
+          />
+        )}
+      </AvalonWorkFrame>
+      {done}
+    </>
   );
 }
 
@@ -410,6 +431,7 @@ function AvalonDocBody(
   const openLink = useOpenPullRequest();
   const restore = useAvalonDocRestore(target, doc.key, doc);
   const edit = useAvalonDocEdit(target, props.onRefresh);
+  const file = useAvalonDocFile(target, doc, props.onRefresh);
   const sectionChanged = edit.dirty;
   useAvalonPreventRemove(sectionChanged || edit.busy, ({ data }) =>
     edit.guardLeave(() => navigation.dispatch(data.action)),
@@ -649,6 +671,17 @@ function AvalonDocBody(
           icon: AVALON_ACTION_ICONS.link,
           onPress: () => void copyLink(null),
         },
+        ...(file.canCopy
+          ? [
+              {
+                id: "copy-doc",
+                title: m(AVALON_FILES.copy),
+                icon: AVALON_ACTION_ICONS.copy,
+                disabled: file.busy,
+                onPress: file.copy,
+              },
+            ]
+          : []),
         {
           id: "history",
           title: AVALON_DOCS.history,
@@ -666,6 +699,18 @@ function AvalonDocBody(
                 onPress: () => opening.change({ sensitive: label.sensitive }),
               },
             ]),
+        ...(file.canTrash
+          ? [
+              {
+                id: "trash",
+                title: m(AVALON_FILES.toTrash),
+                icon: AVALON_ACTION_ICONS.remove,
+                destructive: true,
+                disabled: file.busy || edit.busy,
+                onPress: () => edit.guardLeave(file.trash),
+              },
+            ]
+          : []),
       ],
     },
   ];
@@ -889,6 +934,9 @@ function AvalonDocBody(
             )}
             {opening.problem === null ? null : (
               <Notice tone="danger" message={opening.problem} onDismiss={opening.dismiss} />
+            )}
+            {file.problem === null ? null : (
+              <Notice tone="danger" message={file.problem} onDismiss={file.dismiss} />
             )}
             {!doc.archived ? null : (
               <Notice

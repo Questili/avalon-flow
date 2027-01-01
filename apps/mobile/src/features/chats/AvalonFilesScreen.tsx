@@ -60,7 +60,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonFileMark } from "./components/AvalonFileMark";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonUndoToast } from "./components/AvalonUndoToast";
+import { AvalonFilesDoneToast } from "./components/AvalonFilesDoneToast";
+import { AvalonFolderReaders } from "./components/AvalonFolderReaders";
 import { askAvalonWider } from "./state/useAvalonDocOpening";
 import { AvalonFilesPath } from "./components/AvalonFilesPath";
 import { AvalonLoading } from "./components/AvalonScreenState";
@@ -72,10 +73,8 @@ import { avalonFileMenuActions } from "./state/avalonFilesMenu";
 import { avalonFilesRouteBelow } from "./state/avalonFilesRoutes";
 import {
   avalonFiles,
-  avalonFilesDoneAtom,
   avalonFilesReportDone,
   avalonFilesShare,
-  avalonFilesUndoingAtom,
   useAvalonFileClosed,
   useAvalonFilesChanges,
   useAvalonFilesDisplay,
@@ -219,7 +218,6 @@ export function AvalonFilesPage(
   const closedWords = useAvalonFileClosed(environmentId);
   const found = useAvalonFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(avalonFiles.get, quiet);
-  const done = useAtomValue(avalonFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
   const report = (outcome: AvalonFilesOutcome) => setProblem(avalonFilesReportDone(props, outcome));
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
@@ -271,18 +269,6 @@ export function AvalonFilesPage(
     : listed === null
       ? (known?.above ?? [])
       : crumbs.slice(0, -1);
-  const toast =
-    focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
-      ? done
-      : null;
-  const undoing = useAtomValue(avalonFilesUndoingAtom);
-  // Another company's Files is on screen: its people never see, or take back, this one's change.
-  const elsewhere = focused && done !== null && toast === null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the app-wide Undo once another company's Files opens; within one company it stays through folders and sheets until it is used, dismissed, replaced or timed out
-  useEffect(() => {
-    if (elsewhere) dismissAvalonFilesDone();
-  }, [elsewhere]);
-
   const { retry, reconnecting } = useAvalonRetry(environmentId);
   const refresh = () =>
     retry(() => {
@@ -371,6 +357,13 @@ export function AvalonFilesPage(
     if (refused !== null) setProblem(refused);
   };
 
+  const newNote = (parent: AvalonFileId) =>
+    navigation.navigate("AvalonFileNote", {
+      environmentId: String(environmentId),
+      orgId: String(orgId),
+      parent,
+    });
+
   const takePhoto = () => void add({ capture: captureMedia });
 
   const act = async (action: string, item: AvalonFileItem, path?: ReadonlyArray<string>) => {
@@ -418,31 +411,6 @@ export function AvalonFilesPage(
     const outcome = await changes.ownersOnly(item, on, plan);
     if (outcome._tag !== "wider") return report(outcome);
     askAvalonWider(outcome, m, () => void ownersOnly(item, on, outcome.planId));
-  };
-
-  const undo = async (change: NonNullable<typeof toast>, plan?: AvalonFilePlanId) => {
-    const { batchId } = change;
-    if (batchId === null || appAtomRegistry.get(avalonFilesDoneAtom) !== change) return;
-    appAtomRegistry.set(avalonFilesUndoingAtom, change);
-    avalonRowsMove();
-    const resume = () => {
-      if (appAtomRegistry.get(avalonFilesUndoingAtom) === change)
-        appAtomRegistry.set(avalonFilesUndoingAtom, null);
-    };
-    const outcome = await changes.undo(batchId, plan);
-    if (appAtomRegistry.get(avalonFilesDoneAtom) !== change) return resume();
-    // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow. Its
-    // toast stays while the question is up, so Cancel leaves Undo where it was.
-    if (outcome._tag === "wider")
-      return askAvalonWider(outcome, m, () => void undo(change, outcome.planId), resume);
-    resume();
-    appAtomRegistry.set(avalonFilesDoneAtom, null);
-    // Another folder may be in front by now: the toast says a refusal there, with nothing to undo.
-    report(
-      outcome._tag === "refused" && !navigation.isFocused()
-        ? { _tag: "done", text: outcome.text, batchId: null }
-        : outcome,
-    );
   };
 
   const trashRevision = listed?.trashRevision;
@@ -575,6 +543,11 @@ export function AvalonFilesPage(
               />
               <Button
                 tone="secondary"
+                label={m(AVALON_FILES.newNote)}
+                onPress={() => newNote(folder.id)}
+              />
+              <Button
+                tone="secondary"
                 label={m(AVALON_FILES.addFile)}
                 onPress={() => void add("file")}
               />
@@ -649,6 +622,12 @@ export function AvalonFilesPage(
                       icon: "photo",
                       disabled: busy,
                       onPress: () => void add("photo"),
+                    },
+                    {
+                      id: "note",
+                      title: m(AVALON_FILES.newNote),
+                      icon: "square.and.pencil",
+                      onPress: () => newNote(folder.id),
                     },
                     {
                       id: "folder",
@@ -776,6 +755,16 @@ export function AvalonFilesPage(
               {view !== undefined || searching || crumbs.length < 2 ? null : (
                 <AvalonFilesPath names={crumbs} onOpen={openAbove} />
               )}
+              {folder === null || searching ? null : (
+                <AvalonFolderReaders
+                  key={folder.id}
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  folderId={folder.id}
+                  top={folder.parentId === null}
+                  me={names.me}
+                />
+              )}
               {view !== undefined || searching || entries.length === 0 ? null : (
                 <AvalonFilesDisplayControls {...display} />
               )}
@@ -826,22 +815,15 @@ export function AvalonFilesPage(
           />
         </Suspense>
       )}
-      {toast === null ? null : (
-        <AvalonUndoToast
-          id={toast.at}
-          paused={undoing === toast}
-          text={toast.text}
-          bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
-          onUndo={toast.batchId === null || undoing === toast ? null : () => void undo(toast)}
-          onDismiss={dismissAvalonFilesDone}
-        />
-      )}
+      <AvalonFilesDoneToast
+        environmentId={environmentId}
+        orgId={orgId}
+        bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
+        onProblem={setProblem}
+      />
     </View>
   );
 }
-
-// One function for every draw, so a redraw of the folder never restarts the toast's eight seconds.
-const dismissAvalonFilesDone = () => appAtomRegistry.set(avalonFilesDoneAtom, null);
 
 function AvalonFilesDisplayControls({
   view,
@@ -935,7 +917,7 @@ function AvalonFileRow(
   );
   const restore =
     inTrash && props.canChange && !props.openOnly
-      ? avalonFileActions(item).find((one) => one.action === "restore")
+      ? avalonFileActions(item, false).find((one) => one.action === "restore")
       : undefined;
   const meta =
     item === "recent" || row === null

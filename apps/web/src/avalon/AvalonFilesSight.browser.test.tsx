@@ -71,6 +71,7 @@ vi.mock(import("./useAvalonFiles"), async (importOriginal) => {
     })) as never,
     useAvalonFilesDisplay: (await importOriginal()).useAvalonFilesDisplay,
     useAvalonRecentFiles: () => [],
+    useAvalonFolderReaders: () => null,
     useAvalonFilesSearch: (() => ({
       query: "",
       searching: false,

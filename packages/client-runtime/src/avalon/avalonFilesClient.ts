@@ -3,6 +3,7 @@ import type {
   AvalonFilesEvent,
   AvalonFilesGetInput,
   AvalonFilesListInput,
+  AvalonFilesReadersInput,
   AvalonFilesSubscribeInput,
 } from "@t3tools/contracts/avalonFiles";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -20,6 +21,7 @@ import {
 } from "../state/runtime.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "./avalonAccess.ts";
 import { avalonGuardedRead } from "./avalonClient.ts";
+import { createAvalonRefreshTriggers } from "./avalonRefresh.ts";
 import { resubscribeWhenAvalonReturns, retryWhileAvalonUnavailable } from "./avalonStreams.ts";
 
 /**
@@ -59,6 +61,7 @@ export function makeAvalonFilesClient<R, ER>(
       live({ environmentId, input }),
       environmentSessionGenerationAtom(runtime, environmentId),
     );
+  const refreshes = createAvalonRefreshTriggers(runtime);
   const listRead = createAvalonRpcCommand(runtime, {
     label: "avalon:files:list:read",
     tag: "avalon.files.list",
@@ -74,6 +77,11 @@ export function makeAvalonFilesClient<R, ER>(
     tag: "avalon.files.activity",
   });
   const readActivity = avalonGuardedRead(activityRead);
+  const readersRead = createAvalonRpcCommand(runtime, {
+    label: "avalon:files:readers:read",
+    tag: "avalon.files.readers",
+  });
+  const readReaders = avalonGuardedRead(readersRead);
   return {
     /**
      * What this viewer may see in Files changed, as a key that moves with each change: an open
@@ -121,6 +129,27 @@ export function makeAvalonFilesClient<R, ER>(
         readonly environmentId: EnvironmentId;
         readonly input: AvalonFilesActivityInput;
       }) => revOf(target.environmentId, { orgId: target.input.orgId }),
+    }),
+    /**
+     * Who can see one folder. People coming, going and changing access move it too, and who is in a
+     * private Space, which no signal says: that one is asked again each minute.
+     */
+    readers: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:files:readers",
+      execute: Effect.fn("AvalonFilesClient.readers")(function* (input: AvalonFilesReadersInput) {
+        return yield* readReaders(input);
+      }),
+      staleTimeMs: 5_000,
+      refreshIntervalMs: 60_000,
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: AvalonFilesReadersInput;
+      }) => {
+        const files = revOf(target.environmentId, { orgId: target.input.orgId });
+        const people = refreshes("people")(target);
+        const leads = refreshes("leads")(target);
+        return Atom.make((get) => `${get(files)}|${get(people)}|${get(leads)}`);
+      },
     }),
     get: getRead,
     search: createAvalonRpcCommand(runtime, {

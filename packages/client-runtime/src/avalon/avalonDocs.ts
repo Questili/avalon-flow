@@ -78,7 +78,6 @@ export const AVALON_DOCS = {
   noText: "This doc has no text yet.",
   title: msg("Files"),
   archived: "Deleted",
-  delete: "Delete",
   contents: "Contents",
   history: "History",
   changes: "See changes",
@@ -768,6 +767,18 @@ export function avalonDocRestoreOutcome(
     return { _tag: "refused", moved: false, text: error.message };
   return { _tag: "refused", moved: false, text: avalonFailureText(error, "Couldn't restore it.") };
 }
+
+/** Whether this reader may move the doc to Trash from its own page; `permitted`: Files' trash. */
+export const avalonDocCanDelete = (
+  doc: Pick<AvalonDocDetail, "archived" | "deletable" | "character" | "whatWeSell"> | null,
+  permitted: boolean,
+): boolean =>
+  permitted &&
+  doc !== null &&
+  !doc.archived &&
+  doc.deletable === true &&
+  doc.character !== true &&
+  doc.whatWeSell !== true;
 
 // Changing a section by hand
 

@@ -51,7 +51,7 @@ export {
   avalonFilesReportDone,
   avalonFilesUndoingAtom,
 } from "./avalonFilesDone";
-export { avalonFilesPick } from "./avalonFilesLocal";
+export { avalonFilesPick, avalonNoteDraft } from "./avalonFilesLocal";
 
 /** What this person reads where a file, doc or folder won't open. */
 export function useAvalonFileClosed(environmentId: EnvironmentId) {
@@ -84,6 +84,8 @@ export const {
   useAvalonFilesSearch,
   useAvalonFileItem,
   useAvalonFileLines,
+  useAvalonFolderReaders,
+  useAvalonDocItem,
   useAvalonFilesDisplay,
 } = makeAvalonFilesHooks(avalonHookApp, avalonFiles, {
   saved: Atom.make((get) => AsyncResult.getOrElse(get(savedDisplay), () => null)),

@@ -108,6 +108,8 @@ vi.mock(import("./useAvalonFiles"), async (importOriginal) => {
         },
       });
     }) as never,
+    useAvalonFolderReaders: () => null,
+    useAvalonDocItem: () => async () => null,
     useAvalonFileLines: (() => AsyncResult.success({ changes: state.lines })) as never,
     useAvalonFilesUnder: (() => AsyncResult.success(state.under)) as never,
     uploadAvalonFile: (async () => {

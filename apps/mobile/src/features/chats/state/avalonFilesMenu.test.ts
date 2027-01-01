@@ -40,12 +40,15 @@ describe("a Files row's menu on the phone", () => {
     ).toEqual([]);
   });
 
-  it("offers a doc every change but a copy, and nothing to share", () => {
-    const doc = avalonFileMenuActions(
-      { ...file, doc: { key: "D-1" as never } },
-      { change: true, busy: false },
-    );
-    expect(shown(doc)).toEqual(["Rename", "Move to…", "Move to Trash"]);
+  it("offers a doc every change, a copy only to a Files holder, and nothing to share", () => {
+    const doc = { ...file, doc: { key: "D-1" as never } };
+    expect(shown(avalonFileMenuActions(doc, { change: true, busy: false }))).toEqual([
+      "Rename",
+      "Move to…",
+      "Move to Trash",
+    ]);
+    const holder = avalonFileMenuActions(doc, { change: true, label: true, busy: false });
+    expect(shown(holder)).toContain("Make a copy");
   });
 
   it("offers Send to chat on a file only to someone who may post, never on a doc or folder", () => {

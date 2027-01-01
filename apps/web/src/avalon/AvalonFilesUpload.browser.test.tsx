@@ -2,7 +2,7 @@ import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page as browser, userEvent } from "vite-plus/test/browser";
 
 const maya = AvalonPersonId.make("p-maya");
 
@@ -69,6 +69,8 @@ vi.mock(import("./useAvalonFiles"), async (importOriginal) => {
         },
       });
     }) as never,
+    useAvalonFolderReaders: () => null,
+    useAvalonDocItem: () => async () => null,
     useAvalonFileLines: (() => AsyncResult.success({ changes: [] })) as never,
     uploadAvalonFile: (async (_environment: unknown, file: File) => {
       state.sent.push(file.name);
@@ -220,6 +222,31 @@ describe("uploading in Files", () => {
     await expect
       .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("writing a note", () => {
+  it("keeps the words when saving fails, and saves them once on the next try", async () => {
+    state.items = [];
+    state.pending = [];
+    state.sent = [];
+    await using screen = await page();
+    await userEvent.click(screen.getByRole("button", { name: "New note" }));
+    const form = browser.getByRole("dialog");
+    await userEvent.fill(form.getByRole("textbox", { name: "Name" }), "Measurements");
+    const words = form.getByRole("textbox", { name: "Write your note here" });
+    await userEvent.fill(words, "Window 120 cm\nDoor 80 cm");
+    const save = form.getByRole("button", { name: "Save" });
+    await userEvent.click(save);
+    await vi.waitFor(() => expect(state.pending).toHaveLength(1));
+    state.pending[0]!.reject(new Error("Upload rejected (503)"));
+    await expect.element(form.getByText(/your note stays here/)).toBeVisible();
+    await expect.element(words).toHaveValue("Window 120 cm\nDoor 80 cm");
+    await userEvent.click(save);
+    await vi.waitFor(() => expect(state.pending).toHaveLength(2));
+    state.pending[1]!.resolve();
+    await expect.element(words).not.toBeInTheDocument();
+    expect(state.sent).toEqual(["Measurements.txt", "Measurements.txt"]);
   });
 });
 

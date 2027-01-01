@@ -3,9 +3,7 @@ import {
   AVALON_FILES,
   avalonFileClosed,
   avalonDocInTrash,
-  avalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
@@ -23,6 +21,7 @@ import {
   AVALON_DOC_KIND_LABELS,
   avalonDocKindOf,
   avalonDocUnfiled,
+  avalonDocCanDelete,
   avalonDocCanEdit,
   avalonDocCanRestore,
   avalonDocCopyText,
@@ -50,7 +49,7 @@ import {
   avalonDocSinceLooked,
 } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonFileId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
+import type { AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -101,6 +100,7 @@ import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
+import { useAvalonDocFile } from "./useAvalonDocFile";
 import { AvalonDocReader } from "./AvalonDocReader";
 import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
 import { avalonDocPreviewFile, useAvalonOpenHere } from "./AvalonFilePreview";
@@ -173,16 +173,7 @@ export function AvalonDocPage(
   const mayRestore = useAtomValue(avalonClient.docRestore.permissionAtom(environmentId));
   const canRestore = avalonDocCanRestore(doc, ownerLevel, mayRestore);
   const canTrash = useAtomValue(avalonFiles.trash.permissionAtom(environmentId));
-  const searchFiles = useAtomCommand(avalonFiles.search, { reportFailure: false });
-  const trashFiles = useAtomCommand(avalonFiles.trash, { reportFailure: false });
-  const undoFiles = useAtomCommand(avalonFiles.undo, { reportFailure: false });
-  const canDelete =
-    doc !== null &&
-    !doc.archived &&
-    doc.deletable === true &&
-    doc.character !== true &&
-    doc.whatWeSell !== true &&
-    canTrash;
+  const canDelete = avalonDocCanDelete(doc, canTrash);
   const canRender = useAtomValue(avalonClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(avalonClient.docRender, { reportFailure: false });
   const canPdf = doc !== null && canRender && avalonDocPdfInput(orgId, doc, "pdf") !== null;
@@ -209,8 +200,8 @@ export function AvalonDocPage(
   const ask = useAvalonDocAsk(props, doc, names.me, ownerLevel);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const file = useAvalonDocFile(props, doc, setProblem);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
   // Taken when the editor opens; the doc may refresh underneath without touching the draft.
@@ -258,65 +249,9 @@ export function AvalonDocPage(
     onGo({ doc: key });
   };
 
-  const runDelete = async () => {
-    if (doc === null || deleting) return;
-    if (!avalonHostConnected(environmentId)) {
-      setProblem(m(AVALON_FILES.changeFailed));
-      return;
-    }
-    setDeleting(true);
-    setProblem(null);
-    const queries = [
-      ...new Set(
-        [doc.latest.file?.name, doc.version.file?.name, doc.title]
-          .map((q) => q?.trim() ?? "")
-          .filter((q) => q !== ""),
-      ),
-    ];
-    let fileId: AvalonFileId | null = null;
-    for (const q of queries) {
-      const found = await searchFiles({
-        environmentId,
-        input: { orgId, query: q.slice(0, 200), limit: 100 },
-      });
-      if (AsyncResult.isSuccess(found)) {
-        const hit = found.value.hits.find((one) => one.item.doc?.key === doc.key);
-        if (hit !== undefined) {
-          fileId = hit.item.id;
-          break;
-        }
-      }
-    }
-    if (fileId === null) {
-      setDeleting(false);
-      setProblem(m(AVALON_FILES.changeFailed));
-      return;
-    }
-    const answer = await trashFiles({ environmentId, input: { orgId, ids: [fileId] } });
-    setDeleting(false);
-    const outcome = avalonFilesOutcome("trash", answer, null, m);
-    if (outcome._tag !== "done") {
-      setProblem(outcome.text);
-      return;
-    }
-    const { batchId, text } = outcome;
-    const toastId = toastManager.add({
-      type: "success",
-      title: text,
-      ...(batchId === null
-        ? {}
-        : {
-            timeout: AVALON_UNDO_MS,
-            actionProps: {
-              children: m(AVALON_FILES.undo),
-              onClick: () => {
-                toastManager.close(toastId);
-                void undoFiles({ environmentId, input: { orgId, batchId } });
-              },
-            },
-          }),
-    });
-    onGo(null);
+  const runDelete = () => {
+    if (!avalonHostConnected(environmentId)) return setProblem(m(AVALON_FILES.changeFailed));
+    file.trash(() => onGo(null));
   };
 
   const openLinked = (to: AvalonLinkedOpen) => {
@@ -569,10 +504,19 @@ export function AvalonDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={canDelete && !deleting ? () => void runDelete() : null}
+          onCopy={
+            file.canCopy &&
+            !doc.archived &&
+            doc.character !== true &&
+            doc.version.version === doc.latest.version
+              ? file.copy
+              : null
+          }
+          onDelete={canDelete && !file.busy ? runDelete : null}
           linked={<AvalonDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
+      {file.dialogs}
       {where.history === true && doc !== null ? (
         <AvalonDocHistory
           {...props}

@@ -188,3 +188,22 @@ export async function avalonFilesDownload(
     return null;
   }
 }
+
+/** A note's words as a text file ready for Files' upload path. */
+export async function avalonNoteDraft(name: string, text: string) {
+  const { File, Paths } = await import("expo-file-system");
+  const file = new File(Paths.cache, `note-${uuidv4()}.txt`);
+  try {
+    file.create();
+    file.write(text);
+    return await createComposerFileAttachment({
+      uri: file.uri,
+      name,
+      mimeType: "text/plain",
+      sizeBytes: null,
+      maxBytes: AVALON_FILES_MAX_BYTES,
+    });
+  } finally {
+    if (file.exists) file.delete();
+  }
+}
