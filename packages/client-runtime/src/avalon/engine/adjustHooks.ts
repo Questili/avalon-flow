@@ -118,11 +118,16 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
         });
         return result.ok ? result.value : ({ kind: "unknown", problem: result.problem } as const);
       },
-      apply: async (version: number, patch: AvalonEngineAdjustPatch) => {
+      apply: async (
+        version: number,
+        patch: AvalonEngineAdjustPatch,
+        /** The words in use they were shown and said yes to, by id. */
+        renamed: ReadonlyArray<string>,
+      ) => {
         const done = await run(() =>
           runAvalonCommand(app.registry, applyCmd, {
             environmentId,
-            input: { orgId, space, version, patch },
+            input: { orgId, space, version, patch, renamed },
           }),
         );
         if (done !== null) refresh();

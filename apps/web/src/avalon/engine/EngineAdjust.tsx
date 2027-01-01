@@ -26,6 +26,10 @@ import {
   useAvalonAdjustForm,
   type AvalonAdjustUnknown,
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
+import {
+  AVALON_WORDS_ASK_COPY,
+  useAvalonWordsAsk,
+} from "@t3tools/client-runtime/avalon/engine/wordsAsk";
 import { makeAvalonEngineAdjustHooks } from "@t3tools/client-runtime/avalon/engine/adjustHooks";
 import type {
   AvalonEngineAdjustBlock,
@@ -64,6 +68,7 @@ import { avalonHookApp } from "../avalonHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineIconPick } from "./EngineIconPick";
+import { EngineWordsAsk } from "./EngineWordsAsk";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { avalonEngineHooks } from "./avalonEngineHooks";
 import { mayShowAgain } from "./mayShowAgain";
@@ -111,8 +116,8 @@ export function EngineAdjust(
       review={<EngineNewerReady {...props} />}
       onTyped={props.onTyped}
       onPreview={adjust.preview}
-      onApply={async (version, patch) => {
-        const done = await adjust.apply(version, patch);
+      onApply={async (version, patch, renamed) => {
+        const done = await adjust.apply(version, patch, renamed);
         if (done === null) return false;
         props.onTyped?.(false);
         if (done._tag === "applied") {
@@ -146,7 +151,11 @@ export function EngineAdjustEditor(props: {
     version: number,
     patch: AvalonEngineAdjustPatch,
   ) => Promise<AvalonEngineAdjustPreview | AvalonAdjustUnknown>;
-  readonly onApply: (version: number, patch: AvalonEngineAdjustPatch) => Promise<boolean>;
+  readonly onApply: (
+    version: number,
+    patch: AvalonEngineAdjustPatch,
+    renamed: ReadonlyArray<string>,
+  ) => Promise<boolean>;
 }) {
   const { view, online, may, busy, problem, lastUndo, onPreview } = props;
   const gt = useGT();
@@ -166,13 +175,28 @@ export function EngineAdjustEditor(props: {
   /** One change waits at a time, and nobody's is written over from here. */
   const held = preview?.kind === "meaning" && view.draftWaits;
 
-  const submit = async () => {
-    if (patch !== null && (await props.onApply(view.version, patch))) form.saved();
+  const submit = async (renamed: ReadonlyArray<string>) => {
+    if (patch === null || !(await props.onApply(view.version, patch, renamed))) return false;
+    form.saved();
+    return true;
   };
+  const ask = useAvalonWordsAsk({
+    version: view.version,
+    preview,
+    send: submit,
+    again: form.again,
+  });
 
   return (
     <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
+      <EngineWordsAsk
+        words={ask.words}
+        busy={busy}
+        blocked={blocked}
+        onGoOn={() => void ask.goOn()}
+        onCancel={ask.cancel}
+      />
 
       {props.review}
       {lastUndo !== null && lastUndo.version === view.version ? (
@@ -272,10 +296,16 @@ export function EngineAdjustEditor(props: {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SpaceHeading title={gt`Ready to save`} />
             {preview !== null ? (
-              <Badge variant={preview.kind === "looks" ? "secondary" : "warning"}>
-                {preview.kind === "looks"
-                  ? gt`Display only: updates now`
-                  : gt`Changes how it works: read it first`}
+              <Badge
+                variant={
+                  preview.kind === "looks" && preview.words === undefined ? "secondary" : "warning"
+                }
+              >
+                {preview.words !== undefined
+                  ? m(AVALON_WORDS_ASK_COPY.badge)
+                  : preview.kind === "looks"
+                    ? gt`Display only: updates now`
+                    : gt`Changes how it works: read it first`}
               </Badge>
             ) : null}
           </div>
@@ -342,7 +372,7 @@ export function EngineAdjustEditor(props: {
               size="sm"
               disabled={blocked || held || previewing || preview === null || !preview.canApply}
               aria-busy={busy || previewing}
-              onClick={() => void submit()}
+              onClick={ask.save}
             >
               {preview?.kind === "looks" ? gt`Save` : m(AVALON_ENGINE_CHANGE_COPY.review)}
             </Button>
