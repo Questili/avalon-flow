@@ -726,6 +726,24 @@ describe("AvalonChatService", () => {
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
+  it.effect("takes a message only on the session of whoever wrote it", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed();
+      const send = {
+        chatId: chat.chatId,
+        body: "Typed before the switch",
+        clientMessageId: "held",
+      };
+      const someoneElse = decodeAvalonPersonId("zoya");
+      assert.include(
+        yield* service.send(person, { ...send, author: someoneElse }).pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+      const sent = yield* service.send(person, { ...send, author: person.personId });
+      assert.strictEqual(sent.body, send.body);
+    }).pipe(Effect.provide(attachmentLayer)),
+  );
+
   it.effect("keeps a person's uploads with the message and takes them from nobody else", () =>
     Effect.gen(function* () {
       const { repo, service, person, agent, chat } = yield* seed();

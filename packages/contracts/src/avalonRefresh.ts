@@ -61,8 +61,9 @@ export const AvalonRefreshes = Schema.Struct({
   /** What bells hold (`avalon.bell.list`): the read shows each person only their own. */
   bell: Schema.optional(NonNegativeInt),
   /**
-   * The host run these revisions count in. Unchanged across a reconnect, an unchanged revision
-   * means nothing moved; a new one means anything may have. Absent from older hosts.
+   * The host run these revisions count in, for this person. Unchanged across a reconnect, an
+   * unchanged revision means nothing moved; a new one means anything may have, who is signed in
+   * included. Absent from older hosts.
    */
   boot: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   /**

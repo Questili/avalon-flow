@@ -103,6 +103,21 @@ export const AVALON_THIS_PHONE_COPY = {
     "This phone stops trying to reach it and removes the chats it holds from it. To use it again, connect this phone to it again.",
 } as const;
 
+/** What else stops working with the browser session a switch ends; null when nothing does. */
+export function avalonSwitchEndsCopy(
+  ends: {
+    readonly keysMade?: number | undefined;
+    readonly invitesMade?: number | undefined;
+  } | null,
+) {
+  const keys = (ends?.keysMade ?? 0) > 0;
+  const invites = (ends?.invitesMade ?? 0) > 0;
+  if (keys && invites)
+    return msg("Coding agent keys and unused invite links made in this browser stop working too.");
+  if (keys) return msg("Coding agent keys made in this browser stop working too.");
+  return invites ? msg("Unused invite links made in this browser stop working too.") : null;
+}
+
 /**
  * The question a join link asks on a device already signed in to that Avalon as a person. `next` is
  * whom the link is for, which the host tells only a browser signed in there.

@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { environmentCatalog } from "../connection/catalog";
-import { startAvalonSessionEnds } from "./avalonSessionEnd";
+import { startAvalonSessionEnds, syncAvalonOutboxIdentity } from "./avalonSessionEnd";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
@@ -28,6 +28,8 @@ import {
   AvalonOwnerSessionGate,
   withAvalonAccessEndedGate,
 } from "./AvalonAccessEndedGate";
+import { avalonDraftAtom } from "./avalonDraft";
+import { avalonPrimaryPersonChangedAtom } from "./avalonPrimaryAccessEnded";
 import { rememberAvalonTeammate } from "./avalonTeammateMark";
 import "./avalonClient";
 
@@ -105,6 +107,49 @@ it("opens again instead of saying access ended while the host still has this bro
     } else {
       await expect.element(screen.getByRole("heading", { name: /has ended/ })).toBeVisible();
     }
+  }
+});
+
+it.each([
+  ["another tab switches who uses this browser", "open"],
+  ["another tab switches after this one said access ended", "ended"],
+  ["the host names someone else after a reconnect", "renamed"],
+] as const)("opens again as the next person when %s", async (_name, how) => {
+  const inbox = fixture.inbox as Atom.Writable<
+    AsyncResult.AsyncResult<{ readonly access?: "ended" }>
+  >;
+  const primary = EnvironmentId.make("invented-host");
+  const draft = avalonDraftAtom(`${primary}:org:zoya-finance`);
+  appAtomRegistry.set(inbox, AsyncResult.success(how === "ended" ? { access: "ended" } : {}));
+  await syncAvalonOutboxIdentity(primary, "zoya");
+  const reload = vi.fn();
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonLiveAccessEndedGate
+          view={<main>Zoya's project detail</main>}
+          signedIn={async () => false}
+          onPassedOn={reload}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByText(how === "ended" ? /has ended/ : "Zoya's project detail"))
+      .toBeVisible();
+    appAtomRegistry.set(draft, "Zoya's unsent words");
+    await act(async () => {
+      if (how === "renamed") await syncAvalonOutboxIdentity(primary, "nina");
+      // As the browser tells every other tab of the origin.
+      else
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "t3code:avalon:switched-at", newValue: "1" }),
+        );
+    });
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(document.body.textContent).not.toMatch(/Zoya|has ended/);
+    expect(appAtomRegistry.get(draft)).toBe("");
+  } finally {
+    appAtomRegistry.set(avalonPrimaryPersonChangedAtom, false);
   }
 });
 

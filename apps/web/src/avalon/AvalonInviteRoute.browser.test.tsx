@@ -140,7 +140,13 @@ describe("the invite page", () => {
         Response.json({
           companyName: "North Mill",
           inviterName: "Rhea Kapoor",
-          switching: { from: "Zoya Sheikh", to: "Nina Bose", same: false },
+          switching: {
+            from: "Zoya Sheikh",
+            to: "Nina Bose",
+            same: false,
+            keysMade: 1,
+            invitesMade: 2,
+          },
         }),
     });
     const router = inviteRouter();
@@ -159,6 +165,9 @@ describe("the invite page", () => {
       .element(screen.getByText("Switch this browser from Zoya Sheikh to Nina Bose?"))
       .toBeVisible();
     await expect.element(screen.getByText(/typed here but not sent is removed/)).toBeVisible();
+    await expect
+      .element(screen.getByText(/keys and unused invite links made in this browser stop working/))
+      .toBeVisible();
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
     );

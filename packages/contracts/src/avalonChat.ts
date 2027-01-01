@@ -1592,6 +1592,8 @@ export const AvalonMessagesSendInput = Schema.Struct({
     Schema.Array(AvalonAttachment).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
   ),
   replyTo: Schema.optional(AvalonMessageId),
+  /** Who wrote it, where the app knew: refused on anyone else's session. Absent from older apps. */
+  author: Schema.optional(AvalonPersonId),
   /**
    * Doc sections the message is about; the host quotes their text to the agent. A teammate points
    * only at docs everyone in the chat reads.

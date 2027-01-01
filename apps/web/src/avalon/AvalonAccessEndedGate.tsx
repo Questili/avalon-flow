@@ -8,9 +8,13 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { peekPairingTokenFromUrl } from "../environments/primary";
 import { fetchSessionState } from "../environments/primary/auth";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { avalonPrimaryAccessEndedAtom, avalonPrimaryDroppedAtom } from "./avalonPrimaryAccessEnded";
+import {
+  avalonPrimaryAccessEndedAtom,
+  avalonPrimaryDroppedAtom,
+  avalonPrimaryPersonChangedAtom,
+} from "./avalonPrimaryAccessEnded";
 import { AvalonRecoveryEntry } from "./AvalonRecoveryEntry";
-import { onAvalonSignOutElsewhere } from "./avalonSignedOutHere";
+import { onAvalonSignOutElsewhere, onAvalonSwitchElsewhere } from "./avalonSignedOutHere";
 import { leftAvalonTeam, wasAvalonTeammate } from "./avalonTeammateMark";
 import { avalonCachedOrgs } from "./useAvalonHost";
 
@@ -19,15 +23,54 @@ const loadAvalonSessionEnd = () => import("./avalonSessionEnd");
 const startAvalonSessionEnds = () =>
   void loadAvalonSessionEnd().then((ends) => ends.startAvalonSessionEnds());
 
+const reloadPage = () => window.location.reload();
+
+/**
+ * True once someone else is signed in on this browser: whatever this page shows is the last
+ * person's, so it goes at once, then the page opens again as the next one.
+ */
+function useAvalonPassedOn(reload: () => void = reloadPage): boolean {
+  const primary = useAtomValue(primaryEnvironmentIdAtom);
+  const changed = useAtomValue(avalonPrimaryPersonChangedAtom);
+  const [switched, setSwitched] = useState(false);
+  const passedOn = changed || switched;
+  const left = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for another tab of this browser switching who uses it, which replaces the cookie this tab uses
+  useEffect(() => onAvalonSwitchElsewhere(() => setSwitched(true)), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the last person's unsent words from this browser's storage and loads the page again
+  useEffect(() => {
+    if (!passedOn || left.current) return;
+    left.current = true;
+    if (primary === null) return reload();
+    void loadAvalonSessionEnd()
+      .then(({ forgetAvalonUnsent }) => forgetAvalonUnsent(primary))
+      .then(reload, reload);
+  }, [passedOn, primary, reload]);
+  return passedOn;
+}
+
+const OneMoment = () => (
+  <StandalonePage>
+    <p role="status" className="text-sm text-muted-foreground">
+      <T>One moment.</T>
+    </p>
+  </StandalonePage>
+);
+
 /** An Avalon teammate whose session ended hears that, and whom to ask, before any pairing form. */
 function AvalonAccessEndedGate(props: { readonly children: ReactNode }) {
   const [ended] = useState(() => wasAvalonTeammate() && peekPairingTokenFromUrl() === null);
-  const [left] = useState(leftAvalonTeam);
   const [pairAnyway, setPairAnyway] = useState(false);
   if (!ended || pairAnyway) return props.children;
+  return <AvalonEndedBeforePairing onPair={() => setPairAnyway(true)} />;
+}
+
+function AvalonEndedBeforePairing(props: { readonly onPair: () => void }) {
+  const [left] = useState(leftAvalonTeam);
+  if (useAvalonPassedOn()) return <OneMoment />;
   return (
     <AvalonAccessEndedPage left={left}>
-      <Button variant="ghost" size="sm" className="mt-6" onClick={() => setPairAnyway(true)}>
+      <Button variant="ghost" size="sm" className="mt-6" onClick={props.onPair}>
         <T>Sign in with a code instead</T>
       </Button>
     </AvalonAccessEndedPage>
@@ -134,18 +177,26 @@ interface AccessEndedAsks {
   readonly reopen?: () => boolean;
 }
 
+interface PassedOn {
+  /** Loads the page as the next person; the browser's reload unless a test says otherwise. */
+  readonly onPassedOn?: () => void;
+}
+
 /** Covers the authenticated teammate shell, so its chat, sheets and settings unmount together. */
 export function AvalonLiveAccessEndedGate({
   view,
+  onPassedOn,
   ...asks
-}: AccessEndedAsks & { readonly view: ReactNode }) {
+}: AccessEndedAsks & PassedOn & { readonly view: ReactNode }) {
   const environmentId = useAtomValue(avalonPrimaryAccessEndedAtom);
+  const passedOn = useAvalonPassedOn(onPassedOn);
   // A reload straight onto this page never mounts the chat that starts the sweep; this browser's
   // copy of the ended session must still go.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the app registry's session-end listener, which sweeps this browser's storage
   useEffect(() => {
     if (environmentId !== null) startAvalonSessionEnds();
   }, [environmentId]);
+  if (passedOn) return <OneMoment />;
   if (environmentId === null) return view;
   return <AvalonAccessEndedOnceAsked key={environmentId} environmentId={environmentId} {...asks} />;
 }
@@ -168,14 +219,7 @@ function AvalonAccessEndedOnceAsked({
       if (!yes || !reopen()) say();
     }, say);
   }, [left, signedIn, reopen]);
-  if (asking)
-    return (
-      <StandalonePage>
-        <p role="status" className="text-sm text-muted-foreground">
-          <T>One moment.</T>
-        </p>
-      </StandalonePage>
-    );
+  if (asking) return <OneMoment />;
   const company = avalonCachedOrgs(environmentId)?.orgs[0]?.name;
   return <AvalonAccessEndedPage company={company} left={left} />;
 }

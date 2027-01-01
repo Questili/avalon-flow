@@ -934,6 +934,16 @@ export const make = Effect.gen(function* () {
       signedIn === undefined
         ? undefined
         : (yield* identity.resolve(signedIn)).find((one) => one.orgId === orgId);
+    const [made] =
+      signedIn === undefined
+        ? []
+        : yield* sql<{ keysMade: number; invitesMade: number }>`
+            SELECT (SELECT COUNT(*) FROM avalon_tasks_keys k WHERE k.org_id = ${orgId}
+              AND k.made_by_session_id = ${signedIn.sessionId}
+              AND ${liveKey(sql, now)}) AS "keysMade",
+            ${openInvitesFrom(orgId, sql`${signedIn.sessionId}`, now)} AS "invitesMade"`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonPeople.lookAtInvite")),
+          );
     const switching =
       current === undefined
         ? undefined
@@ -944,6 +954,7 @@ export const make = Effect.gen(function* () {
                 ? row.display_name
                 : (yield* person(orgId, AvalonPersonId.make(row.person_id))).displayName,
             same: row.person_id === current.personId,
+            ...made,
           };
     return {
       ...(company === undefined ? {} : { companyName: company }),
