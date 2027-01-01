@@ -36,7 +36,7 @@ import { useAvalonHeldConnection, useAvalonShownOnce } from "./state/useAvalonSh
 const LEAVE_WHILE_MAKING = {
   leave: msg("Leave anyway"),
   makingTitle: msg("Creating your recovery code"),
-  makingDetail: msg("Leaving now may replace your old code without showing the new one."),
+  makingDetail: msg("You won't see the new code if you leave now."),
 } as const;
 
 interface Target {
@@ -95,7 +95,6 @@ function AvalonRecoveryCodeRows(props: Target) {
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "recoveryCode", madeAt: made.madeAt } },
-            until: made.unseenUntil,
           },
   });
 

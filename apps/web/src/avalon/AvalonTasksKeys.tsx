@@ -293,7 +293,6 @@ function AvalonTasksKeyDialog(props: {
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "key", sessionId: made.key.sessionId } },
-            until: made.unseenUntil,
           },
     onClose: props.onClose,
   });

@@ -15,8 +15,11 @@ const host = vi.hoisted(() => ({
   sent: [] as unknown[],
   // What the host answers with, whatever the form sent.
   answers: undefined as AvalonTasksKey["reach"],
-  // Each time the page says a key arrived: what the host answers, or null for no answer.
-  arrivals: [] as Array<boolean | null>,
+  // Each time the page says a key arrived: what the host answers, null for a dropped connection, or
+  // "silent" while the answer is still on its way.
+  arrivals: [] as Array<boolean | null | "silent">,
+  // How long a new key waits to be said to have arrived, by this device's clock.
+  unseenMs: 600_000,
   received: [] as unknown[],
 }));
 
@@ -60,7 +63,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
             key,
             secret: "sekret-123",
             path: AVALON_TASKS_KEY_PATH,
-            unseenUntil: new Date(Date.now() + 600_000).toISOString(),
+            unseenUntil: new Date(Date.now() + host.unseenMs).toISOString(),
           });
         },
       },
@@ -68,6 +71,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
         run: async ({ input }: { readonly input: { readonly what: unknown } }) => {
           host.received.push(input.what);
           const works = host.arrivals.length === 0 ? true : host.arrivals.shift()!;
+          if (works === "silent") return new Promise<never>(() => {});
           return works === null
             ? R.failure(Cause.fail("The connection dropped."))
             : R.success({ works });
@@ -104,6 +108,7 @@ function setup(keys: AvalonTasksKey[] = []) {
   host.sent.length = 0;
   host.answers = undefined;
   host.arrivals.length = 0;
+  host.unseenMs = 600_000;
   host.received.length = 0;
   host.keys.length = 0;
   host.keys.push(...keys);
@@ -277,6 +282,62 @@ describe("MCP keys on your own profile", () => {
     await expect.element(page.getByLabelText("Key", { exact: true })).toHaveValue("sekret-123");
     await expect.poll(() => host.received.length, { timeout: 5_000 }).toBe(2);
     await expect.element(warning).not.toBeInTheDocument();
+  });
+
+  const makeKey = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Show" }));
+    await userEvent.click(page.getByRole("button", { name: "Make a key" }));
+    await userEvent.type(page.getByLabelText("What is it for?"), "Work laptop");
+    await userEvent.click(page.getByRole("button", { name: "Make key" }));
+    await expect.element(page.getByLabelText("Key", { exact: true })).toHaveValue("sekret-123");
+  };
+  const mine = (
+    <AppAtomRegistryProvider>
+      <AvalonTasksKeysSection
+        environmentId={EnvironmentId.make("env-1")}
+        orgId={AvalonOrgId.make("org-1")}
+        personId={AvalonPersonId.make("meera")}
+        holder={null}
+      />
+    </AppAtomRegistryProvider>
+  );
+
+  it("asks before closing a copied key the host hasn't answered about yet", async () => {
+    setup();
+    host.arrivals.push("silent");
+    await using _screen = await render(mine);
+    await makeKey();
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await userEvent.click(page.getByRole("button", { name: "Copy Key" }));
+    await userEvent.click(page.getByRole("button", { name: "Done" }));
+    const ask = page.getByRole("alertdialog");
+    await expect.element(ask.getByText("Close before this is ready to use?")).toBeVisible();
+    await userEvent.click(ask.getByRole("button", { name: "Keep open" }));
+    await expect.element(page.getByLabelText("Key", { exact: true })).toHaveValue("sekret-123");
+    copied.mockRestore();
+  });
+
+  it("keeps asking the host past the wait, and says a key doesn't work only when the host does", async () => {
+    setup();
+    // Over already, as on a device whose clock is fast or once the connection was away that long.
+    host.unseenMs = -1_000;
+    host.arrivals.push(null, true);
+    await using _screen = await render(mine);
+    await makeKey();
+    const dropped = page.getByText("The connection dropped.", { exact: false });
+    const gone = page.getByText("so this doesn't work", { exact: false });
+    await expect.element(dropped).toBeVisible();
+    await expect.poll(() => host.received.length, { timeout: 5_000 }).toBe(2);
+    await expect.element(dropped).not.toBeInTheDocument();
+    expect(gone.query()).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Done" }));
+    await userEvent.click(page.getByRole("button", { name: "Close anyway" }));
+
+    host.arrivals.push(false);
+    await userEvent.click(page.getByRole("button", { name: "Make a key" }));
+    await userEvent.type(page.getByLabelText("What is it for?"), "Build box");
+    await userEvent.click(page.getByRole("button", { name: "Make key" }));
+    await expect.element(gone).toBeVisible();
   });
 
   it("shows a teammate's keys without an address or setup lines, and nothing when they have none", async () => {

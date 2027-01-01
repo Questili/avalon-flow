@@ -88,7 +88,6 @@ export function AvalonInviteLink(props: {
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "invite", inviteId: invite.inviteId } },
-            until: invite.unseenUntil,
           },
   });
   const reportUnsaved = useEffectEvent((next: boolean) => props.onUnsavedChange?.(next));

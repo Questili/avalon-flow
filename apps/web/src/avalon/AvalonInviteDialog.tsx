@@ -92,6 +92,7 @@ export function AvalonInviteDialog(props: {
   const form = useAvalonFormDiscard(typed, props.onClose);
   const made = props.state.stage === "link" ? props.state.invite : null;
   const liveState = useInviteLiveState(made, props.list, props.edits);
+  const connection = useAvalonHeldConnection(props.environmentId);
   const once = useAvalonShownOnce({
     what: "invite",
     id: made?.inviteId ?? null,
@@ -101,9 +102,9 @@ export function AvalonInviteDialog(props: {
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "invite", inviteId: made.inviteId } },
-            until: made.unseenUntil,
           },
-    over: liveState !== "waiting",
+    // With no address to build the link from, nobody has seen it: nothing to ask or say about it.
+    over: liveState !== "waiting" || connection === null,
     onClose: props.onClose,
   });
   const { close } = made === null ? form : once;
@@ -141,6 +142,7 @@ export function AvalonInviteDialog(props: {
             orgId={props.orgId}
             list={props.list}
             liveState={liveState}
+            connection={connection}
             notice={once.notice}
             workspaceName={props.workspaceName}
             inviterName={props.inviterName}
@@ -428,6 +430,8 @@ function InviteLink(props: {
   readonly orgId: AvalonOrgId;
   readonly list: AvalonTeamList;
   readonly liveState: AvalonInviteLiveState;
+  /** Where the link leads; null when the connection dropped before the link could be shown. */
+  readonly connection: ReturnType<typeof useAvalonHeldConnection>;
   /** What to know when the connection dropped while the link is on screen. */
   readonly notice: ReactNode;
   readonly workspaceName?: string | null | undefined;
@@ -436,9 +440,8 @@ function InviteLink(props: {
   readonly onTaken: () => void;
   readonly onClose: () => void;
 }) {
-  const { invite, liveState } = props;
+  const { invite, liveState, connection } = props;
   const m = useMessages();
-  const connection = useAvalonHeldConnection(props.environmentId);
   const publicUrl = useAvalonPublicUrl(props.environmentId);
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const person = avalonInvitePerson(invite, props.list);

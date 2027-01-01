@@ -310,7 +310,6 @@ function AvalonTasksKeyMakeSheet(props: {
     made,
     httpBaseUrl: props.httpBaseUrl,
     copiedSecret,
-    busy,
   });
 
   const once = useAvalonShownOnce({
@@ -323,7 +322,6 @@ function AvalonTasksKeyMakeSheet(props: {
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "key", sessionId: made.key.sessionId } },
-            until: made.unseenUntil,
           },
   });
   const closeMade = () => once.close(props.onClose);
