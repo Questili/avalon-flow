@@ -1,5 +1,4 @@
-import { AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { AVALON_READ_COPY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_AGENTS_COPY } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import {
@@ -45,10 +44,11 @@ const { useMayRestrict, useAvalonReachData } = makeAvalonReachHooks(avalonHookAp
 
 function useAvalonReach(target: AvalonReachTarget) {
   const m = useMessages();
-  const { change, input, failed, busy, note } = useAvalonReachData(target, m);
+  const { change, input, failed, cause, busy, note } = useAvalonReachData(target, m);
   return {
     input,
     failed,
+    cause,
     busy,
     note: note?.text ?? null,
     /** Restricting asks first; lifting needs no confirm. */
@@ -82,12 +82,11 @@ function Line(props: { readonly text: string }) {
 
 function Waiting(props: { readonly state: AvalonReachState }) {
   const m = useMessages();
-  const help = useAvalonConnectionHelp();
   return (
     <Line
       text={
         props.state.failed
-          ? `${AVALON_REACH_COPY.loadFailed} ${m(help)}`
+          ? avalonFailureText(props.state.cause, AVALON_REACH_COPY.loadFailed, undefined, m)
           : m(AVALON_READ_COPY.loading)
       }
     />

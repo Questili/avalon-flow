@@ -75,6 +75,31 @@ export function AvalonLoadFailed(props: {
   );
 }
 
+/** The same under a screen-wide heading: what failed as the title, why and what to do below. */
+export function AvalonWorkFailed(props: {
+  readonly title: string;
+  readonly cause: unknown;
+  readonly onRetry: () => void;
+}) {
+  const m = useMessages();
+  const failure = avalonFailure(props.cause, "", undefined, m);
+  return (
+    <AvalonWorkNotice
+      title={props.title}
+      detail={failure.text.trim()}
+      {...(failure.retry
+        ? {
+            action: (
+              <Button size="sm" variant="outline" onClick={props.onRetry}>
+                {m(AVALON_RETRY)}
+              </Button>
+            ),
+          }
+        : {})}
+    />
+  );
+}
+
 /** A gated page before its reads: skeleton rows, offline, or the page's own refusal. */
 export function AvalonGateView(props: {
   readonly gate: Exclude<AvalonGate, null>;

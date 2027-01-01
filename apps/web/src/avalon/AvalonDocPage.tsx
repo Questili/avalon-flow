@@ -103,7 +103,7 @@ import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
 import { avalonDocPreviewFile, useAvalonOpenHere } from "./AvalonFilePreview";
 import { openDestination } from "./AvalonNotifications";
 import { useAvalonPageVisible } from "./AvalonSinceLookedLine";
-import { AvalonWorkNotice, AvalonLoadFailed } from "./AvalonWorkParts";
+import { AvalonWorkFailed, AvalonWorkNotice, AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonClient } from "./avalonClient";
 import { avalonTakeLostFocus } from "./avalonFocus";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -502,14 +502,7 @@ export function AvalonDocPage(
           }
         />
       ) : state._tag === "failed" ? (
-        <AvalonWorkNotice
-          {...AVALON_DOCS.failed}
-          action={
-            <Button size="sm" variant="outline" onClick={refresh}>
-              {m(AVALON_RETRY)}
-            </Button>
-          }
-        />
+        <AvalonWorkFailed title={AVALON_DOCS.failed.title} cause={state.cause} onRetry={refresh} />
       ) : doc === null ? (
         <div
           className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pt-8"

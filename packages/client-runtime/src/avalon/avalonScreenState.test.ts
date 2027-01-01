@@ -160,7 +160,9 @@ describe("avalonInboxScreenState", () => {
     expect(rawInbox._tag).toBe("error");
     if (rawInbox._tag === "error") {
       expect(rawInbox.message).not.toContain("ECONNREFUSED");
-      expect(rawInbox.message).toMatch(/check/i);
+      expect(rawInbox.message).toBe(
+        "Couldn't load your chats. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
+      );
     }
 
     const rawSql = avalonInboxScreenState(

@@ -1,7 +1,4 @@
-import {
-  useAvalonConnectionHelp,
-  useAvalonOfflinePage,
-} from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_READ_COPY, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
@@ -84,6 +81,7 @@ import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { AvalonWaitsForFolds } from "./AvalonWaitsFor";
+import { AvalonLoadFailed } from "./AvalonWorkParts";
 import {
   SPACE_CANVAS,
   SPACE_HAIRLINE,
@@ -193,6 +191,7 @@ function useAvalonWaitingView(
     home,
     filter,
     setFilter,
+    openResult: open.result,
     nowMs,
     statusNowMs,
     inPlace: inPlaceId === null ? null : waiting.find((item) => item.waitingId === inPlaceId),
@@ -298,13 +297,13 @@ function AvalonWaitingContent(props: {
   const { environmentId, view, doneRef } = props;
   const gt = useGT();
   const m = useMessages();
-  const help = useAvalonConnectionHelp();
   const {
     state,
     reread,
     home,
     filter,
     setFilter,
+    openResult,
     nowMs,
     statusNowMs,
     setInPlace,
@@ -333,23 +332,16 @@ function AvalonWaitingContent(props: {
         <SpaceRowSkeletons rows={3} />
       </div>
     ) : openPending === "failed" ? (
-      <div className="flex flex-col items-start gap-3">
-        <Alert variant="error">
-          <AlertDescription>{`${m(AVALON_HOME.failedNeeds)}. ${m(help)}`}</AlertDescription>
-        </Alert>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void rereadAvalonHome(appAtomRegistry, avalonClient, avalonBell, {
-              environmentId,
-              orgId: props.orgId,
-            })
-          }
-        >
-          {m(AVALON_RETRY)}
-        </Button>
-      </div>
+      <AvalonLoadFailed
+        what={m(AVALON_HOME.failedNeeds)}
+        cause={openResult}
+        onRetry={() =>
+          void rereadAvalonHome(appAtomRegistry, avalonClient, avalonBell, {
+            environmentId,
+            orgId: props.orgId,
+          })
+        }
+      />
     ) : null;
 
   return (

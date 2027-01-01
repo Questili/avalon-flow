@@ -12,7 +12,6 @@ import {
   avalonDocVersionView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
@@ -34,6 +33,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
 import { AvalonMissingLink } from "./components/AvalonFormShell";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { resolveAvalonDocChangesView } from "./avalonDocChangesState";
@@ -94,7 +94,6 @@ function AvalonDocChanges(
 ) {
   const gt = useGT();
   const m = useMessages();
-  const help = useAvalonConnectionHelp();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key, to, from } = props;
   const target = { environmentId, orgId };
@@ -150,21 +149,14 @@ function AvalonDocChanges(
     );
   if (resolved.kind === "failed")
     return frame(
-      <EmptyState
-        variant="plain"
+      <AvalonLoadFailed
         title={resolved.title}
-        detail={m(help)}
-        action={
-          <Button
-            tone="secondary"
-            label={m(AVALON_RETRY)}
-            onPress={() => {
-              if (resolved.retryDiff) appAtomRegistry.refresh(atom);
-              if (resolved.retryDoc) doc.refresh();
-              if (resolved.retryBefore) before.refresh();
-            }}
-          />
-        }
+        cause={resolved.cause}
+        onRetry={() => {
+          if (resolved.retryDiff) appAtomRegistry.refresh(atom);
+          if (resolved.retryDoc) doc.refresh();
+          if (resolved.retryBefore) before.refresh();
+        }}
       />,
     );
   if (resolved.kind === "loading") return frame(<AvalonWorkLoading label="Loading changes" />);
@@ -288,7 +280,6 @@ export function AvalonDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
 function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRecordKey }) {
   const gt = useGT();
   const m = useMessages();
-  const help = useAvalonConnectionHelp();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key } = props;
   const target = { environmentId, orgId };
@@ -341,11 +332,10 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
       ) : state.loading ? (
         <AvalonWorkLoading label="Loading history" />
       ) : state.failed !== null ? (
-        <EmptyState
-          variant="plain"
+        <AvalonLoadFailed
           title={AVALON_DOCS.historyFailed}
-          detail={m(help)}
-          action={<Button tone="secondary" label={m(AVALON_RETRY)} onPress={list.refresh} />}
+          cause={state.failed}
+          onRetry={list.refresh}
         />
       ) : (
         <ListSection>
