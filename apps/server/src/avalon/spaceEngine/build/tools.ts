@@ -667,6 +667,7 @@ export const mapOf = (
         : ["add", "edit", ...Object.keys(held.d.moves ?? {}), "reverse"];
       const allowedActs = acts.filter((act) => rights.may(kind, act));
       const fed = fedIn(c, kind);
+      const filled = [...(fed?.fields ?? [])].filter((name) => rights.reads(kind, name));
       const moveNotes = Object.fromEntries(
         Object.entries(held.d.moves ?? {})
           .filter(([move]) => allowedActs.includes(move))
@@ -700,11 +701,9 @@ export const mapOf = (
           ...(held.d.currency && held.d.currency !== "home" ? { currency: held.d.currency } : {}),
           ...(Object.keys(moveNotes).length ? { moves: moveNotes } : {}),
           youMay: allowedActs,
-          ...(fed === undefined
+          ...(fed === undefined || filled.length === 0
             ? {}
-            : {
-                from: `${fed.label} fills ${[...fed.fields].filter((name) => rights.reads(kind, name)).join(", ")}: changed there, not here`,
-              }),
+            : { from: `${fed.label} fills ${filled.join(", ")}: changed there, not here` }),
         },
       ];
     });

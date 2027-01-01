@@ -33,12 +33,10 @@ const lineFrom = (
   const from = `${name}: from ${sync.label}`;
   const more = left === 0 ? "" : ` ${left} of them couldn't be kept as they are there.`;
   if (state === "current") return `${from}, as of ${at}.${more}`;
-  const why =
-    state === "paused"
-      ? "reading it is paused"
-      : state === "ended"
-        ? "it no longer keeps these"
-        : WHY[sync.why as AvalonEngineSyncWhy];
+  // Disconnected, they are people's own records, as new as whoever keeps them makes them.
+  if (state === "ended")
+    return `${from}${at === undefined ? "" : ` until ${at}`}; people keep them here now.`;
+  const why = state === "paused" ? "reading it is paused" : WHY[sync.why as AvalonEngineSyncWhy];
   return `${from}, NOT current${why === undefined ? "" : ` (${why})`}. ${
     at === undefined
       ? "It was never read whole: say some may be missing."

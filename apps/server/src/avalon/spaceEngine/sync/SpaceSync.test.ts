@@ -514,7 +514,7 @@ describe("SpaceSync", () => {
   it.effect("an agent finds them like any others, and is told when they are not today's", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* began();
+      const syncId = yield* began();
       const store = yield* SpaceRecords.SpaceRecords;
       const turnOf = (personId: string) => ({
         build: { store } as unknown as Tools.SpaceTurn["build"],
@@ -558,6 +558,13 @@ describe("SpaceSync", () => {
         kept!.from,
         "Harbour yard fills name, step, count, worth, since: changed there, not here",
       );
+
+      // Disconnected, they are people's own, so their age is no longer the service's.
+      const sync = yield* SpaceSync.SpaceSync;
+      yield* sync.turn(as("rhea"), { orgId, syncId, to: "ended" });
+      assert.deepStrictEqual((yield* find({ kind: "crates" })).from, [
+        `crates: from Harbour yard until ${at}; people keep them here now.`,
+      ]);
     }).pipe(Effect.provide(testLayer)),
   );
 
