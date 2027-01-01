@@ -11,6 +11,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { IconButton } from "../../../components/ui/IconButton";
 import type { ComposerEditorHandle } from "../../../native/T3ComposerEditor.types";
 import { useAvalonEditorSize } from "./useAvalonEditorSize";
+import { useAvalonTextStacks } from "./avalonTextGrows";
 
 /** A posted message of the viewer's own that the composer is changing in place of writing a new one. */
 export interface AvalonComposerEditing {
@@ -38,6 +39,7 @@ export function AvalonComposerEdit(props: {
   const gt = useGT();
   const m = useMessages();
   const size = useAvalonEditorSize();
+  const stacks = useAvalonTextStacks();
   const [text, setText] = useState(editing.body);
   const [selection, setSelection] = useState<ComposerEditorSelection>({
     start: editing.body.length,
@@ -57,6 +59,70 @@ export function AvalonComposerEdit(props: {
     const { words, savable } = avalonMessageEdit(editing.body, latest.current);
     if (savable) editing.onSave(words);
   };
+  const cancel = (
+    <IconButton
+      variant="tonal"
+      icon="xmark"
+      accessibilityLabel={gt`Cancel editing`}
+      disabled={editing.saving}
+      onPress={editing.onCancel}
+    />
+  );
+  const box = (
+    <View className="min-w-0 flex-1">
+      <ComposerSurface
+        animateLayout={false}
+        style={{
+          borderRadius: 24,
+          borderCurve: "circular",
+          overflow: "hidden",
+          paddingVertical: 2,
+        }}
+      >
+        <View className="min-h-11 justify-center px-4 py-1">
+          <ComposerEditor
+            ref={editorRef}
+            draftKey={null}
+            pasteContext={false}
+            inlineTokens={false}
+            multiline
+            autoFocus
+            value={text}
+            placeholder={m(AVALON_CHAT_COPY.editMessage)}
+            readOnly={editing.saving}
+            selection={selection}
+            onSelectionChange={setSelection}
+            onSubmit={() => void save()}
+            onChangeText={(next) => {
+              latest.current = next;
+              setText(next);
+            }}
+            onFocus={() => props.onFocusChange?.(true)}
+            onBlur={() => props.onFocusChange?.(false)}
+            {...size}
+          />
+        </View>
+      </ComposerSurface>
+    </View>
+  );
+  const done = editing.saving ? (
+    <View
+      accessible
+      accessibilityLabel={gt`Saving…`}
+      accessibilityState={{ busy: true }}
+      className="size-12 items-center justify-center rounded-full bg-secondary"
+    >
+      <AppActivityIndicator />
+    </View>
+  ) : (
+    <IconButton
+      variant="primary"
+      icon="checkmark"
+      accessibilityLabel={gt`Save`}
+      disabled={!edit.savable}
+      onPress={() => void save()}
+    />
+  );
   return (
     <View className="gap-2 px-3 pt-1.5" style={{ paddingBottom: props.bottomInset }}>
       {error === null ? null : (
@@ -71,68 +137,21 @@ export function AvalonComposerEdit(props: {
           </Text>
         </View>
       )}
-      <View className="flex-row items-end gap-2">
-        <IconButton
-          variant="tonal"
-          icon="xmark"
-          accessibilityLabel={gt`Cancel editing`}
-          disabled={editing.saving}
-          onPress={editing.onCancel}
-        />
-        <View className="min-w-0 flex-1">
-          <ComposerSurface
-            animateLayout={false}
-            style={{
-              borderRadius: 24,
-              borderCurve: "circular",
-              overflow: "hidden",
-              paddingVertical: 2,
-            }}
-          >
-            <View className="min-h-11 justify-center px-4 py-1">
-              <ComposerEditor
-                ref={editorRef}
-                draftKey={null}
-                pasteContext={false}
-                inlineTokens={false}
-                multiline
-                autoFocus
-                value={text}
-                placeholder={m(AVALON_CHAT_COPY.editMessage)}
-                readOnly={editing.saving}
-                selection={selection}
-                onSelectionChange={setSelection}
-                onSubmit={() => void save()}
-                onChangeText={(next) => {
-                  latest.current = next;
-                  setText(next);
-                }}
-                onFocus={() => props.onFocusChange?.(true)}
-                onBlur={() => props.onFocusChange?.(false)}
-                {...size}
-              />
-            </View>
-          </ComposerSurface>
-        </View>
-        {editing.saving ? (
-          <View
-            accessible
-            accessibilityLabel={gt`Saving…`}
-            accessibilityState={{ busy: true }}
-            className="size-12 items-center justify-center rounded-full bg-secondary"
-          >
-            <AppActivityIndicator />
+      {stacks ? (
+        <>
+          <View className="flex-row">{box}</View>
+          <View className="flex-row items-end justify-between">
+            {cancel}
+            {done}
           </View>
-        ) : (
-          <IconButton
-            variant="primary"
-            icon="checkmark"
-            accessibilityLabel={gt`Save`}
-            disabled={!edit.savable}
-            onPress={() => void save()}
-          />
-        )}
-      </View>
+        </>
+      ) : (
+        <View className="flex-row items-end gap-2">
+          {cancel}
+          {box}
+          {done}
+        </View>
+      )}
     </View>
   );
 }

@@ -35,6 +35,7 @@ import { avalonClient } from "../state/avalonClient";
 import { AvalonAddressText, avalonOutsideAddress } from "./AvalonOutsideCard";
 import { AvalonOutsideRefused } from "./AvalonOutsideRefused";
 import { AvalonOutsideMediaPlaceContext } from "./avalonOutsidePlace";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 export { AvalonOutsideMediaPlaceContext };
 
@@ -363,6 +364,7 @@ function AvalonOutsideAudio(props: {
   /** The address to play, fresh if the one signed expired; `null` while it is signed. */
   readonly open: (() => Promise<string | null>) | null;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const { open } = props;
   const [playing, setPlaying] = useState<string | null>(null);
@@ -419,7 +421,11 @@ function AvalonOutsideAudio(props: {
               <SafeAreaView style={{ flex: 1 }}>
                 <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
                   <View className="min-w-0 flex-1 gap-0.5">
-                    <Text textRole="headline" numberOfLines={1} className="text-foreground">
+                    <Text
+                      textRole="headline"
+                      numberOfLines={avalonLines(1, grows)}
+                      className="text-foreground"
+                    >
                       {props.label}
                     </Text>
                     <AvalonAddressText address={avalonOutsideAddress(props.address)} />

@@ -170,7 +170,7 @@ describe("Avalon phone chrome", () => {
     expect(squeezed).toEqual([]);
     // At the largest sizes the time goes above its line instead.
     const unstacked = sources
-      .filter(({ text }) => text.includes("{line.when}") && !text.includes("useAvalonTimeStacks()"))
+      .filter(({ text }) => text.includes("{line.when}") && !text.includes("useAvalonTextStacks()"))
       .map(({ name }) => name);
     expect(unstacked).toEqual([]);
   });
