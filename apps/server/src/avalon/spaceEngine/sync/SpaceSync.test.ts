@@ -308,12 +308,13 @@ describe("SpaceSync", () => {
         yield* sync.sweep;
       });
 
-      yard.state.rows = [crate(1, { qty: 5 }), crate(4)];
+      // An app adds up in more decimals than the currency has.
+      yard.state.rows = [crate(1, { qty: 5, value: 12.3456 }), crate(4)];
       yield* change({ ...PLAN, ask: { kind: "open crates" } });
       assert.deepStrictEqual(yield* names, ["Crate 1", "Crate 4"]);
       const kept = (yield* crates()).get("Crate 1")!;
       assert.strictEqual(kept.id, first.id);
-      assert.deepInclude(kept.cells, { count: 5, note: "Fragile" });
+      assert.deepInclude(kept.cells, { count: 5, note: "Fragile", worth: 1235 });
 
       // By another id none of them is the same, and none stays behind twice.
       yield* change({ ...PLAN, ask: { kind: "open crates" }, id: "title" });
@@ -339,13 +340,20 @@ describe("SpaceSync", () => {
       assert.strictEqual((yield* lineFor()).line.why, "partial");
       // A whole list with nothing in it.
       yard.state.rows = [];
-      yield* later(15);
+      yield* later(30);
       assert.deepStrictEqual(yield* names, mine);
+      assert.isUndefined((yield* lineFor()).line.why);
       // Rows of which not one can be kept: each has to have a name.
       yard.state.rows = all.map((row) => ({ ...row, title: null }));
       yield* later(15);
       assert.deepStrictEqual(yield* names, mine);
       assert.strictEqual((yield* lineFor()).line.leftCount, 2);
+      // It is tried less often while none of them can be kept.
+      const before = yield* written;
+      yield* later(15);
+      assert.strictEqual(yield* written, before);
+      yield* later(15);
+      assert.isAbove(yield* written, before);
       const sync = yield* SpaceSync.SpaceSync;
       const { kinds, syncs } = yield* sync.list(as("rhea"), { orgId, space: "yard" });
       assert.strictEqual(kinds.find((one) => one.kind === "crates")?.records, 2);
@@ -353,7 +361,7 @@ describe("SpaceSync", () => {
 
       // The first that are really here are still the first, and take their place.
       yard.state.rows = all;
-      yield* later(15);
+      yield* later(60);
       assert.deepStrictEqual(yield* names, ["Crate 1", "Crate 2"]);
       const sql = yield* SqlClient.SqlClient;
       const roads = yield* sql<{ via: string }>`SELECT DISTINCT via FROM avalon_engine_changes

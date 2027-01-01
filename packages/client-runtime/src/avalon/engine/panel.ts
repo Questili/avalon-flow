@@ -144,7 +144,7 @@ function barsLook(
     given,
     parts.map((part) => part.value),
   );
-  // A blank part that comes to nothing says nothing.
+  // A blank part that comes to nothing says nothing. A month does: nothing happened in it.
   const written = [...new Set(parts.map((part) => part.key))].filter(
     (key) => key !== "" || parts.some((part) => part.key === key && !isNothing(part.value)),
   );
@@ -162,7 +162,8 @@ function barsLook(
       )
     : isDays
       ? [...written].sort()
-      : written;
+      : // Most have none of most things: a row for each nought hides the few that count.
+        written.filter((key) => parts.some((part) => part.key === key && !isNothing(part.value)));
   const names = new Map(parts.map((part) => [part.key, part.label]));
   const labelOf = (key: string) =>
     key === ""

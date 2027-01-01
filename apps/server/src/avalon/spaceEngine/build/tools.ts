@@ -1713,11 +1713,10 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       ...(input.kind === undefined ? [] : [input.kind]),
       ...[...found.rows, ...(found.parts ?? [])].map((row) => row.kind),
     ];
-  const from = yield* saysFrom(
-    turn.orgId,
-    new Set(kinds),
-    "figure" in found ? found.figure : undefined,
-  );
+  const from = yield* saysFrom(turn.orgId, new Set(kinds), {
+    name: "figure" in found ? found.figure : undefined,
+    owner: turn.asker.owner,
+  });
   return from.length === 0 ? found : { ...found, from };
 });
 

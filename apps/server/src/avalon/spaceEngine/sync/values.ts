@@ -6,6 +6,7 @@ import type { AvalonEngineTransferField } from "@t3tools/contracts/avalonEngineT
 import { clean } from "../../connections/ResultText.ts";
 import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
+import { currencyDigits } from "../../work/money.ts";
 import type { C, CKind } from "../lang.ts";
 import { rightsOf } from "../service/rights.ts";
 import { transferFields } from "../transfer/columns.ts";
@@ -150,13 +151,18 @@ export const readRow = (
     const value = row[from] ?? null;
     given[name] = null;
     if (value === null || value === "") continue;
-    const text = textOf(value);
+    const isMoney = field.kind === "money";
+    const unit = own ? (known ?? home) : home;
+    // An app adds up in more decimals than the currency has.
+    const text =
+      isMoney && typeof value === "number" && Number.isFinite(value)
+        ? value.toFixed(currencyDigits(unit))
+        : textOf(value);
     if (text === undefined) {
       no ??= `${field.label}: this isn't one plain value.`;
       continue;
     }
     if (text === "") continue;
-    const isMoney = field.kind === "money";
     if (isMoney && !own && known !== undefined && known !== home) {
       no ??= `${field.label}: this is in ${known}, and these are kept in ${home}.`;
       continue;
@@ -164,7 +170,7 @@ export const readRow = (
     const read = readCell(kind.fields[name]!, field, text, {
       header: "",
       people: nobody,
-      kept: isMoney ? (own ? (known ?? home) : home) : undefined,
+      kept: isMoney ? unit : undefined,
       currency: undefined,
       home,
       country,

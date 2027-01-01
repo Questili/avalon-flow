@@ -590,7 +590,8 @@ export function groupKey(x: Cx, kind: string, field: string, r: Rec): string | n
   const node = fieldNode(x.c, kind, field);
   if (!node) return null;
   const v = run(x, node, r);
-  if (v === null || v === undefined) return null;
+  // A formula says none with '', as a field does with nothing.
+  if (v === null || v === undefined || v === "") return null;
   if (node.ty.t === "link") {
     const t = find(x.s, v);
     if (!t || t.undone || (x.see && !x.see(t))) return null;

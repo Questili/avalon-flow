@@ -1131,6 +1131,8 @@ kinds:
     stages: { open: {}, closed: {} }
     moves:
       close: { from: [open], to: closed }
+    values:
+      on_price: { is: "if(topic = 'price', topic, '')", words: On price }
     done: "stage = 'closed'"
 figures:
   total_amount: "sum(tickets.amount)"
@@ -1138,10 +1140,10 @@ figures:
 roles:
   rep:
     accounts: { see: "private = 'no'", show: [name] }
-    tickets: { see: all, show: [subject, account, topic, owner, amount, stage] }
+    tickets: { see: all, show: [subject, account, topic, owner, amount, stage, on_price] }
 screens:
   home:
-    by_topic: { figures: ["total_amount by topic", "open_count by owner", "open_count by account", "open_count by stage"], as: bars }
+    by_topic: { figures: ["total_amount by topic", "open_count by owner", "open_count by account", "open_count by stage", "open_count by on_price"], as: bars }
     list: { list: tickets, show: [subject, topic, amount, stage] }
 examples:
   - say: Figures split by choice, person, and stage.
@@ -1159,6 +1161,7 @@ examples:
               "total_amount by topic": { price: 350, timing: 50 },
               "open_count by owner": { rhea: 1, zoya: 1 },
               "open_count by stage": { open: 2 },
+              "open_count by on_price": { price: 2 },
             },
         }
 `;
@@ -1253,6 +1256,12 @@ describe("G10: figure split by any field", () => {
             { key: "timing", value: 5000 },
           ],
         });
+        // What a formula calls '' is none, so no part goes by that name.
+        const onPrice = yield* store.figure("org", OWNER, {
+          name: "sales__open_count",
+          by: "on_price",
+        });
+        assert.deepStrictEqual(onPrice, { value: 3, parts: [{ key: "price", value: 2 }] });
         const rep: Who = { id: "zoya", owner: false, roles: ["rep"] };
         // Role cannot split by a field it cannot read (`secret_tag`).
         const denied = yield* store.figure("org", rep, {
