@@ -323,6 +323,7 @@ export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function*
     looked = company.definition;
     yield* Effect.forEach(yield* build.waiting(orgId), again, { discard: true });
   });
+  yield* build.outgrown(orgId).pipe(Stream.runForEach(again), Effect.forkIn(scope));
   yield* Stream.succeed(undefined).pipe(
     Stream.concat(Stream.merge(build.store.changes(orgId, seq ?? 0), build.draftsMoved)),
     // While one pass runs, any number of changes ask for one more.
@@ -377,7 +378,8 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     WHERE p.org_id = ${orgId} AND p.chat_id = ${tap.chatId} AND w.closed_at IS NULL
       AND json_extract(p.plan_json, '$.kind') = 'space_publish'
       AND json_extract(p.plan_json, '$.draftId') <> ${plan.draftId} LIMIT 1`;
-  return yield* build.publish(asker, { draftId: plan.draftId, checkId: plan.checkId }).pipe(
+  const { draftId, checkId } = plan;
+  return yield* build.publishInChat(asker, { draftId, checkId }).pipe(
     Effect.map((card) => ({
       title: card.version === 1 ? `${card.name} is live` : `${card.name} is updated`,
       text:

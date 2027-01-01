@@ -75,7 +75,11 @@ export function useAvalonWordsAsk(input: {
     words,
     save: () => {
       const changes = preview?.words;
-      if (changes === undefined || changes.renames.length === 0) void send([]);
+      if (changes === undefined || changes.renames.length === 0)
+        // Refused, a record may have come to show a word since: the next Save then asks.
+        void send([]).then((done) => {
+          if (!done) again();
+        });
       else setAsked({ version, words: changes });
     },
     cancel: () => setAsked(null),

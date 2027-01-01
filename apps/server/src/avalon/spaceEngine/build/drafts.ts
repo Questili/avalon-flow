@@ -34,11 +34,21 @@ export type GivenRole = {
   /** Null for everyone on the team. */
   readonly person: string | null;
 };
-/** What a card's tap answers to: a card that gave other people other roles is another card. */
-export const sealOf = (checkId: string, gives: ReadonlyArray<GivenRole> = []) =>
-  gives.length === 0
+/**
+ * What a card's tap answers to: a card that gave other people other roles, or that named other
+ * words people read on their records, is another card.
+ */
+export const sealOf = (
+  checkId: string,
+  gives: ReadonlyArray<GivenRole> = [],
+  names: ReadonlyArray<string> = [],
+) =>
+  gives.length === 0 && names.length === 0
     ? checkId
-    : `${checkId}-${NodeCrypto.createHash("sha256").update(JSON.stringify(gives)).digest("hex").slice(0, 16)}`;
+    : `${checkId}-${NodeCrypto.createHash("sha256")
+        .update(JSON.stringify(names.length === 0 ? gives : [gives, names]))
+        .digest("hex")
+        .slice(0, 16)}`;
 
 /** One working draft for each Space, live or not. */
 export type SpaceDraft = {
@@ -78,6 +88,8 @@ export type SpaceDraft = {
     readonly home?: string;
     /** Roles the same tap gives in this Space. */
     readonly gives?: ReadonlyArray<GivenRole>;
+    /** The words in use the card says would change, by the ids `wordsInUse` gives them. */
+    readonly names?: ReadonlyArray<string>;
     readonly card: AvalonEnginePublishCard;
   };
 };

@@ -286,15 +286,15 @@ it.effect("a word people read on their records changes only once an owner was sh
     });
     const versionNow = Effect.map(build.adjustRead(OWNER, "pipeline"), (view) => view.version);
 
-    // Nobody stands at In talks yet, so its name is free to change.
-    const unused = { space: "pipeline", version: 1, patch: relabel({ in_talks: "Talking" }) };
+    // Nobody stands at Lost and no button repeats its name, so it is free to change.
+    const unused = { space: "pipeline", version: 1, patch: relabel({ lost: "Gone" }) };
     assert.isUndefined((yield* build.adjustPreview(OWNER, unused)).words);
     assert.strictEqual((yield* build.adjustApply(OWNER, unused))._tag, "applied");
 
     const swap = {
       space: "pipeline",
       version: 2,
-      patch: relabel({ in_talks: "Talking", proposal: "Won", won: "Proposal" }),
+      patch: relabel({ lost: "Gone", proposal: "Won", won: "Proposal" }),
     };
     const shown = yield* build.adjustPreview(OWNER, swap);
     assert.strictEqual(shown.kind, "looks");
@@ -368,6 +368,30 @@ it.effect("a word people read on their records changes only once an owner was sh
         ["deals.moves.win: Sign", 2, "deals"],
         ["deals.fields.seats: People", 1, "deal"],
       ],
+    );
+
+    // No deal stands at In talks, but both have a button that says it. "Add" is on no deal.
+    const toEmpty = yield* build.adjustPreview(OWNER, {
+      space: "pipeline",
+      version: 4,
+      patch: {
+        kinds: [
+          {
+            kind: "deals",
+            add: "Start a deal",
+            stages: relabel({
+              lost: "Gone",
+              proposal: "Won",
+              won: "Proposal",
+              in_talks: "Lost for good",
+            }).kinds[0]!.stages,
+          },
+        ],
+      },
+    });
+    assert.deepStrictEqual(
+      toEmpty.words?.renames.map(({ id, from, records }) => [id, from, records]),
+      [["deals.moves.to_in_talks: Move to Lost for good", "Move to In talks", 2]],
     );
   }),
 );

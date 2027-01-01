@@ -5,7 +5,8 @@ import * as Stream from "effect/Stream";
 
 import { shortHash } from "../../shortHash.ts";
 import { wordsInUse } from "../adjust/renames.ts";
-import { awakeSources } from "../asleep.ts";
+import { asMet, awakeSources } from "../asleep.ts";
+import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { starterSources, textsBefore } from "../starters/starters.ts";
 import { isTree, treeOf } from "./body.ts";
@@ -102,11 +103,17 @@ export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
     const after = defsOf([next]).get(space);
     if (!before || !after || !harmless(before, after)) continue;
     // Words people already read on their records are an owner's to change, so it is offered instead.
-    const who = { id: personId, owner: true, roles: [] };
-    if ((yield* wordsInUse({ store, orgId, who, before, after })).renames.length > 0) continue;
+    const sources = company.sources.map((one) => (one.space === space ? next : one));
+    const words = yield* wordsInUse({
+      store,
+      orgId,
+      who: { id: personId, owner: true, roles: [] },
+      before: company.c.def,
+      after: asMet(compileSources(sources, true).c, company.asleep, company.details).def,
+    });
+    if (words.renames.length > 0) continue;
     const pending = yield* drafts.get(orgId, space);
     if (pending && pending.body !== live.body) continue;
-    const sources = company.sources.map((one) => (one.space === space ? next : one));
     const last = yield* check(
       { sources, before: company.sources, depth: "full", written: [space] },
       orgId,

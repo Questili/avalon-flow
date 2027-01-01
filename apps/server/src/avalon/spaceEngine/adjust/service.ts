@@ -9,7 +9,7 @@ import type {
 import * as Effect from "effect/Effect";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { awakeSources } from "../asleep.ts";
+import { asMet, awakeSources } from "../asleep.ts";
 import { readBody } from "../build/body.ts";
 import type { Asker, DraftState } from "../build/build.ts";
 import type { DraftStore } from "../build/drafts.ts";
@@ -68,7 +68,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           orgId: asker.orgId,
           who: ownerWho(asker),
           before: company.c.def,
-          after: rewrite.c.def,
+          after: asMet(rewrite.c, company.asleep, company.details).def,
         });
 
   const read = (

@@ -200,7 +200,9 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   name you change, such as a stage, a field or a button, you first see the old and new name side by
   side, how many records will say it, and any name that moved from one thing to another. Tap
   **Change for everyone** to go on. Anything else is **Review**: it is checked, and one card on the
-  Space says what changes and waits for you to publish it. Both have **Undo**. If you take out a
+  Space says what changes and waits for you to publish it. If records come to show another name it
+  changes while it waits, your tap publishes nothing: the card is written again for you to read.
+  Both have **Undo**. If you take out a
   stage that has records, you pick where they go. A stage you add counts like the one before it in
   every total and rule: ask an agent if it should count some other way.
 - **From mail** turns mail from a sender you choose into records, such as your bank's alerts into

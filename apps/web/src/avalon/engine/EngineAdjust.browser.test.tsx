@@ -476,4 +476,46 @@ describe("words in use", () => {
     expect(yes).toEqual([[2, ["deals.stages.proposal", "deals.stages.won"]]]);
     await expect.element(question).not.toBeInTheDocument();
   });
+
+  it("asks at the next Save when a record came to show the name after the page looked", async () => {
+    const yes: Array<ReadonlyArray<string>> = [];
+    const id = "deals.stages.proposal: Offer";
+    const said = { kind: "looks", summary: [], impact: [], problems: [], canApply: true } as const;
+    const rename = { id, what: "stage", from: "Proposal", to: "Offer", records: 1 } as const;
+    let isUsed = false;
+    await using _screen = await render(
+      <EngineAdjustEditor
+        view={SAMPLE_VIEW}
+        online
+        may
+        busy={false}
+        problem={null}
+        lastUndo={null}
+        onClearUndo={() => {}}
+        onUndo={async () => {}}
+        onPreview={async () =>
+          isUsed
+            ? { ...said, words: { renames: [{ ...rename, things: "deal" }], moved: [] } }
+            : said
+        }
+        onApply={async (_at, _patch, renamed) => {
+          yes.push(renamed);
+          return renamed.includes(id);
+        }}
+      />,
+    );
+    await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Sales");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect.element(save).toBeEnabled();
+    isUsed = true;
+    await userEvent.click(save);
+    await expect.element(page.getByText("Changes names on your records")).toBeVisible();
+    await userEvent.click(save);
+    const question = page.getByRole("alertdialog");
+    await expect
+      .element(question.getByText("1 deal will say Offer instead of Proposal."))
+      .toBeVisible();
+    await userEvent.click(question.getByRole("button", { name: "Change for everyone" }));
+    expect(yes).toEqual([[], [id]]);
+  });
 });

@@ -20,6 +20,8 @@ type Group = {
   readonly at: string;
   readonly was: Named;
   readonly now: Named;
+  /** The step each button only repeats the name of, as "Move to Paid" does. */
+  readonly follows?: Named;
   /** Which records read the name of this one; undefined for every record of the kind. */
   readonly on: (id: string) => ListAsk["filters"] | "filled";
 };
@@ -39,20 +41,21 @@ const groupsOf = (before: Words, after: Words): ReadonlyArray<Group> =>
   Object.entries(before.kinds).flatMap(([kind, was]): ReadonlyArray<Group> => {
     const now = after.kinds[kind];
     if (now === undefined) return [];
-    const called = (def: typeof was) => new Map(Object.entries(kindWords(kind, def)));
+    // What the button that adds one says is on no record.
+    const called = (def: typeof was) => {
+      const { one, many } = kindWords(kind, def);
+      return new Map(Object.entries({ one, many }));
+    };
     const details = (def: typeof was) => new Map([...named(def.values), ...named(def.fields)]);
     const stages = { was: named(was.stages), now: named(now.stages) };
-    // "Move to Paid" is the step's own name once more, so the step says it.
-    const follows = new Set(
+    const follows = new Map(
       Object.entries(was.moves ?? {}).flatMap(([id, move]) =>
         labelOf(id, move as Worded) === `Move to ${stages.was.get(move.to)}` &&
         labelOf(id, now.moves?.[id] as Worded) === `Move to ${stages.now.get(move.to)}`
-          ? [id]
+          ? [[id, move.to] as const]
           : [],
       ),
     );
-    const buttons = (def: typeof was) =>
-      new Map([...named(def.moves)].filter(([id]) => !follows.has(id)));
     return [
       { what: "kind", kind, at: "words", was: called(was), now: called(now), on: () => undefined },
       { what: "stage", kind, at: "stages", ...stages, on: (id) => [{ name: "stage", is: [id] }] },
@@ -60,8 +63,9 @@ const groupsOf = (before: Words, after: Words): ReadonlyArray<Group> =>
         what: "button",
         kind,
         at: "moves",
-        was: buttons(was),
-        now: buttons(now),
+        was: named(was.moves),
+        now: named(now.moves),
+        follows,
         on: (id) => [{ name: "stage", is: was.moves?.[id]?.from ?? [] }],
       },
       {
@@ -116,6 +120,7 @@ const NONE: AvalonEngineAdjustWords = { renames: [], moved: [] };
 /**
  * The words people read on records they already have that would be other words: steps, choices,
  * fields, buttons and what the records are called. Empty where no record reads any of them yet.
+ * Both sides are the company as it is met (`asMet`): what a country calls things is no change.
  */
 export const wordsInUse = Effect.fn("SpaceAdjust.wordsInUse")(function* (deps: {
   readonly store: SpaceStore;
@@ -131,7 +136,21 @@ export const wordsInUse = Effect.fn("SpaceAdjust.wordsInUse")(function* (deps: {
       (found) => found?.count,
     );
   const out: Array<AvalonEngineAdjustWords> = [];
-  for (const group of groupsOf(before, after)) {
+  const askedOf = (kind: string, stage: string) =>
+    out.some(({ renames }) =>
+      renames.some((one) => one.id.startsWith(`${kind}.stages.${stage}: `)),
+    );
+  for (const whole of groupsOf(before, after)) {
+    // A step asked about speaks for the buttons that repeat its name. One no record stands at can't.
+    const spoken = ([id]: readonly [string, string]) => {
+      const stage = whole.follows?.get(id);
+      return stage === undefined || !askedOf(whole.kind, stage);
+    };
+    const group = {
+      ...whole,
+      was: new Map([...whole.was].filter(spoken)),
+      now: new Map([...whole.now].filter(spoken)),
+    };
     const { kind, what, at, was, now } = group;
     const changed = [...was].filter(([id, name]) => now.has(id) && now.get(id) !== name);
     const moved = movedIn(group);
