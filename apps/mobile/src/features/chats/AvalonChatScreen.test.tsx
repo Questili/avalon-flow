@@ -827,9 +827,7 @@ it("routes signed-out, unauthorized, unpaired, and noHost open chats to AvalonJo
   chatEnv.accessEnded = [];
   chatEnv.hostMode = "unauthorized";
   await renderOpenChat();
-  expect(host.textContent).toContain(
-    "Sign in again with a pairing link, pairing code, or recovery code.",
-  );
+  expect(host.textContent).toContain("Sign in again with a device link or recovery code.");
   await act(async () =>
     buttons()
       .find((b) => b.textContent === "Sign in again")
@@ -848,7 +846,7 @@ it("routes signed-out, unauthorized, unpaired, and noHost open chats to AvalonJo
     await renderOpenChat();
     await act(async () =>
       buttons()
-        .find((b) => b.textContent === "Enter pairing code")
+        .find((b) => b.textContent === "Enter a link")
         ?.click(),
     );
     await act(async () =>

@@ -252,6 +252,7 @@ import {
   type AvalonWorkTrailStep,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatWorkTrail";
 import {
+  avalonRelayReplyTarget,
   avalonReplyTarget,
   makeAvalonComposerHooks,
   type AvalonReplyTarget,
@@ -988,8 +989,11 @@ function AvalonChatFeed(props: {
   };
   // Every message a row draws, for a reply's quote and a jump to the message it answers.
   const messageRows = new Map<string, MessageRow>();
+  const relayTargets = new Map<string, AvalonReplyTarget>();
   for (const row of rows) {
     if (row.type === "message") messageRows.set(row.message.messageId, row);
+    else if (row.type === "relay")
+      relayTargets.set(row.message.messageId, avalonRelayReplyTarget(row));
     else if (row.type === "cards")
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
@@ -1014,9 +1018,12 @@ function AvalonChatFeed(props: {
   const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
     if (messageId == null) return null;
     const row = messageRows.get(messageId);
-    if (row === undefined)
+    const target =
+      row === undefined
+        ? relayTargets.get(messageId)
+        : avalonReplyTarget(row.message, authorOf(row));
+    if (target === undefined)
       return { author: null, line: gt`Replying to an earlier message`, onOpen: null };
-    const target = avalonReplyTarget(row.message, authorOf(row));
     return {
       author: target.author,
       line: target.line,
@@ -1264,6 +1271,11 @@ function AvalonChatFeed(props: {
             orgId={props.orgId}
             previewKey={previewKey}
             direct={session.direct}
+            onReply={
+              canReply && item.message.status === "posted"
+                ? () => composerHandle.current?.reply(avalonRelayReplyTarget(item))
+                : null
+            }
           />
         );
       case "pending":

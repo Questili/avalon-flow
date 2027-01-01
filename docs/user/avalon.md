@@ -52,20 +52,20 @@ Setting up a new company? Start with [Your company's first day](./avalon-first-d
 
 ### Joining a team
 
-Someone who runs the company sends you a join link. Open it in a browser or in the Avalon Flow phone app: it
+Someone who runs the company sends you an invite link. Open it in a browser or in the Avalon Flow phone app: it
 says whose company it is and who invited you, and **Join** takes it. In the phone app you can also tap **Join
-your team** and paste or scan what you were sent. The same field takes a pairing link or code from **Settings →
+your team** and paste or scan what you were sent. The same field takes a device link or a pairing code from **Settings →
 Sharing & access → Authorized clients** on a computer you run. In the desktop app, paste the link
-under **Paste your join link**.
+under **Paste your link**.
 
-A join link works once and lasts a week. It also stops working if the device that made it signs out or is
+An invite link works once and lasts a week. It also stops working if the device that made it signs out or is
 removed, or if whoever made it leaves the team or stops being an owner. If yours has stopped working,
 ask for a new one.
 
 ### The desktop app
 
 Download it for macOS, Windows or Linux from the
-[download page](https://app.avalonflow.app/download), and open it with your join link.
+[download page](https://app.avalonflow.app/download), and open it with your invite link.
 
 The app isn't signed yet, so the first time you open it:
 
@@ -94,11 +94,11 @@ reaches you, check **Your devices** for any you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Devices & sign-in**. Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Devices & sign-in**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Devices & sign-in**. Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the device links and invite links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Devices & sign-in**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new device link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
 team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
 computer the phone holds for it. It asks first; for a paired device it says how many other devices stay
-signed in, or how you get back in: a teammate asks an owner for a new join link, and the person who set up the host
-links the phone again from another device, or with a recovery code or a new sign-in link. If the phone can't reach your team's Avalon Flow, it still forgets the team but stays
+signed in, or how you get back in: a teammate asks an owner for a new invite link, and the person who set up the host
+links the phone again from another device, or with a recovery code or a new device link. If the phone can't reach your team's Avalon Flow, it still forgets the team but stays
 listed, and may still get alerts, until it is removed under **Your devices** on another device (a
 teammate asks the team owner). Any signed-in device of yours
 can remove any other device of yours. Owners can see and remove devices linked by invitation on the **Team** page.
@@ -112,7 +112,7 @@ sends it to another app): you see it only once. Making a new one stops the old o
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
 Avalon Flow address; in the phone app, under **Join your team**, where you enter
-your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
+your team's address too. In the desktop app it's under the invite link box, and on app.avalonflow.app
 it's on the screen you see before anything is connected and on the one that says the browser was
 signed out (with your team's address filled in): both ask for your team's address and open its
 sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
@@ -876,7 +876,7 @@ next reply. Nothing under **Owners only** reaches a teammate's chat either way.
 Standing rules are the one text every agent in your company follows, in every chat and task: how
 to treat clients, what never to promise, who to ask first. Owners can read and
 edit them from a paired device in **Settings → Standing rules** on the computer or phone. On the
-computer, the command palette finds them too. If Avalon Flow asks you to pair again, use a new link.
+computer, the command palette finds them too. If Avalon Flow asks you to pair again, use a new device link.
 
 Agents follow saved rules from their next turn. If someone changed the rules since you opened
 them, Avalon Flow keeps your draft and shows the current rules alongside it. Compare them before
@@ -953,7 +953,7 @@ stays as it is now, and someone who was removed has to be invited again.
 Avalon Flow runs inside the T3 Code server on your company's computer, and its data stays there. Teammates
 reach it at its public `https://` address when it has one, or the way any remote client does: T3
 Connect, your local network, or Tailscale. See [Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
-[Run T3 Code in the background](./background-service.md). Make join links from the address
+[Run T3 Code in the background](./background-service.md). Make invite links from the address
 teammates will use. A single host is tested nightly up to 25 people and 2,000 messages across 40 chats.
 
 To give agents characters you wrote yourself, see

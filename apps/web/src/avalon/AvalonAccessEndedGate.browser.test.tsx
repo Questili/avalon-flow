@@ -56,7 +56,7 @@ vi.mock("./useAvalonHost", () => ({
 }));
 
 it.each([
-  ["en", "Your access to North Star Studio has ended", /ask them for a new join link/i],
+  ["en", "Your access to North Star Studio has ended", /ask them for a new invite link/i],
   ["de", "Dein Zugriff auf North Star Studio ist beendet", /einen neuen Einladungslink/i],
 ] as const)(
   "replaces an open teammate view when company access ends (%s)",

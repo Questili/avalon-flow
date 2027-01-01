@@ -328,7 +328,7 @@ describe("AVALON_THIS_PHONE_COPY.signOutDetail", () => {
     );
     // A teammate comes back with a new join link, with nobody letting the phone back in first.
     expect(AVALON_THIS_PHONE_COPY.signOutDetail({ ...owner, teammate: true })).toBe(
-      "This phone signs out of Ambermill on Studio and removes the chats it holds. To come back, ask your team owner for a new join link: it brings back your chats and tasks.",
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. To come back, ask your team owner for a new invite link: it brings back your chats and tasks.",
     );
     expect(
       AVALON_THIS_PHONE_COPY.signOutDetail({

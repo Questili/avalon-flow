@@ -16,7 +16,7 @@ export interface ButtonProps {
   readonly accessibilityHint?: string;
   readonly loading?: boolean;
   /** `outline` is for buttons on a card, where `secondary`'s fill matches the card's. */
-  readonly tone?: "primary" | "secondary" | "outline" | "danger" | "text" | "contrast";
+  readonly tone?: "primary" | "secondary" | "outline" | "danger" | "text" | "quiet" | "contrast";
   readonly fullWidth?: boolean;
   readonly size?: "default" | "compact";
 }
@@ -29,6 +29,7 @@ const TONE_CLASS_NAMES = {
   outline: ["border border-secondary-border bg-transparent", "text-secondary-foreground"],
   danger: ["bg-danger", "text-danger-foreground"],
   text: ["bg-transparent", "text-primary-text"],
+  quiet: ["bg-transparent", "text-foreground-secondary"],
 } as const;
 
 export function Button(props: ButtonProps) {
@@ -48,7 +49,7 @@ export function Button(props: ButtonProps) {
         props.size === "compact" ? "min-h-10 px-5" : "min-h-[44px] px-6 android:min-h-[48px]",
         props.fullWidth ? "w-full" : "self-start",
         disabled ? "bg-subtle-strong" : containerClassName,
-        disabled && props.tone !== "text" && "border border-secondary-border",
+        disabled && containerClassName !== "bg-transparent" && "border border-secondary-border",
       )}
     >
       {props.loading ? (

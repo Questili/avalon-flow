@@ -156,7 +156,7 @@ const askOwnerForOwner = new AvalonChatError({
 });
 const askOwnerForLink = new AvalonChatError({
   reason: "not_allowed",
-  message: "Ask an owner to make a sign-in link for a teammate.",
+  message: "Ask an owner to make a link for a teammate.",
 });
 const askOwnerForSees = new AvalonChatError({
   reason: "not_allowed",
@@ -415,7 +415,7 @@ export const make = Effect.gen(function* () {
     )
       return yield* new AvalonChatError({
         reason: "not_allowed",
-        message: "This session cannot manage devices as the owner.",
+        message: "This device can't manage the owner's devices. Use one that can manage access.",
       });
     if (caller.personId === personId) return caller;
     if (isOwnerHimself(identity.owner, personId)) return yield* denied;

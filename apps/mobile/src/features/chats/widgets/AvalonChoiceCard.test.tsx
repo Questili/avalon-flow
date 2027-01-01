@@ -108,6 +108,7 @@ vi.mock("react-native", () => {
     ),
     TextInput: (props: Props) => (
       <input
+        ref={props.ref as Ref<HTMLInputElement>}
         aria-label={props.accessibilityLabel as string}
         data-keyboard={props.keyboardType as string}
         onFocus={props.onFocus as () => void}
@@ -1079,6 +1080,38 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
   }
 });
 
+it("a mail with nobody in To: Send opens its editor at To, says so there, and sends nothing", async () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now", kind: "no" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: [],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  await act(async () => screen.button("Send").click());
+  const field = (name: string) =>
+    screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  const words = screen.text("Add at least one address in To.")!;
+  expect(before(field("To"), words)).toBe(true);
+  expect(before(words, field("Cc"))).toBe(true);
+  expect(document.activeElement).toBe(field("To"));
+  expect(harness.posted).toEqual([]);
+});
+
 it("a held connection call names its tool and lists what it is given, not raw JSON", () => {
   using screen = setup();
   using errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1241,7 +1274,7 @@ it("a choice shows every answer as written, then Dismiss", () => {
     "Something else",
     "Dismiss",
   ]);
-  expect(screen.button("Dismiss").dataset.tone).toBe("text");
+  expect(screen.button("Dismiss").dataset.tone).toBe("quiet");
   expect(screen.rows()).toEqual([]);
 });
 
@@ -1433,7 +1466,10 @@ it("an ended ask is one line that says who chose; words keep the person's own", 
       }),
     ),
   );
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).toBeNull();
+  // The answer alone doesn't say to what, so the question follows it on the same line.
+  expect(screen.container.textContent).toContain(
+    "cover.” · Correct the Juniper Cold Chain payment?",
+  );
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
 

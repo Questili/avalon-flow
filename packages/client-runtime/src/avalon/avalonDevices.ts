@@ -55,9 +55,9 @@ export const AVALON_DEVICE_BACK_IN = {
     "Signed out on purpose. Ask the owner, or use a device that can manage access, to let it back in.",
   ),
   action: msg("Let back in"),
-  done: msg("It can sign in again now: pair it the usual way."),
+  done: msg("It can sign in again now: link it the usual way."),
   /** Nothing was kept out: never signed out on purpose, or let back in already. */
-  notKeptOut: msg("It isn't kept out, so it can already pair the usual way."),
+  notKeptOut: msg("It isn't kept out, so you can already link it the usual way."),
   failed: msg("Couldn't let that device back in."),
   /** The confirm's words: what the press does, and the hosted account case it opens. */
   confirm: msg(
@@ -153,8 +153,8 @@ const avalonInvitesEndLine = (count: number, resolve: M = mSource): string | nul
         msg`${plural(
           { count },
           {
-            one: part`${{ count }} join link it made that nobody has used will stop working.`,
-            other: part`${{ count }} join links it made that nobody has used will stop working.`,
+            one: part`${{ count }} invite link it made that nobody has used will stop working.`,
+            other: part`${{ count }} invite links it made that nobody has used will stop working.`,
           },
         )}`,
       );
@@ -174,9 +174,9 @@ export function avalonRemoveDeviceCopy(
     title: `Remove ${avalonDeviceLabel(device)}?`,
     detail:
       device.current === true
-        ? `It's signed out right away.${ends} This is the device you're using, so you'll be signed out here and need a new link to come back.`
+        ? `It's signed out right away.${ends} This is the device you're using, so you'll be signed out here and need a new device link to come back.`
         : mine
-          ? `It's signed out right away.${ends} Your other devices stay signed in. Linking it again needs a new link.`
+          ? `It's signed out right away.${ends} Your other devices stay signed in. Linking it again needs a new device link.`
           : `It's signed out right away.${ends} Their other devices stay signed in.`,
   };
 }
@@ -233,10 +233,10 @@ export const AVALON_OWNER_DEVICE_COPY = {
   signOutAction: msg("Sign out"),
   signOutFailed: msg("Couldn't sign out. Nothing changed."),
   lastWithCode: msg(
-    "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
+    "This is the last device signed in as you. To come back, use your recovery code, or a new device link from Avalon Flow's computer.",
   ),
   lastNoCode: msg(
-    "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
+    "This is the last device signed in as you. To come back, you'll need a new device link from Avalon Flow's computer, or a recovery code made first.",
   ),
   linkExpired: msg("This link has run out. Make a new one for the device."),
   /** The phone signs out on the host; a new link from another of the owner's devices brings it back. */
