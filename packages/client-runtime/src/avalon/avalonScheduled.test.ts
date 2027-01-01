@@ -229,8 +229,16 @@ describe("Scheduled rows", () => {
       )!.lines[0];
     expect(card("Asia/Kolkata")).toBe("Weekdays at 23:00 (Eastern Time).");
     expect(card("America/Toronto")).toBe("Weekdays at 23:00.");
-    // One clock in January and in July, an hour apart in April.
-    expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 23:00 \(.+\)\.$/);
+    // One clock in January and in July, an hour apart in April: in 2030 for only 26 days.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const today of [Date.UTC(2027, 0, 1), Date.UTC(2030, 2, 30)]) {
+        vi.setSystemTime(today);
+        expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 23:00 \(.+\)\.$/);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
     const india = row("india", { timeZone: "Asia/Kolkata" });
     expect(avalonScheduledWhen(india, now, undefined, "en-US").full).toMatch(/3:00 PM, GMT\+5:30$/);
     expect(avalonScheduledListZone([india], undefined, "en-US").note).toBe(
