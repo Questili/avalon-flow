@@ -231,7 +231,12 @@ function CompanyForm(props: Editing) {
                 label={m(field.label)}
                 value={draft[field.id]}
                 {...(field.placeholder === undefined ? {} : { placeholder: field.placeholder })}
-                {...(field.code ? { keyboard: "plain" as const } : {})}
+                {...(field.code
+                  ? { keyboard: "plain" as const }
+                  : field.phone
+                    ? { keyboard: "phone" as const }
+                    : {})}
+                hint={m(field.help)}
                 multiline={field.multiline === true}
                 disabled={saving || (field.id === "taxNumber" && draft.notRegistered !== "")}
                 onChangeText={(text) => change(field.id, text)}

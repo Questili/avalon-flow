@@ -174,6 +174,11 @@ describe("company details", () => {
         bank: { ifsc: null, upi: "invented@hdfcbank" },
       },
     });
+    // Details stored before there was a phone number take one, and change nothing else.
+    expect(draft.phone).toBe("");
+    expect(
+      avalonCompanyInput("org" as never, profile, { ...draft, phone: " +91 98200 00000 " }),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, phone: "+91 98200 00000" } });
     expect(avalonCompanyInput("org" as never, profile, { ...draft, pan: "ABCDE" })).toEqual({
       ok: false,
       problems: { pan: "A PAN is 10 characters, like ABCDE1234F." },
@@ -477,7 +482,8 @@ describe("company details", () => {
       },
       {
         title: "Tax",
-        rows: ["Country: India", "GSTIN: 29ABCDE1234F1Z5", "Place of supply: Not set"],
+        // The GSTIN names the state, so none is missing.
+        rows: ["Country: India", "GSTIN: 29ABCDE1234F1Z5"],
       },
       {
         title: "Bank",

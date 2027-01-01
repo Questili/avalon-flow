@@ -15,13 +15,15 @@ import { avalonRateDay } from "./avalonCurrency.ts";
 
 /** Which days the company works: its days off each week and its holidays, in Company details. */
 export const AVALON_WORKDAYS = {
-  title: msg("Working days"),
-  detail: msg("Left out when a Space counts working days."),
+  title: msg("Company working days and hours"),
+  detail: msg(
+    "For the whole company. Spaces count days and hours by them, and check-ins usually skip the days off. Each person's own working hours are in their Profile.",
+  ),
   off: msg("Days off each week"),
   noneOff: msg("None"),
   holidays: msg("Holidays"),
   noHolidays: msg("None listed"),
-  edit: msg("Edit working days"),
+  edit: msg("Edit working days and hours"),
   save: msg("Save working days"),
   example: msg("2026-12-25 Christmas"),
   holidaysHelp: msg("One on each line: the day, then its name. You can paste a list from a sheet."),

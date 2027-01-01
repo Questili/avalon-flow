@@ -84,7 +84,13 @@ import type { C } from "../lang.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
 import { invoiceContactAsk } from "./invoiceContact.ts";
-import { buildPrintDocument, mailToOf, saidLists, type PrintListRows } from "./layout.ts";
+import {
+  buildPrintDocument,
+  mailToOf,
+  saidLists,
+  type PrintDocumentData,
+  type PrintListRows,
+} from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
@@ -415,12 +421,25 @@ const make = Effect.gen(function* () {
     tried?: PrintLook | null,
   ) {
     const asOf = yield* numberedAt(asker.store, asker.org, input.record);
-    return yield* documentNow(asker, who, input, tried).pipe(
+    const sheet = yield* documentNow(asker, who, input, tried).pipe(
       Effect.provideService(CompanyAsOf, asOf),
       // What a read around this one looked up of the company is of today.
       Effect.provideService(CurrentReadSession, undefined),
     );
+    return { ...sheet, isNumbered: asOf !== undefined };
   }, sql.withTransaction);
+
+  /** Whether what a page says of the company is no longer what the company says of itself. */
+  const keepsOld = Effect.fn("SpacePrints.keepsOld")(function* (
+    asker: SpaceAsker,
+    input: AvalonEnginePrintInput,
+    { data: then }: { readonly data: PrintDocumentData },
+  ) {
+    const { data: now } = (yield* documentNow(asker, asker.who, input)).built;
+    const saysOf = ({ company, pay }: PrintDocumentData) =>
+      stableStringify([company.name, company.subtitle, company.address, company.lines, pay]);
+    return saysOf(then) !== saysOf(now);
+  });
 
   /**
    * Saves an owner's PDF into the record's field that asks for this print. Anyone else's may lack
@@ -578,6 +597,7 @@ const make = Effect.gen(function* () {
       built,
       saysHash,
       entryRev: typeof kept === "number" ? kept : sheet.row.rev,
+      isNumbered: sheet.isNumbered,
       check,
       printed: { page: variant.id, says: heldTo(sheet, plain !== undefined) },
       plain,
@@ -592,7 +612,11 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { asker, built, pdf, saved, canSend, plain } = yield* renderFor(people, input);
+      const { asker, built, pdf, saved, canSend, plain, isNumbered } = yield* renderFor(
+        people,
+        input,
+      );
+      const isOld = asker.who.owner && isNumbered && (yield* keepsOld(asker, input, built));
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -605,6 +629,7 @@ const make = Effect.gen(function* () {
         ...(plain === undefined ? {} : { plain: true as const }),
         mail: { ...built.mail, canSend },
         ...(built.lacks === undefined || !asker.who.owner ? {} : { lacks: built.lacks }),
+        ...(isOld ? { keepsOld: true as const } : {}),
       };
     },
     settled,

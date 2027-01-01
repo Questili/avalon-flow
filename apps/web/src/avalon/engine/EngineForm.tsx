@@ -4,6 +4,7 @@ import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonCurrencyFirst,
   avalonIsSwitch,
+  avalonPlaceHint,
   avalonSwitched,
   type AvalonDraftValue,
 } from "@t3tools/client-runtime/avalon/engine/forms";
@@ -99,7 +100,9 @@ export function EngineField(props: {
     type._tag === "date" && type.time
       ? avalonZoneBeside(text || props.today, { now: Date.parse(props.today), zone: props.zone })
       : undefined;
-  const hint = several ? m(AVALON_ENGINE_COPY.several) : (zone ?? amount);
+  const hint = several
+    ? m(AVALON_ENGINE_COPY.several)
+    : (zone ?? amount ?? m(avalonPlaceHint(field, country)));
   const control = {
     id,
     name: field.name,

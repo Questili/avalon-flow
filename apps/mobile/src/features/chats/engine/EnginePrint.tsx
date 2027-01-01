@@ -229,6 +229,11 @@ function PrintSheetBody(props: {
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </Text>
             ) : null}
+            {state.ready.result.keepsOld === true ? (
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                {m(AVALON_PRINT_COPY.keepsOld)}
+              </Text>
+            ) : null}
             {lacks === null ? null : (
               <Notice
                 message={lacks}

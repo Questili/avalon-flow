@@ -109,7 +109,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     title: "Company details",
     to: "/settings/company",
     searchTerms: [
-      "avalon legal name address tax number vat gst gstin ein bank account iban ifsc sort code routing upi invoice",
+      "avalon legal name address phone number telephone contact state place of supply tax number vat gst gstin ein bank account iban ifsc sort code routing upi invoice",
     ],
   },
   {

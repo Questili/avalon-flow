@@ -17,7 +17,8 @@ import type {
   AvalonEngineRow,
 } from "@t3tools/contracts/avalonEngine";
 import { isCalendarDay } from "@t3tools/contracts/avalonMoney";
-import { msg, mSource, type M } from "gt-i18n";
+import { regionOf } from "@t3tools/contracts/avalonRegion";
+import { msg, mSource, type M, type Msg } from "gt-i18n";
 
 import { avalonMoneyDraft } from "../avalonLists.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
@@ -970,3 +971,23 @@ export function avalonPaidMyself(
     ),
   };
 }
+
+/**
+ * What the ready-made Clients and Invoices Spaces use a client's place for, in a country that taxes a
+ * sale by where it goes. Null for any other field: a company's own may be a place for any reason.
+ */
+export const avalonPlaceHint = (
+  field: Pick<AvalonEngineFormField, "name" | "type">,
+  country: string | null | undefined,
+): string | Msg | null => {
+  const region = regionOf(country);
+  if (region?.byState === undefined) return null;
+  if (field.type._tag !== "text" || field.type.as !== "place") return null;
+  if (field.name === "place_of_supply")
+    return msg`The state or country this client is in. It decides which tax they are charged. If they have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`;
+  return field.name === "bill_to_place"
+    ? msg(
+        "The state or country the client is in. It decides which tax is charged. Left empty, it comes from their tax number or their client page.",
+      )
+    : null;
+};

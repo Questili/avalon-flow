@@ -370,6 +370,8 @@ const AvalonCompanyProfileFields = {
   legalName: ProfileText,
   tradeName: ProfileText,
   address: ProfileText,
+  /** As it is printed under the address. Absent in details stored before there was one. */
+  phone: Schema.optional(Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(60)))),
   gstin: Schema.NullOr(AvalonGstin),
   pan: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{5}\d{4}[A-Z]$/))),
   /** The State the company supplies from, as a GST state code or name. */
@@ -455,6 +457,7 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
   legalName: Schema.optional(AvalonCompanyProfileFields.legalName),
   tradeName: Schema.optional(AvalonCompanyProfileFields.tradeName),
   address: Schema.optional(AvalonCompanyProfileFields.address),
+  phone: AvalonCompanyProfileFields.phone,
   gstin: Schema.optional(AvalonCompanyProfileFields.gstin),
   pan: Schema.optional(AvalonCompanyProfileFields.pan),
   placeOfSupply: Schema.optional(AvalonCompanyProfileFields.placeOfSupply),

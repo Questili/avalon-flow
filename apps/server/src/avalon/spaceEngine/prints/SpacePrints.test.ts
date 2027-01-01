@@ -1795,6 +1795,11 @@ describe("SpacePrints", () => {
         yield* prints.print([rhea], { orgId, space: "invoices", record });
         return lastSheet!.data;
       });
+      const keepsOld = (record: string) =>
+        Effect.map(
+          prints.print([rhea], { orgId, space: "invoices", record }),
+          (printed) => printed.keepsOld,
+        );
       const bill = { kind: "invoices", with: { client: clientId, what: "Print", tax_percent: 18 } };
       const { wrote } = yield* act(rhea, [
         { do: "move", id: invoiceId, by: "issue", with: { issued: "2026-11-20" } },
@@ -1846,6 +1851,15 @@ describe("SpacePrints", () => {
         yield* sql`SELECT 1 FROM avalon_company_profile_past WHERE until_seq >=
         (SELECT MAX(seq) FROM avalon_engine_changes)`,
       );
+      assert.isUndefined(yield* keepsOld(invoiceId));
+      // A phone number the company had none of then is on no page that is out already.
+      yield* company({ phone: "+91 484 000 0000" });
+      assert.deepStrictEqual(yield* Effect.forEach(out, page), before);
+      assert.isTrue(yield* keepsOld(invoiceId));
+      assert.isUndefined(yield* keepsOld(id("draft")));
+      const phoned = yield* page(id("draft"));
+      assert.include(phoned.company.lines, "Phone +91 484 000 0000");
+      assert.deepStrictEqual(phoned.totals, draft.totals);
       yield* company({ legalName: "Tidewater Kerala LLP", address: "1 Hill Road, Kochi" });
       yield* company({ gstin: "32AABCT1234F1Z5", bank: { accountNumber: "999888777" } });
       assert.deepStrictEqual(yield* Effect.forEach(out, page), before);

@@ -729,7 +729,11 @@ function AvalonProfileForm(props: {
           )}
         </AvalonSettingsField>
       ) : null}
-      <AvalonSettingsField name="hours" label={AVALON_PROFILE_COPY.hoursLabel}>
+      <AvalonSettingsField
+        name="hours"
+        label={AVALON_PROFILE_COPY.hoursLabel}
+        help={m(props.mine ? AVALON_PROFILE_COPY.hoursMine : AVALON_PROFILE_COPY.hoursTheirs)}
+      >
         {(ids) => (
           <div role="group" aria-labelledby={ids.label} className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-1">

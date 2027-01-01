@@ -1039,6 +1039,9 @@ function ProfileForm(props: {
             onPick={(end) => set({ end })}
           />
         </View>
+        <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
+          {m(props.mine ? AVALON_PROFILE_COPY.hoursMine : AVALON_PROFILE_COPY.hoursTheirs)}
+        </Text>
       </AvalonFoldSection>
       <AvalonPageFold
         title={props.mine ? AVALON_PROFILE_COPY.moreAboutYou : AVALON_PROFILE_COPY.moreAboutThem}

@@ -158,7 +158,7 @@ export const CompanyAsOf = Context.Reference<number | undefined>(
 /**
  * What a company hadn't said yet by then it says as it does now: a first invoice issued before the
  * company had a name would otherwise go out from nobody for good. Whether it was registered for tax
- * is left as it was, as that decided what was charged.
+ * is left as it was, as that decided what was charged, and so is a phone number, which no page needs.
  */
 const saidSince = <A extends AvalonCompanyProfileData>(
   then: A,
@@ -714,6 +714,7 @@ const LABELS: Record<
   legalName: "Legal name",
   tradeName: "Trade name",
   address: "Address",
+  phone: "Phone number",
   startedOn: "Company started on",
 };
 const BANK_LABELS: Record<keyof AvalonCompanyProfileData["bank"], string> = {

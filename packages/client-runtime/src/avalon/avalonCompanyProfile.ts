@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts/avalonFinance";
 import { regionOf, regionWords } from "@t3tools/contracts/avalonRegion";
 import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
-import { msg, mSource, type M } from "gt-i18n";
+import { msg, mSource, type M, type Msg } from "gt-i18n";
 import { avalonRateDay } from "./avalonCurrency.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
 import * as Option from "effect/Option";
@@ -116,6 +116,7 @@ export type AvalonCompanyFieldId =
   | "legalName"
   | "tradeName"
   | "address"
+  | "phone"
   | "startedOn"
   | "country"
   | "financialYearStartMonth"
@@ -151,6 +152,10 @@ interface FieldSpec {
   readonly code?: true;
   /** A calendar day, picked rather than typed. */
   readonly day?: true;
+  /** Typed on a phone's number keys. */
+  readonly phone?: true;
+  /** What it changes, where its name alone doesn't say. */
+  readonly help?: string | Msg;
   readonly problem?: string;
   /** What decides it is in the company's country, and what else that country says of it. */
   readonly here?: (country: string | null) => Partial<FieldSpec> | null;
@@ -196,7 +201,9 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
         placeholder: "Street, city and postal code",
         multiline: true,
         invoice: true,
+        help: msg("New invoices and drafts use it. Issued ones keep the address they had."),
       },
+      { id: "phone", label: msg("Phone number"), phone: true },
       {
         id: "startedOn",
         label: msg("Company started on"),
@@ -287,8 +294,15 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
       },
       {
         id: "placeOfSupply",
-        here: byState,
-        label: "Place of supply",
+        here: (country) => {
+          const region = regionOf(country);
+          return region?.byState === undefined
+            ? null
+            : {
+                help: msg`Invoices are taxed by state. If you have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`,
+              };
+        },
+        label: msg("State you sell from"),
         invoice: true,
         registered: true,
       },
@@ -436,6 +450,7 @@ const valid: Record<
   legalName: Schema.is(AvalonCompanyProfileData.fields.legalName),
   tradeName: Schema.is(AvalonCompanyProfileData.fields.tradeName),
   address: Schema.is(AvalonCompanyProfileData.fields.address),
+  phone: Schema.is(AvalonCompanyProfileData.fields.phone),
   startedOn: Schema.is(AvalonCompanyProfileData.fields.startedOn),
   pricesInclude: () => true,
   taxNumber: (value, country) => isTaxNumber(value) && fitsHere("ownTaxNumber", value, country),
@@ -810,14 +825,19 @@ export const avalonCompanyFirstFields = (
     const field = fields.find((one) => one.id === id);
     if (field === undefined || (id === "country" && profile.country != null)) return [];
     if (id === "legalName") return [{ ...field, label: m(AVALON_COMPANY.firstName) }];
-    return [id === "address" ? { ...field, label: m(AVALON_COMPANY.firstAddress) } : field];
+    if (id !== "address") return [field];
+    // Nothing has gone out with another address yet.
+    const { help: _, ...address } = field;
+    return [{ ...address, label: m(AVALON_COMPANY.firstAddress) }];
   });
 };
 
 const TAX: ReadonlyArray<AvalonCompanyFieldId> = AVALON_COMPANY_SECTIONS.flatMap(({ fields }) =>
   fields.flatMap(({ id }) =>
     isBank(id) ||
-    ["legalName", "tradeName", "address", "startedOn", "financialYearStartMonth"].includes(id)
+    ["legalName", "tradeName", "address", "phone", "startedOn", "financialYearStartMonth"].includes(
+      id,
+    )
       ? []
       : [id],
   ),
@@ -830,6 +850,7 @@ export const avalonCompanyGroups = (mine: AvalonCompanyDraft, live: AvalonCompan
   "legalName" as const,
   "tradeName" as const,
   "address" as const,
+  "phone" as const,
   "startedOn" as const,
   ...(mine.country.trim() === live.country
     ? ["financialYearStartMonth" as const, TAX, BANK]
@@ -1032,7 +1053,10 @@ export function avalonCompanyRead(profile: AvalonCompanyProfile): ReadonlyArray<
         ];
       const value = stored(profile, field.id);
       if (value === null && field.registered === true && profile.taxRegistered === false) return [];
-      const missing = value === null && field.invoice === true && !(paid && isBank(field.id));
+      // A tax number that names the state answers for it.
+      const answered =
+        (paid && isBank(field.id)) || (field.id === "placeOfSupply" && profile.gstin !== null);
+      const missing = value === null && field.invoice === true && !answered;
       if (value === null && !missing) return [];
       const shown = value === null ? AVALON_COMPANY.notSet : field.day ? readDay(value) : value;
       return [{ id: field.id, label: field.label, value: shown, missing }];

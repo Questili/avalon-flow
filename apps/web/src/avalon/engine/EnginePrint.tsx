@@ -252,6 +252,11 @@ function PrintDialogBody(props: {
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </p>
             ) : null}
+            {state.result.keepsOld === true ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {m(AVALON_PRINT_COPY.keepsOld)}
+              </p>
+            ) : null}
             {lacks === null ? null : (
               <Alert variant="warning">
                 <AlertDescription>{lacks}</AlertDescription>

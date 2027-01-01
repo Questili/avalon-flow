@@ -47,6 +47,7 @@ const DETAILS: Readonly<Record<string, string>> = {
   legalName: "details.legal_name",
   tradeName: "details.trading_name",
   address: "details.address",
+  phone: "details.phone",
   startedOn: "details.started_on",
   country: "details.country",
   logo: "details.logo",
