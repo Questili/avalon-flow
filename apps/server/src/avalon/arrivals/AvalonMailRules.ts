@@ -46,10 +46,11 @@ import { holdsSql } from "../people/handoverRows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
-import { holdRuleMail, stopQueuedRuleMail } from "./ruleLifecycle.ts";
-import { monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { holdRuleMail, keepLimitHeld, stopQueuedRuleMail } from "./ruleLifecycle.ts";
+import { mailRuleMonthStart, monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { ruleRunsSince } from "./ruleRunStore.ts";
 import { companyRuleMailboxReady, ruleMaker, ruleSetter } from "./ruleAccess.ts";
-import { recordManualRuleMail, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
+import { recordManualRuleMail, subjectMatches, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
 import {
   mailRuleHeaderFacts,
   mailRuleMatchProblem,
@@ -150,6 +151,7 @@ type RuleRow = Omit<
   | "atLimit"
   | "month"
   | "setterDemoted"
+  | "setterReads"
   | "editorDemoted"
   | "lastRanAt"
   | "lead"
@@ -157,6 +159,7 @@ type RuleRow = Omit<
   | "mailboxUnavailable"
 > & {
   readonly demoted: 0 | 1;
+  readonly setterReads: 0 | 1;
   readonly editorDemoted: 0 | 1;
   readonly mailboxLabel: string | null;
   readonly mailboxUnavailable: 0 | 1;
@@ -220,6 +223,9 @@ const make = Effect.gen(function* () {
     CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL AND NOT ${sql.literal(
       holdsSql("p.org_id", "p.person_id", "mailbox", "r.connection_id"),
     )} THEN 1 ELSE 0 END AS demoted,
+    CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL AND ${sql.literal(
+      holdsSql("p.org_id", "p.person_id", "mailbox", "r.connection_id"),
+    )} THEN 1 ELSE 0 END AS "setterReads",
     CASE WHEN e.person_id IS NOT NULL AND e.removed_at IS NULL AND NOT ${sql.literal(
       holdsSql("e.org_id", "e.person_id", "mailbox", "r.connection_id"),
     )} THEN 1 ELSE 0 END AS "editorDemoted",
@@ -261,7 +267,7 @@ const make = Effect.gen(function* () {
     mailRuleContentHash(row.matchJson, row.what) === row.contentHash
       ? Option.getOrUndefined(decodeMatch(row.matchJson))
       : undefined;
-  const toView = (row: RuleRow, at: number, zone: string, limited: boolean) => {
+  const toView = (row: RuleRow, at: number, zone: string, limited: boolean, runs: number) => {
     const period = monthlyMailRuleLimit(row, at, zone);
     const match = checkedMatch(row) ?? null;
     const {
@@ -270,6 +276,7 @@ const make = Effect.gen(function* () {
       sourceEvent: _sourceEvent,
       activation: _activation,
       demoted,
+      setterReads,
       editorDemoted,
       lastStartedAt,
       leadName,
@@ -282,6 +289,7 @@ const make = Effect.gen(function* () {
       ...view,
       // The wake's own check (`ruleMaker`): on the team, no longer reading the mailbox.
       ...(demoted === 1 ? { setterDemoted: true as const } : {}),
+      ...(setterReads === 1 ? { setterReads: true as const } : {}),
       ...(editorDemoted === 1 ? { editorDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       ...(mailboxLabel === null ? {} : { mailboxLabel }),
@@ -292,16 +300,24 @@ const make = Effect.gen(function* () {
       match,
       wordingChanged: match === null,
       ...period,
+      // "Allow more runs" starts the limit's own count again; the month's runs still happened.
+      fired: Math.max(period.fired, runs),
       atLimit: limited && period.atLimit,
     } satisfies AvalonMailRule;
   };
+  const views = Effect.fn("AvalonMailRules.views")(function* (
+    orgId: AvalonOrgId,
+    rows: ReadonlyArray<RuleRow>,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const zone = yield* zoneFor(orgId);
+    const limited = yield* agentWorkLimits;
+    const runs = yield* ruleRunsSince(orgId, mailRuleMonthStart(now, zone));
+    return rows.map((row) => toView(row, now, zone, limited, runs.get(row.ruleId) ?? 0));
+  });
   const view = Effect.fn("AvalonMailRules.read")(function* (input: AvalonMailRuleRef) {
-    return toView(
-      yield* one(input),
-      yield* Clock.currentTimeMillis,
-      yield* zoneFor(input.orgId),
-      yield* agentWorkLimits,
-    );
+    const [rule] = yield* views(input.orgId, [yield* one(input)]);
+    return rule!;
   });
   const transaction = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     settle(sql.withTransaction(effect));
@@ -447,6 +463,8 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE avalon_mail_rules SET match_json = ${matchJson}, what = ${input.what},
         content_sha256 = ${hash}, edited_by = ${personId}, updated_at = ${now}
         WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;
+      if (!subjectMatches(stored.subjectHas, input.match.subjectHas))
+        yield* keepLimitHeld(orgId, ruleId, now);
       yield* refresh.touch(orgId, "connections");
     }
     return yield* view(ref);
@@ -511,10 +529,7 @@ const make = Effect.gen(function* () {
       yield* sql<RuleRow>`${rules} WHERE r.org_id = ${orgId} AND ${recentRemoval} ${whose}
       ${connectionId === undefined ? sql`` : sql`AND r.connection_id = ${connectionId}`}
       ORDER BY r.created_at, r.rule_id`;
-    const now = yield* Clock.currentTimeMillis;
-    const zone = yield* zoneFor(orgId);
-    const limited = yield* agentWorkLimits;
-    return { rules: rows.map((row) => toView(row, now, zone, limited)), limitsOn: limited };
+    return { rules: yield* views(orgId, rows), limitsOn: yield* agentWorkLimits };
   }, transaction);
   const history = Effect.fn("AvalonMailRules.history")(function* (
     people: People,
@@ -526,10 +541,14 @@ const make = Effect.gen(function* () {
     const since = (yield* Clock.currentTimeMillis) - KEEP_MS;
     type Entry = AvalonMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
+    // `recent`: mail held for longer is in the list by the day it ran.
+    // `counted_only`: a long run names its first mails to the agent and only counts the rest.
     const rows = yield* sql<
-      Omit<MailEntry, "kind" | "refs" | "manual" | "holdReason"> & {
+      Omit<MailEntry, "kind" | "refs" | "manual" | "holdReason" | "countedOnly"> & {
         holdReason: AvalonMailRuleStoredHold | null;
         class: string;
+        hasFile: 0 | 1 | null;
+        countedOnly: 0 | 1;
         refsJson: string | null;
         manual: 0 | 1;
         gapRefs: string | null;
@@ -539,20 +558,27 @@ const make = Effect.gen(function* () {
     >`
       WITH recent AS (
         SELECT * FROM avalon_arrivals WHERE org_id = ${input.orgId}
-          AND connection_id = ${row.connectionId} AND noticed_at >= ${since}
+          AND connection_id = ${row.connectionId} AND (noticed_at >= ${since} OR arrival_id IN (
+            SELECT r.arrival_id FROM avalon_mail_rule_runs r JOIN avalon_events e
+              ON e.org_id = r.org_id AND e.event_id = r.event_id AND e.received_at >= ${since}
+            WHERE r.org_id = ${input.orgId} AND r.rule_id = ${row.ruleId}))
       ), attempts AS (
         SELECT a.arrival_id, r.event_id, r.wakeup_id, r.settled_at,
           CASE WHEN r.outcome = 'held' THEN 'held_paused' ELSE r.state END AS state,
           CASE r.outcome WHEN 'nothing' THEN 'nothing' WHEN 'raised_card' THEN 'draft' END AS outcome,
-          NULL AS refs_json, r.hold_reason, r.outcome AS run_outcome, r.manual
+          NULL AS refs_json, r.hold_reason, r.outcome AS run_outcome, r.manual,
+          COALESCE(json_extract(e.json, '$.outsideNotListed') > 0 AND NOT EXISTS (
+            SELECT 1 FROM json_each(e.json, '$.outside') named
+              WHERE json_extract(named.value, '$.id') = a.arrival_id), 0) AS counted_only
         FROM recent a JOIN avalon_mail_rule_runs r ON r.org_id = a.org_id
           AND r.arrival_id = a.arrival_id AND r.rule_id = ${row.ruleId}
+        LEFT JOIN avalon_events e ON e.org_id = r.org_id AND e.event_id = r.event_id
         UNION ALL
         SELECT a.arrival_id, a.event_id, a.wakeup_id,
           COALESCE(a.rule_held_at, CASE WHEN a.event_id IS NOT NULL THEN a.settled_at END),
           a.rule_state, CASE WHEN a.rule_hold_reason IS NULL AND a.event_id IS NOT NULL THEN a.outcome END,
           CASE WHEN a.rule_hold_reason IS NULL AND a.event_id IS NOT NULL THEN a.refs_json END,
-          a.rule_hold_reason, CASE WHEN a.rule_hold_reason IS NOT NULL THEN 'held' END, 0
+          a.rule_hold_reason, CASE WHEN a.rule_hold_reason IS NOT NULL THEN 'held' END, 0, 0
         FROM recent a WHERE (a.class = 'gap' AND a.noticed_at > ${row.createdAt}) OR (a.rule_id = ${row.ruleId}
           AND a.rule_state IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM avalon_mail_rule_runs r WHERE r.org_id = a.org_id
@@ -560,7 +586,8 @@ const make = Effect.gen(function* () {
           ))
       )
       SELECT a.arrival_id AS "arrivalId", a.from_address AS "fromAddress",
-        a.received_at AS "receivedAt", a.noticed_at AS "noticedAt", a.class, r.state, r.outcome,
+        a.received_at AS "receivedAt", a.noticed_at AS "noticedAt", a.class, a.has_file AS "hasFile",
+        r.state, r.outcome, r.counted_only AS "countedOnly",
         r.event_id AS "eventId", r.wakeup_id AS "wakeupId", r.settled_at AS "settledAt",
         r.refs_json AS "refsJson", r.hold_reason AS "holdReason", r.run_outcome AS "runOutcome", r.manual,
         CASE WHEN a.class = 'gap' THEN a.refs_json END AS "gapRefs", a.retry_at AS "retryAt",
@@ -568,9 +595,12 @@ const make = Effect.gen(function* () {
       FROM attempts r JOIN recent a ON a.arrival_id = r.arrival_id
         LEFT JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
       ORDER BY a.noticed_at DESC, a.arrival_id DESC, r.settled_at DESC, r.event_id DESC`;
+    const match = checkedMatch(row);
     const entries = rows.map(
       ({
         class: kind,
+        hasFile,
+        countedOnly,
         refsJson,
         manual,
         gapRefs,
@@ -579,10 +609,30 @@ const make = Effect.gen(function* () {
         holdReason,
         ...entry
       }): Entry => {
+        // Held at the limit, and no longer the rule's mail (`keepLimitHeld`, `releaseLimitHeld`).
+        const ruleChanged =
+          entry.state === "held_cap" &&
+          (holdReason === null ||
+            (match !== undefined &&
+              matchMailRule(
+                { connectionId: row.connectionId, ...match },
+                {
+                  connectionId: row.connectionId,
+                  fromAddress: entry.fromAddress,
+                  class: kind,
+                  hasFile: hasFile === null ? null : hasFile === 1,
+                  senderCheck: null,
+                },
+                { subject: "defer" },
+              ) === "no_match"));
         if (kind !== "gap")
           return {
             kind: "mail",
             ...entry,
+            ...(ruleChanged ? { ruleChanged: true as const } : {}),
+            ...(countedOnly === 1 && entry.state === "batched"
+              ? { countedOnly: true as const }
+              : {}),
             ...(holdReason === "condition_retired"
               ? { holdReason: "wording_changed" as const, conditionRetired: true as const }
               : { holdReason }),
@@ -644,16 +694,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* owner(people, orgId);
         const snapshot = "ruleId" in input ? yield* one(input) : undefined;
-        const rule =
-          snapshot === undefined
-            ? input
-            : toView(
-                snapshot,
-                yield* Clock.currentTimeMillis,
-                yield* zoneFor(orgId),
-                yield* agentWorkLimits,
-              );
-        if (!("match" in rule)) return yield* notFound;
+        const rule = snapshot === undefined ? input : (yield* views(orgId, [snapshot]))[0];
+        if (rule === undefined || !("match" in rule)) return yield* notFound;
         if (snapshot?.state === "removed") return yield* notFound;
         if (rule.match === null) return yield* changed;
         const problem = mailRuleMatchProblem(rule.match);

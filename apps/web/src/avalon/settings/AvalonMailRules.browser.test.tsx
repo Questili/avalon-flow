@@ -280,7 +280,7 @@ describe("Settings → Connections → a mail rule's page", () => {
     expect(host.historyReads).toBeGreaterThan(0);
   });
 
-  it("hides Resume, Preview and Run now when the mailbox pauses and brings them back on resume even after a limit change", async () => {
+  it("a paused rule offers no Run now, and hides Resume and Preview only while its mailbox is unavailable, even after a limit change", async () => {
     setup(true, true);
     await using _screen = await render(screen());
     await shown();
@@ -292,7 +292,7 @@ describe("Settings → Connections → a mail rule's page", () => {
       .element(page.getByText("Runs at most 40 times a month · 12 this month"))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Run now", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Run now", exact: true }).elements()).toHaveLength(0);
 
     // Pause the mailbox without changing rule.updatedAt or reopening the page.
     host.mailboxUnavailable = true;
@@ -313,7 +313,7 @@ describe("Settings → Connections → a mail rule's page", () => {
     host.mailboxUnavailable = false;
     host.reread();
     await expect.element(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Run now", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Run now", exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByRole("button", { name: "Preview", exact: true })).toBeVisible();
   });
 });

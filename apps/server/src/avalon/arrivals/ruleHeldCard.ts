@@ -18,6 +18,7 @@ import type { ActionTap } from "../widgets/cardActions.ts";
 import { type CardPlan, type RuleHeldPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { notRunYet, releasedMail, releaseLimitHeld } from "./ruleLifecycle.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 import { yesNo } from "../widgets/choiceCard.ts";
 
@@ -205,8 +206,9 @@ export const runRuleHeld = Effect.fn("AvalonMailRules.runHeldCard")(function* (
     cap: number;
     saidBy: string;
     connectionId: string;
+    matchJson: string;
   }>`SELECT state, month, monthly_cap AS cap, said_by AS "saidBy",
-      connection_id AS "connectionId" FROM avalon_mail_rules
+      connection_id AS "connectionId", match_json AS "matchJson" FROM avalon_mail_rules
     WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId}`;
   // A limit is the company's to raise; held senders are also the rule's own maker's to release.
   const owner = (yield* ruleSetter(orgId, personId))?.owner === true;
@@ -231,7 +233,11 @@ export const runRuleHeld = Effect.fn("AvalonMailRules.runHeldCard")(function* (
     return plan.why === "sender_failed"
       ? { title: "Kept holding", text: "The held mail stays in the rule's history in Settings." }
       : { title: "Left stopped", text: "The rule runs again next month." };
-  const state = plan.why === "sender_failed" ? "held_unverified" : "held_cap";
+  // Its mail would be held again as paused, for good, so the card waits until the rule is on.
+  const paused = new AvalonChatError({
+    reason: "invalid_state",
+    message: `${plan.label}: this mail rule is paused. Resume it in Settings → Connections, then answer this.`,
+  });
   if (plan.why === "monthly_limit") {
     const current = monthlyMailRuleLimit(
       { month: rule.month, fired: 0, monthlyCap: rule.cap },
@@ -243,26 +249,29 @@ export const runRuleHeld = Effect.fn("AvalonMailRules.runHeldCard")(function* (
         title: "That month has ended",
         text: "The rule's runs started again with the new month, so nothing changed.",
       } satisfies AvalonChoiceOutcome;
+    if (rule.state !== "on") return yield* paused;
+    // `fired` counts toward the limit; Settings counts the month's runs themselves (`ruleRunStore.ts`).
     const reset = yield* sql`UPDATE avalon_mail_rules SET fired = 0, cap_told = NULL
       WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND month = ${plan.month}
       RETURNING rule_id`;
     if (reset.length === 0)
       return { title: "Nothing changed", text: "The rule hasn't run this month." };
-  }
-  // Batched mail runs with the rule's next mail check (`ruleWake.ts` flush). Run releases only
-  // the mail its card told of; mail held since waits for the next card.
-  const released = yield* sql`UPDATE avalon_arrivals SET rule_state = 'batched',
-      rule_hold_reason = NULL, rule_held_at = NULL
-    WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND rule_state = ${state}
-      AND event_id IS NULL
-      ${plan.heldThrough === null ? sql`` : sql`AND rule_held_at <= ${plan.heldThrough}`}
-    RETURNING arrival_id`;
+  } else if (rule.state !== "on") return yield* paused;
+  const released =
+    plan.why === "monthly_limit"
+      ? yield* releaseLimitHeld({ orgId, ruleId: plan.ruleId, ...rule })
+      : // Run releases only the mail its card told of; mail held since waits for the next card.
+        (yield* sql`UPDATE avalon_arrivals SET ${releasedMail(sql)}
+          WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND rule_state = 'held_unverified'
+            ${plan.heldThrough === null ? sql`` : sql`AND rule_held_at <= ${plan.heldThrough}`}
+            AND ${notRunYet(sql)}
+          RETURNING arrival_id`).length;
   yield* mailRulesMoved(orgId);
-  const held = released.length === 0 ? "" : ` ${mails(released.length)} held runs first.`;
+  const held = released === 0 ? "" : ` ${mails(released)} held runs first.`;
   return plan.why === "sender_failed"
     ? ({
         title: "Running them",
-        text: `${mails(released.length)} ${released.length === 1 ? "runs" : "run"} with the next mail check.`,
+        text: `${mails(released)} ${released === 1 ? "runs" : "run"} with the next mail check.`,
       } satisfies AvalonChoiceOutcome)
     : ({
         title: "Allowed more runs",

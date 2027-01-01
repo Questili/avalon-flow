@@ -20,6 +20,12 @@ export const monthlyMailRuleLimit = (
   return { month, fired, atLimit: fired >= rule.monthlyCap };
 };
 
+/** When the company's month that `at` falls in began: a rule's runs count from then. */
+export const mailRuleMonthStart = (at: number, zone: string) =>
+  DateTime.toEpochMillis(
+    DateTime.makeZonedUnsafe(at, { timeZone: zone }).pipe(DateTime.startOf("month")),
+  );
+
 // A feed caller must keep this and the corresponding enqueue in the same transaction.
 export const recordMailRuleWake = Effect.fn("AvalonMailRules.recordWake")(function* (
   { orgId, ruleId }: AvalonMailRuleRef,
