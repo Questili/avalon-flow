@@ -37,6 +37,7 @@ import {
   AvalonPeopleCreateInviteInput,
   AvalonPeopleCreateInviteResult,
   AVALON_INVITE_DEFAULT_TTL_HOURS,
+  type AvalonInviteId,
 } from "@t3tools/contracts/avalonPeople";
 import { AvalonRpcs, avalonHandoverAccess, avalonRpcAccess } from "@t3tools/contracts/avalonRpcs";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
@@ -452,6 +453,48 @@ it.effect(
         }),
       );
     }).pipe(Effect.provide(MemoryChanges.layer.pipe(Layer.provideMerge(layer)))),
+);
+
+it.effect(
+  "an invite link whose answer was lost ends by itself; one that arrived stays a week",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.AvalonPeople;
+      const { orgId } = (yield* AvalonIdentity).owner;
+      yield* pairSession(ownerSession.sessionId);
+      const make = (displayName: string, ttlHours?: number) =>
+        service.createInvite(ownerSession, {
+          orgId,
+          displayName,
+          untilSeen: true,
+          ...(ttlHours === undefined ? {} : { ttlHours }),
+        });
+      const open = Effect.map(service.listInvites(ownerSession, orgId), ({ invites }) =>
+        Object.fromEntries(invites.map(({ displayName, expiresAt }) => [displayName, expiresAt])),
+      );
+      const got = (
+        { inviteId }: { readonly inviteId: AvalonInviteId },
+        sessionId = ownerSession.sessionId,
+      ) => service.inviteReceived({ ...ownerSession, sessionId }, { orgId, inviteId });
+
+      const lost = yield* make("Lost");
+      const seen = yield* make("Seen");
+      const own = yield* make("Own", 1);
+      assert.isUndefined(own.unseenUntil);
+      const phone = AuthSessionId.make("owner-phone");
+      yield* pairSession(phone);
+      assert.deepStrictEqual(yield* got(seen, phone), { works: false });
+      assert.deepStrictEqual(yield* got(seen), { works: true });
+      assert.deepStrictEqual(yield* got(seen), { works: true });
+
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* open, { Own: own.expiresAt, Seen: seen.expiresAt });
+      assert.isTrue(yield* Effect.isFailure(service.accept({ secret: lost.secret })));
+      assert.deepStrictEqual(yield* got(lost), { works: false });
+      // Said again after they joined, it is still the link that worked.
+      yield* service.accept({ secret: seen.secret });
+      assert.deepStrictEqual(yield* got(seen), { works: true });
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a teammate links, lists and removes only their own devices", () =>

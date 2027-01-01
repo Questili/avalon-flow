@@ -94,6 +94,12 @@ export const AvalonPeopleListResult = Schema.Struct({
 });
 export type AvalonPeopleListResult = typeof AvalonPeopleListResult.Type;
 
+/**
+ * How long a link, key or code made with `untilSeen` stands until the client says it arrived
+ * (`avalon.people.received`): one whose answer was lost ends by itself, as a device link does.
+ */
+export const AVALON_UNSEEN_MINUTES = 10;
+
 export const AvalonPeopleCreateInviteInput = Schema.Struct({
   orgId: AvalonOrgId,
   displayName: AvalonTrimmedText.check(Schema.isMaxLength(80)),
@@ -108,6 +114,8 @@ export const AvalonPeopleCreateInviteInput = Schema.Struct({
   ttlHours: Schema.optional(
     PositiveInt.check(Schema.isLessThanOrEqualTo(AVALON_INVITE_MAX_TTL_HOURS)),
   ),
+  // The client will say when the link arrived; ignored with `ttlHours`. Absent from older clients.
+  untilSeen: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonPeopleCreateInviteInput = typeof AvalonPeopleCreateInviteInput.Type;
 export const AvalonPeopleCreateInviteResult = Schema.Struct({
@@ -117,7 +125,10 @@ export const AvalonPeopleCreateInviteResult = Schema.Struct({
   secret: TrimmedNonEmptyString,
   displayName: AvalonTrimmedText,
   handle: AvalonTrimmedText,
+  /** When it ends once it has been received. */
   expiresAt: IsoDateTime,
+  /** Present when the host waits for `avalon.people.received`: it ends then without one. */
+  unseenUntil: Schema.optional(IsoDateTime),
 });
 export type AvalonPeopleCreateInviteResult = typeof AvalonPeopleCreateInviteResult.Type;
 
@@ -224,6 +235,12 @@ export const AVALON_DEVICE_LINK_TTL_MINUTES = 10;
  */
 export const AvalonRecoveryCodeInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonRecoveryCodeInput = typeof AvalonRecoveryCodeInput.Type;
+export const AvalonRecoveryCodeMakeInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  /** The code replaces the old one only once the client says it arrived. Absent from older clients. */
+  untilSeen: Schema.optional(Schema.Literal(true)),
+});
+export type AvalonRecoveryCodeMakeInput = typeof AvalonRecoveryCodeMakeInput.Type;
 export const AvalonRecoveryCodeState = Schema.Struct({
   code: Schema.NullOr(Schema.Struct({ madeAt: IsoDateTime, usedAt: Schema.NullOr(IsoDateTime) })),
 });
@@ -232,8 +249,23 @@ export const AvalonRecoveryCodeMade = Schema.Struct({
   /** The code in readable groups; no other answer ever carries it. */
   code: TrimmedNonEmptyString,
   madeAt: IsoDateTime,
+  /** Present when the host waits for `avalon.people.received`: the code never works without one. */
+  unseenUntil: Schema.optional(IsoDateTime),
 });
 export type AvalonRecoveryCodeMade = typeof AvalonRecoveryCodeMade.Type;
+/** Which shown-once thing reached the client that asked for it. Never the secret itself. */
+export const AvalonPeopleReceivedInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  what: Schema.Union([
+    Schema.TaggedStruct("invite", { inviteId: AvalonInviteId }),
+    Schema.TaggedStruct("key", { sessionId: AuthSessionId }),
+    Schema.TaggedStruct("recoveryCode", { madeAt: IsoDateTime }),
+  ]),
+});
+export type AvalonPeopleReceivedInput = typeof AvalonPeopleReceivedInput.Type;
+/** False when it had already ended: what the client holds doesn't work. */
+export const AvalonPeopleReceivedResult = Schema.Struct({ works: Schema.Boolean });
+export type AvalonPeopleReceivedResult = typeof AvalonPeopleReceivedResult.Type;
 export const AvalonRecoveryCodeRemoved = Schema.Struct({ removed: Schema.Boolean });
 export type AvalonRecoveryCodeRemoved = typeof AvalonRecoveryCodeRemoved.Type;
 /**
@@ -509,6 +541,7 @@ export const AVALON_PEOPLE_WS_METHODS = {
   peopleLinkDevice: "avalon.people.linkDevice",
   peopleRecoveryCode: "avalon.people.recoveryCode",
   peopleMakeRecoveryCode: "avalon.people.makeRecoveryCode",
+  peopleReceived: "avalon.people.received",
   peopleRemoveRecoveryCode: "avalon.people.removeRecoveryCode",
   peopleRemoveAccess: "avalon.people.removeAccess",
   peopleSetGithubLogin: "avalon.people.setGithubLogin",
@@ -572,8 +605,13 @@ export const AvalonPeopleRpcs = [
     error: AvalonPeopleError,
   }),
   Rpc.make(AVALON_PEOPLE_WS_METHODS.peopleMakeRecoveryCode, {
-    payload: AvalonRecoveryCodeInput,
+    payload: AvalonRecoveryCodeMakeInput,
     success: AvalonRecoveryCodeMade,
+    error: AvalonPeopleError,
+  }),
+  Rpc.make(AVALON_PEOPLE_WS_METHODS.peopleReceived, {
+    payload: AvalonPeopleReceivedInput,
+    success: AvalonPeopleReceivedResult,
     error: AvalonPeopleError,
   }),
   Rpc.make(AVALON_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode, {
@@ -652,6 +690,7 @@ export const AVALON_PEOPLE_RPC_SCOPES = {
   // The owner's own code also needs access:write, which the service checks as for his devices.
   [AVALON_PEOPLE_WS_METHODS.peopleRecoveryCode]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleMakeRecoveryCode]: AuthAvalonChatScope,
+  [AVALON_PEOPLE_WS_METHODS.peopleReceived]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleRemoveRecoveryCode]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleRemoveAccess]: AuthAvalonChatScope,
   [AVALON_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthAvalonChatScope,

@@ -6,7 +6,7 @@ import {
   type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
 import type { AvalonHandoverChangeInput } from "@t3tools/contracts/avalonHandovers";
-import { AvalonPeopleRpcs } from "@t3tools/contracts/avalonPeople";
+import { AvalonPeopleRpcs, type AvalonPeopleReceivedInput } from "@t3tools/contracts/avalonPeople";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -18,6 +18,7 @@ import { SessionStore } from "../../auth/SessionStore.ts";
 import { CloudLink } from "../../cloud/CloudLink.ts";
 import { AvalonPeople } from "./AvalonPeople.ts";
 import * as Handovers from "./AvalonHandovers.ts";
+import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as LeadProvision from "../lead/AvalonLeadProvision.ts";
 import { toLeadError } from "../chat/rpcHandlers.ts";
 
@@ -92,6 +93,23 @@ export const makeAvalonPeopleHandlers = Effect.fn("makeAvalonPeopleHandlers")(fu
         return yield* on ? service.give(actor, input) : service.takeBack(actor, input);
       }).pipe(Effect.provideContext(services.value));
     }).pipe(Effect.mapError((e) => (isAvalonError(e) || isAuthError(e) ? e : unavailable)));
+  const received = ({ orgId, what }: AvalonPeopleReceivedInput) => {
+    switch (what._tag) {
+      case "invite":
+        return run((p) => p.inviteReceived(session, { orgId, inviteId: what.inviteId }));
+      case "recoveryCode":
+        return recovery((r) => r.received(session, { orgId, madeAt: what.madeAt }));
+      case "key": {
+        const services = Option.flatMap(avalon, (k) => k.services);
+        return Option.isNone(services)
+          ? Effect.fail(unavailable)
+          : TasksKeys.received(session, { orgId, sessionId: what.sessionId }).pipe(
+              Effect.provideContext(services.value),
+              Effect.mapError((e) => (isAvalonError(e) ? e : unavailable)),
+            );
+      }
+    }
+  };
   return group.of({
     "avalon.people.listInvites": (input) => run((p) => p.listInvites(session, input.orgId)),
     "avalon.people.revokeInvite": (input) => run((p) => p.revokeInvite(session, input)),
@@ -102,7 +120,9 @@ export const makeAvalonPeopleHandlers = Effect.fn("makeAvalonPeopleHandlers")(fu
     "avalon.people.letDeviceBackIn": (input) => run((p) => p.letDeviceBackIn(session, input)),
     "avalon.people.linkDevice": (input) => run((p) => p.linkDevice(session, input)),
     "avalon.people.recoveryCode": (input) => recovery((r) => r.state(session, input.orgId)),
-    "avalon.people.makeRecoveryCode": (input) => recovery((r) => r.make(session, input.orgId)),
+    "avalon.people.makeRecoveryCode": (input) =>
+      recovery((r) => r.make(session, input.orgId, input.untilSeen)),
+    "avalon.people.received": received,
     "avalon.people.removeRecoveryCode": (input) => recovery((r) => r.remove(session, input.orgId)),
     "avalon.people.removeAccess": (input) => run((p) => p.removeAccess(session, input)),
     "avalon.people.setGithubLogin": (input) => run((p) => p.setGithubLogin(session, input)),

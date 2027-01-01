@@ -26,7 +26,14 @@ An owner-level person can keep one recovery code ([recoveryCodes.ts](../../apps/
 
 - **Who.** Only an owner-level person makes one for themself, and the owner only from a session holding `access:write`, since the code is a credential for the standard grant. Lowering or removing a person deletes theirs (triggers on `avalon_people`), and a redeem checks the level again.
 - **Refusals.** Wrong, used and unknown codes, and those of a lowered or removed person, get the same empty 400 from a read-only lookup by hash: a failure writes nothing and tells no one. There is no lock, since one would let anyone lock the owner out and 140 bits need none; behind the public address nginx slows too many tries from one address (`$avalon_sensitive`, 429). The route takes only a small JSON body, and from a browser only this server's own origin.
+- **Replaced only once seen.** A current client asks with `untilSeen`: the new code waits in memory, and takes the old one's place when that client says it arrived (below). If the answer is lost, the old code still works.
 - **Told.** A success tells every owner-level person still in the company in their own chat with the Team agent, as a newly linked device is; with no Team agent, the lead's owner chat, which only the owner reads.
+
+## Shown once
+
+A teammate's link, a coding agent key and a recovery code are shown a single time, so one whose answer was lost would stay live with nobody holding it. A client that asks with `untilSeen` gets one that lasts ten minutes (`AVALON_UNSEEN_MINUTES`) until it calls `avalon.people.received`, which gives it its full time. Only the session that made it can say so, the call never carries the secret, and saying it twice changes nothing. Making another key from the same session ends one that never arrived. A device link and the owner's pairing link already run out within ten minutes, so they don't wait.
+
+On screen, every window that shows one closes by the same rule (`avalonShownOnceAsk`): it asks first unless the thing was copied, shared, saved or used.
 
 ## A device paired before key-bound pairing
 

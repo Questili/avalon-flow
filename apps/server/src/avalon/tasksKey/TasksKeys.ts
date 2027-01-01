@@ -10,6 +10,7 @@ import {
   type AvalonTasksKeysListInput,
   type AvalonTasksKeysRevokeInput,
 } from "@t3tools/contracts/avalonTasksKey";
+import { AVALON_UNSEEN_MINUTES } from "@t3tools/contracts/avalonPeople";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -42,6 +43,9 @@ const subjectOf = (reach: AvalonTasksKeyReach, answerCards: boolean) =>
 const reachOf = (subject: string): AvalonTasksKeyReach =>
   subject === subjectForReach.spaces ? "spaces" : "everything";
 const KEY_TTL = Duration.days(30);
+const UNSEEN_MS = AVALON_UNSEEN_MINUTES * 60_000;
+/** Made with `untilSeen` and never said to have arrived: its end is still the short one. */
+const unseen = (sql: SqlClient.SqlClient) => sql`expires_at = created_at + ${UNSEEN_MS}`;
 // Last use is a time to show, not an audit log: one write a minute per key is plenty.
 const LAST_USE_STEP_MS = 60_000;
 
@@ -176,6 +180,13 @@ export const issue = Effect.fn("AvalonTasksKeys.issue")(function* (
       WHERE a.session_id = ${session.sessionId} AND a.revoked_at IS NULL
         AND a.expires_at > ${iso(now)}`;
     if (issuer.length === 0) return yield* nobody;
+    // A key whose answer never reached this device goes as it makes the next one.
+    const lost = yield* sql<{ sessionId: string }>`UPDATE avalon_tasks_keys SET revoked_at = ${now}
+      WHERE org_id = ${person.orgId} AND made_by_session_id = ${session.sessionId}
+        AND revoked_at IS NULL AND ${unseen(sql)} RETURNING session_id AS "sessionId"`;
+    if (lost.length > 0)
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${iso(now)}
+        WHERE revoked_at IS NULL AND session_id IN ${sql.in(lost.map((key) => key.sessionId))}`;
     const issued = yield* auth
       .issueSession({
         ttl: KEY_TTL,
@@ -194,18 +205,48 @@ export const issue = Effect.fn("AvalonTasksKeys.issue")(function* (
       answerCards,
       reach,
     };
+    const unseenUntil = input.untilSeen === true ? now + UNSEEN_MS : null;
     // Made from this app session: removing that device ends the key (see revokeLinkedDevices).
     yield* sql`INSERT INTO avalon_tasks_keys (session_id, org_id, person_id, label, created_at,
         expires_at, made_by_session_id)
-      VALUES (${row.sessionId}, ${person.orgId}, ${row.personId}, ${label}, ${now}, ${row.expiresAt},
+      VALUES (${row.sessionId}, ${person.orgId}, ${row.personId}, ${label}, ${now},
+        ${unseenUntil ?? row.expiresAt},
         ${session.sessionId})`;
     const result: AvalonTasksKeysIssueResult = {
       key: toKey(row, true),
       secret: issued.token,
       path: AVALON_TASKS_KEY_PATH,
       ...(origin === undefined ? {} : { origin }),
+      ...(unseenUntil === null ? {} : { unseenUntil: iso(unseenUntil) }),
     };
     return result;
+  }).pipe(sql.withTransaction, workFailure);
+});
+
+/** The device that made this key has it: it stands for its full time. False once it has ended. */
+export const received = Effect.fn("AvalonTasksKeys.received")(function* (
+  session: AuthenticatedSession,
+  input: { readonly orgId: AvalonOrgId; readonly sessionId: AuthSessionId },
+) {
+  const person = yield* caller(session, input.orgId);
+  const sql = yield* SqlClient.SqlClient;
+  const refresh = yield* AvalonRefreshObserver;
+  return yield* Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const [key] = yield* sql<{ waits: number; ends: string }>`SELECT
+        k.expires_at = k.created_at + ${UNSEEN_MS} AS waits,
+        a.expires_at AS ends
+      FROM avalon_tasks_keys k JOIN auth_sessions a ON a.session_id = k.session_id
+      WHERE k.org_id = ${input.orgId} AND k.session_id = ${input.sessionId}
+        AND k.person_id = ${person.personId} AND k.made_by_session_id = ${session.sessionId}
+        AND ${live(sql, now)}`;
+    if (key === undefined) return { works: false };
+    if (key.waits === 1) {
+      yield* sql`UPDATE avalon_tasks_keys SET expires_at = ${Date.parse(key.ends)}
+        WHERE org_id = ${input.orgId} AND session_id = ${input.sessionId}`;
+      yield* refresh.touch(input.orgId, "people");
+    }
+    return { works: true };
   }).pipe(sql.withTransaction, workFailure);
 });
 

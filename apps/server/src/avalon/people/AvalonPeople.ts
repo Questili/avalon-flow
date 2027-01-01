@@ -16,6 +16,7 @@ import {
 import {
   AVALON_DEVICE_LINK_TTL_MINUTES,
   AVALON_INVITE_DEFAULT_TTL_HOURS,
+  AVALON_UNSEEN_MINUTES,
   AvalonInviteId,
   type AvalonPeopleCreateInviteInput,
   type AvalonPeopleCreateInviteResult,
@@ -183,6 +184,7 @@ const otherPlaces = new AvalonChatError({
   message:
     "This invite was made with other places. Cancel it in Team and make a new one to change them.",
 });
+const UNSEEN_MS = AVALON_UNSEEN_MINUTES * 60_000;
 const AVALON_NEW_TEAMMATE_SEES = { clients: true, docs: true, money: false };
 /** One spelling, so a retry with the same places matches what the first invite stored. */
 const seesJson = (sees: AvalonPersonPlaceSwitches) =>
@@ -245,6 +247,11 @@ export class AvalonPeople extends Context.Service<
       session: AuthenticatedSession,
       input: AvalonPeopleCreateInviteInput,
     ) => Effect.Effect<AvalonPeopleCreateInviteResult, Failure>;
+    /** The session that made this link has it: it stands for its full time. */
+    readonly inviteReceived: (
+      session: AuthenticatedSession,
+      input: { readonly orgId: AvalonOrgId; readonly inviteId: AvalonInviteId },
+    ) => Effect.Effect<{ works: boolean }, Failure>;
     readonly listInvites: (
       session: AuthenticatedSession,
       orgId: AvalonOrgId,
@@ -561,6 +568,9 @@ export const make = Effect.gen(function* () {
         .replace(/^-|-$/g, "") ||
         "member");
     let expiresAt = now;
+    let ends = now;
+    // `inviteReceived` gives the usual time back, so a link with its own can't wait for it.
+    const waits = input.untilSeen === true && input.ttlHours === undefined;
     const sees = input.sees === undefined ? null : seesJson(input.sees);
     // An unspent invite ends with the session that sent it. The host's own command signs in for
     // just that command; the link it prints is the host's, with no maker.
@@ -571,6 +581,7 @@ export const make = Effect.gen(function* () {
           now = (yield* DateTime.now).epochMilliseconds;
           const ttlHours = input.ttlHours ?? AVALON_INVITE_DEFAULT_TTL_HOURS;
           expiresAt = now + Math.min(ttlHours, AVALON_INVITE_DEFAULT_TTL_HOURS) * 3600000;
+          ends = waits ? now + UNSEEN_MS : expiresAt;
           // Who may invite, and for whom, is read here, so a demotion or take-back that lands first counts.
           // Choosing what a new teammate sees stays owner-level, as `setPlaces` is.
           const caller = yield* managesPeople(session, input.orgId);
@@ -608,7 +619,7 @@ export const make = Effect.gen(function* () {
               handle = earlier.handle;
               // A fresh secret is this caller's say-so for the places too.
               yield* sql`UPDATE avalon_people_invites SET secret_hash = ${hash(secret).toString("hex")},
-                expires_at = ${expiresAt}, sees_by_person_id = ${sees === null ? null : caller.personId},
+                created_at = ${now}, expires_at = ${ends}, sees_by_person_id = ${sees === null ? null : caller.personId},
                 made_by_session_id = ${madeBy}
                 WHERE org_id = ${input.orgId} AND invite_id = ${inviteId}`.pipe(
                 Effect.mapError(toPersistenceSqlError("AvalonPeople.createInvite")),
@@ -623,7 +634,7 @@ export const make = Effect.gen(function* () {
           }
           yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
         VALUES (${inviteId}, ${input.orgId}, ${input.personId ?? null}, ${input.displayName}, ${handle},
-          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${callerOwner && (sees !== null || input.personId !== undefined) ? caller.personId : null}, ${madeBy})`.pipe(
+          ${hash(secret).toString("hex")}, ${now}, ${ends}, ${sees}, ${callerOwner && (sees !== null || input.personId !== undefined) ? caller.personId : null}, ${madeBy})`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.createInvite")),
           );
           yield* refresh.touch(input.orgId, "people");
@@ -637,6 +648,7 @@ export const make = Effect.gen(function* () {
       displayName: input.displayName,
       handle,
       expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
+      ...(waits ? { unseenUntil: DateTime.formatIso(DateTime.makeUnsafe(ends)) } : {}),
     };
   });
   const settleSharedChat = Effect.fn("AvalonPeople.settleSharedChat")(function* (input: {
@@ -1204,6 +1216,29 @@ export const make = Effect.gen(function* () {
         expiresAt: DateTime.formatIso(DateTime.makeUnsafe(row.expiresAt)),
       })),
     };
+  });
+  const inviteReceived = Effect.fn("AvalonPeople.inviteReceived")(function* (
+    session: AuthenticatedSession,
+    input: { readonly orgId: AvalonOrgId; readonly inviteId: AvalonInviteId },
+  ) {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* managesPeople(session, input.orgId);
+          const now = (yield* DateTime.now).epochMilliseconds;
+          const mine = sql`org_id = ${input.orgId} AND invite_id = ${input.inviteId}
+            AND made_by_session_id = ${session.sessionId} AND made_by_person_id IS NULL
+            AND revoked_at IS NULL AND (consumed_at IS NOT NULL OR expires_at > ${now})`;
+          const held = yield* sql`SELECT 1 FROM avalon_people_invites WHERE ${mine}`;
+          if (held.length === 0) return { works: false };
+          const kept = yield* sql`UPDATE avalon_people_invites
+            SET expires_at = created_at + ${AVALON_INVITE_DEFAULT_TTL_HOURS * 3600000}
+            WHERE ${mine} AND expires_at = created_at + ${UNSEEN_MS} RETURNING invite_id`;
+          if (kept.length > 0) yield* refresh.touch(input.orgId, "people");
+          return { works: true };
+        }),
+      )
+      .pipe(Effect.mapError(sqlError("AvalonPeople.inviteReceived")));
   });
   const revokeInvite = Effect.fn("AvalonPeople.revokeInvite")(function* (
     session: AuthenticatedSession,
@@ -2508,6 +2543,7 @@ export const make = Effect.gen(function* () {
     listInvites,
     revokeInvite,
     createInvite,
+    inviteReceived,
     accept,
     lookAtInvite,
     list,

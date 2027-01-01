@@ -41,6 +41,7 @@ import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsRow, AvalonSettingsSection } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonShownOnce } from "./useAvalonShownOnce";
 
 interface Target {
   readonly environmentId: EnvironmentId;
@@ -76,7 +77,7 @@ function AvalonRecoveryCodeSection(props: Target) {
     setProblem(null);
     const input = { environmentId: props.environmentId, input: { orgId: props.orgId } };
     if (action === "make") {
-      const answer = await make(input);
+      const answer = await make({ ...input, input: { ...input.input, untilSeen: true } });
       if (AsyncResult.isSuccess(answer)) setMade(answer.value);
       else
         setProblem(
@@ -173,20 +174,44 @@ function AvalonRecoveryCodeSection(props: Target) {
         onClose={() => setAsked(null)}
       />
       {made === null ? null : (
-        <AvalonRecoveryCodeDialog made={made} onClose={() => setMade(null)} />
+        <AvalonRecoveryCodeDialog
+          {...props}
+          made={made}
+          onClose={() => {
+            setMade(null);
+            void refresh();
+          }}
+        />
       )}
     </AvalonSettingsSection>
   );
 }
 
 /** The code, once: copied or saved off this device, then gone from the screen. */
-function AvalonRecoveryCodeDialog(props: {
-  readonly made: AvalonRecoveryCodeMade;
-  readonly onClose: () => void;
-}) {
+function AvalonRecoveryCodeDialog(
+  props: Target & {
+    readonly made: AvalonRecoveryCodeMade;
+    readonly onClose: () => void;
+  },
+) {
   const m = useMessages();
+  const { madeAt, unseenUntil } = props.made;
+  const once = useAvalonShownOnce({
+    what: "recoveryCode",
+    id: madeAt,
+    receipt:
+      unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "recoveryCode", madeAt } },
+            until: unseenUntil,
+          },
+    onClose: props.onClose,
+  });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget("recovery code"),
+    onCopy: once.take,
   });
   const save = () => {
     const url = URL.createObjectURL(new Blob([`${props.made.code}\n`], { type: "text/plain" }));
@@ -195,12 +220,13 @@ function AvalonRecoveryCodeDialog(props: {
     anchor.download = "avalon-flow-recovery-code.txt";
     anchor.click();
     URL.revokeObjectURL(url);
+    once.take();
   };
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) props.onClose();
+        if (!open) once.close();
       }}
     >
       <DialogPopup className="max-w-md">
@@ -209,7 +235,11 @@ function AvalonRecoveryCodeDialog(props: {
           <DialogDescription>{m(AVALON_RECOVERY_COPY.shownDetail)}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <p className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider select-all">
+          {once.notice === null ? null : <div className="mb-3">{once.notice}</div>}
+          <p
+            className="rounded-lg border bg-muted/40 px-3 py-3 text-center font-mono text-base tracking-wider select-all"
+            onCopy={once.take}
+          >
             {props.made.code}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -222,8 +252,9 @@ function AvalonRecoveryCodeDialog(props: {
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button onClick={props.onClose}>{m(AVALON_RECOVERY_COPY.done)}</Button>
+          <Button onClick={once.close}>{m(AVALON_RECOVERY_COPY.done)}</Button>
         </DialogFooter>
+        {once.ask}
       </DialogPopup>
     </Dialog>
   );

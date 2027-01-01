@@ -28,10 +28,9 @@ import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { avalonClient } from "./state/avalonClient";
+import { useAvalonShownOnce } from "./state/useAvalonShownOnce";
 
-export const AVALON_RECOVERY_UNSAVED_COPY = {
-  title: msg("Have you saved this code?"),
-  detail: msg("You won't be able to see it again once you leave."),
+const LEAVE_WHILE_MAKING = {
   leave: msg("Leave anyway"),
   makingTitle: msg("Creating your recovery code"),
   makingDetail: msg("Leaving now may replace your old code without showing the new one."),
@@ -77,33 +76,37 @@ function AvalonRecoveryCodeRows(props: Target) {
   const input = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const options = { reportFailure: false, reportDefect: true } as const;
 
-  const confirmLeaveUnsaved = (onConfirm: () => void) => {
-    Dialog.confirm({
-      title: m(AVALON_RECOVERY_UNSAVED_COPY.title),
-      message: m(AVALON_RECOVERY_UNSAVED_COPY.detail),
-      confirmText: m(AVALON_RECOVERY_UNSAVED_COPY.leave),
-      destructive: true,
-      onConfirm,
-    });
-  };
+  const once = useAvalonShownOnce({
+    what: "recoveryCode",
+    unsaved,
+    over: made === null,
+    receipt:
+      made?.unseenUntil === undefined
+        ? null
+        : {
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, what: { _tag: "recoveryCode", madeAt: made.madeAt } },
+            until: made.unseenUntil,
+          },
+  });
 
-  useAvalonPreventRemove(unsaved || making, ({ data }) => {
+  useAvalonPreventRemove(once.asks || making, ({ data }) => {
     const leaveNow = () => {
       props.onUnsavedChange?.(false);
       props.onBusyChange?.(false);
       navigation.dispatch(data.action);
     };
-    if (making && !unsaved) {
+    if (making && !once.asks) {
       Dialog.confirm({
-        title: m(AVALON_RECOVERY_UNSAVED_COPY.makingTitle),
-        message: m(AVALON_RECOVERY_UNSAVED_COPY.makingDetail),
-        confirmText: m(AVALON_RECOVERY_UNSAVED_COPY.leave),
+        title: m(LEAVE_WHILE_MAKING.makingTitle),
+        message: m(LEAVE_WHILE_MAKING.makingDetail),
+        confirmText: m(LEAVE_WHILE_MAKING.leave),
         destructive: true,
         onConfirm: leaveNow,
       });
       return;
     }
-    confirmLeaveUnsaved(leaveNow);
+    once.close(leaveNow);
   });
 
   const markSaved = () => {
@@ -116,6 +119,7 @@ function AvalonRecoveryCodeRows(props: Target) {
     setCopied(false);
     setSaved(false);
     props.onUnsavedChange?.(false);
+    refresh();
   };
 
   const make = async () => {
@@ -127,7 +131,7 @@ function AvalonRecoveryCodeRows(props: Target) {
     const answer = await runAtomCommand(
       appAtomRegistry,
       avalonClient.recoveryCodeMake,
-      input,
+      { ...input, input: { ...input.input, untilSeen: true } },
       options,
     );
     setBusy(false);
@@ -174,6 +178,7 @@ function AvalonRecoveryCodeRows(props: Target) {
   if (made !== null)
     return (
       <View className="gap-3">
+        {once.notice === null ? null : <ErrorBanner message={once.notice} />}
         <ListSection
           title={m(AVALON_RECOVERY_COPY.shownTitle)}
           footer={m(AVALON_RECOVERY_COPY.shownDetail)}
@@ -225,7 +230,7 @@ function AvalonRecoveryCodeRows(props: Target) {
             tone="primary"
             size="compact"
             label={m(AVALON_RECOVERY_COPY.done)}
-            onPress={() => (unsaved ? confirmLeaveUnsaved(clearMade) : clearMade())}
+            onPress={() => once.close(clearMade)}
           />
         </View>
       </View>

@@ -974,6 +974,7 @@ export function createAvalonTeamActions(options: {
         ...(input.personId === null ? {} : { personId: input.personId }),
         ...(input.newPerson === true ? { newPerson: true } : {}),
         ...(input.sees === undefined ? {} : { sees: input.sees }),
+        untilSeen: true,
       });
       void options.refresh();
       if (AsyncResult.isSuccess(result)) {

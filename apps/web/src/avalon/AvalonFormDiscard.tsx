@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogPopup,
@@ -56,12 +57,31 @@ export function useAvalonFormDiscard(typed: boolean, onClose: () => void) {
  * modal it sits in (Esc, the close button, a backdrop press). Render `ask` in the page.
  */
 export function useAvalonLeaveGuard(typed: boolean, onDiscard?: () => void) {
-  const guard = useGuardedLeave(typed, onDiscard);
+  const guard = useAvalonGuardedLeave(typed ? DISCARD : null, onDiscard);
   useAvalonModalCloseGuard(typed ? guard.askBeforeClose : null);
   return guard.ask;
 }
 
-function useGuardedLeave(typed: boolean, onDiscard: (() => void) | undefined) {
+/** The question before something on screen is lost, and the two ways to answer it. */
+export interface AvalonLeaveWords {
+  readonly title: string;
+  readonly detail?: string;
+  readonly keep: string;
+  readonly leave: string;
+}
+
+const DISCARD: AvalonLeaveWords = {
+  title: AVALON_FORM_DISCARD.title,
+  keep: AVALON_FORM_DISCARD.keep,
+  leave: AVALON_FORM_DISCARD.discard,
+};
+
+/** Asks `words` before a route change or a reload, and through `askBeforeClose`; null asks nothing. */
+export function useAvalonGuardedLeave(words: AvalonLeaveWords | null, onDiscard?: () => void) {
+  const typed = words !== null;
+  // The question stays readable while it fades out after the answer.
+  const [shown, setShown] = useState(words ?? DISCARD);
+  if (words !== null && words.title !== shown.title) setShown(words);
   // Set once the person chose Discard, so the route's blocker lets the same leave through.
   const released = useRef(false);
   const [closing, setClosing] = useState<((leave: boolean) => void) | null>(null);
@@ -95,14 +115,15 @@ function useGuardedLeave(typed: boolean, onDiscard: (() => void) | undefined) {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{AVALON_FORM_DISCARD.title}</AlertDialogTitle>
+          <AlertDialogTitle>{shown.title}</AlertDialogTitle>
+          {shown.detail === undefined ? null : (
+            <AlertDialogDescription>{shown.detail}</AlertDialogDescription>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
-            {AVALON_FORM_DISCARD.keep}
-          </AlertDialogClose>
+          <AlertDialogClose render={<Button variant="outline" />}>{shown.keep}</AlertDialogClose>
           <Button variant="destructive" onClick={() => answer(true)}>
-            {AVALON_FORM_DISCARD.discard}
+            {shown.leave}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

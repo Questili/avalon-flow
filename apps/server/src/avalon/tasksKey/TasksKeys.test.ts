@@ -73,6 +73,37 @@ const reason = <A, E extends { readonly reason?: string }, R>(effect: Effect.Eff
     Effect.map((error) => error.reason),
   );
 
+it.effect("a key nobody saw ends by itself, and one that arrived stands for its full time", () =>
+  Effect.gen(function* () {
+    const { orgId, zoya, arjun } = yield* team;
+    const mine = Effect.map(TasksKeys.list(zoya.app, { orgId }), ({ keys }) =>
+      keys.map((key) => key.label).toSorted(),
+    );
+    const make = (label: string) => TasksKeys.issue(zoya.app, { orgId, label, untilSeen: true });
+    const opens = (secret: string) => Effect.map(TasksKeys.admit(secret), Option.isSome);
+    const got = (app: AuthenticatedSession, { key }: { readonly key: AvalonTasksKey }) =>
+      TasksKeys.received(app, { orgId, sessionId: key.sessionId });
+
+    const lost = yield* make("Lost");
+    assert.isTrue(yield* opens(lost.secret));
+    // Trying again ends the one that never arrived.
+    const seen = yield* make("Seen");
+    assert.isFalse(yield* opens(lost.secret));
+    assert.deepStrictEqual(yield* got(arjun.app, seen), { works: false });
+    assert.deepStrictEqual(yield* got(zoya.app, seen), { works: true });
+    assert.deepStrictEqual(yield* got(zoya.app, seen), { works: true });
+    const late = yield* make("Late");
+    assert.deepStrictEqual(yield* mine, ["Late", "Seen"]);
+
+    yield* TestClock.adjust("10 minutes");
+    assert.deepStrictEqual(yield* mine, ["Seen"]);
+    assert.isFalse(yield* opens(late.secret));
+    assert.deepStrictEqual(yield* got(zoya.app, late), { works: false });
+    const [kept] = (yield* TasksKeys.list(zoya.app, { orgId })).keys;
+    assert.strictEqual(kept?.expiresAt, seen.key.expiresAt);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a person makes keys only for themself, as many as they like, even two at once", () =>
   Effect.gen(function* () {
     const { orgId, rhea, zoya, arjun } = yield* team;
