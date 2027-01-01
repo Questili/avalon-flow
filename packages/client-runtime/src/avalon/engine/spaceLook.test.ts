@@ -1,5 +1,6 @@
 import {
   AVALON_READ_STOPPED,
+  type AvalonEngineColumn,
   type AvalonEngineFigure,
   type AvalonEngineListBlock,
   type AvalonEnginePageView,
@@ -388,10 +389,8 @@ describe("spaceLook", () => {
     if (record?._tag !== "record") throw new Error("its own fields come first");
     expect(record.fields.map((one) => one.name)).toEqual(["told", "fee"]);
     expect(record.folded.map((one) => one.name)).toEqual(["sort", "size", "keeper"]);
-    expect(look.head?.holder).toBe("Asha looks after this");
-    expect(spaceLook(page(mine), { ...context, me: "asha" }).head?.holder).toBe(
-      "You look after this",
-    );
+    expect(look.head?.holder).toBe("Asha has it");
+    expect(spaceLook(page(mine), { ...context, me: "asha" }).head?.holder).toBe("You have it");
     // The main button adds one, so no list and no menu does.
     const adds = (one: typeof look) => [
       one.can.main?.label,
@@ -573,6 +572,61 @@ describe("spaceLook", () => {
     expect(look.rows[0]!.spoken).not.toContain("Overdue");
     expect(look.rows[1]!.spoken).not.toMatch(/late/i);
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
+  });
+
+  it("counts no days for a word about another day, and calls only a due day due", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const drawn = (facts: object, dueLabel: string, late: Partial<AvalonEngineColumn> = {}) => {
+      const [row] = avalonListLook(
+        {
+          ...list!,
+          facts: { ...list!.facts, ...facts },
+          columns: list!.columns.map((one) =>
+            one.name === "due"
+              ? { ...one, label: dueLabel }
+              : one.name === "status"
+                ? { ...one, ...late }
+                : one,
+          ),
+          rows: [{ ...list!.rows[0]!, late: true }],
+        },
+        context,
+      ).rows;
+      return [row!.late, row!.second.find((one) => one.name === "due")?.text];
+    };
+    const status = { late: ["overdue"] };
+    expect(drawn({}, "Due on", status)).toEqual(["7 days late", "due 15 Dec"]);
+    expect(drawn({}, "Valid until", status)).toEqual(["7 days late", "Valid until 15 Dec"]);
+    // An overdue service, beside a sign-off that is late too.
+    const apart = { lateApart: ["status"] };
+    expect(drawn(apart, "Sign-off", status)).toEqual(["Overdue", "Sign-off 15 Dec"]);
+    // A list that doesn't show which of them it is can't count either.
+    expect(drawn({ ...apart, late: "Service overdue" }, "Sign-off")[0]).toBe("Service overdue");
+  });
+
+  it("says who answers for a record, or who has it", () => {
+    const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const holder = (whoSays: string, id: string) =>
+      spaceLook(
+        {
+          ...page,
+          about: {
+            ...page.about!,
+            facts: { ...page.about!.facts, who: "keeper", whoSays },
+            row: {
+              ...page.about!.row,
+              cells: {
+                ...page.about!.row.cells,
+                keeper: { _tag: "people", who: [{ id, name: "Zoya" }] },
+              },
+            },
+          },
+        },
+        { ...context, me: "rhea" },
+      ).head?.holder;
+    expect(holder("Looked after by", "rhea")).toBe("You look after this");
+    expect(holder("Assigned to", "zoya")).toBe("Zoya looks after this");
+    expect(holder("Lent to", "zoya")).toBe("Zoya has it");
   });
 
   it("says late on a record's page only when its list would", () => {

@@ -230,8 +230,12 @@ export const AvalonEngineFacts = Schema.Struct({
   due: Schema.optional(Name),
   /** The field holding who it waits on. */
   who: Schema.optional(Name),
+  /** What that field is called, "Looked after by": a page doesn't always show the field. */
+  whoSays: Schema.optional(Words),
   /** What the definition calls a late one, "Overdue", for a list or a page that doesn't show what says so. */
   late: Schema.optional(Words),
+  /** What marks it late for another reason than `due`, as an overdue service: no days are counted for these. */
+  lateApart: Schema.optional(Schema.Array(Name)),
 });
 export type AvalonEngineFacts = typeof AvalonEngineFacts.Type;
 

@@ -12,9 +12,6 @@ import type { AvalonLookContext } from "./lookTypes.ts";
 /** From about here "due Dec 20" could be read as the next one. */
 const NEEDS_YEAR = 183;
 
-/** "12 days late": the one way a screen says how late something is. */
-export const avalonDaysLateText = (days: number, m: M = mSource): string => m(COPY.daysLate(days));
-
 export interface AvalonLateness {
   /** Whole days on the company's calendar; 0 for a time that passed earlier today. */
   readonly days: number;
@@ -57,7 +54,7 @@ export function avalonLateness(by: string, context: AvalonLookContext): AvalonLa
   });
   return {
     days,
-    late: days === 0 ? m(COPY.late) : avalonDaysLateText(days, m),
+    late: days === 0 ? m(COPY.late) : m(COPY.daysLate(days)),
     due: m(COPY.dueOn(time === null ? date : m(COPY.dayAt(date, time)))),
   };
 }

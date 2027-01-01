@@ -113,29 +113,27 @@ const formatDay = (by: string, now: number, zone: string, locale: string | undef
   return by.length > 10 ? `${text} at ${avalonTimeName(by, locale)}${zone}` : text;
 };
 
+type DueContext = Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">;
+
 /**
- * One waiting record's line: how late it is, when it was due, then where it is and why it waits.
- * `zone` is the company's: a day is over when it is over there.
+ * How late something is and when it was due, as a row under Notifications says it. `zone` is the
+ * company's: a day is over when it is over there.
  */
-export function avalonSpaceWaitParts(
-  item: AvalonEngineWaitItem,
-  context: Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">,
-): { readonly late: string | null; readonly due: string | null; readonly rest: string } {
+function dueParts(
+  item: Pick<AvalonEngineWaitItem, "zone" | "late" | "dueToday"> & { readonly by: string },
+  context: DueContext,
+): { readonly late: string | null; readonly due: string } {
   const { by } = item;
-  const rest = [item.of ?? "", item.spaceName, item.say ?? ""]
-    .filter((part) => part !== "")
-    .join(" · ");
-  if (by === undefined) return { late: null, due: null, rest };
   const isTimed = by.length > 10;
   const company = { ...context, zone: item.zone ?? context.zone };
   // Until the company's zone is known its day is a guess, and the host's own word stands.
   const isGuess = company.zone === undefined;
   const since = (isTimed || isGuess) && !item.late ? null : avalonLateness(by, company);
-  if (since !== null) return { late: since.late, due: since.due, rest };
+  if (since !== null) return { late: since.late, due: since.due };
   if (isGuess && item.late) {
     const m = context.m ?? mSource;
     const day = formatDay(by, context.now, "", context.locale);
-    return { late: m(COPY.late), due: m(COPY.dueOn(day)), rest };
+    return { late: m(COPY.late), due: m(COPY.dueOn(day)) };
   }
   const at = isTimed ? avalonTimeName(by, context.locale) : null;
   const elsewhere =
@@ -158,23 +156,40 @@ export function avalonSpaceWaitParts(
           ? "Due today"
           : `Due today at ${at}${zone}`
         : `Due ${formatDay(by, context.now, zone, context.locale)}`,
-    rest,
   };
 }
 
-export function avalonSpaceWaitDetail(
+/** One waiting record's line: how late it is, when it was due, then where it is and why it waits. */
+export function avalonSpaceWaitParts(
   item: AvalonEngineWaitItem,
-  context: Parameters<typeof avalonSpaceWaitParts>[1],
-): string {
+  context: DueContext,
+): { readonly late: string | null; readonly due: string | null; readonly rest: string } {
+  const { by } = item;
+  const rest = [item.of ?? "", item.spaceName, item.say ?? ""]
+    .filter((part) => part !== "")
+    .join(" · ");
+  return by === undefined
+    ? { late: null, due: null, rest }
+    : { ...dueParts({ ...item, by }, context), rest };
+}
+
+/** An update's line: one that something is due says so in the words its record's own row has. */
+export function avalonNewsLine(
+  item: AvalonBellItem,
+  context: DueContext,
+): { readonly late: string | null; readonly rest: string } {
+  if (item.due === undefined) return { late: null, rest: item.line };
+  const { late, due } = dueParts(item.due, context);
+  return { late, rest: [due, item.due.of, item.said].filter(Boolean).join(" · ") };
+}
+
+export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, context: DueContext): string {
   const { late, due, rest } = avalonSpaceWaitParts(item, context);
   return [late, due, rest].filter(Boolean).join(" · ");
 }
 
 /** The record a question's row is about, which its name there opens, and what is said of it. */
-export function avalonAskedRecord(
-  item: AvalonEngineWaitItem | undefined,
-  context: Parameters<typeof avalonSpaceWaitParts>[1],
-) {
+export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, context: DueContext) {
   if (item === undefined) return null;
   const { late, due } = avalonSpaceWaitParts(item, context);
   const { space, recordId, title } = item;

@@ -16,7 +16,7 @@ import {
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -27,6 +27,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { AvalonNoticeMark } from "../components/AvalonNoticeMark";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { engineLocale } from "./enginePage";
 import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
@@ -50,6 +51,7 @@ export function EngineWaitsList(props: {
   readonly onOpenBatch: (batchId: string) => void;
 }) {
   const m = useMessages();
+  const locale = engineLocale(useLocale());
   const { environmentId, orgId } = props;
   const target = { environmentId, orgId };
   const { rows, stepOf } = useAvalonWaitSteps(target, props.rows, useAvalonWaitCalls(target));
@@ -78,7 +80,7 @@ export function EngineWaitsList(props: {
   };
   if (rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
-  const look = { now: props.nowMs, zone: props.zone, m };
+  const look = { now: props.nowMs, zone: props.zone, locale, m };
   return (
     <ListSection>
       {rows.map((row) =>

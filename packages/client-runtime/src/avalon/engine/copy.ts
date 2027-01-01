@@ -95,6 +95,9 @@ export const AVALON_ENGINE_COPY = {
   noneAdded: msg("They show here once someone adds one."),
   moreDetails: msg("More details"),
   addDetails: msg("Add details"),
+  hasIt: (name: string) => msg`${{ name }} has it`,
+  youHaveIt: msg("You have it"),
+  /** On what nobody has in hand: "You have it" on a bill reads as having the money. */
   looksAfter: (name: string) => msg`${{ name }} looks after this`,
   youLookAfter: msg("You look after this"),
   addAnother: msg("Save and add another"),

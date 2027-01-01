@@ -15,8 +15,7 @@ import { avalonChatListRows } from "./avalonChatListRows.ts";
 import { avalonCount } from "./avalonCount.ts";
 import type { AvalonInboxView } from "./avalonInboxModel.ts";
 import type { AvalonAvatarView, AvalonDirectory } from "./avalonScreenState.ts";
-import { avalonDaysLateText } from "./engine/late.ts";
-import { avalonWorkDueDays, type AvalonWorkNames } from "./avalonWork.ts";
+import { avalonWorkDueDays, avalonWorkLateness, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonPinZones = Pick<AvalonWorkNames, "zone" | "readerZone">;
 
@@ -98,11 +97,19 @@ export const avalonPinView = (
   const opens = { key: pin.key, space: pin.space };
   if (pin.state === "done" || pin.state === "dropped")
     return { title, line: step, tone: "muted", opens };
+  const since = avalonWorkLateness(pin, names, now);
   const days = avalonWorkDueDays(pin, names, now);
   return {
     title,
-    line: days === null ? step : days < 0 ? avalonDaysLateText(-days) : taskDue(days),
-    tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
+    line:
+      since !== null
+        ? since.days > 0
+          ? since.late
+          : `${since.late} · ${since.due}`
+        : days === null
+          ? step
+          : taskDue(days),
+    tone: pin.late || since !== null ? "late" : "normal",
     opens,
   };
 };

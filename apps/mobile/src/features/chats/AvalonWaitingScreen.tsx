@@ -56,7 +56,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -102,6 +102,7 @@ import { avalonBell, avalonClient } from "./state/avalonClient";
 import { selectAvalonOverlaidCounts, useAvalonOpenState } from "./state/useAvalonAttention";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
+import { engineLocale } from "./engine/enginePage";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
@@ -279,7 +280,8 @@ function AvalonWaitingBody({
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const nowMs = useNowMinuteMs();
   const { zone } = useAvalonWorkZone(openTarget ?? NO_TARGET, openTarget !== null);
-  const look = { now: nowMs, zone: zone ?? undefined, m };
+  const locale = engineLocale(useLocale());
+  const look = { now: nowMs, zone: zone ?? undefined, locale, m };
 
   const readyView = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
   const waitingTotal = counts.totalWaiting;
@@ -594,6 +596,7 @@ function AvalonWaitingBody({
                   <AvalonHomeNews
                     target={openTarget}
                     home={home}
+                    look={look}
                     titled={filter === "all" && (waitingTotal > 0 || othersSection !== null)}
                   />
                 );

@@ -24,6 +24,7 @@ import {
   avalonOpenSpaceWaitCount,
   avalonOpenSpaceWaits,
   avalonOpenSpaceWaitsSummary,
+  avalonNewsLine,
   avalonSpaceWaitParts,
   avalonSpaceWaitRows,
 } from "./waits.ts";
@@ -138,6 +139,25 @@ describe("client-runtime engine waits helpers", () => {
     // This reader's own day is the other side of midnight from the company's.
     expect(late("2026-12-30", false)).toMatchObject({ late: null, due: "Due Dec 30, 2026" });
     expect(late("2027-01-03", true)).toMatchObject({ late: "Late", due: "due Jan 3" });
+  });
+
+  it("says an update is late in the words of its record's own row", () => {
+    const at = { now: Date.parse("2027-01-01T09:00Z"), zone: "Asia/Kolkata", locale: "en-US" };
+    const news = {
+      seq: 1,
+      unread: true,
+      title: "INV/26-27/001",
+      line: "Orbit Dental Care · Was due 20 Dec 2026",
+      due: { by: "2026-12-20", late: true, dueToday: false, of: "Orbit Dental Care" },
+    } as unknown as AvalonBellItem;
+    const { late, due } = avalonSpaceWaitParts(item({ by: "2026-12-20" }), at);
+    expect(avalonNewsLine(news, at)).toEqual({ late, rest: `${due} · Orbit Dental Care` });
+    expect(avalonNewsLine({ ...news, said: "Rhea gave it to you" }, at).rest).toBe(
+      "due Dec 20 · Orbit Dental Care · Rhea gave it to you",
+    );
+    expect(avalonNewsLine(news, { ...at, locale: "de" }).rest).toContain("20. Dez.");
+    const { due: _, ...older } = news;
+    expect(avalonNewsLine(older, at)).toEqual({ late: null, rest: news.line });
   });
 
   it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {

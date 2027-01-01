@@ -17,7 +17,7 @@ import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
@@ -78,6 +78,7 @@ export function EngineWaits(
 ) {
   const m = useMessages();
   const gt = useGT();
+  const locale = useLocale();
   const navigate = useNavigate();
   const { environmentId, orgId } = props;
   const target = { environmentId, orgId };
@@ -128,7 +129,7 @@ export function EngineWaits(
     );
   if (rows.length === 0 && props.batches.length === 0) return <>{dialog}</>;
   const now = new Date(props.nowMs);
-  const look = { now: props.nowMs, zone: props.zone, m };
+  const look = { now: props.nowMs, zone: props.zone, locale, m };
   return (
     <>
       {dialog}

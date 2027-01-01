@@ -25,7 +25,7 @@ import {
   readSpaceWaits,
   type SpaceWaitItem,
 } from "../spaceEngine/waits/query.ts";
-import { clocksOf, formatDue } from "../spaceEngine/waits/tell.ts";
+import { clocksOf, formatDue, formatDueDay } from "../spaceEngine/waits/tell.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -177,6 +177,18 @@ const dueWords = (item: SpaceWaitItem, today: string, locale: string) => {
   return `${item.state === "late" ? "Was due" : "Due"} ${due}`;
 };
 
+/** The day itself, for the app to say how late that is; `dueWords` are for an agent and a push. */
+const dueAsSent = (item: SpaceWaitItem, company: string): Due | undefined =>
+  item.by === null
+    ? undefined
+    : {
+        by: item.by,
+        ...(item.by.length === 10 ? {} : { zone: company }),
+        late: item.state === "late",
+        dueToday: item.state === "today",
+      };
+type Due = NonNullable<AvalonBellItem["due"]>;
+
 /** Each fact once: "Was due 24 Dec" goes where "Return was due 24 Dec" is said too. */
 const factsOnce = (lines: ReadonlyArray<string>) => {
   const facts = [...new Set(lines.flatMap((line) => line.split(" · ")))];
@@ -238,6 +250,16 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
     }))
       if (stand.has(`${item.id}\0${item.wait}`)) waits.set(`${item.id}\0${item.wait}`, item);
   }
+  // News that someone else's record is late keeps its words from that day; its day is read now.
+  const told = new Map<string, Array<SpaceWaitItem>>();
+  const toldOf = rows.flatMap((row, at) =>
+    row.wait === null && row.askJson === null && named[at]!.length === 1 && WHEN_DUE.test(row.line)
+      ? named[at]!
+      : [],
+  );
+  if (toldOf.length > 0)
+    for (const item of yield* readSpaceWaits({ orgId, who, ids: [...new Set(toldOf)], ...clock }))
+      told.set(item.id, [...(told.get(item.id) ?? []), item]);
   const figures = new Set<string>();
   for (const ask of new Set(rows.flatMap((row) => row.askJson ?? [])))
     if ((yield* store.figure(orgId, who, decodeAsk(ask))) !== undefined) figures.add(ask);
@@ -250,7 +272,8 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
       WHERE org_id = ${orgId} AND removed_at IS NOT NULL AND note_id IN ${sql.in(noteIds)}`;
     for (const row of removed) removedNotes.add(row.noteId);
   }
-  return { words, truly, waits, figures, removedNotes, today, locale };
+  const { company } = clocks;
+  return { words, truly, waits, told, figures, removedNotes, today, locale, company };
 }, inOnePicture);
 
 /** Of these rows, those that still say something to this person, in words they may read now. */
@@ -260,13 +283,16 @@ const shown = (
     words,
     truly,
     waits,
+    told,
     figures,
     removedNotes,
     today,
     locale,
+    company,
   }: Effect.Success<ReturnType<typeof standing>>,
 ) => {
-  type Shown = Omit<AvalonBellItem, "line" | "said"> & {
+  type Shown = Omit<AvalonBellItem, "line" | "said" | "due"> & {
+    readonly due: Due | undefined;
     readonly urgent: boolean;
     readonly of: string;
     /** What happened, then when it is due. */
@@ -295,6 +321,7 @@ const shown = (
       row.askJson === null && ids.length === 1 && id !== undefined ? words.get(id) : undefined;
     let line = row.line;
     let isQuestion = false;
+    let due: Due | undefined;
     if (row.askJson !== null && open.length > 0)
       line += " · " + listed(open.map((key) => words.get(key)!.title));
     if (row.wait !== null) {
@@ -302,6 +329,13 @@ const shown = (
       if (item === undefined) continue;
       line = item.asked === undefined ? dueWords(item, today, locale) : (item.say ?? "");
       isQuestion = item.asked !== undefined;
+      if (!isQuestion) due = dueAsSent(item, company);
+    } else if (record !== undefined) {
+      const item = told.get(`${id}`)?.find(({ by, elsewhere }) => {
+        const day = by === null ? null : formatDueDay(by, today, locale, elsewhere?.zone);
+        return day !== null && line.toLowerCase().endsWith(`due ${day.toLowerCase()}`);
+      });
+      if (item !== undefined) due = dueAsSent(item, company);
     }
     const target =
       record !== undefined && id !== undefined
@@ -334,15 +368,20 @@ const shown = (
       ...(kind === undefined ? {} : { kind }),
       ...(target === undefined ? {} : { to: target }),
       urgent: row.urgent === 1 || newer?.urgent === true,
+      due: newer?.due ?? due,
     });
   }
-  return [...out.values()].map(({ of, said, ...item }) => {
+  return [...out.values()].map(({ of, said, due, ...item }) => {
     const facts = factsOnce(said);
+    // "Return was due 24 Dec": which of its days it is stays beside the day.
+    const which = facts.flatMap((fact) => (WHEN_DUE.test(fact) ? fact.replace(WHEN_DUE, "") : []));
+    const about = [of, ...which].filter((part) => part !== "").join(" · ");
     const happened = facts.filter((fact) => !WHEN_DUE.test(fact)).join(" · ");
     return {
       ...item,
       line: [of, ...facts].filter((part) => part !== "").join(" · "),
       ...(item.to?._tag === "record" && happened !== "" ? { said: happened } : {}),
+      ...(due === undefined ? {} : { due: { ...due, ...(about === "" ? {} : { of: about }) } }),
     };
   });
 };

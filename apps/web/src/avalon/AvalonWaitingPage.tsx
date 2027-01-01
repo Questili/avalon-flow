@@ -39,7 +39,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonWaitingId } from "@t3tools/contracts/avalonChat";
 import { Link } from "@tanstack/react-router";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, EllipsisIcon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 
@@ -324,6 +324,8 @@ function AvalonWaitingContent(props: {
     totalWaitsFor,
   } = view;
   const { zone } = useAvalonWorkZone(props);
+  const locale = useLocale();
+  const look = { now: nowMs, zone: zone ?? undefined, locale, m };
   if (state._tag !== "ready") return null;
   const hasNews = home.news.length > 0 || home.end !== "all";
   const empty = waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews;
@@ -427,11 +429,7 @@ function AvalonWaitingContent(props: {
                 <ul className="flex flex-col gap-2">
                   {waiting.map((item) => {
                     const row = avalonWaitingRowView(item, chats, directory.agentNames);
-                    const record = avalonAskedRecord(home.asked.get(item.waitingId), {
-                      now: nowMs,
-                      zone: zone ?? undefined,
-                      m,
-                    });
+                    const record = avalonAskedRecord(home.asked.get(item.waitingId), look);
                     const hasWaitingAsk =
                       row.asking === null && item.ask !== undefined && item.widgetId !== null;
                     const body = (
@@ -572,6 +570,7 @@ function AvalonWaitingContent(props: {
             <AvalonHomeNews
               target={{ environmentId, orgId: props.orgId }}
               home={home}
+              look={look}
               titled={showsNeeds || showsOthers}
             />
           ) : null}

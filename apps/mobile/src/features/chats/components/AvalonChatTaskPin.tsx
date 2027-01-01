@@ -40,7 +40,7 @@ export function AvalonChatTaskPin(props: {
   const words = useAvalonTaskDiscussWords();
   const grows = useAvalonTextGrows();
   const now = new Date(useNowMinuteMs());
-  const view = avalonTaskPinView(props.task, props.zones, now);
+  const view = avalonTaskPinView(props.task, props.zones, now, resolve);
   const { state, due, steps, holder, next } = avalonTaskPinWords(view, resolve);
   const label = [view.title, state, holder, due, steps, next]
     .filter((part) => part !== null)
