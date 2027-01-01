@@ -11122,6 +11122,7 @@
   "2f91e74ca099ee28": [["day"], " liegt vor ", ["title"], " vom ", ["out"], "."],
   "6715a8ef6f03b693": "Das zählt sofort, nicht erst ab diesem Tag.",
   "455481153d8ce5e3": "Diesen Tag trotzdem verwenden?",
+  "9f61210a94432519": ["Diesen Tag trotzdem verwenden (", ["count"], " ", ["what"], ")?"],
   "909885718819bfdd": "Tag ändern",
   "8050d64ed95ac479": [["count", "plural", { "one": ["In Zeile ", ["line"], " steht unter „", ["label"], "“ ein Tag, der noch nicht da ist: ", ["day"], "."], "other": [["count"], " Zeilen haben unter „", ["label"], "“ einen Tag, der noch nicht da ist. Die erste ist Zeile ", ["line"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Unverändert: ", ["fields"], ". Vor dem Speichern prüfen."],

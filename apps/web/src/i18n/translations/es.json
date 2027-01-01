@@ -10880,6 +10880,7 @@
   "2f91e74ca099ee28": [["day"], " es anterior a ", ["title"], ", con fecha del ", ["out"], "."],
   "6715a8ef6f03b693": "Cuenta desde ahora, no desde ese día.",
   "455481153d8ce5e3": "¿Usar este día de todos modos?",
+  "9f61210a94432519": ["¿Usar este día de todos modos para ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Cambiar el día",
   "8050d64ed95ac479": [["count", "plural", { "one": ["La línea ", ["line"], " tiene en «", ["label"], "» un día que todavía no ha llegado: ", ["day"], "."], "other": [["count"], " filas tienen en «", ["label"], "» un día que todavía no ha llegado. La primera es la línea ", ["line"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Sin cambios: ", ["fields"], ". Revísalo antes de guardar."],

@@ -30,7 +30,7 @@ import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
-import { isHappened } from "../service/happened.ts";
+import { countsOnceOut, goesOutAt, isHappened } from "../service/happened.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -1232,15 +1232,29 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const ahead = fields.flatMap((field) => {
     const { side, field: name } = splitTarget(field.name);
     const of = side === undefined ? kind : c.kinds[side];
-    if (of === undefined || !isHappened(of, name)) return [];
+    if (of === undefined) return [];
+    /** Not one that comes in as a draft, or void. */
+    const isOut = (at: Reading) => {
+      const last = at.moves.get(of.name)?.at(-1);
+      return last !== undefined && goesOutAt(of, last) === name;
+    };
     const late = open().flatMap((at) => {
+      if (!isHappened(of, name) && !isOut(at)) return [];
       const day = at.values[field.name];
       return typeof day === "string" && day.slice(0, 10) > asker.today ? [{ ...at, day }] : [];
     });
     const [first] = late;
-    return first === undefined
-      ? []
-      : [{ label: field.label, count: late.length, line: first.line, day: first.day.slice(0, 10) }];
+    if (first === undefined) return [];
+    const counts = isHappened(of, name) || countsOnceOut(c, of);
+    return [
+      {
+        label: field.label,
+        count: late.length,
+        line: first.line,
+        day: first.day.slice(0, 10),
+        ...(counts ? { counts: true as const } : {}),
+      },
+    ];
   });
   const mapping: AvalonEngineTransferMapping = {
     columns: targets,

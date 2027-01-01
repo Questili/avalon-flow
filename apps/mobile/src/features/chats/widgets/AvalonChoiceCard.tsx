@@ -138,6 +138,7 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { engineLocale } from "../engine/enginePage";
+import { useAvalonWorkZone } from "../state/useAvalonWork";
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
@@ -820,7 +821,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
   const locale = engineLocale(useLocale());
-  const oddDays = avalonCardOddDays(choice.oddDays, { now: nowMs, locale, m: messages });
+  const { zone, read } = useAvalonWorkZone(
+    { environmentId, orgId: choice.orgId },
+    choice.oddDays.length > 0,
+  );
+  const oddDays = read
+    ? avalonCardOddDays(choice.oddDays, { now: nowMs, zone, locale, m: messages })
+    : null;
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);

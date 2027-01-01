@@ -1178,10 +1178,19 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const happened = (form: typeof pay, name: string) =>
         form?.asks.find((one) => one.name === name)?.happened;
       assert.deepEqual(happened(pay, "paid_on"), {
+        counts: true,
         by: "invoice",
+        drawn: ["advance"],
         after: { day: TODAY, title: about!.row.title },
       });
-      assert.deepEqual(happened(issue(draft), "issued"), {});
+      assert.deepEqual(happened(issue(draft), "issued"), { counts: true });
+      // On a draft it counts for nothing yet, so its own form says nothing of it.
+      const edit = draft.about!.can.find((one) => one.id === "edit");
+      assert.include(
+        edit?.asks.map((one) => one.name),
+        "issued",
+      );
+      assert.isUndefined(happened(edit, "issued"));
       assert.isUndefined(happened(issue(draft), "due"));
       assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
       const blank = yield* act("rhea", [

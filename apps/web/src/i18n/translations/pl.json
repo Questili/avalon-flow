@@ -11616,6 +11616,7 @@
   "2f91e74ca099ee28": ["Dzień ", ["day"], " jest wcześniejszy niż data ", ["title"], ": ", ["out"], "."],
   "6715a8ef6f03b693": "Liczy się od razu, a nie od tego dnia.",
   "455481153d8ce5e3": "Użyć tego dnia mimo to?",
+  "9f61210a94432519": ["Użyć tego dnia mimo to (", ["count"], " ", ["what"], ")?"],
   "909885718819bfdd": "Zmień dzień",
   "8050d64ed95ac479": [
     [

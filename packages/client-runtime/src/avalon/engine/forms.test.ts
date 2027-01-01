@@ -11,7 +11,7 @@ import {
   avalonFieldSent,
   avalonReadNumber,
 } from "./forms.ts";
-import { avalonCardOddDays, avalonFormOddDays, avalonOddDayAsk } from "./oddDays.ts";
+import { avalonCardOddDays, avalonFormOddDays, avalonLookNow, avalonOddDayAsk } from "./oddDays.ts";
 
 it("keeps fractional quantities and refuses broken grouping", () => {
   for (const [text, expected] of [
@@ -171,7 +171,12 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
         type: { _tag: "date", time: false },
         need: true,
         start: "2027-01-01",
-        happened: { by: "invoice", ...(day === undefined ? {} : { after: { day, title } }) },
+        happened: {
+          by: "invoice",
+          counts: true,
+          drawn: ["advance"],
+          ...(day === undefined ? {} : { after: { day, title } }),
+        },
       },
     ],
   });
@@ -180,7 +185,7 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
   const odd = (paid_on: string, forms = new Map<string, AvalonEngineDoable | undefined>()) =>
     avalonFormOddDays(pay, start, { ...start, paid_on }, forms, look);
   const ask = (day: string, agreed: string | null = null) =>
-    avalonOddDayAsk(pay, odd(day), agreed, look);
+    avalonOddDayAsk(odd(day), agreed, look, "Add");
 
   // The day it is filled in with, and any day since the invoice went out, are never asked about.
   for (const day of ["2027-01-01", "2026-12-20", ""]) expect(ask(day)).toBeNull();
@@ -206,8 +211,34 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
   const held = { paid_on: "2027-02-05" };
   expect(avalonFormOddDays(edit, held, held, new Map(), look).size).toBe(0);
 
-  // A card left open until the day has come stops saying that it hasn't.
-  const days = [{ day: "2027-02-05" }];
-  expect(avalonCardOddDays(days, look)).toContain("Feb 5 hasn't come yet.");
-  expect(avalonCardOddDays(days, { ...look, now: Date.parse("2027-02-05T09:00:00Z") })).toBeNull();
+  // Money that came in as an advance may well be older than the invoice.
+  const drawn = {
+    ...start,
+    paid_on: "2026-01-05",
+    advance: [{ id: "advances:1", name: "Deposit" }],
+  };
+  expect(avalonFormOddDays(pay, start, drawn, new Map(), look).size).toBe(0);
+
+  // A page left open past midnight is still drawn for the day before.
+  const past = Date.parse("2027-01-01T19:00:00Z");
+  const asOf = (now: number) =>
+    avalonFormOddDays(pay, start, { paid_on: "2027-01-02" }, new Map(), avalonLookNow(look, now));
+  expect(asOf(look.now).size).toBe(1);
+  expect(asOf(past).size).toBe(0);
+
+  // Going out counts for nothing on a quote, and several at once are one question that says how many.
+  const ways = { id: "move:send", asks: [{ ...pay.asks[0]!, happened: {} }] };
+  const sent = avalonFormOddDays(ways, {}, { paid_on: "2027-02-05" }, new Map(), look);
+  expect(avalonOddDayAsk(sent, null, look, "Save", { count: 3, what: "quotes" })).toMatchObject({
+    title: "Feb 5 hasn't come yet.",
+    detail: "Use this day anyway for 3 quotes?",
+  });
+
+  // A card's day comes where the company is, and then it stops saying that it hasn't.
+  const days = [{ day: "2027-02-05", counts: true as const }];
+  const card = (at: string, zone: string) => avalonCardOddDays(days, { now: Date.parse(at), zone });
+  expect(card("2027-02-04T19:00:00Z", "America/Los_Angeles")).toBe(
+    "Feb 5 hasn't come yet. It counts right away, not from that day.",
+  );
+  expect(card("2027-02-04T19:00:00Z", "Asia/Kolkata")).toBeNull();
 });

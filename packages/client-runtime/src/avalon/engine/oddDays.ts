@@ -5,7 +5,7 @@ import { mSource } from "gt-i18n";
 import { avalonSpaceDay } from "../avalonSpace.ts";
 import { avalonEngineToday } from "./cells.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
-import { avalonFormSave, type AvalonEngineDraft, type AvalonToldForms } from "./forms.ts";
+import { pickedOn, type AvalonEngineDraft, type AvalonToldForms } from "./forms.ts";
 import type { AvalonLookContext } from "./lookTypes.ts";
 
 const said = (day: string, look: AvalonLookContext) =>
@@ -28,9 +28,25 @@ export const avalonOddDaySays = (
   );
 };
 
+/**
+ * The same look with the clock as it is now. A page is drawn for the day it was read on, and one left
+ * open past midnight would call today a day that hasn't come.
+ */
+export const avalonLookNow = (look: AvalonLookContext, now: number): AvalonLookContext => ({
+  ...look,
+  now: Math.max(look.now, now),
+});
+const isAhead = ({ day, before }: AvalonOddDay, look: AvalonLookContext) =>
+  before === undefined && day > avalonEngineToday(look);
+/** Said only where the host knows it is so: a quote that goes out changes nothing paid or owed. */
+const countsLine = (days: ReadonlyArray<AvalonOddDay>, look: AvalonLookContext) =>
+  days.some((one) => one.counts === true && isAhead(one, look))
+    ? [(look.m ?? mSource)(COPY.countsNow)]
+    : [];
+
 /** The days on a form that may be a slip, by field. A change says nothing of a day it leaves alone. */
 export const avalonFormOddDays = (
-  doable: AvalonEngineDoable,
+  doable: Pick<AvalonEngineDoable, "id" | "asks">,
   start: AvalonEngineDraft,
   draft: AvalonEngineDraft,
   /** This form as it opens on each record picked on it. */
@@ -42,12 +58,18 @@ export const avalonFormOddDays = (
       const day = draft[name];
       if (happened === undefined || typeof day !== "string" || day === "") return [];
       if (doable.id === "edit" && day === start[name]) return [];
-      const { by } = happened;
+      const { by, counts, drawn = [] } = happened;
+      const isDrawn = drawn.some((link) => pickedOn(draft, link) !== null);
       const after =
         by !== undefined && forms.has(by)
           ? forms.get(by)?.asks.find((one) => one.name === name)?.happened?.after
           : happened.after;
-      const odd = avalonOddDay(day, avalonEngineToday(look), after);
+      const odd = avalonOddDay(
+        day,
+        avalonEngineToday(look),
+        isDrawn ? undefined : after,
+        counts === true,
+      );
       return odd === undefined ? [] : [[name, odd] as const];
     }),
   );
@@ -67,11 +89,13 @@ export interface AvalonOddDayAsk {
 }
 /** The one question before a day like that is saved. Null when there is none, or it was answered. */
 export const avalonOddDayAsk = (
-  doable: AvalonEngineDoable,
   odd: ReadonlyMap<string, AvalonOddDay>,
   agreed: string | null,
   look: AvalonLookContext,
-  action?: string,
+  /** What the button that saves says. */
+  action: string,
+  /** How many it is saved on, where that is several at once. */
+  many?: { readonly count: number; readonly what: string },
 ): AvalonOddDayAsk | null => {
   const m = look.m ?? mSource;
   const [first, ...others] = odd;
@@ -84,10 +108,10 @@ export const avalonOddDayAsk = (
     title: avalonOddDaySays(day, look),
     detail: [
       ...others.map(([, one]) => avalonOddDaySays(one, look)),
-      ...([...odd.values()].some((one) => one.before === undefined) ? [m(COPY.countsNow)] : []),
-      m(COPY.dayAnyway),
+      ...countsLine([...odd.values()], look),
+      m(many === undefined ? COPY.dayAnyway : COPY.dayAnywayFor(many.count, many.what)),
     ].join(" "),
-    action: action ?? avalonFormSave(doable, m),
+    action,
     cancel: m(COPY.changeDay),
   };
 };
@@ -95,18 +119,14 @@ export const avalonOddDayAsk = (
 /** On an agent's card, above its buttons. A day that has come since says nothing any more. */
 export const avalonCardOddDays = (
   days: ReadonlyArray<AvalonOddDay>,
-  look: AvalonLookContext,
+  /** The company's own zone, once it is known: a day comes there, not where this device is. */
+  look: AvalonLookContext & { readonly zone: string | null | undefined },
 ): string | null => {
-  const m = look.m ?? mSource;
-  const still = days.filter(
-    ({ day, before }) => before !== undefined || day > avalonEngineToday(look),
-  );
+  const at = { ...look, zone: look.zone ?? undefined };
+  const still = days.filter((one) => one.before !== undefined || isAhead(one, at));
   if (still.length === 0) return null;
   return [
-    ...new Set([
-      ...still.map((one) => avalonOddDaySays(one, look)),
-      ...(still.some((one) => one.before === undefined) ? [m(COPY.countsNow)] : []),
-    ]),
+    ...new Set([...still.map((one) => avalonOddDaySays(one, at)), ...countsLine(still, at)]),
   ].join(" ");
 };
 
@@ -118,13 +138,16 @@ export const avalonImportAhead = (
         readonly count: number;
         readonly line: number;
         readonly day: string;
+        readonly counts?: true | undefined;
       }>
     | undefined,
   look: AvalonLookContext,
 ): ReadonlyArray<string> => {
   const m = look.m ?? mSource;
-  return (ahead ?? []).map(
-    ({ label, count, line, day }) =>
-      `${m(COPY.rowsAhead(count, label, line, said(day, look)))} ${m(COPY.countsNow)}`,
+  return (ahead ?? []).map(({ label, count, line, day, counts }) =>
+    [
+      m(COPY.rowsAhead(count, label, line, said(day, look))),
+      ...(counts === true ? [m(COPY.countsNow)] : []),
+    ].join(" "),
   );
 };

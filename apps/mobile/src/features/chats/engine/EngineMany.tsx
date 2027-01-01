@@ -18,15 +18,22 @@ import {
   type AvalonManySaved,
   type AvalonManyWay,
 } from "@t3tools/client-runtime/avalon/engine/many";
+import {
+  avalonFormOddDays,
+  avalonLookNow,
+  avalonOddDayAsk,
+  avalonOddDaySays,
+} from "@t3tools/client-runtime/avalon/engine/oddDays";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonEngineManyPick } from "@t3tools/contracts/avalonEngineMany";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
 import { IconButton } from "../../../components/ui/IconButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -36,6 +43,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
+import { useNowMinuteMs } from "../../../lib/clock";
 import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
@@ -231,6 +239,40 @@ export function EngineManySheet(props: {
   const acts = ways.filter((one) => one.does !== "set");
   const fields = ways.filter((one) => one.does === "set");
   const saves = way?.does === "remove" ? AVALON_MANY_COPY.remove : AVALON_MANY_COPY.save;
+  const label = m(saves(check?.changes ?? what?.count ?? 0));
+  const context = { now: props.now, zone: zone ?? undefined, locale: engineLocale(locale), m };
+  const dayLook = avalonLookNow(context, useNowMinuteMs());
+  const odd =
+    way === null
+      ? new Map<string, never>()
+      : avalonFormOddDays(way, {}, form.draft, new Map(), dayLook);
+  /** A day that may be a slip is asked about once, as on one record's own form. */
+  const agreed = useRef<string | null>(null);
+  /** Two quick taps bring up one question. */
+  const asking = useRef(false);
+  const save = () => {
+    const ask = avalonOddDayAsk(odd, agreed.current, dayLook, label, {
+      count: check?.changes ?? 0,
+      what: (check?.changes === 1 ? what?.one : what?.many)?.toLocaleLowerCase() ?? "",
+    });
+    if (ask === null) return void form.save();
+    if (asking.current) return;
+    asking.current = true;
+    void Dialog.confirm({
+      title: ask.title,
+      message: ask.detail,
+      confirmText: ask.action,
+      cancelText: ask.cancel,
+      onConfirm: () => {
+        asking.current = false;
+        agreed.current = ask.key;
+        void form.save();
+      },
+      onCancel: () => {
+        asking.current = false;
+      },
+    });
+  };
   return (
     <Sheet
       title={m(
@@ -276,18 +318,15 @@ export function EngineManySheet(props: {
                   field={field}
                   value={form.draft[field.name] ?? ""}
                   problem={form.problems[field.name]}
-                  note={null}
+                  note={
+                    odd.has(field.name) ? avalonOddDaySays(odd.get(field.name)!, dayLook) : null
+                  }
                   currency={currency}
                   country={country}
                   closed={closed}
                   disabled={form.saving}
                   autoFocus={false}
-                  context={{
-                    now: props.now,
-                    zone: zone ?? undefined,
-                    locale: engineLocale(locale),
-                    m,
-                  }}
+                  context={context}
                   // Adding a record belongs to that record's own form, not to a change to many.
                   choices={withEngineChoices(choices, async (asked, text) => {
                     const near = avalonPickNear(way.asks, form.draft, asked.name);
@@ -307,10 +346,10 @@ export function EngineManySheet(props: {
             <Button
               fullWidth
               tone={way.does === "remove" ? "danger" : "primary"}
-              label={m(saves(check?.changes ?? what?.count ?? 0))}
+              label={label}
               loading={form.saving}
               disabled={!online || check === null || check.changes === 0}
-              onPress={() => void form.save()}
+              onPress={save}
             />
           </>
         )}

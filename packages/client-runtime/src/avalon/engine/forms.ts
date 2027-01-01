@@ -248,7 +248,7 @@ export const avalonFormSettled = (
 ): AvalonEngineDraft =>
   doable.id === "add" && start.currency === "" && currency !== undefined ? { currency } : {};
 
-const pickedOn = (draft: AvalonEngineDraft, link: string) => {
+export const pickedOn = (draft: AvalonEngineDraft, link: string) => {
   const held = draft[link];
   return typeof held === "object" ? (held[0]?.id ?? null) : null;
 };

@@ -86,6 +86,8 @@ export const AVALON_ENGINE_COPY = {
     msg`${{ day }} is before ${{ title }}, which is dated ${{ out }}.`,
   countsNow: msg("It counts right away, not from that day."),
   dayAnyway: msg("Use this day anyway?"),
+  dayAnywayFor: (count: number, what: string) =>
+    msg`Use this day anyway for ${{ count }} ${{ what }}?`,
   changeDay: msg("Change the day"),
   rowsAhead: (count: number, label: string, line: number, day: string) =>
     msg`${plural(

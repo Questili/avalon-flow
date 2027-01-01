@@ -28,6 +28,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
   avalonFormOddDays,
+  avalonLookNow,
   avalonOddDayAsk,
   avalonOddDaySays,
 } from "@t3tools/client-runtime/avalon/engine/oddDays";
@@ -50,6 +51,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
+import { useNowMinuteMs } from "../../../lib/clock";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import { EngineFormField, withEngineChoices, type EngineChoices } from "./EngineFormFields";
 import { useAvalonCountryFirst } from "../state/useAvalonMoney";
@@ -135,15 +137,18 @@ export function EngineForm(props: EngineFormProps) {
       : {}),
     ...typed,
   };
+  const dayLook = avalonLookNow(context, useNowMinuteMs());
   const odd = avalonFormOddDays(
     doable,
     avalonFormStart(doable, row, locale),
     draft,
     forms,
-    context,
+    dayLook,
   );
   /** A day that may be a slip is asked about once, before anything is sent. */
   const agreed = useRef<string | null>(null);
+  /** Two quick taps bring up one question. */
+  const asking = useRef(false);
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -295,19 +300,26 @@ export function EngineForm(props: EngineFormProps) {
     }
     const { command, uploads } = sent;
     if (command === null) return props.onSaved();
-    const ask = avalonOddDayAsk(doable, odd, agreed.current, context, label);
-    if (ask !== null)
+    const ask = avalonOddDayAsk(odd, agreed.current, dayLook, label);
+    if (ask !== null) {
+      if (asking.current) return;
+      asking.current = true;
       return void Dialog.confirm({
         title: ask.title,
         message: ask.detail,
         confirmText: ask.action,
         cancelText: ask.cancel,
         onConfirm: () => {
+          asking.current = false;
           agreed.current = ask.key;
           save(more);
         },
-        onCancel: () => setShow({ field: ask.field }),
+        onCancel: () => {
+          asking.current = false;
+          setShow({ field: ask.field });
+        },
       });
+    }
     void acts.run(doable.label, [command], before, { uploads }).then((done) => {
       if (done) saved();
       else setShow({ field: null });
@@ -336,7 +348,7 @@ export function EngineForm(props: EngineFormProps) {
         problem={problemOf(field.name)}
         note={
           odd.has(field.name)
-            ? avalonOddDaySays(odd.get(field.name)!, context)
+            ? avalonOddDaySays(odd.get(field.name)!, dayLook)
             : field.type._tag === "person"
               ? unseen(field.name, m)
               : (field.name === "private" && sharedNote) ||

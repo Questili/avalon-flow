@@ -146,9 +146,15 @@ export const AvalonEngineFormField = Schema.Struct({
   /**
    * The day something happened, so one still to come is asked about before it is saved. `by` is the
    * link whose record went out first, such as a payment's invoice, and `after` that record.
+   * With one of `drawn` filled in the money came in earlier, as an advance did. `counts` as on `AvalonOddDay`.
    */
   happened: Schema.optional(
-    Schema.Struct({ by: Schema.optional(Name), after: Schema.optional(AvalonWentOut) }),
+    Schema.Struct({
+      by: Schema.optional(Name),
+      after: Schema.optional(AvalonWentOut),
+      drawn: Schema.optional(Schema.Array(Name)),
+      counts: Schema.optional(Schema.Literal(true)),
+    }),
   ),
   applies: Applies,
 });

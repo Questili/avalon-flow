@@ -214,6 +214,7 @@ import { avalonHostConnected, useAvalonHostAt } from "./useAvalonHost";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 import { toastManager } from "../components/ui/toast";
 import { useAvalonModelName } from "./useAvalonModelName";
+import { useAvalonWorkZone } from "./useAvalonWork";
 
 const CANT_ACT_TEXT = AVALON_DEVICE_COPY.cantAct("browser", "answer");
 
@@ -1058,7 +1059,11 @@ function AvalonChoiceCard(props: {
   );
   const nowMs = useNowMinuteMs();
   const locale = useLocale();
-  const oddDays = avalonCardOddDays(choice.oddDays, { now: nowMs, locale, m });
+  const { zone, read } = useAvalonWorkZone(
+    { environmentId, orgId: choice.orgId },
+    choice.oddDays.length > 0,
+  );
+  const oddDays = read ? avalonCardOddDays(choice.oddDays, { now: nowMs, zone, locale, m }) : null;
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);

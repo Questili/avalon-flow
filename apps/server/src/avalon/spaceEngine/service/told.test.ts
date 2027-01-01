@@ -15,6 +15,7 @@ import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceMany from "../many/SpaceMany.ts";
 import { readyImport, saveImport } from "../transfer/importSave.ts";
 import { prepareActCard, runActPlan } from "../build/actCard.ts";
+import type { Cmd } from "../types.ts";
 import * as SpaceTransfer from "../transfer/SpaceTransfer.ts";
 
 const orgId = AvalonOrgId.make("org");
@@ -273,5 +274,98 @@ it.effect("tells nobody of a record they can't open that their step brought", ()
     assert.strictEqual((yield* transfer.undo(as("rhea"), { orgId, batch: got.batch })).removed, 2);
     const { runs } = yield* transfer.runs(as("dev"), { orgId, space: "desk" });
     assert.include(runs[0]!.undone, { removed: 1, left: 0 });
+  }).pipe(Effect.provide(layer)),
+);
+
+const BILLING = {
+  space: "billing",
+  version: 1,
+  body: `space: billing
+name: Billing
+kinds:
+  bills:
+    title: number
+    words: {one: Bill, many: Bills}
+    fields:
+      number: {type: serial, pattern: "B/{000}", at: issue}
+      what: {type: text, need: true}
+      issued: {type: date, suggest: "today"}
+    stages: {draft: {}, issued: {locks: true}}
+    moves: {issue: {from: [draft], to: issued, asks: [issued], tap: true}}
+    done: "stage = 'issued'"
+  deposits:
+    posted: true
+    title: day
+    words: {one: Deposit, many: Deposits}
+    fields:
+      amount: {type: money, need: true}
+      day: {type: date, need: true, suggest: "today"}
+  receipts:
+    posted: true
+    title: day
+    words: {one: Receipt, many: Receipts}
+    fields:
+      bill: {type: link, to: bills, need: true}
+      deposit: {type: link, to: deposits}
+      amount: {type: money, need: true}
+      day: {type: date, need: true, suggest: "today"}
+`,
+};
+it.effect("a card for a payment or an invoice carries the day that may be a slip", () =>
+  Effect.gen(function* () {
+    const store = yield* seed;
+    const { definition } = yield* store.company(orgId);
+    const live = yield* store.publish(orgId, {
+      sources: [BILLING],
+      over: definition,
+      checkId: "c",
+      by: "rhea",
+    });
+    assert.isTrue(live.ok, JSON.stringify(live));
+    const made = yield* act("rhea", [
+      { do: "add", kind: "bills", as: "bill", with: { what: "Site" } },
+      { do: "move", id: "$bill", by: "issue", with: { issued: "2026-12-10" } },
+      { do: "add", kind: "bills", as: "draft", with: { what: "Logo", issued: "2027-02-05" } },
+      { do: "add", kind: "deposits", as: "deposit", with: { amount: 500, day: "2025-12-10" } },
+    ]);
+    const idOf = (name: string) => made.wrote.find((one) => one.as === name)!.id;
+    const rhea = AvalonPersonId.make("rhea");
+    const card = (command: Cmd) =>
+      prepareActCard({
+        orgId,
+        askerId: rhea,
+        owner: true,
+        draw: {
+          agentId: "chief",
+          wakeupId: "w",
+          ceiling: "team",
+          people: [rhea],
+          askers: [rhea],
+        } as never,
+        commands: [command],
+      });
+    const paid = (day: string, more: Record<string, string> = {}): Cmd => ({
+      do: "add",
+      kind: "receipts",
+      with: { bill: idOf("bill"), amount: 500, day, ...more },
+    });
+    const ahead = [{ day: "2027-02-05", counts: true }];
+    const before = { day: "2026-12-10", title: "B/001" };
+    const cases: ReadonlyArray<readonly [Cmd, unknown]> = [
+      [paid(TODAY), []],
+      [paid("2027-02-05"), ahead],
+      [paid("2025-12-10"), [{ day: "2025-12-10", before }]],
+      // The money came in with the deposit, so its day is right.
+      [paid("2025-12-10", { deposit: idOf("deposit") }), []],
+      // A draft counts for nothing until it goes out, on the day it already had.
+      [{ do: "add", kind: "bills", with: { what: "Poster", issued: "2027-02-05" } }, []],
+      [{ do: "move", id: idOf("draft"), by: "issue" }, ahead],
+    ];
+    for (const [command, odd] of cases) {
+      const { detail, oddDays, question } = yield* card(command);
+      assert.deepStrictEqual(oddDays, odd);
+      // An agent reads these back, so the warning stays out of them.
+      assert.notMatch(`${question} ${detail}`, /come yet|is before/);
+    }
   }).pipe(Effect.provide(layer)),
 );

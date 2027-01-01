@@ -9,6 +9,8 @@ export type AvalonWentOut = typeof AvalonWentOut.Type;
 export const AvalonOddDay = Schema.Struct({
   day: Day,
   before: Schema.optionalKey(AvalonWentOut),
+  /** What it is on changes what is paid or owed as soon as it is saved. */
+  counts: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AvalonOddDay = typeof AvalonOddDay.Type;
 
@@ -16,10 +18,11 @@ export type AvalonOddDay = typeof AvalonOddDay.Type;
 export const avalonOddDay = (
   day: string,
   today: string,
-  after?: AvalonWentOut,
+  after: AvalonWentOut | undefined,
+  counts: boolean,
 ): AvalonOddDay | undefined => {
   const on = day.slice(0, 10);
-  if (on > today.slice(0, 10)) return { day: on };
+  if (on > today.slice(0, 10)) return { day: on, ...(counts ? { counts } : {}) };
   return after !== undefined && on < after.day.slice(0, 10)
     ? { day: on, before: after }
     : undefined;

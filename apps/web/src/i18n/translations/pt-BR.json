@@ -10841,6 +10841,7 @@
   "2f91e74ca099ee28": [["day"], " é antes de ", ["title"], ", com data de ", ["out"], "."],
   "6715a8ef6f03b693": "Conta a partir de agora, não desse dia.",
   "455481153d8ce5e3": "Usar este dia mesmo assim?",
+  "9f61210a94432519": ["Usar este dia mesmo assim para ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Mudar o dia",
   "8050d64ed95ac479": [["count", "plural", { "one": ["A linha ", ["line"], " tem em “", ["label"], "” um dia que ainda não chegou: ", ["day"], "."], "other": [["count"], " linhas têm em “", ["label"], "” um dia que ainda não chegou. A primeira é a linha ", ["line"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Sem alteração: ", ["fields"], ". Confira antes de salvar."],

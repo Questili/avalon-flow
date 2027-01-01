@@ -258,6 +258,8 @@ export const AvalonEngineTransferCheck = Schema.Struct({
         count: NonNegativeInt,
         line: NonNegativeInt,
         day: Schema.String,
+        /** As on `AvalonOddDay`. */
+        counts: Schema.optional(Schema.Literal(true)),
       }),
     ),
   ),

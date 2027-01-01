@@ -4934,6 +4934,7 @@
   "2f91e74ca099ee28": [["day"], " är före ", ["title"], ", som är daterad ", ["out"], "."],
   "6715a8ef6f03b693": "Det räknas direkt, inte från den dagen.",
   "455481153d8ce5e3": "Använda den här dagen ändå?",
+  "9f61210a94432519": ["Använda den här dagen ändå för ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Ändra dagen",
   "8050d64ed95ac479": [["count", "plural", { "one": ["Rad ", ["line"], " har en dag som inte har kommit än under ”", ["label"], "”: ", ["day"], "."], "other": [["count"], " rader har en dag som inte har kommit än under ”", ["label"], "”. Den första är rad ", ["line"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Oförändrat: ", ["fields"], ". Kontrollera innan du sparar."],

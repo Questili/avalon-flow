@@ -4682,6 +4682,7 @@
   "2f91e74ca099ee28": [["day"], " is before ", ["title"], ", which is dated ", ["out"], "."],
   "6715a8ef6f03b693": "It counts right away, not from that day.",
   "455481153d8ce5e3": "Use this day anyway?",
+  "9f61210a94432519": ["Use this day anyway for ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Change the day",
   "8050d64ed95ac479": [["count", "plural", { "one": ["Line ", ["line"], " has a day that hasn't come yet under ", ["label"], ": ", ["day"], "."], "other": [["count"], " rows have a day that hasn't come yet under ", ["label"], ". The first is line ", ["line"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Still as before: ", ["fields"], ". Check before you save."],

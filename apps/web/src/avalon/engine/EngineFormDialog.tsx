@@ -33,6 +33,7 @@ import {
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
   avalonFormOddDays,
+  avalonLookNow,
   avalonOddDayAsk,
   avalonOddDaySays,
   type AvalonOddDayAsk,
@@ -63,6 +64,7 @@ import { cn } from "../../lib/utils";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
+import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
 import { engineTakeBack } from "./engineAddUndo";
@@ -177,7 +179,8 @@ export function EngineFormDialog(props: {
   const markOf = avalonFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
   const look = { now: host.now, zone: host.zone, locale, m };
-  const odd = avalonFormOddDays(can, start, draft, forms, look);
+  const dayLook = avalonLookNow(look, useNowMinuteMs());
+  const odd = avalonFormOddDays(can, start, draft, forms, dayLook);
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id, look) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -247,7 +250,7 @@ export function EngineFormDialog(props: {
       return;
     }
     if (made.command === null) return props.onClose();
-    const ask = avalonOddDayAsk(can, odd, agreed.current, look);
+    const ask = avalonOddDayAsk(odd, agreed.current, dayLook, avalonFormSave(can, m));
     if (ask !== null) return setDayAsk({ ...ask, more });
     void send(same === null ? [made.command] : avalonSameChoices(same, sent, m).both);
   };
@@ -398,7 +401,7 @@ export function EngineFormDialog(props: {
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={
               odd.has(field.name)
-                ? avalonOddDaySays(odd.get(field.name)!, look)
+                ? avalonOddDaySays(odd.get(field.name)!, dayLook)
                 : field.type._tag === "person"
                   ? unseen(field.name, m)
                   : (field.name === "private" && sharedNote) ||

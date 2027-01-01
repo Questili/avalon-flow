@@ -19,13 +19,20 @@ import {
   type AvalonManySaved,
   type AvalonManyWay,
 } from "@t3tools/client-runtime/avalon/engine/many";
+import {
+  avalonFormOddDays,
+  avalonLookNow,
+  avalonOddDayAsk,
+  avalonOddDaySays,
+  type AvalonOddDayAsk,
+} from "@t3tools/client-runtime/avalon/engine/oddDays";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type {
   AvalonEngineManyCheck,
   AvalonEngineManyPick,
 } from "@t3tools/contracts/avalonEngineMany";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -37,10 +44,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { toastAvalonUndo } from "../avalonUndoToast";
 import { randomUUID } from "../../lib/utils";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { AvalonSettingsRow, AvalonSettingsSection } from "../settings/AvalonSettingsLayout";
+import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineField } from "./EngineForm";
@@ -187,6 +196,24 @@ export function EngineManyDialog(props: {
   });
   const { check, options, way, ways } = form;
   const what = options?.ok === true ? options.value : null;
+  const submitLabel = (does: AvalonManyWay["does"] | undefined) =>
+    m(saveWord(does)(check?.changes ?? what?.count ?? 0));
+  const look = avalonLookNow({ now: host.now, zone: host.zone, locale, m }, useNowMinuteMs());
+  const odd =
+    way === null
+      ? new Map<string, never>()
+      : avalonFormOddDays(way, {}, form.draft, new Map(), look);
+  /** A day that may be a slip is asked about once, as on one record's own form. */
+  const [dayAsk, setDayAsk] = useState<AvalonOddDayAsk | null>(null);
+  const agreed = useRef<string | null>(null);
+  const save = () => {
+    const ask = avalonOddDayAsk(odd, agreed.current, look, submitLabel(way?.does), {
+      count: check?.changes ?? 0,
+      what: (check?.changes === 1 ? what?.one : what?.many)?.toLocaleLowerCase() ?? "",
+    });
+    if (ask !== null) return setDayAsk(ask);
+    void form.save();
+  };
   const groups = [
     { label: AVALON_MANY_COPY.actions, ways: ways.filter((one) => one.does !== "set") },
     { label: AVALON_MANY_COPY.fields, ways: ways.filter((one) => one.does === "set") },
@@ -201,7 +228,7 @@ export function EngineManyDialog(props: {
               (what.count === 1 ? what.one : what.many).toLocaleLowerCase(),
             ),
       )}
-      submitLabel={m(saveWord(way?.does)(check?.changes ?? what?.count ?? 0))}
+      submitLabel={submitLabel(way?.does)}
       busy={form.saving}
       notReady={
         !host.online
@@ -214,8 +241,18 @@ export function EngineManyDialog(props: {
       }
       problem={options?.ok === false ? options.problem : form.problem}
       typed={form.way !== null && Object.keys(form.draft).length > 0}
-      onSubmit={() => void form.save()}
+      onSubmit={save}
       onClose={props.onClose}
+      over={
+        <AvalonConfirm
+          ask={dayAsk && { ...dayAsk, suggestsCancel: true }}
+          onConfirm={() => {
+            agreed.current = dayAsk?.key ?? null;
+            save();
+          }}
+          onClose={() => setDayAsk(null)}
+        />
+      }
     >
       <div className="flex flex-col gap-1.5">
         <label htmlFor={id} className="text-sm font-medium">
@@ -252,6 +289,7 @@ export function EngineManyDialog(props: {
           field={field}
           draft={form.draft[field.name]}
           problem={form.problems[field.name] ?? null}
+          note={odd.has(field.name) ? avalonOddDaySays(odd.get(field.name)!, look) : null}
           currency={host.currency}
           country={host.country}
           closed={host.closed}
