@@ -1,4 +1,4 @@
-import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
+import { defineRule, type ESTree, type Scope, type SourceCode } from "@oxlint/plugins";
 
 const MISSING = new Map([
   ["ListFormat", "Join names with `avalonListed` (client-runtime, avalon/avalonList.ts)."],
@@ -30,59 +30,69 @@ const methodOf = (callee: ESTree.MemberExpression): string | undefined => {
     : undefined;
 };
 
-const variableOf = (sourceCode: SourceCode, node: ESTree.IdentifierReference) => {
-  for (let scope = sourceCode.getScope(node); ; scope = scope.upper) {
-    const found = scope.set.get(node.name);
-    if (found !== undefined || scope.upper === null) return found;
+const variableOf = (sourceCode: SourceCode, node: ESTree.Node, name: string) => {
+  let scope: Scope | null = sourceCode.getScope(node);
+  while (scope !== null) {
+    const found = scope.set.get(name);
+    if (found !== undefined) return found;
+    scope = scope.upper;
   }
+  return undefined;
 };
 
-/** Whether the code itself shows that `node` is a date's formatter, by how it is made or typed. */
-const isDateFormat = (
+/** What the code shows a formatter to be; null where it doesn't say, as for one read from a cache. */
+type Shown = "date" | "other" | null;
+
+/** One variable's several values: anything but a date among them decides, then a date. */
+const oneOf = (shown: ReadonlyArray<Shown>): Shown =>
+  shown.includes("other") ? "other" : shown.includes("date") ? "date" : null;
+/** Either of two values: a date only when both are. */
+const bothOf = (one: Shown, other: Shown): Shown => (one === other ? one : "other");
+
+const shownAs = (
   sourceCode: SourceCode,
   node: ESTree.Node,
   seen: ReadonlySet<unknown> = new Set(),
-): boolean => {
-  const shows = (next: ESTree.Node) => isDateFormat(sourceCode, next, seen);
-  const typed = (annotation: ESTree.TSTypeAnnotation | null | undefined) =>
-    annotation != null && DATE_TYPE.test(sourceCode.getText(annotation.typeAnnotation));
+): Shown => {
+  const shown = (next: ESTree.Node) => shownAs(sourceCode, next, seen);
+  const typed = (type: ESTree.TSType): Shown => {
+    const text = sourceCode.getText(type);
+    return DATE_TYPE.test(text) ? "date" : text.includes("Intl.") ? "other" : null;
+  };
   switch (node.type) {
     case "NewExpression":
-      return intlName(node) === "DateTimeFormat";
-    case "CallExpression":
-      return (
-        intlName(node) === "DateTimeFormat" ||
-        (node.callee.type === "Identifier" && node.callee.name === DATE_MAKER)
-      );
+    case "CallExpression": {
+      const name = intlName(node);
+      if (name !== undefined) return name === "DateTimeFormat" ? "date" : "other";
+      return node.callee.type === "Identifier" && node.callee.name === DATE_MAKER ? "date" : null;
+    }
     case "ChainExpression":
     case "ParenthesizedExpression":
     case "TSNonNullExpression":
-      return shows(node.expression);
+      return shown(node.expression);
     case "TSAsExpression":
-      return DATE_TYPE.test(sourceCode.getText(node.typeAnnotation));
+      return typed(node.typeAnnotation);
     case "LogicalExpression":
-      return shows(node.left) || shows(node.right);
+      return bothOf(shown(node.left), shown(node.right));
     case "ConditionalExpression":
-      return shows(node.consequent) && shows(node.alternate);
+      return bothOf(shown(node.consequent), shown(node.alternate));
     case "AssignmentExpression":
-      return shows(node.right);
+      return shown(node.right);
     case "Identifier": {
-      const variable = variableOf(sourceCode, node);
-      if (variable === undefined || seen.has(variable)) return false;
+      const variable = variableOf(sourceCode, node, node.name);
+      if (variable === undefined || seen.has(variable)) return null;
       const within = new Set([...seen, variable]);
-      return (
-        variable.identifiers.some(
-          (one) => "typeAnnotation" in one && typed(one.typeAnnotation as ESTree.TSTypeAnnotation),
-        ) ||
-        // `let format = kept.get(key)` is one once a date's formatter is put in it.
-        variable.references.some(
-          ({ writeExpr }) =>
-            writeExpr != null && isDateFormat(sourceCode, writeExpr as ESTree.Node, within),
-        )
+      const declared = variable.identifiers.flatMap((one) =>
+        one.typeAnnotation == null ? [] : [typed(one.typeAnnotation.typeAnnotation)],
       );
+      // `let format = kept.get(key)` is a date's once one is put in it, and only dates are.
+      const written = variable.references.flatMap(({ writeExpr }) =>
+        writeExpr == null ? [] : [shownAs(sourceCode, writeExpr, within)],
+      );
+      return oneOf(declared) ?? oneOf(written);
     }
     default:
-      return false;
+      return null;
   }
 };
 
@@ -114,7 +124,7 @@ export default defineRule({
         // A date's `formatToParts` is there on an iPhone; a number's isn't.
         else if (
           method === "formatToParts" &&
-          !isDateFormat(context.sourceCode, node.callee.object)
+          shownAs(context.sourceCode, node.callee.object) !== "date"
         )
           context.report({
             node,

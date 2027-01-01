@@ -41,6 +41,16 @@ state.invalid(
   const sum = () => { const f = new Intl.NumberFormat("en"); return f.formatToParts(1); };`,
 );
 state.invalid(
+  "catches a number formatter with a date's to fall back on",
+  `const parts = (held: { sums?: Intl.NumberFormat }) =>
+    (held.sums ?? new Intl.DateTimeFormat("en")).formatToParts(1);`,
+);
+state.invalid(
+  "catches a variable given a number's formatter and then a date's",
+  `let format; format = new Intl.NumberFormat("en"); format.formatToParts(1);
+  format = new Intl.DateTimeFormat("en");`,
+);
+state.invalid(
   "catches the method named in brackets",
   `new Intl.NumberFormat("en")["formatToParts"](1);`,
 );
