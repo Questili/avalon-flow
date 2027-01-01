@@ -824,7 +824,7 @@ export function AvalonComposer({
       ) : (
         <Text
           className="shrink text-sm text-foreground-muted"
-          numberOfLines={avalonLines(1, stacks)}
+          numberOfLines={avalonLines(1, grows)}
         >
           {voicePresentation.statusLabel}
         </Text>

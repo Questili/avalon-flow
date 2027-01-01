@@ -37,15 +37,15 @@ import {
 } from "./avalonInboxModel.ts";
 import { avalonWaitingAskHeld } from "./avalonLive.ts";
 
-const ENTER_PAIRING_CODE = msg("Enter pairing code");
+const ENTER_LINK = msg("Enter a link");
 
 /** No workspace with Avalon Flow on this device, and the three ways to join or recover one. */
 export const AVALON_NO_HOST = {
   title: msg("Connect to your team"),
   detail: msg(
-    "Join your team's Avalon Flow workspace with an invite link, a pairing code, or a recovery code.",
+    "Join your team's Avalon Flow with an invite link, a device link, or a recovery code.",
   ),
-  action: ENTER_PAIRING_CODE,
+  action: ENTER_LINK,
   joinAction: msg("Join a team"),
   joinField: msg("Invite link"),
   joinSubmit: msg("Join"),
@@ -78,16 +78,16 @@ export const AVALON_DEAD_END: Record<
 > = {
   noHost: AVALON_NO_HOST,
   unpaired: {
-    title: msg("Not connected to this chat's workspace"),
-    detail: msg("Enter a pairing code or open an invite link to open this chat."),
-    action: ENTER_PAIRING_CODE,
+    title: msg("Not connected to this chat's team"),
+    detail: msg("Use an invite link or a device link to open this chat."),
+    action: ENTER_LINK,
   },
   unauthorized: {
     title: msg("Signed out of Avalon Flow here"),
-    detail: msg("Sign in again to your team's Avalon Flow workspace."),
+    detail: msg("Sign in again to your team's Avalon Flow."),
   },
   noIdentity: {
-    title: msg("You're not in Avalon Flow on this workspace yet"),
+    title: msg("You're not in this team's Avalon Flow yet"),
     detail: msg("Ask whoever runs it to add you, then come back."),
   },
 };

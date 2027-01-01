@@ -14,14 +14,14 @@ export type AvalonDevice = "browser" | "phone";
 
 /** Sentences both clients say about the device they run on and the server it is paired with. */
 export const AVALON_DEVICE_COPY = {
-  pairAgain: "Pair it again with the server that runs Avalon Flow.",
+  pairAgain: "Link it again with a new device link.",
   cantAct: (device: AvalonDevice, act: "answer" | "confirm") =>
-    `This ${device} can't ${act} here. Pair it again with the server that runs Avalon Flow.`,
+    `This ${device} can't ${act} here. Link it again with a new device link.`,
   unknownEnvironment: (device: AvalonDevice) =>
     `That thread is on an environment this ${device} doesn't know.`,
   /** The phone keeps chats on the device for offline reading; leaving removes them. */
   leave: (device: AvalonDevice) =>
-    `You'll be signed out on this ${device}${device === "phone" ? " and its chats will be removed from it" : ""}. To come back, ask your team for a new join link: it brings back your chats and tasks.`,
+    `You'll be signed out on this ${device}${device === "phone" ? " and its chats will be removed from it" : ""}. To come back, ask your team for a new invite link: it brings back your chats and tasks.`,
 } as const;
 
 /**
@@ -65,7 +65,7 @@ export const AVALON_THIS_PHONE_COPY = {
     } ${
       input.comeBack ??
       (input.teammate
-        ? "To come back, ask your team owner for a new join link: it brings back your chats and tasks."
+        ? "To come back, ask your team owner for a new invite link: it brings back your chats and tasks."
         : `To come back, connect this phone again from ${input.computers[0]}.`)
     }`,
   offlineWarning: (leaver: AvalonPhoneLeaver, resolve: M = mSource) =>
@@ -150,12 +150,12 @@ export const avalonJoinStandingCopy = (device: AvalonDevice) =>
         ? msg("This phone already has full access")
         : msg("This browser already has full access"),
     fullAccessDetail: msg(
-      "It's already connected to this Avalon Flow, so it doesn't need a join link.",
+      "It's already connected to this Avalon Flow, so it doesn't need an invite link.",
     ),
     conflictDetail:
       device === "phone"
-        ? msg("This phone is already signed in to Avalon Flow, so this join link wasn't used.")
-        : msg("This browser is already signed in to Avalon Flow, so this join link wasn't used."),
+        ? msg("This phone is already signed in to Avalon Flow, so this invite link wasn't used.")
+        : msg("This browser is already signed in to Avalon Flow, so this invite link wasn't used."),
     openChats: msg("Open chats"),
     signInInstead: msg("Sign in with this link instead"),
     cancel: msg("Cancel"),

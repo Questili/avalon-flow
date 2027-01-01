@@ -10,9 +10,9 @@ import { AVALON_ONLY } from "../../lib/avalonOnly";
 export const avalonOnlyConnectCopy = (gt: GT) =>
   AVALON_ONLY
     ? {
-        title: gt`Enter pairing code`,
+        title: gt`Enter a device link`,
         action: gt`Connect`,
-        caption: gt`Workspace pairing QR code`,
+        caption: gt`Device link QR code`,
         footer: gt`In Avalon Flow on your computer, open Settings → Devices & sign-in and choose Link a device. Then scan the QR code, or paste the link under Address.`,
       }
     : null;

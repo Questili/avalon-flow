@@ -124,10 +124,10 @@ export function useAvalonChatPins(props: {
  */
 export function AvalonChatPinsStrip(props: { readonly pins: AvalonChatPinsController }) {
   const { pins } = props;
+  const large = useAvalonTextStacks();
   const first = pins.strip.first;
   if (!pins.visible || first === null) return null;
   const { strip } = pins;
-  const large = useAvalonTextStacks();
 
   const content = (
     <View className="min-h-11 flex-row items-center gap-2 border-b border-border-subtle px-4">
