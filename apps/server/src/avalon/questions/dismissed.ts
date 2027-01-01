@@ -1,7 +1,6 @@
 import {
   AVALON_CHOICE_DISMISS_ACTION,
   AvalonChoiceCardState,
-  AvalonChatError,
   type AvalonAskId,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -21,7 +20,8 @@ import { canPersonReadChoiceWidget, hiddenChoiceCards } from "../chat/privateCar
 import { iso } from "../dayText.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { sealedOptions } from "../widgets/cardPlans.ts";
-import { mayAnswerAsk } from "./AvalonAsks.ts";
+import { closedSinceAsked } from "../spaceEngine/service/chatRefs.ts";
+import { AGENT_GONE, mayAnswerAsk, SETTLED_SINCE } from "./AvalonAsks.ts";
 import { openFor, readQuestion } from "./openQuestions.ts";
 
 /**
@@ -51,7 +51,7 @@ export const dismissQuestion = Effect.fn("AvalonQuestionDismissed.dismiss")(func
 
 /**
  * The dismisser's Undo: the question opens again as it was, while it is still the dismissal they
- * made. Refused once it closed another way.
+ * made. Refused once it closed another way, what it is about was settled, or its agent is gone.
  */
 export const undismissQuestion = Effect.fn("AvalonQuestionDismissed.undismiss")(function* (input: {
   readonly orgId: AvalonOrgId;
@@ -60,17 +60,34 @@ export const undismissQuestion = Effect.fn("AvalonQuestionDismissed.undismiss")(
   readonly dismissedAt: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [asked] = yield* sql<{ questionId: string; state: string; closedAt: number | null }>`
-    SELECT question_id AS "questionId", state, closed_at AS "closedAt" FROM avalon_questions
+  const [gone] = yield* sql`SELECT 1 FROM avalon_widgets g
+    JOIN avalon_messages m ON m.org_id = g.org_id AND m.message_id = g.message_id
+    JOIN avalon_agents a ON a.org_id = g.org_id AND a.agent_id = m.author_agent_id
+    WHERE g.org_id = ${input.orgId} AND g.widget_id = ${input.widgetId}
+      AND a.retired_at IS NOT NULL`;
+  if (gone !== undefined) return yield* AGENT_GONE;
+  const [asked] = yield* sql<{
+    questionId: string;
+    state: string;
+    closedAt: number | null;
+    about: string;
+    askedAt: number;
+  }>`SELECT question_id AS "questionId", state, closed_at AS "closedAt", about,
+      asked_at AS "askedAt" FROM avalon_questions
     WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
       AND (widget_id = ${input.widgetId} OR raise_widget_id = ${input.widgetId})
     ORDER BY asked_at DESC, question_id LIMIT 1`;
   if (asked === undefined) return undefined;
-  if (asked.state !== "dismissed" || asked.closedAt !== input.dismissedAt)
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "That question was settled another way since, so it can't be opened again.",
-    });
+  if (
+    asked.state !== "dismissed" ||
+    asked.closedAt !== input.dismissedAt ||
+    (yield* closedSinceAsked(
+      input.orgId,
+      asked.about === "" ? [] : asked.about.split(" "),
+      asked.askedAt,
+    ))
+  )
+    return yield* SETTLED_SINCE;
   yield* sql`UPDATE avalon_questions SET state = 'open', closed_at = NULL
     WHERE org_id = ${input.orgId} AND question_id = ${asked.questionId} AND state = 'dismissed'
       AND closed_at = ${input.dismissedAt}`;
@@ -120,7 +137,7 @@ const LISTED = 20;
 
 /**
  * What this person dismissed in the last week and can still open again, newest first: once a week
- * has passed, its agent may ask again. An owner-level ask's row names whom it waited on, who may
+ * has passed, its agent may ask again, as it may at once what named nothing it is about. An owner-level ask's row names whom it waited on, who may
  * not be whoever dismissed it, so the card says who did.
  */
 export const dismissedLately = Effect.fn("AvalonQuestionDismissed.lately")(function* (
@@ -149,7 +166,11 @@ export const dismissedLately = Effect.fn("AvalonQuestionDismissed.lately")(funct
         THEN a.ending = 'answered' AND a.expires_at > ${now} AND NOT EXISTS (
           SELECT 1 FROM avalon_agents gone WHERE gone.org_id = a.org_id
             AND gone.agent_id = a.agent_id AND gone.retired_at IS NOT NULL)
-        ELSE (json_extract(g.state_json, '$.untilAnswered') = 1
+          AND NOT EXISTS (SELECT 1 FROM avalon_asks newer WHERE newer.org_id = a.org_id
+            AND newer.agent_id = a.agent_id AND newer.recipient = a.recipient
+            AND newer.person_id = a.person_id AND newer.question = a.question
+            AND newer.asked_at > a.ended_at)
+        ELSE n.retired_at IS NULL AND (json_extract(g.state_json, '$.untilAnswered') = 1
             OR g.updated_at > ${iso(now - DAY_MS)})
           AND NOT EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = g.org_id
             AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)

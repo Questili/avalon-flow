@@ -129,6 +129,8 @@ export interface AvalonChoiceCardView {
     readonly personId: AvalonPersonId;
     readonly name: string;
     readonly atMs: number;
+    /** When an ask's Undo stops working; null where the host gives no day. */
+    readonly untilMs: number | null;
   } | null;
   /** When an unanswered card stops taking taps; the host refuses later ones. */
   readonly expiresAtMs: number;
@@ -901,6 +903,7 @@ export function avalonChoiceCardView(
             name: card.dismissed.name,
             ...(card.dismissed.codingAgent ? { codingAgent: true as const } : {}),
             atMs: Date.parse(card.dismissed.at),
+            untilMs: card.dismissed.until === undefined ? null : Date.parse(card.dismissed.until),
           },
     // Unanswered cards are never rewritten, so `updatedAt` is still the time it was posted. An
     // agent's open question takes taps until the host closes it.
@@ -1002,21 +1005,22 @@ export const avalonChoiceDismissible = (
 
 /**
  * A dismissed card's one line, and whether it offers Undo: the dismisser's says "Dismissed" with
- * Undo; anyone else reads who did it.
+ * Undo, until the host would refuse it; anyone else reads who did it.
  */
 export function avalonChoiceDismissedLine(
-  view: Pick<AvalonChoiceCardView, "dismissed">,
+  view: Pick<AvalonChoiceCardView, "dismissed" | "expiresAtMs">,
   viewerPersonId: AvalonPersonId | null,
+  nowMs: number,
 ): { readonly text: string; readonly undo: boolean } | null {
   const { dismissed } = view;
   if (dismissed === null) return null;
-  const undo = dismissed.personId === viewerPersonId;
+  const mine = dismissed.personId === viewerPersonId;
   return {
     text:
-      undo && !dismissed.codingAgent
+      mine && !dismissed.codingAgent
         ? AVALON_CHOICE_DISMISS_COPY.dismissed
         : `Dismissed by ${dismissed.name}`,
-    undo,
+    undo: mine && nowMs < Math.min(view.expiresAtMs, dismissed.untilMs ?? Number.POSITIVE_INFINITY),
   };
 }
 
@@ -1661,7 +1665,7 @@ export function avalonReviewStatusLine(
   const phase = avalonChoicePhase(view, now.getTime());
   if (phase === "open") return null;
   if (phase === "dismissed") {
-    const dismissed = avalonChoiceDismissedLine(view, viewerPersonId);
+    const dismissed = avalonChoiceDismissedLine(view, viewerPersonId, now.getTime());
     return { tone: "dismissed", text: dismissed?.text ?? AVALON_CHOICE_DISMISS_COPY.dismissed };
   }
   if (phase === "expired")

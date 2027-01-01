@@ -1787,7 +1787,8 @@ export const closeHeldQuestions = Effect.fn("AvalonQuestions.closeHeld")(functio
 /**
  * Closes every open question about a record that just closed (`about` names its key) or a pull
  * request merged or closed (its URL), or asked on one of `cards`, in the caller's transaction.
- * One on a card in `sparing` is left to the tap that settles it.
+ * One on a card in `sparing` is left to the tap that settles it. One dismissed lately stays
+ * dismissed, and its card takes no Undo from then on.
  */
 export const closeQuestionsAbout = Effect.fn("AvalonQuestions.closeAbout")(function* (
   input: {
@@ -1810,14 +1811,24 @@ export const closeQuestionsAbout = Effect.fn("AvalonQuestions.closeAbout")(funct
     input.cards.length === 0
       ? sql`0`
       : sql`(q.widget_id IN ${sql.in(input.cards)} OR q.raise_widget_id IN ${sql.in(input.cards)})`;
-  const rows = (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
-    WHERE q.org_id = ${input.orgId} AND q.state = 'open'
+  const found = (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
+    WHERE q.org_id = ${input.orgId} AND (q.state = 'open'
+        OR (q.state = 'dismissed' AND q.closed_at > ${input.closedAt - DISMISSAL_WINDOW_MS}))
       AND (instr(' ' || q.about || ' ', ${` ${input.key} `}) > 0 OR ${onCards})
       ${input.before === undefined ? sql`` : sql`AND q.asked_at <= ${input.before}`}
     ORDER BY q.asked_at, q.question_id`)
     .map(toRow)
     .filter((row) => !input.sparing.some((id) => id === row.widgetId || id === row.raiseWidgetId));
+  const rows = found.filter((row) => row.state === "open");
   yield* withdraw(input.orgId, rows, () => input.text, input.closedAt, chat, input.title);
+  for (const row of found)
+    if (row.state === "dismissed")
+      for (const widgetId of cardIds(row))
+        yield* chat.closeReplaced({
+          orgId: input.orgId,
+          widgetId: AvalonWidgetId.make(widgetId),
+          outcome: { title: input.title ?? "Closed", text: input.text },
+        });
   return rows.length;
 });
 

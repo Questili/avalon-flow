@@ -7,7 +7,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { closeQuestionsAbout } from "../questions/openQuestions.ts";
-import { isRecordDone, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import { WEEK_MS } from "../durations.ts";
+import { recordClosedAt } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 
 type Chat = Pick<AvalonChatService["Service"], "closeReplaced" | "dismissArrival" | "mootAsks">;
@@ -17,14 +18,16 @@ const text = "Closed: what this was about was finished or taken back.";
 
 /**
  * Closes each open ask and question about a record that was finished or taken back since it was
- * asked. One asked about a record already done stays: only a later move closes it. The words
- * never name the record, which the person asked may not see any more.
+ * asked. One asked about a record already done stays: only a later move closes it. One dismissed
+ * lately takes no Undo from then on. The words never name the record, which the person asked may
+ * not see any more.
  */
 export const closeAboutDone = Effect.fn("AvalonOpen.closeAboutDone")(function* (
   orgId: AvalonOrgId,
   chat: Chat,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const since = (yield* Clock.currentTimeMillis) - WEEK_MS;
   const open = yield* sql<{
     name: string;
     askedAt: number;
@@ -33,24 +36,29 @@ export const closeAboutDone = Effect.fn("AvalonOpen.closeAboutDone")(function* (
       WHERE a.org_id = ${orgId} AND a.ending IS NULL
       UNION ALL SELECT j.value, q.asked_at FROM avalon_questions q,
         json_each('["' || replace(q.about, ' ', '","') || '"]') j
-      WHERE q.org_id = ${orgId} AND q.state = 'open' AND q.about <> '')
+      WHERE q.org_id = ${orgId} AND q.state = 'open' AND q.about <> ''
+      UNION ALL SELECT j.value, a.asked_at FROM avalon_asks a
+        JOIN avalon_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+          AND json_type(w.state_json, '$.dismissed') IS NOT NULL, json_each(a.about_json) j
+      WHERE a.org_id = ${orgId} AND a.ending = 'answered' AND a.ended_at > ${since}
+      UNION ALL SELECT j.value, q.asked_at FROM avalon_questions q
+        JOIN avalon_widgets w ON w.org_id = q.org_id
+          AND w.widget_id = COALESCE(q.raise_widget_id, q.widget_id)
+          AND json_type(w.state_json, '$.dismissed') IS NOT NULL,
+        json_each('["' || replace(q.about, ' ', '","') || '"]') j
+      WHERE q.org_id = ${orgId} AND q.state = 'dismissed' AND q.closed_at > ${since}
+        AND q.about <> '')
     GROUP BY name ORDER BY name`;
   if (open.length === 0) return;
   const company = yield* (yield* spaceStore()).company(orgId);
   for (const { name, askedAt } of open) {
-    const ref = yield* resolveRecordRef(orgId, name, company);
-    if (ref === undefined) continue;
-    const [moved] = yield* sql<{ at: number }>`SELECT c.at FROM avalon_engine_changes c
-      JOIN avalon_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
-      WHERE c.org_id = ${orgId} AND i.id = ${ref.id} AND c.at >= ${askedAt}
-        AND (c.op = 'reverse' OR json_type(c.became, '$.stage') IS NOT NULL)
-      ORDER BY c.seq DESC LIMIT 1`;
-    if (moved === undefined || !(yield* isRecordDone(orgId, ref, company))) continue;
+    const closedAt = yield* recordClosedAt(orgId, name, askedAt, company);
+    if (closedAt === undefined) continue;
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* chat.mootAsks({
           orgId,
-          reason: { kind: "record", key: name, state: "done", text, before: moved.at },
+          reason: { kind: "record", key: name, state: "done", text, before: closedAt },
         });
         yield* closeQuestionsAbout(
           {
@@ -61,7 +69,7 @@ export const closeAboutDone = Effect.fn("AvalonOpen.closeAboutDone")(function* (
             text,
             closedAt: yield* Clock.currentTimeMillis,
             title,
-            before: moved.at,
+            before: closedAt,
           },
           chat,
         );

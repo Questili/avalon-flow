@@ -4066,7 +4066,8 @@ const closeDuplicate = Effect.fn("AvalonBills.closeDuplicate")(function* (
   const asks = yield* sql<{
     widgetId: AvalonWidgetId;
   }>`SELECT widget_id AS "widgetId" FROM avalon_asks
-    WHERE org_id = ${orgId} AND ending IS NULL AND json_extract(request_key, '$[0]') = ${STORED_ID.self}
+    WHERE org_id = ${orgId} AND (ending IS NULL OR json_extract(answer_json, '$.dismissed') = 1)
+      AND json_extract(request_key, '$[0]') = ${STORED_ID.self}
       AND EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${`bill:${hash}`.toUpperCase()})`;
   for (const { widgetId } of asks)
     yield* chat.value.closeReplaced({ orgId, widgetId, outcome: { title: "Reviewed", text } });

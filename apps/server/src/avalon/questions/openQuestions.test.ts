@@ -5582,6 +5582,28 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
         "invalid_state",
       );
       assert.isNotNull((yield* widget()).closedAt);
+
+      // What it asks about was settled: her Home stops listing it, and an old page's Undo too.
+      yield* sql`UPDATE avalon_questions SET state = 'dismissed' WHERE question_id = ${questionId}`;
+      const shown = (yield* widget()).revision;
+      assert.lengthOf(yield* dismissedLately(orgId, owner.personId), 1);
+      yield* Questions.closeQuestionsAbout(
+        {
+          orgId,
+          key: "none",
+          cards: [widgetId],
+          sparing: [],
+          text: "It was merged.",
+          closedAt: yield* Clock.currentTimeMillis,
+        },
+        chats,
+      );
+      assert.deepStrictEqual(yield* dismissedLately(orgId, owner.personId), []);
+      assert.match(
+        (yield* Effect.flip(press(owner, "undismiss", "undo-4", shown))).message,
+        /settled another way/,
+      );
+      assert.strictEqual((yield* questionRow(sql, questionId)).state, "dismissed");
     }).pipe(Effect.provide(layer)),
   ),
 );

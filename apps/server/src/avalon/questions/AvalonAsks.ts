@@ -56,6 +56,7 @@ import {
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
+import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonChatService, type ServiceError } from "../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
@@ -101,7 +102,7 @@ import { cardForReaders, fieldsAsked, keepCardNames } from "../chat/refNames.ts"
 import { type ToldTurn, turnWords } from "../chat/turnWords.ts";
 import { chatPeople } from "../files/chatFiles.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
-import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
+import { closedSinceAsked, currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
 export type Recipient =
@@ -114,6 +115,9 @@ type Ending = "answered" | "withdrawn" | "replaced" | "expired" | "moot";
  * changed before it ran, so nothing was done. Stored as `moot`; told apart everywhere else.
  */
 type Told = Ending | "stale";
+/** An Undo of a dismissal works until the ask would have expired, or its agent may ask it again. */
+const undoUntil = (row: AskRow, dismissedAt: number) =>
+  Math.min(row.expiresAt, dismissedAt + WEEK_MS);
 const storedEnding = (ending: Told): Ending => (ending === "stale" ? "moot" : ending);
 const STALE_WORDS = "nothing was done: it changed before the tap";
 type CardContent = Pick<AskInput, "question" | "detail" | "options"> & {
@@ -259,6 +263,16 @@ const notAllowed = new AvalonChatError({
   reason: "not_allowed",
   message: "This question is not for you.",
 });
+/** An Undo of a dismissal once the question no longer needs an answer. */
+export const SETTLED_SINCE = invalid(
+  "That question was settled another way since, so it can't be opened again.",
+);
+/** An Undo of a dismissal whose agent put the same question on a newer card. */
+const ASKED_AGAIN = invalid("This was asked again since, so the older one can't be opened again.");
+/** An Undo of a dismissal whose agent was retired. */
+export const AGENT_GONE = invalid(
+  "The agent that asked this is gone, so it can't be opened again.",
+);
 const notSaid = new AvalonChatError({
   reason: "not_allowed",
   message: "They haven't answered this in words here. Leave its card for their tap.",
@@ -297,7 +311,7 @@ const wordsOnly = (blocks: AvalonAskBlocks) =>
 const buttonsShown = (state: AvalonChoiceCardState, blocks: AvalonAskBlocks) =>
   (wordsOnly(blocks) ? blocks.buttons : state.options).map((one) => one.label);
 const StringList = Schema.fromJsonString(Schema.Array(Schema.String));
-const decodeButtons = Schema.decodeUnknownEffect(StringList);
+const decodeStrings = Schema.decodeUnknownEffect(StringList);
 const encodeStrings = Schema.encodeEffect(StringList);
 const StoredAnswer = Schema.Struct({
   personId: AvalonPersonId,
@@ -488,7 +502,7 @@ const opened = Effect.fn("AvalonAsks.opened")(function* (row: AskRow) {
       inGroup,
     },
     state: off === undefined ? ("posted" as const) : ("posted_while_off" as const),
-    buttons: yield* decodeButtons(row.buttons),
+    buttons: yield* decodeStrings(row.buttons),
   };
 });
 
@@ -496,6 +510,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* AvalonChatRepository;
   const hub = yield* AvalonChatHub;
+  const refresh = yield* AvalonRefreshObserver;
   const queue = yield* Effect.serviceOption(AvalonEventQueue);
   const clock = yield* Clock.Clock;
   const context = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -931,6 +946,7 @@ const make = Effect.gen(function* () {
                         name: capText(answer.saved.name, 200),
                         ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
                         at,
+                        until: iso(undoUntil(row, now)),
                       },
                     }
                   : {}),
@@ -1645,6 +1661,25 @@ const make = Effect.gen(function* () {
   }, transaction);
 
   /**
+   * What a dismissed ask was about was settled elsewhere: its card takes no Undo from then on. The
+   * ask stays dismissed, so its agent is told of it as before.
+   */
+  const settleDismissed = Effect.fn("AvalonAsks.settleDismissed")(function* (row: AskRow) {
+    const stored = yield* repo.getWidget(row);
+    if (Option.isNone(stored)) return;
+    const { dismissed, ...card } = yield* decodeCard(stored.value.state);
+    if (dismissed === undefined) return;
+    const widget = yield* repo.updateWidget({
+      ...stored.value,
+      audience: "chat",
+      state: card satisfies AvalonChoiceCardState,
+      expectedRevision: stored.value.revision,
+    });
+    yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId: row.orgId, widget }));
+    yield* refresh.touch(row.orgId, "bell");
+  });
+
+  /**
    * An ask's card closed from outside the ask (its record closed, or a newer card replaced it):
    * the ask ends with it. Avalon's own card tells no agent; an agent's own ask tells its agent, as
    * any other ending of that ask does.
@@ -1656,7 +1691,8 @@ const make = Effect.gen(function* () {
     readonly replacedBy?: AvalonWidgetId;
   }) {
     const [row] = yield* byId(input.orgId, input.askId);
-    if (row === undefined || row.ending !== null) return;
+    if (row === undefined) return;
+    if (row.ending !== null) return yield* settleDismissed(row);
     yield* end(
       row,
       input.outcome === undefined ? "replaced" : "moot",
@@ -1790,7 +1826,9 @@ const make = Effect.gen(function* () {
         if (winner.personId !== input.personId)
           return yield* new AvalonChatError({
             reason: "widget_changed",
-            message: `Already answered by ${winner.name}.`,
+            message: winner.dismissed
+              ? `${winner.name} dismissed this.`
+              : `Already answered by ${winner.name}.`,
           });
       }
       return yield* changed;
@@ -1910,7 +1948,7 @@ const make = Effect.gen(function* () {
     if (ran === undefined) yield* beginEnding(row, "answered");
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
     // The agent is told its own words back, for the button and any field left as it stood.
-    const asked = index >= 0 && !dismissed ? (yield* decodeButtons(row.buttons))[index] : undefined;
+    const asked = index >= 0 && !dismissed ? (yield* decodeStrings(row.buttons))[index] : undefined;
     const saved = {
       personId: input.personId,
       ...(yield* tapper(name)),
@@ -1964,7 +2002,8 @@ const make = Effect.gen(function* () {
 
   /**
    * The dismisser's Undo: the ask opens again as it was asked. Its agent was never woken by the
-   * dismissal, and isn't by this. Refused once the agent may ask it again, or can't be answered.
+   * dismissal, and isn't by this. Refused once what it is about was settled, the agent
+   * may ask it again, or it can't be answered: a client may show it as dismissed long after.
    */
   const undismiss = Effect.fn("AvalonAsks.undismiss")(function* (input: {
     readonly orgId: AvalonOrgId;
@@ -1986,8 +2025,7 @@ const make = Effect.gen(function* () {
       toldTo: _toldTo,
       ...asked
     } = yield* decodeCard(widget.state);
-    if (row.ending !== "answered" || dismissed === undefined)
-      return yield* invalid("This card isn't dismissed, so there is nothing to undo.");
+    if (row.ending !== "answered" || dismissed === undefined) return yield* SETTLED_SINCE;
     if (dismissed.personId !== input.personId)
       return yield* new AvalonChatError({
         reason: "not_allowed",
@@ -1996,12 +2034,17 @@ const make = Effect.gen(function* () {
     if (widget.revision !== input.revision) return yield* revisedSince;
     const now = yield* Clock.currentTimeMillis;
     const endedAt = Date.parse(dismissed.at);
-    if (now >= row.expiresAt || now >= endedAt + WEEK_MS)
+    if (now >= undoUntil(row, endedAt))
       return yield* invalid("This question expired, so it can't be opened again.");
     const [retired] = yield* sql`SELECT 1 FROM avalon_agents
       WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} AND retired_at IS NOT NULL`;
-    if (retired !== undefined)
-      return yield* invalid("The agent that asked this is gone, so it can't be opened again.");
+    if (retired !== undefined) return yield* AGENT_GONE;
+    if (yield* closedSinceAsked(row.orgId, yield* decodeStrings(row.aboutJson), row.askedAt))
+      return yield* SETTLED_SINCE;
+    const [newer] = yield* sql`SELECT 1 FROM avalon_asks WHERE org_id = ${row.orgId}
+      AND agent_id = ${row.agentId} AND recipient = ${row.recipient}
+      AND person_id = ${row.personId} AND question = ${row.question} AND asked_at > ${endedAt} LIMIT 1`;
+    if (newer !== undefined) return yield* ASKED_AGAIN;
     const reopened = yield* sql`UPDATE avalon_asks SET ending = NULL, ended_at = NULL,
         answer_json = NULL, client_action_id = NULL
       WHERE org_id = ${row.orgId} AND ask_id = ${row.askId} AND ending = 'answered'
@@ -2162,6 +2205,10 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
       WHERE org_id = ${input.orgId} AND ending IS NULL AND (${match}) ORDER BY serial`;
     const now = yield* Clock.currentTimeMillis;
+    for (const row of yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
+      WHERE org_id = ${input.orgId} AND ending = 'answered' AND ended_at > ${now - WEEK_MS}
+        AND json_extract(answer_json, '$.dismissed') = 1 AND (${match}) ORDER BY serial`)
+      yield* settleDismissed(row);
     for (const row of rows)
       yield* end(
         row,

@@ -159,9 +159,9 @@ new device. Tap a line to open what it is about. The number on it counts what ne
 means there is only news. Opening it marks the news read, and what needs you stays until it is
 done. Chats hold only what people and agents say, and the cards you act on.
 
-**Dismiss** closes a question without choosing, for everyone it was put to. The agent isn't woken; it is
-told not to ask it again. Tap **Undo** right after, or open **Dismissed** under **All** in Notifications
-within a week, and the question waits again as before.
+**Dismiss** closes a question without choosing, for everyone it was put to. Tap **Undo** right after, or
+open **Dismissed** under **All** in Notifications within a week, and the question waits again as before.
+Once it has expired or was settled another way, it can't come back.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still

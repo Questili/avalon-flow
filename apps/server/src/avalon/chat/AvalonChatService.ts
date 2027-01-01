@@ -2860,6 +2860,7 @@ const make = Effect.gen(function* () {
             card.outcome !== undefined)
     )
       return yield* message();
+    if (undo && card.dismissed === undefined) return yield* Asks.SETTLED_SINCE;
     if (widget.revision !== request.revision)
       return yield* new AvalonChatError({
         reason: "widget_changed",
@@ -5801,10 +5802,12 @@ const make = Effect.gen(function* () {
     closeReplaced: Effect.fn("AvalonChatService.closeReplaced")(function* (input) {
       const existing = yield* repo.getWidget(input);
       if (Option.isNone(existing) || existing.value.type !== "choice") return;
-      const card = yield* decodeChoiceCard(existing.value.state).pipe(
+      const { dismissed, ...card } = yield* decodeChoiceCard(existing.value.state).pipe(
         Effect.mapError(() => invalidState),
       );
-      if (card.answer !== null || existing.value.closedAt !== null) return;
+      // A dismissed card is closed already; settled now, it takes no Undo.
+      if (dismissed === undefined && (card.answer !== null || existing.value.closedAt !== null))
+        return;
       // An ask's card closes with its ask, which ends quietly with it.
       if (card.askId !== undefined)
         return yield* asks
@@ -5834,9 +5837,10 @@ const make = Effect.gen(function* () {
               },
         awaiting: [],
         expectedRevision: existing.value.revision,
-        closedAt: at,
+        closedAt: existing.value.closedAt ?? at,
         updatedAt: at,
       });
+      if (dismissed !== undefined) yield* refresh.touch(input.orgId, "bell");
       for (const item of yield* repo.waitingForWidget(widget)) yield* resolve(item, "closed");
       yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId: input.orgId, widget }));
     }, transaction),

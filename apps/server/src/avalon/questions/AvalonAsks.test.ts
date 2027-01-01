@@ -67,6 +67,7 @@ import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { closeAboutDone } from "../open/followDone.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
 import {
@@ -1820,6 +1821,77 @@ it.effect("a dismissed ask stays closed once its agent may ask again", () =>
       }),
     );
     assert.match(refused.message, /expired/);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a dismissed ask settled since stays closed for an old page's Undo", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, events, hosted, sql } = yield* seed();
+    const openAsks = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_asks
+      WHERE org_id = ${orgId} AND ending IS NULL`.pipe(Effect.map((rows) => rows[0]!.n));
+    const dismissAs = Effect.fn("test.dismissAs")(function* (who: typeof zoya, askId: AvalonAskId) {
+      const { widget } = yield* asks.read(askId, [who]);
+      yield* chat.act([who], { ...tap(widget), actionId: AVALON_CHOICE_DISMISS_ACTION });
+      const [listed] = yield* dismissedLately(orgId, who.personId);
+      return (clientActionId: string) =>
+        chat
+          .act([who], {
+            widgetId: widget.widgetId,
+            revision: listed!.revision,
+            actionId: AVALON_CHOICE_UNDISMISS_ACTION,
+            clientActionId,
+          })
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error.message),
+          );
+    });
+
+    // The task it is about is finished: refused at once, before the sweep has closed anything.
+    const task = yield* addTask(orgId, rhea.personId, {
+      title: "Move the shipment",
+      ownerId: zoya.personId,
+    });
+    const undoTask = yield* dismissAs(zoya, (yield* open({ about: [task] })).askId);
+    yield* TestClock.adjust("1 minute");
+    yield* writeAs(orgId, rhea.personId, [{ do: "move", id: task, by: "finish" }]);
+    assert.match(yield* undoTask("unswept"), /settled another way/);
+    yield* closeAboutDone(orgId, chat);
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    assert.match(yield* undoTask("swept"), /settled another way/);
+
+    // The sender is declined in Settings.
+    const address = "bills@inkspot.example";
+    const sender = yield* hosted({
+      clientId: "sender",
+      to: { level: "owner" },
+      about: [address],
+      question: `Read bills from ${address}?`,
+    });
+    yield* sql`INSERT INTO avalon_bill_senders (org_id, address, state, widget_id, created_at)
+      VALUES (${orgId}, ${address}, 'candidate',
+        ${(yield* asks.read(sender.askId, [meera])).widget.widgetId}, ${started})`;
+    const undoSender = yield* dismissAs(meera, sender.askId);
+    // Whoever else it asked reads what became of it, not that it was answered.
+    const { widget } = yield* asks.read(sender.askId, [rhea]);
+    assert.match(
+      (yield* Effect.flip(chat.act([rhea], tap(widget)))).message,
+      /^Meera.* dismissed this\.$/,
+    );
+    yield* BillSenders.decide(orgId, rhea.personId, address, "declined");
+    assert.deepStrictEqual(yield* dismissedLately(orgId, meera.personId), []);
+    assert.match(yield* undoSender("declined"), /settled another way/);
+
+    assert.strictEqual(yield* openAsks, 0);
+    assert.deepStrictEqual(yield* events, []);
+
+    // Its agent asked the same again: only the newer card waits.
+    const undoFirst = yield* dismissAs(zoya, (yield* open({ clientId: "first" })).askId);
+    yield* TestClock.adjust("1 minute");
+    yield* open({ clientId: "again" });
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    assert.match(yield* undoFirst("again"), /asked again since/);
+    assert.strictEqual(yield* openAsks, 1);
   }).pipe(Effect.provide(layer)),
 );
 
