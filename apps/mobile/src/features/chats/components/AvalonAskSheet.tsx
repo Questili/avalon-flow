@@ -38,7 +38,8 @@ import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
  * An ask's whole card in a sheet, under the files of its message, read by id from the host when the
- * sheet opens and never kept with the chat. A tap on it reads it again, since no chat's stream carries it here.
+ * sheet opens and never kept with the chat. A tap on it reads it again, since no chat's stream
+ * carries it here.
  */
 export function AvalonAskSheet(props: {
   readonly askId: AvalonAskId;
