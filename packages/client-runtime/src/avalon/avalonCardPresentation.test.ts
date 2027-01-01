@@ -1431,6 +1431,10 @@ describe("choice cards", () => {
     expect(mail({ attachments: [{ ...file, bankMissing: true }] }).send?.noBank).toBe(
       AVALON_SEND_COPY.noBank,
     );
+    const letterNote = "The PDF is updated. Check that the letter still fits.";
+    expect(mail({ letterNote }).send?.letterNote).toBe(letterNote);
+    const gone = { state: "sent", reason: null, at: "2026-11-16T09:00:00.000Z" } as const;
+    expect(mail({ letterNote, outcome: gone }).send?.letterNote).toBeNull();
 
     const started = avalonSendEditStart(open)!;
     expect(started).toEqual({
@@ -2310,6 +2314,7 @@ describe("avalonSendTapOwner", () => {
     quoted: null,
     fromChoices: [],
     attachments: [],
+    letterNote: null,
     noBank: null,
     folds: true,
     outcome: null,

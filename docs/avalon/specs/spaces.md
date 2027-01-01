@@ -401,6 +401,14 @@ for templates.
 It is kept with the company's details, by kind, so a record that went out finds the look of then by the
 same change number that finds its address of then. Only an owner's own tap changes one.
 
+### A printed page on a mail
+
+A page printed from a record never goes out once the record would print something else, such as an
+invoice after a payment. Each PDF is known by its bytes (`files/printedPages.ts`), so the one check
+before a mail leaves (`printedChanged` in `connections/Sending.ts`) holds for a copy or a file under
+another name as well. Anything new that files a printed page needs nothing of its own. A page a person uploaded, or an
+earlier version they brought back in Files, is what they meant to send and is left alone.
+
 ### The same question is searched once
 
 The search looks at what Spaces do and never at what they call it. So a pass is kept under a key of

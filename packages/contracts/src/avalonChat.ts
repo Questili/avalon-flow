@@ -758,6 +758,8 @@ export const AvalonSendCard = Schema.Struct({
       name: AvalonTrimmedText.check(Schema.isMaxLength(200)),
     }),
   ),
+  /** On a mail that came back with its PDF made again: what changed, and what to change in its letter. */
+  letterNote: Schema.optionalKey(AvalonText.check(Schema.isMaxLength(1000))),
 });
 export type AvalonSendCard = typeof AvalonSendCard.Type;
 /**

@@ -1931,6 +1931,9 @@ function AvalonSendDetail(props: {
           quoted={send.quoted}
         />
       ) : null}
+      {send.letterNote === null ? null : (
+        <p className="text-xs text-warning-foreground">{send.letterNote}</p>
+      )}
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>
       )}

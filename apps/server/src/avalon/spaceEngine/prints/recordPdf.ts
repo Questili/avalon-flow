@@ -10,7 +10,8 @@ import { recordKeptToOwners } from "../../access/recordSight.ts";
 import { docVisible } from "../../docs/access.ts";
 import * as Docs from "../../docs/docs.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { effectiveAudience } from "../../lead/Audience.ts";
+import { type FileOf, isFileId, outdatedPage } from "../../connections/Sending.ts";
+import { effectiveAudience, turnAsker } from "../../lead/Audience.ts";
 import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { admitted, type Lead, viewOf, viewWriter, writerFor } from "../../work/leadWork.ts";
@@ -170,24 +171,46 @@ export const fileRecordPdf = Effect.fn("AvalonRecordPdf.file")(function* (
 
 /**
  * A mail's `attachments` with each record, and each PDF once made of one, made as it is now. In a
- * turn others read, and for a record no page is set up for, they stay as named.
+ * turn others read, and for a record no page is set up for, they stay as named. A file in Files
+ * stays itself while it says what its record does (`fileOf` opens it for the turn).
  */
 export const freshPdfs = Effect.fn("AvalonRecordPdf.fresh")(function* (
   lead: Lead,
   args: Readonly<Record<string, unknown>>,
+  fileOf: FileOf,
 ) {
   if (!Array.isArray(args.attachments) || Option.isNone(yield* printsHere)) return args;
   if ((yield* effectiveAudience(lead)) !== "owner_only") return args;
   const sql = yield* SqlClient.SqlClient;
-  const attachments = yield* Effect.forEach(args.attachments, (key: unknown) =>
+  const asker = yield* turnAsker(lead);
+  const attachments = yield* Effect.forEach(args.attachments, (named: unknown) =>
     Effect.gen(function* () {
-      if (typeof key !== "string") return key;
+      if (typeof named !== "string") return named;
+      let key = named;
+      if (isFileId(named)) {
+        // One the turn can't open is refused where the mail is prepared.
+        const file = Option.getOrUndefined(yield* fileOf(named).pipe(Effect.option));
+        if (file === undefined) return named;
+        if (file.fileId !== undefined) {
+          const old = asker === null ? undefined : yield* outdatedPage(lead.orgId, file, asker);
+          if (old === undefined) return named;
+          // One this turn can't make again stays as named: no mail sends it as it is.
+          return yield* fileRecordPdf(lead, "avalon_connection_call", {
+            record: old.record,
+            print: old.page,
+          }).pipe(
+            Effect.map(({ written }) => written.row.key),
+            Effect.orElseSucceed(() => named),
+          );
+        }
+        key = file.key;
+      }
       const [doc] = yield* sql<{ origin: string }>`SELECT origin_key AS origin FROM avalon_docs
-        WHERE org_id = ${lead.orgId} AND key = ${key}`;
+        WHERE org_id = ${lead.orgId} AND (key = ${key} OR record_id = ${key})`;
       const made = doc === undefined ? null : PRINT_DOC.exec(doc.origin);
-      if (doc !== undefined && made === null) return key;
+      if (doc !== undefined && made === null) return named;
       const ref = yield* resolveRecordRef(lead.orgId, made?.[1] ?? key);
-      if (ref === undefined || printsOf(ref.cKind.d, ref.kind).size === 0) return key;
+      if (ref === undefined || printsOf(ref.cKind.d, ref.kind).size === 0) return named;
       const { written } = yield* fileRecordPdf(lead, "avalon_connection_call", {
         record: ref.id,
         print: made?.[2],
