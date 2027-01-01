@@ -129,7 +129,7 @@ function AddForm(props: {
     avalonConnectionDraftTyped(shown) || clientId.trim() !== "" || clientSecret.trim() !== "",
   );
 
-  const gone = avalonConnectionKeyCleared(shown);
+  const gone = avalonConnectionKeyCleared(shown, may);
   const said = problem ?? (gone === null ? null : m(gone));
 
   const saveClient = async () => {
@@ -146,7 +146,7 @@ function AddForm(props: {
 
   const connect = async (typed?: string, allowInside?: string) => {
     if (busy || view === null || service === undefined || setup) return;
-    const ready = avalonConnectionDraftReady({ ...shown, key: typed ?? shown.key });
+    const ready = avalonConnectionDraftReady({ ...shown, key: typed ?? shown.key }, may);
     setDraft(ready.draft);
     if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
     setBusy(true);

@@ -874,13 +874,13 @@ export function AddDialog(props: {
   const accountClient =
     signIn && ownerClient !== null ? AVALON_OWNER_CLIENT_SETUP[ownerClient].accountClient : null;
 
-  const gone = avalonConnectionKeyCleared(draft);
+  const gone = avalonConnectionKeyCleared(draft, may);
   const said = problem ?? (gone === null ? null : m(gone));
 
   const submit = async (allowInside?: string) => {
     if (busy || setup) return;
     setInside(null);
-    const ready = avalonConnectionDraftReady(draft);
+    const ready = avalonConnectionDraftReady(draft, may);
     setDraft(ready.draft);
     if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
     if (props.own !== undefined) {

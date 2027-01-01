@@ -411,6 +411,14 @@ describe("the Add form's address", () => {
     });
   });
 
+  it("adds without a key for someone who may not give one", () => {
+    const moved = { ...at(keyed, "https://one.example/mcp"), url: "https://two.example" };
+    expect(avalonConnectionDraftReady(moved, { key: false, signInApp: false })).toMatchObject({
+      stopped: false,
+      draft: { key: "", header: "", url: "https://two.example" },
+    });
+  });
+
   it("reads an address without https:// as if it had it", () => {
     for (const host of ["mcp.one.example", "mcp.one.example:8443", "localhost:11434"]) {
       const tried = avalonConnectionDraftReady({ ...keyed, url: `${host}/mcp` }).draft;

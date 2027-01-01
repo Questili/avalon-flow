@@ -673,11 +673,18 @@ export function avalonConnectionDraftLeft(draft: AvalonConnectionDraft): AvalonC
   return keyAt === draft.keyAt ? draft : { ...draft, keyAt, key: keyAt.cleared ? "" : draft.key };
 }
 
-/** The form as Connect takes it, or `stopped` once when its key was cleared: say so instead. */
-export function avalonConnectionDraftReady(draft: AvalonConnectionDraft): {
+/**
+ * The form as Connect takes it, or `stopped` once when its key was cleared: say so instead. Whoever
+ * may not give a key adds without one.
+ */
+export function avalonConnectionDraftReady(
+  draft: AvalonConnectionDraft,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+): {
   readonly draft: AvalonConnectionDraft;
   readonly stopped: boolean;
 } {
+  if (!may.key) return { stopped: false, draft: { ...draft, key: "", header: "" } };
   const left = avalonConnectionDraftLeft(draft);
   return left.keyAt.cleared
     ? { stopped: true, draft: { ...left, keyAt: { ...left.keyAt, cleared: false } } }
@@ -685,8 +692,10 @@ export function avalonConnectionDraftReady(draft: AvalonConnectionDraft): {
 }
 
 /** What to say while the key is gone and no other was typed. */
-export const avalonConnectionKeyCleared = (draft: AvalonConnectionDraft) =>
-  draft.keyAt.cleared && draft.key === "" ? AVALON_KEY_CLEARED : null;
+export const avalonConnectionKeyCleared = (
+  draft: AvalonConnectionDraft,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+) => (may.key && draft.keyAt.cleared && draft.key === "" ? AVALON_KEY_CLEARED : null);
 
 /** Something was typed into the Add sheet, so closing it asks first. */
 export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolean =>
