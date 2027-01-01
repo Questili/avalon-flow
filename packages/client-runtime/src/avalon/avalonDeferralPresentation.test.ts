@@ -410,7 +410,7 @@ describe("avalonDeferralCardView", () => {
     ).toBe("Thu, Nov 12, 10:00 PM");
   });
 
-  it("never reads formatToParts, which Hermes returns without hour and minute", () => {
+  it("writes the platform's whole text, never its parts", () => {
     using _parts = vi
       .spyOn(Intl.DateTimeFormat.prototype, "formatToParts")
       .mockReturnValue([{ type: "literal", value: "?" }]);

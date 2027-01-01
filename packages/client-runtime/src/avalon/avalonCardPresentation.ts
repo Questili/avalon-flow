@@ -26,7 +26,7 @@ import {
   AvalonSecretRequestCardState,
 } from "@t3tools/contracts/avalonSecretRequest";
 import { AvalonVisualCardState } from "@t3tools/contracts/avalonVisual";
-import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
+import { avalonWhenFormat, avalonWhenParts } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -409,14 +409,16 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const sameZone = (a: string, b: string) => {
   if (a === b) return true;
   try {
-    const offsets = (zone: string) =>
-      [0, 182].map(
-        (days) =>
-          new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longOffset" })
-            .formatToParts(Date.UTC(2026, 0, 1) + days * 86_400_000)
-            .find((part) => part.type === "timeZoneName")?.value,
-      );
-    return offsets(a).join() === offsets(b).join();
+    // Clock readings, not offset names: an iPhone's engine cuts every offset's name to "GMT".
+    const clocks = (zone: string) =>
+      [0, 182].map((days) => {
+        const { isoDay, hour, minute } = avalonWhenParts(
+          Date.UTC(2026, 0, 1) + days * 86_400_000,
+          zone,
+        );
+        return `${isoDay} ${hour}:${minute}`;
+      });
+    return clocks(a).join() === clocks(b).join();
   } catch {
     return false;
   }
