@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +18,7 @@ const TEMP_PREFIX = ".blob-tmp-";
 const DEFAULT_GC_MIN_AGE_MS = 5 * 60_000;
 const GC_UNLINK_BATCH = 32;
 
-const { O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_WRONLY } = NodeFS.constants;
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, O_WRONLY } = NodeFS.constants;
 
 export class BlobInvalidHashError extends Schema.TaggedError<BlobInvalidHashError>()(
   "BlobInvalidHashError",
@@ -326,12 +327,15 @@ const make = (rootDir: string) =>
             if (!existing.isFile()) {
               return yield* new BlobCorruptError({ sha256, reason: "not_regular_file" });
             }
+            // Windows sets a file's times only through a writable handle. Elsewhere the owner can on a
+            // read-only one, so a stored file that lost its write permission still refreshes.
+            const access = (yield* HostProcess.isWindows) ? O_RDWR : O_RDONLY;
             // A pathname is not proof of content. Only extend the GC grace period on a verified hit.
             const valid = yield* Effect.tryPromise({
               try: async () => {
                 const handle = await NodeFS.promises.open(
                   blobPath,
-                  O_RDONLY | O_NOFOLLOW | O_NONBLOCK,
+                  access | O_NOFOLLOW | O_NONBLOCK,
                 );
                 try {
                   if (!(await matchesContent(handle, sha256, bytes.byteLength))) return false;

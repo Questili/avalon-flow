@@ -27,6 +27,7 @@ const { state, box } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   Pressable: ({ children, onPress }: Props) => (
     <button type="button" onClick={onPress as () => void}>
       {children}

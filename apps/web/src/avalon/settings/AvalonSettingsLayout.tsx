@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react";
 import { AvalonWait } from "../AvalonWait";
-import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
@@ -247,7 +247,7 @@ export function AvalonSettingsLoading(props: { readonly rows?: number }) {
 }
 
 /**
- * The first read failed: what couldn't load, why, and Try again. `what` with the read's `cause` has
+ * The first read failed: what couldn't load, why, and Try again where it can help. `what` with the read's `cause` has
  * its reason added here; `children` is a whole sentence its caller made.
  */
 export function AvalonSettingsLoadFailed(
@@ -257,19 +257,21 @@ export function AvalonSettingsLoadFailed(
   ),
 ) {
   const m = useMessages();
+  const failure =
+    "what" in props
+      ? avalonFailure(props.cause, `${props.what.replace(/\.$/, "")}.`, undefined, m)
+      : null;
   return (
     <AvalonSettingsEmpty
       action={
-        <Button size="xs" variant="outline" onClick={props.onRetry}>
-          {m(AVALON_RETRY)}
-        </Button>
+        failure?.retry === false ? undefined : (
+          <Button size="xs" variant="outline" onClick={props.onRetry}>
+            {m(AVALON_RETRY)}
+          </Button>
+        )
       }
     >
-      <span role="alert">
-        {"what" in props
-          ? avalonFailureText(props.cause, `${props.what.replace(/\.$/, "")}.`, undefined, m)
-          : props.children}
-      </span>
+      <span role="alert">{"what" in props ? failure?.text : props.children}</span>
     </AvalonSettingsEmpty>
   );
 }

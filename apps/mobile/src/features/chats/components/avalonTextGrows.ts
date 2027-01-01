@@ -16,7 +16,10 @@ export function avalonLines(lines: number, grows: boolean): number | undefined {
 export const avalonWholeWords = (text: string, grows: boolean) =>
   grows ? { numberOfLines: text.trim().split(/\s+/).length, adjustsFontSizeToFit: true } : {};
 
-/** At the largest sizes a time goes above its line, where it keeps a whole line of its own. */
-export function useAvalonTimeStacks(): boolean {
+/**
+ * At the largest sizes what sits beside a line (a time, a state, a button) goes on a line of its
+ * own: beside large words it leaves them a few letters a line, or is pushed off the screen.
+ */
+export function useAvalonTextStacks(): boolean {
   return useWindowDimensions().fontScale >= 1.5;
 }

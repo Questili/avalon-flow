@@ -54,6 +54,25 @@ describe("pinned cards", () => {
     expect(avalonPinView({ ...task, dueAllDay }, now, names).line).toBe(line);
   });
 
+  it("calls a task late when Tasks does, by the company's day", () => {
+    const line = (
+      dueAt: string,
+      iso: string,
+      zones = { zone: "UTC", readerZone: "Asia/Kolkata" },
+    ) =>
+      avalonPinView({ ...task, dueAt, dueAllDay: false }, at(iso), zones).line?.replace(
+        /\u202f/g,
+        " ",
+      );
+    // 7:00 this morning has passed; 23:00 last night is yesterday at the company, not for the reader.
+    const own = { zone: "UTC", readerZone: "UTC" };
+    expect(line("2026-11-27T07:00:00.000Z", "2026-11-27T09:00:00.000Z", own)).toMatch(
+      /^Late · due today, 0?7:00/,
+    );
+    expect(line("2026-11-26T23:00:00.000Z", "2026-11-27T09:00:00.000Z")).toBe("1 day late");
+    expect(line("2026-11-27T15:00:00.000Z", "2026-11-27T09:00:00.000Z", own)).toBe("Due today");
+  });
+
   it.each([
     ["task date", task, "Check the cold room", "Due today", "normal"],
     [

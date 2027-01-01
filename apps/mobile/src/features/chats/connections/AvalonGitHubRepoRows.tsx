@@ -164,7 +164,7 @@ export function AvalonGitHubRepoRows(props: { readonly target: AvalonConnections
                 tintColorClassName="accent-icon-muted"
                 type="monochrome"
               />
-              <Text textRole="caption" className="text-foreground-muted">
+              <Text textRole="caption" className="shrink text-foreground-muted">
                 {m(label)}
               </Text>
             </View>

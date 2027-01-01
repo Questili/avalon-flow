@@ -1,6 +1,9 @@
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useState } from "react";
 
+/** Where the page beside the sidebar starts. */
+export const AVALON_MAIN_ID = "avalon-main";
+
 /**
  * Where a controlled dialog hands focus back. Base UI records what had focus only after the
  * popup's `autoFocus` field has taken it, so a dialog mounted already open had nothing to return

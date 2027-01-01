@@ -194,6 +194,12 @@ describe("SpaceSearch", () => {
           [ids.finished, true],
         ],
       );
+      // A late one comes with the day it was due, to say for how long.
+      yield* act("rhea", [{ do: "edit", id: ids.banner, with: { due: "2020-02-03" } }]);
+      const late = yield* search.search(as("rhea"), { orgId, text: "banner", space: "tasks" });
+      assert.deepInclude(late.hits[0], { id: ids.banner, late: true, by: "2020-02-03" });
+      assert.isUndefined(lobby.hits[1]?.by);
+      yield* act("rhea", [{ do: "edit", id: ids.banner, with: { due: "2026-12-28" } }]);
       const byNumber = yield* search.search(as("rhea"), { orgId, text: ids.finished });
       assert.strictEqual(byNumber.hits[0]?.id, ids.finished);
       const money = yield* search.search(as("rhea"), {

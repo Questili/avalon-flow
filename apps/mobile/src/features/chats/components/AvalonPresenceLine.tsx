@@ -15,7 +15,7 @@ import { cn } from "../../../lib/cn";
 import { useReduceMotionEnabled } from "../../../lib/appState";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonDocArrival } from "./AvalonDocHandoff";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 import { avalonAgentFaceState, avalonLiveFaces } from "@t3tools/client-runtime/avalon/avalonFaces";
 import {
   useAvalonDoneFaces,
@@ -81,7 +81,7 @@ export function AvalonPresenceLines(props: {
   if (slots.length === 0) {
     return (
       <View className="pt-1.5">
-        <View className="h-12 justify-center android:h-[52px]">{props.typing}</View>
+        <View className="min-h-12 justify-center android:min-h-[52px]">{props.typing}</View>
       </View>
     );
   }
@@ -158,6 +158,29 @@ function AvalonPresenceLine(props: {
   const timerStart = avalonPresenceTimerStart(presence);
   // Larger text wraps the name and what it is doing onto more lines rather than cut either.
   const large = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
+  const after = (
+    <>
+      {timerStart === null ? null : (
+        <AvalonWorkingTimer
+          visible={props.visible}
+          startedAt={timerStart}
+          environmentId={props.environmentId}
+        />
+      )}
+      {stop === "idle" ? null : (
+        <Text
+          textRole="caption"
+          className={cn(
+            "shrink-0",
+            stop === "failed" ? "text-danger-foreground" : "text-foreground-muted",
+          )}
+        >
+          {stop === "failed" ? "Couldn't stop" : "Stopping…"}
+        </Text>
+      )}
+    </>
+  );
   return (
     <View className="min-h-12 flex-row items-center gap-2 px-5 py-0.5 android:min-h-[52px]">
       {line.motion === "dots" ? (
@@ -198,25 +221,9 @@ function AvalonPresenceLine(props: {
         >
           {line.text}
         </Text>
+        {stacks ? after : null}
       </View>
-      {timerStart === null ? null : (
-        <AvalonWorkingTimer
-          visible={props.visible}
-          startedAt={timerStart}
-          environmentId={props.environmentId}
-        />
-      )}
-      {stop === "idle" ? null : (
-        <Text
-          textRole="caption"
-          className={cn(
-            "shrink-0",
-            stop === "failed" ? "text-danger-foreground" : "text-foreground-muted",
-          )}
-        >
-          {stop === "failed" ? "Couldn't stop" : "Stopping…"}
-        </Text>
-      )}
+      {stacks ? null : after}
     </View>
   );
 }

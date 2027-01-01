@@ -29,6 +29,8 @@ export type AvalonFailure =
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
 export const AVALON_RETRY = msg("Try again");
+/** A page that broke while drawing. Everything around it still works, so it says so. */
+export const AVALON_PAGE_FAILED = msg("This page couldn’t open. Try again, or go to another page.");
 /**
  * What to do about a request that got no answer, under words that already say what failed. Only a
  * device that says it is offline is certain. Online, a Wi-Fi sign-in page, a broken route and a

@@ -67,7 +67,8 @@ import { AvalonFilesPath } from "./components/AvalonFilesPath";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonWorkLoading, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
-import { avalonLines, useAvalonTextGrows, useAvalonTimeStacks } from "./components/avalonTextGrows";
+import { cn } from "../../lib/cn";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./components/avalonTextGrows";
 import type { AvalonCapture } from "./state/avalonFilesLocal";
 import { avalonFileMenuActions } from "./state/avalonFilesMenu";
 import { avalonFilesRouteBelow } from "./state/avalonFilesRoutes";
@@ -195,6 +196,7 @@ export function AvalonFilesPage(
   const starter = useAvalonWhatWeSellStart(props);
   const { environmentId, orgId, trash } = props;
   const navigation = useNavigation();
+  const grows = useAvalonTextGrows();
   const m = useMessages();
   const offlinePage = useAvalonOfflinePage();
   const focused = useIsFocused();
@@ -240,7 +242,7 @@ export function AvalonFilesPage(
   const folder = view === undefined ? (listed?.folder ?? null) : null;
   const display = useAvalonFilesDisplay();
   const { width } = useWindowDimensions();
-  const columns = useAvalonTimeStacks() ? 1 : width >= 700 ? 3 : 2;
+  const columns = useAvalonTextStacks() ? 1 : width >= 700 ? 3 : 2;
   const items =
     listed === null
       ? []
@@ -693,7 +695,7 @@ export function AvalonFilesPage(
               />
               <Text
                 textRole="footnote"
-                numberOfLines={1}
+                numberOfLines={avalonLines(1, grows)}
                 ellipsizeMode="middle"
                 className="min-w-0 flex-1 font-t3-medium text-foreground"
               >
@@ -766,7 +768,7 @@ export function AvalonFilesPage(
                   accessibilityLabel={opening}
                 >
                   <AppActivityIndicator />
-                  <Text textRole="footnote" className="text-foreground-muted">
+                  <Text textRole="footnote" className="min-w-0 shrink text-foreground-muted">
                     {opening}
                   </Text>
                 </View>
@@ -918,6 +920,7 @@ function AvalonFileRow(
 ) {
   const m = useMessages();
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { item } = props;
   const row = item === "recent" ? null : avalonFileRow(item, props.names, props.now, m);
   const name = row?.name ?? m(AVALON_FILES.recent);
@@ -963,6 +966,8 @@ function AvalonFileRow(
   const onMenuAction = ({ nativeEvent: { event } }: { nativeEvent: { event: string } }) => {
     if (actions.some((one) => one.id === event && !one.attributes.disabled)) props.onAct(event);
   };
+  // A file in Trash has no menu: its one button goes under its name.
+  const under = stacks && restore !== undefined;
   const menu =
     actions.length === 0 ? null : (
       <Menu
@@ -1117,12 +1122,12 @@ function AvalonFileRow(
   );
   return (
     <>
-      <View className="flex-row items-center gap-1 pr-2 pl-5">
+      <View className={cn("pr-2 pl-5", under ? "pb-3" : "flex-row items-center gap-1")}>
         {inTrash ? (
           <View
             accessible
             accessibilityLabel={row?.accessibilityLabel ?? name}
-            className="min-w-0 flex-1 flex-row items-center gap-3 py-3"
+            className={cn("flex-row items-center gap-3 py-3", !under && "min-w-0 flex-1")}
           >
             {body}
           </View>

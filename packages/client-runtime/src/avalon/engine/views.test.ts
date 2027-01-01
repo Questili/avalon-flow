@@ -425,7 +425,7 @@ describe("stays", () => {
       ).look.lanes[0]!.rows.map((row) => [row.second.map((one) => one.text).join(), row.late])[0];
     expect(under("2026-12-28")).toEqual(["", null]);
     expect(under("2026-12-28T14:00")).toEqual(["14:00", null]);
-    expect(under("2026-12-20", true)).toEqual(["", "Late"]);
+    expect(under("2026-12-20", true)).toEqual(["", "3 days late"]);
   });
 
   it("shows a stay under today and each later day it covers", () => {

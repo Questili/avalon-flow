@@ -4,6 +4,7 @@ import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitDetail,
+  avalonSpaceWaitParts,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
@@ -15,7 +16,7 @@ import {
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -26,6 +27,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { AvalonNoticeMark } from "../components/AvalonNoticeMark";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { engineLocale } from "./enginePage";
 import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
@@ -40,6 +42,8 @@ export function EngineWaitsList(props: {
   readonly rows: ReadonlyArray<AvalonSpaceWaitRow>;
   readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
   readonly nowMs: number;
+  /** The company's, which says what day it is. */
+  readonly zone: string | undefined;
   readonly onUnfold: (key: string) => void;
   readonly onOpen: (space: string, recordId: string) => void;
   /** The form that answers a wait, begun with what the record says. */
@@ -47,6 +51,7 @@ export function EngineWaitsList(props: {
   readonly onOpenBatch: (batchId: string) => void;
 }) {
   const m = useMessages();
+  const locale = engineLocale(useLocale());
   const { environmentId, orgId } = props;
   const target = { environmentId, orgId };
   const { rows, stepOf } = useAvalonWaitSteps(target, props.rows, useAvalonWaitCalls(target));
@@ -75,6 +80,7 @@ export function EngineWaitsList(props: {
   };
   if (rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
+  const look = { now: props.nowMs, zone: props.zone, locale, m };
   return (
     <ListSection>
       {rows.map((row) =>
@@ -119,9 +125,14 @@ export function EngineWaitsList(props: {
             onStep={(run) => void press(row.item, run)}
           >
             <ListRow
-              leading={<AvalonNoticeMark kind="reminder" late={row.item.late} />}
+              leading={
+                <AvalonNoticeMark
+                  kind="reminder"
+                  late={avalonSpaceWaitParts(row.item, look).late !== null}
+                />
+              }
               label={row.item.title}
-              description={avalonSpaceWaitDetail(row.item, now)}
+              description={avalonSpaceWaitDetail(row.item, look)}
               {...(row.item.amount === undefined
                 ? {}
                 : { detail: avalonMoneyText(row.item.amount) })}

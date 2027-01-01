@@ -360,7 +360,11 @@ export function AvalonDeviceList(props: {
                     <AppActivityIndicator />
                   ) : (
                     <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
-                      <Text textRole="body" className="leading-none font-t3-bold text-white">
+                      <Text
+                        allowFontScaling={false}
+                        textRole="body"
+                        className="leading-none font-t3-bold text-white"
+                      >
                         −
                       </Text>
                     </View>

@@ -68,6 +68,7 @@ import { avalonClient } from "./state/avalonClient";
 import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { AvalonLoadFailed, AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 export type AvalonMemoryParams = {
   readonly environmentId: string;
@@ -581,6 +582,7 @@ function AvalonMemoryItem(props: {
   const { item } = props.row;
   const { review } = props;
   const gt = useGT();
+  const grows = useAvalonTextGrows();
   // What came from outside says so in one line, wherever it is read.
   const outside =
     item.afterReading === null ? null : (
@@ -598,7 +600,7 @@ function AvalonMemoryItem(props: {
         className="ml-5 flex-row items-center gap-2 border-t border-border-subtle py-2.5 pr-5 active:opacity-60"
       >
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text textRole="body" numberOfLines={1} className="text-foreground">
+          <Text textRole="body" numberOfLines={avalonLines(1, grows)} className="text-foreground">
             {item.title}
           </Text>
           {item.preview === null ? null : (

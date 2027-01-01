@@ -15,10 +15,7 @@ import {
   avalonChoiceFailureNotice,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { createAvalonCardActions } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
-import {
-  formatAvalonTime,
-  type AvalonWaitingRowView,
-} from "@t3tools/client-runtime/avalon/avalonScreenState";
+import type { AvalonWaitingRowView } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   avalonWaitingAskInput,
   type AvalonWaitingAskView,
@@ -46,6 +43,7 @@ import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonCardBar } from "../widgets/AvalonCardBar";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonAskSheet } from "./AvalonAskSheet";
+import { AvalonWaitingWords } from "./AvalonWaitingWords";
 
 // A choice card follows no links; the sheet's card never asks to open one.
 const NO_LINK = () => undefined;
@@ -92,7 +90,6 @@ function AvalonWaitingAskFacts(props: { readonly ask: AvalonWaitingAskView }) {
 function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: AvalonAskId }) {
   const { environmentId, row } = props;
   const [open, setOpen] = useState(false);
-  const when = formatAvalonTime(new Date(row.createdAt));
   const m = useMessages();
   const read = avalonClient.askCard({ environmentId, input: { askId: props.askId } });
   const card = Option.getOrNull(AsyncResult.value(useAtomValue(read)));
@@ -120,28 +117,7 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
       >
         <AvalonNoticeMark kind={avalonWaitingKind(props.item)} />
         <View className="min-w-0 flex-1 gap-1">
-          <View className="flex-row items-baseline gap-2">
-            <Text
-              textRole="caption"
-              numberOfLines={2}
-              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
-            >
-              {row.about}
-            </Text>
-            <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
-              {when}
-            </Text>
-          </View>
-          {row.text === null ? null : (
-            <Text textRole="body" numberOfLines={3} className="font-t3-medium text-foreground">
-              {row.text}
-            </Text>
-          )}
-          {row.excerpt === null ? null : (
-            <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
-              {row.excerpt}
-            </Text>
-          )}
+          <AvalonWaitingWords row={row} text={row.text} />
           <AvalonWaitingAskFacts ask={props.ask} />
         </View>
         <SymbolView
@@ -194,34 +170,12 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
 function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
   const { ask, row } = props;
   const m = useMessages();
-  const when = formatAvalonTime(new Date(row.createdAt));
   return (
     <View className="gap-2.5 bg-grouped-card px-4 py-3">
       <View className="flex-row items-center gap-3">
         <AvalonNoticeMark kind={avalonWaitingKind(props.item)} />
         <View className="min-w-0 flex-1 gap-1">
-          <View className="flex-row items-baseline gap-2">
-            <Text
-              textRole="caption"
-              numberOfLines={2}
-              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
-            >
-              {row.about}
-            </Text>
-            <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
-              {when}
-            </Text>
-          </View>
-          {row.text === null ? null : (
-            <Text textRole="body" numberOfLines={3} className="font-t3-medium text-foreground">
-              {row.text}
-            </Text>
-          )}
-          {row.excerpt === null ? null : (
-            <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
-              {row.excerpt}
-            </Text>
-          )}
+          <AvalonWaitingWords row={row} text={row.text} />
           <Text textRole="footnote" className="text-foreground-muted">
             {ask.line}
           </Text>

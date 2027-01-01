@@ -2,6 +2,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /** A row above the chats that opens a page of its own, such as Home. */
 export function AvalonListBanner(props: {
@@ -12,6 +13,7 @@ export function AvalonListBanner(props: {
   readonly accessibilityHint?: string;
   readonly onPress: () => void;
 }) {
+  const grows = useAvalonTextGrows();
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,7 +35,11 @@ export function AvalonListBanner(props: {
           {props.title}
         </Text>
         {!props.summary ? null : (
-          <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
+          <Text
+            textRole="footnote"
+            numberOfLines={avalonLines(2, grows)}
+            className="text-foreground-muted"
+          >
             {props.summary}
           </Text>
         )}

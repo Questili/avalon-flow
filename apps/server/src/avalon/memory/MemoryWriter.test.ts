@@ -41,6 +41,7 @@ import {
   runDecisionOutsideStampRepairOnce,
 } from "./repairDecisionOutsideStamps.ts";
 import * as SecretScan from "./secretScan.ts";
+import { authorise, fingerprint, shareable, storedLabels, visibility } from "./sensitivity.ts";
 
 const orgA = AvalonOrgId.make("org-writer");
 const leadA = AvalonAgentId.make("lead-writer");
@@ -1137,40 +1138,98 @@ it.effect(
 );
 
 it.effect(
-  "recordDecision indexes approved list-creation card decisions by their settled answer without rewriting stored titles",
+  "reads a card decision saved before its words were kept apart as the owner's choice alone, and keeps its sharing and the rest",
   () =>
-    withWriterEnv(({ memory, writer }) =>
+    withWriterEnv(({ writer, store, sql, reboot }) =>
       Effect.gen(function* () {
-        const itemId = AvalonMemoryItemId.make("decision-tool-renewals");
+        const itemId = AvalonMemoryItemId.make("decision-halls");
+        const file = `decisions/${itemId}.md`;
+        const reason = "Lumen always pays on the last day.\n\n“No” costs us the hall.";
+        const first = {
+          title: "Book halls before Lumen's money lands?",
+          body: `Chose “Yes” over “No”.\n\n${reason}`,
+        };
         yield* writer.recordDecision(orgA, {
           itemId,
-          title: "Create the list Tool renewals?",
-          body: "Chose “Create it” over “Not now”.\n\nVendor\nRenewal date (date)",
+          ...first,
           saidBy: ownerA,
           trust: "owner",
           source: `${STORED_ID.prefix}chat:c1:message:m1`,
           chat: AvalonChatId.make("c1"),
-          link: "card:choice:tool-renewals",
+          link: "card:choice:halls",
         });
-
-        const wake = yield* memory.prepareWakeup(orgA);
-        const snapshot = yield* memory.readPromptSnapshot(orgA, wake.head);
-        expect(snapshot.index).toContain(
-          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
+        const slot = { orgId: orgA, scopeId: AVALON_SCOPE_COMPANY, path: file };
+        const admitted = new Set([AVALON_SCOPE_COMPANY]);
+        const stored = yield* store.read(slot, admitted);
+        expect(stored).toContain(first.body);
+        // Shared then, in the words it had then; and listed then, as the list said it.
+        yield* writer.relabel(orgA, { itemId, sensitive: false, person: ownerA });
+        const links = ["card:choice:halls"];
+        yield* authorise(
+          orgA,
+          itemId,
+          fingerprint({
+            head: { id: itemId, kind: "decision", title: first.title, links },
+            body: `${first.body}\n`,
+          }),
+          "owner_setting",
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AvalonRefreshObserver, { touch: () => Effect.void }),
         );
-        expect(snapshot.index).not.toContain("[decision] Create the list Tool renewals?");
-
-        // Stored frontmatter title stays intact (no rewrite or migration).
-        const stored = snapshot.items.find((item) => item.id === itemId);
-        expect(stored?.title).toBe("Create the list Tool renewals?");
-
-        // Rebuilding the index produces the same settled title.
-        yield* memory.rebuildIndex(orgA);
-        const wakeRebuilt = yield* memory.prepareWakeup(orgA);
-        const rebuilt = yield* memory.readPromptSnapshot(orgA, wakeRebuilt.head);
-        expect(rebuilt.index).toContain(
-          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
+        yield* store.write(slot, { content: stored!, by: "system", admitted });
+        const oldLine = "- [decision] Book halls before Lumen's money lands: Yes";
+        yield* store.write(
+          { ...slot, path: "INDEX.md" },
+          {
+            content: `As of 1969-12-31T23:59:00.000Z\n${oldLine} (${file})\n`,
+            by: "system",
+            admitted,
+          },
         );
+
+        const after = yield* reboot;
+        const item = yield* after.memory.readItem(orgA, itemId);
+        expect(item.head.title).toBe(`An agent asked: ${first.title}`);
+        expect(item.body).toBe("Chose “Yes” over “No”.\n");
+        expect(item.head.asker_wrote).toBe(reason);
+        expect(item.head).toMatchObject({ trust: "owner", said_by: ownerA });
+        // Reading changes nothing stored.
+        expect(yield* store.read(slot, admitted)).toBe(stored);
+
+        const index = Effect.gen(function* () {
+          const wake = yield* after.memory.prepareWakeup(orgA);
+          return (yield* after.memory.readPromptSnapshot(orgA, wake.head)).index;
+        });
+        const line = `- [decision] An agent asked: ${first.title} Chose “Yes”. (${file})`;
+        expect(yield* index).toContain(line);
+        expect(yield* index).not.toContain(oldLine);
+        expect(yield* after.memory.readIndex(orgA)).toContain(line);
+
+        const visible = (yield* after.memory.query(orgA, { text: "pays on the last day" })).length;
+        expect(visible).toBe(0);
+
+        // The team still knows the choice it was let know, and never more than that.
+        const labels = yield* storedLabels(orgA).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        expect(visibility({ ...item, head: { ...item.head, sensitive: false } }, labels)).toBe(
+          "team",
+        );
+        expect(JSON.stringify(shareable(item))).not.toContain("last day");
+
+        // The nightly pass reads files as they are: it gets the same.
+        const night = (yield* after.writer.dreamBase(orgA)).files.get(file)!.toString("utf8");
+        expect(night).toContain("asker_wrote:");
+        expect(night.split("\n---\n")[1]).toBe("Chose “Yes” over “No”.\n");
+
+        // Forgotten and brought back, written anew each time, it still says who said what.
+        yield* after.writer.retire(orgA, { itemId, by: "owner" });
+        yield* after.writer.restore(orgA, { itemId });
+        const back = yield* after.memory.readItem(orgA, itemId);
+        expect(back.head.title).toBe(item.head.title);
+        expect(back.body).toBe(item.body);
+        expect(back.head.asker_wrote).toBe(reason);
       }),
     ),
 );

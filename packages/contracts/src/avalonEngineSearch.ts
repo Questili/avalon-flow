@@ -44,6 +44,8 @@ export const AvalonEngineSearchHit = Schema.Struct({
   stage: Schema.optional(Words),
   done: Schema.optional(Schema.Boolean),
   late: Schema.optional(Schema.Boolean),
+  /** The day or moment a late one was due, on the company's clock, where that is what makes it late. */
+  by: Schema.optional(Schema.String),
   matchBy: AvalonEngineSearchMatchBy,
   score: Schema.Number,
 });

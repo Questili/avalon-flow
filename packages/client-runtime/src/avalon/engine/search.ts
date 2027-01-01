@@ -5,6 +5,7 @@ import type {
   AvalonEngineSearchInput,
   AvalonEngineSearchResult,
 } from "@t3tools/contracts/avalonEngineSearch";
+import { mSource } from "gt-i18n";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 
@@ -13,6 +14,9 @@ import type { AtomCommandResult } from "../../state/runtime.ts";
 import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonFailure } from "../avalonAnswers.ts";
 import { AVALON_TYPING_PAUSE_MS } from "../avalonWork.ts";
+import { AVALON_ENGINE_COPY } from "./copy.ts";
+import { avalonLateness } from "./late.ts";
+import type { AvalonLookContext } from "./lookTypes.ts";
 
 const AVALON_ENGINE_SEARCH_LIMIT = 20;
 export const AVALON_ENGINE_SEARCH_MAX = 200;
@@ -184,14 +188,24 @@ export const avalonFoundLine = (hit: AvalonEngineSearchHit, kind: string): strin
 const hitNumber = (hit: AvalonEngineSearchHit) =>
   hit.key === hit.title || hit.key === hit.id ? null : hit.key;
 
+/** How late a found record is, as its own row says it; an older host tells only that it is late. */
+export function avalonEngineHitLate(
+  hit: AvalonEngineSearchHit,
+  context: AvalonLookContext,
+): string | null {
+  if (hit.late !== true || hit.done === true) return null;
+  const since = hit.by === undefined ? null : avalonLateness(hit.by, context);
+  return since?.late ?? (context.m ?? mSource)(AVALON_ENGINE_COPY.late);
+}
+
 export function avalonEngineHitMeta(hit: AvalonEngineSearchHit): string {
   return [hit.kindLabel, hitNumber(hit), hit.stage]
     .filter((part): part is string => part !== null && part !== undefined && part !== "")
     .join(" · ");
 }
 
-export function avalonEngineHitLabel(hit: AvalonEngineSearchHit): string {
-  return [hit.title, hit.spaceName, hit.kindLabel, hitNumber(hit), hit.stage]
+export function avalonEngineHitLabel(hit: AvalonEngineSearchHit, late: string | null): string {
+  return [hit.title, late, hit.spaceName, hit.kindLabel, hitNumber(hit), hit.stage]
     .filter((part): part is string => part !== null && part !== undefined && part !== "")
     .join(", ");
 }

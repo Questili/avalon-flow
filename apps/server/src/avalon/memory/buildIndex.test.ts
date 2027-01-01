@@ -133,7 +133,7 @@ it.each([
   expect(result.includes("## Due in 7 days")).toBe(soon);
 });
 
-it("titles settled choice-card decisions by their answer while leaving other items unchanged", () => {
+it("lists settled choice-card decisions with their answer while leaving other items unchanged", () => {
   const index = buildIndex(
     [
       {
@@ -207,15 +207,17 @@ it("titles settled choice-card decisions by their answer while leaving other ite
   );
   // The answer, never "created" or "added": the tap is saved whether or not anything then ran.
   expect(index).toContain(
-    "- [decision] Create the list Tool renewals: Create it (decisions/dec-create.md)",
+    "- [decision] Create the list Tool renewals? Chose “Create it”. (decisions/dec-create.md)",
   );
-  expect(index).toContain("- [decision] Add to Vendor contracts: Add them (decisions/dec-add.md)");
+  expect(index).toContain(
+    "- [decision] Add to Vendor contracts? Chose “Add them”. (decisions/dec-add.md)",
+  );
   expect(index).not.toMatch(/Created the list|Added to/u);
   expect(index).toContain(
-    "- [decision] Create the list Software renewals: Not now (decisions/dec-decline.md)",
+    "- [decision] Create the list Software renewals? Chose “Not now”. (decisions/dec-decline.md)",
   );
   expect(index).toContain(
-    "- [decision] Courier for the Ostara samples: Bluedart (decisions/dec-choice.md)",
+    "- [decision] Courier for the Ostara samples? Chose “Bluedart”. (decisions/dec-choice.md)",
   );
   expect(index).toContain("- [decision] Use strict mode? (decisions/dec-plain.md)");
   expect(index).toContain("- [decision] Send customer update? (decisions/dec-non-card-body.md)");

@@ -127,10 +127,10 @@ function ActRow(props: EngineRowProps) {
     !secondCells.some((cell) => cell.text === lead.text)
       ? { text: lead.text, tone: ROW_TONES[lead.tone] }
       : null;
-  // Red alone doesn't say why: "Overdue Dec 11", as on the web.
+  // Red alone doesn't say why: "12 days late · due Dec 11", as on the web.
   const why =
     row.late !== null && toned?.tone === "late" && !secondCells.some((one) => one.text === row.late)
-      ? `${row.late} `
+      ? `${row.late} · `
       : "";
   const mark =
     toned?.text != null

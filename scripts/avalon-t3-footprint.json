@@ -535,6 +535,7 @@
     "apps/server/testkit/fixtures/claude_background_subagent_lifecycle/output.ts",
     "apps/server/testkit/fixtures/claude_background_task_interrupt/output.ts",
     "apps/server/vite.config.ts",
+    "apps/web/index.html",
     "apps/web/package.json",
     "apps/web/src/AppRoot.tsx",
     "apps/web/src/appInit.tsx",

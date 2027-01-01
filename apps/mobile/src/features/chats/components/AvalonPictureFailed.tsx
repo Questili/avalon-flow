@@ -8,6 +8,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import type { AvalonPictureProblem } from "../state/useAvalonPicture";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /** Where a picture would be: its name, why it isn't there, and the ways on. */
 export function AvalonPictureFailed(props: {
@@ -18,6 +19,7 @@ export function AvalonPictureFailed(props: {
   readonly onOpen?: (() => void) | undefined;
   readonly className?: string;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const m = useMessages();
   const help = useAvalonConnectionHelp();
@@ -31,7 +33,7 @@ export function AvalonPictureFailed(props: {
       <SymbolView name="photo" size={20} tintColorClassName="accent-icon-muted" />
       <Text
         textRole="footnote"
-        numberOfLines={2}
+        numberOfLines={avalonLines(2, grows)}
         ellipsizeMode="middle"
         className="text-center text-foreground"
       >

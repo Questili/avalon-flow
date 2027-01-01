@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { TurnAudience } from "../lead/Audience.ts";
 import { clearLabelledItemReads } from "../lead/outsideLabels.ts";
+import { asFirstSaved } from "./cardWords.ts";
 import { entropy, secretExceptions, secretRules } from "./secretScan.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { changingCompany } from "../work/companyHistory.ts";
@@ -47,6 +48,7 @@ export const NEVER_SHARED_FIELDS = [
   "said_by",
   "trust",
   "quote",
+  "asker_wrote",
   "sensitive",
   "shared_by",
   "sender_mail_voice",
@@ -77,6 +79,7 @@ interface Labelled extends Pick<Projected, "kind" | "title" | "links"> {
   readonly invalid_at?: string | null | undefined;
   readonly superseded_by?: string | null | undefined;
   readonly private_to?: string | undefined;
+  readonly asker_wrote?: string | undefined;
 }
 /** An item as a turn would read it: its head and body. */
 export interface Shown {
@@ -213,10 +216,14 @@ export const isSensitive = (
 ) => labels.held.has(item.id) || (item.sensitive ?? labels.classified.get(item.id) ?? true);
 
 /** The team may know it: a stored authorisation of exactly this content, not held, not marked. */
-const teamCanKnow = (item: Shown, labels: StoredLabels) =>
-  !labels.held.has(item.head.id) &&
-  item.head.sensitive !== true &&
-  labels.shared.get(item.head.id) === fingerprint(item);
+const teamCanKnow = (item: Shown, labels: StoredLabels) => {
+  const known = labels.shared.get(item.head.id);
+  if (known === undefined || labels.held.has(item.head.id) || item.head.sensitive === true)
+    return false;
+  if (known === fingerprint(item)) return true;
+  const first = asFirstSaved(item);
+  return first !== undefined && known === fingerprint(first);
+};
 
 /**
  * The one check for whether a memory item may reach a turn: an owner-only turn sees everything,

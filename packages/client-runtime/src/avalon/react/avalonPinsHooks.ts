@@ -104,15 +104,16 @@ export function makeAvalonPinsHooks<R, ER>({
         : noRead,
     );
     const pins = Option.getOrUndefined(AsyncResult.value(read))?.pins ?? noPins;
-    const company = pins.some((pin) => dueTime(pin)?.allDay === true);
+    const dated = pins.some((pin) => dueTime(pin) !== null);
     const reader = pins.some((pin) => dueTime(pin)?.allDay === false);
     const companyZone = avalonWorkDueZone(true, names);
     const readerZone = avalonWorkDueZone(false, names);
     const [now, setNow] = useState(localNow);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs only with local midnight and app foreground
     useEffect(() => {
-      if (!company && !reader) return;
-      const zones = [...(company ? [companyZone] : []), ...(reader ? [readerZone] : [])];
+      if (!dated) return;
+      // How late a pin is counts the company's days, also where its time is said in the reader's.
+      const zones = [companyZone, ...(reader ? [readerZone] : [])];
       let cancelMidnight: (() => void) | undefined;
       const update = () => {
         cancelMidnight?.();
@@ -131,7 +132,7 @@ export function makeAvalonPinsHooks<R, ER>({
         cancelMidnight?.();
         stop?.();
       };
-    }, [company, reader, companyZone, readerZone, subscribeForeground]);
+    }, [dated, reader, companyZone, readerZone, subscribeForeground]);
     return { supported, pins, views: pins.map((pin) => avalonPinView(pin, now, names)) };
   }
 

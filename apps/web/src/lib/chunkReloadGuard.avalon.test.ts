@@ -1,5 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
 
+import {
+  holdRouterReload,
+  isReloadOwed,
+  reloadWhenAppAnswers,
+  takeOwedReload,
+} from "../avalon/avalonFailedReload";
 import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
 import { waitForChunkReloadProbe } from "./chunkReloadGuard.avalon";
 
@@ -94,3 +100,45 @@ it.each(["missing page URL", "missing fetch"] as const)(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+const appAnswers = async () => new Response(null, { headers: { "content-type": "image/png" } });
+
+it("a press on a failed page reloads only if the app answers and the person still waits for it", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("No route"));
+  using page = setupPage("https://app.example/files", fetch);
+  // However often it is pressed.
+  expect(await reloadWhenAppAnswers(() => true)).toBe("unreachable");
+  expect(await reloadWhenAppAnswers(() => true)).toBe("unreachable");
+  expect(page.reload).not.toHaveBeenCalled();
+
+  fetch.mockImplementation(appAnswers);
+  expect(await reloadWhenAppAnswers(() => false)).toBe("kept");
+  expect(page.reload).not.toHaveBeenCalled();
+
+  // The app on this same computer answers with the network off.
+  page.navigator.onLine = false;
+  expect(await reloadWhenAppAnswers(() => true)).toBe("reloading");
+  expect(page.reload).toHaveBeenCalledTimes(1);
+});
+
+it("loads a page whose code was lost in a short drop once the app answers, one time", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(new TypeError("No route"));
+  using page = setupPage("https://app.example/", fetch);
+  const error = new TypeError("Failed to fetch dynamically imported module: /files.js");
+  const lost = () =>
+    holdRouterReload(Object.assign(new Event("vite:preloadError"), { payload: error }));
+
+  lost();
+  // Any mark stops the router's own reload, which doesn't ask.
+  expect(page.store.get(`tanstack_router_reload:${error.message}`)).toBeTruthy();
+  expect(await takeOwedReload(error, () => true)).toBe(false);
+  expect(page.reload).not.toHaveBeenCalled();
+
+  fetch.mockImplementation(appAnswers);
+  expect(isReloadOwed(error)).toBe(true);
+  expect(await takeOwedReload(error, () => true)).toBe(true);
+  expect(page.reload).toHaveBeenCalledTimes(1);
+
+  lost();
+  expect(isReloadOwed(error)).toBe(false);
+});

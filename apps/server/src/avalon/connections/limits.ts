@@ -15,7 +15,7 @@ export const CONNECTION_LIMITS = {
   resultChars: 80_000,
   /** Arguments kept in the call log, in UTF-8 bytes. */
   argsBytes: 8 * 1024,
-  /** How long the call log keeps a call, and how much one prune pass deletes. */
+  /** How long the call log keeps a mailbox read, and how much one prune pass deletes. The rest stays. */
   keepCalls: Duration.days(90),
   pruneBatch: 5_000,
   pruneBatches: 20,

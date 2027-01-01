@@ -2219,7 +2219,9 @@ export function build(
     for (const row of readable) {
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
-      const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
+      // Whose words a doc holds is for its own versions to say, not for who last saved it.
+      const personTyped =
+        row.recordId === null && row.changedByKind === "person" && row.agentBytes === 0;
       const hostsKey = hostsKeyOf(row.sha256, row.mimeType);
       const isPdf = hostsKey.startsWith("pdf:");
       const shaKey = `${hostsKey}:${personTyped ? "p" : "a"}`;

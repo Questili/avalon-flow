@@ -11,13 +11,18 @@ import {
   type AvalonChartText,
 } from "@t3tools/client-runtime/avalon/avalonChartLayout";
 import { memo, useState } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Circle, G, Path, Rect, Svg, Text as SvgText } from "react-native-svg";
 import { withUniwind } from "uniwind";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 
 const AXIS_FONT_SIZE = 11;
 // A generous glyph width for DM Sans at the axis size: symbols such as % and ₹ run wide.
@@ -197,6 +202,8 @@ const MARKS: Record<Exclude<AvalonChartMark, "dashed">, string> = {
 };
 
 function AvalonChartLegend(props: { readonly view: AvalonChartView }) {
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { view } = props;
   if (view.legend.length === 0) return null;
   return (
@@ -208,7 +215,10 @@ function AvalonChartLegend(props: { readonly view: AvalonChartView }) {
       accessibilityElementsHidden
     >
       {view.legend.map((item) => (
-        <View key={item.key} className="shrink flex-row items-center gap-1.5">
+        <View
+          key={item.key}
+          className={cn("shrink flex-row items-center gap-1.5", stacks && "flex-wrap")}
+        >
           {item.mark === "dashed" ? (
             <View className="flex-row gap-0.5" style={{ opacity: strength(item.tone) }}>
               <View className={cn("h-0.5 w-1.5", COLORS[item.tone.color].swatch)} />
@@ -220,13 +230,17 @@ function AvalonChartLegend(props: { readonly view: AvalonChartView }) {
               style={{ opacity: strength(item.tone) }}
             />
           )}
-          <Text textRole="caption" numberOfLines={1} className="shrink text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={avalonLines(1, grows)}
+            className="shrink text-foreground-muted"
+          >
             {item.name}
           </Text>
           {item.detail === null ? null : (
             <Text
               textRole="caption"
-              numberOfLines={1}
+              numberOfLines={avalonLines(1, grows)}
               className="ml-auto pl-3 text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
@@ -267,16 +281,21 @@ function AvalonChartFigure(props: { readonly view: AvalonChartView; readonly wid
 }
 
 function AvalonChartTable(props: { readonly view: AvalonChartView; readonly width: number }) {
+  const stacks = useAvalonTextStacks();
+  // The cells draw their text at the person's size, so their columns are that much wider.
+  const scale = Math.max(1, useWindowDimensions().fontScale);
   const { table } = props.view;
   const widths = table.columns.map((column, index) =>
     Math.ceil(
       Math.max(column.name.length, ...table.rows.map((row) => row.cells[index]!.length)) *
-        CELL_CHAR_WIDTH +
+        CELL_CHAR_WIDTH *
+        scale +
         CELL_GAP,
     ),
   );
   // Columns that don't fit a phone are read down the screen instead of scrolled sideways.
-  const sideBySide = LABEL_MIN_WIDTH + widths.reduce((sum, width) => sum + width, 0) <= props.width;
+  const sideBySide =
+    LABEL_MIN_WIDTH * scale + widths.reduce((sum, width) => sum + width, 0) <= props.width;
   const single = table.columns.length === 1;
 
   if (!sideBySide)
@@ -295,7 +314,10 @@ function AvalonChartTable(props: { readonly view: AvalonChartView; readonly widt
               {row.label}
             </Text>
             {row.cells.map((cell, index) => (
-              <View key={table.columns[index]!.key} className="flex-row justify-between gap-3">
+              <View
+                key={table.columns[index]!.key}
+                className={cn("flex-row justify-between gap-x-3", stacks && "flex-wrap")}
+              >
                 <Text textRole="footnote" className="shrink text-foreground-muted">
                   {table.columns[index]!.name}
                 </Text>

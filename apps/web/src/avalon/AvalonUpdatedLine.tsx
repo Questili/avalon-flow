@@ -61,6 +61,27 @@ function avalonPageIsBusy(): boolean {
 }
 
 /**
+ * From now on, whether the person has gone on to something a reload would lose. What was already
+ * open or kept doesn't count: an unsent draft elsewhere, or Settings, which is itself a dialog.
+ */
+export function avalonBusySince(): () => boolean {
+  if (!avalonPageIsBusy()) return avalonPageIsBusy;
+  const open = new Set(document.querySelectorAll(AVALON_OPEN_DIALOG));
+  const focused = document.activeElement;
+  return () => {
+    if (!avalonPageIsBusy()) return false;
+    if ([...document.querySelectorAll(AVALON_OPEN_DIALOG)].some((dialog) => !open.has(dialog)))
+      return true;
+    const now = document.activeElement;
+    return (
+      now !== focused &&
+      now instanceof HTMLElement &&
+      (now.isContentEditable || now.matches("textarea, input"))
+    );
+  };
+}
+
+/**
  * After a host update, a tab still running the old web build reloads onto the new one when
  * nothing would be lost; otherwise it says so here and reloads once it is hidden and idle.
  * `otherwise` is the page's lesser line, shown only while this one isn't, so lines never stack.

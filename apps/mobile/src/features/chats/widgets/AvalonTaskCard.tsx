@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { avalonTaskSteps } from "@t3tools/client-runtime/avalon/avalonTaskSteps";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
+import { avalonLines, useAvalonTextGrows } from "../components/avalonTextGrows";
 
 const STATUS_CHIP: Record<AvalonTaskTone, "success" | "warning" | "secondary"> = {
   active: "secondary",
@@ -187,6 +188,7 @@ export function AvalonTaskDetails({
   readonly progressShown?: boolean;
 }) {
   const m = useMessages();
+  const grows = useAvalonTextGrows();
   const open = useAvalonWorkLink();
   const key = task.workKey;
   return (
@@ -194,6 +196,7 @@ export function AvalonTaskDetails({
       {key === null ? null : (
         <View className="flex-row">
           <Chip
+            wrap={grows}
             label={m(AVALON_OPEN_RECORD)}
             onPress={() => open("AvalonRecordLanding", { environmentId, orgId: task.orgId, key })}
           />
@@ -228,6 +231,7 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
 }) {
   const task = AVALON_ONLY ? avalonTaskCardWithoutThread(props.task) : props.task;
   const openDetail = useOpenWorkspaceDetail();
+  const grows = useAvalonTextGrows();
   const open = task.open;
   const openThread = open === null ? undefined : () => openDetail({ name: "Thread", params: open });
   const prActions = task.pullRequests.map((pr) => ({ name: pr.url, label: `Open ${pr.label}` }));
@@ -264,7 +268,7 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
             <Text
               key={line.role}
               textRole="footnote"
-              numberOfLines={4}
+              numberOfLines={avalonLines(4, grows)}
               className="text-foreground-secondary"
             >
               {line.text}
@@ -273,7 +277,7 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
             <Text
               key={line.role}
               textRole="caption"
-              numberOfLines={4}
+              numberOfLines={avalonLines(4, grows)}
               className="text-foreground-muted"
             >
               {line.text}
@@ -298,7 +302,11 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
               />
             ))}
             {task.model === null ? null : (
-              <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+              <Text
+                textRole="caption"
+                numberOfLines={avalonLines(1, grows)}
+                className="text-foreground-muted"
+              >
                 {task.model}
               </Text>
             )}

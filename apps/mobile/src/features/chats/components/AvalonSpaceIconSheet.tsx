@@ -8,6 +8,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { IconButton } from "../../../components/ui/IconButton";
 import { engineIcon } from "../engine/engineIcon";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 function spaceIconLabel(gt: ReturnType<typeof useGT>, icon: AvalonEngineIcon): string {
   switch (icon) {
@@ -109,6 +110,7 @@ export function AvalonSpaceIconSheet(props: {
   readonly onPick: (icon: AvalonEngineIcon) => void;
   readonly onClose: () => void;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -119,7 +121,7 @@ export function AvalonSpaceIconSheet(props: {
         <View className="flex-row items-center justify-between gap-2 pl-1">
           <Text
             textRole="headline"
-            numberOfLines={1}
+            numberOfLines={avalonLines(1, grows)}
             className="min-w-0 flex-1 font-t3-semibold text-foreground"
           >
             {props.title}

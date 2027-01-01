@@ -1,8 +1,3 @@
-import {
-  AVALON_SERVICE_SLOW,
-  avalonConnectionHelp,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useMessages, T, useGT } from "gt-react";
 import {
   Component,
@@ -16,7 +11,9 @@ import {
 
 import { Button } from "../components/ui/button";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { reportClientError } from "../lib/clientErrorReporting";
 import { AvalonPageLine } from "./AvalonPageLine";
+import { AvalonDialogFailed, AvalonScreenFailed, useAvalonCodeHelp } from "./AvalonScreenBoundary";
 
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
@@ -83,7 +80,11 @@ interface BoundaryProps {
   readonly Frame: ComponentType<{ readonly children: ReactNode }> | undefined;
 }
 
-/** Catches only code that failed to arrive; any other error goes on to the page's own boundary. */
+/**
+ * Catches code that failed to arrive. A part over the page (one with a Dismiss, or a modal's
+ * `Frame`) also keeps its own render error, which would otherwise take the page under it; any
+ * other part's goes on to the page's boundary.
+ */
 class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unknown }> {
   override state: { readonly error: unknown } = { error: null };
 
@@ -91,10 +92,21 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
     return { error };
   }
 
+  private keeps(error: unknown) {
+    const { onDismiss, Frame } = this.props;
+    return isChunkLoadError(error) || onDismiss !== undefined || Frame !== undefined;
+  }
+
+  override componentDidCatch(error: unknown) {
+    if (this.keeps(error) && !isChunkLoadError(error))
+      reportClientError("react.error_boundary", error);
+  }
+
   override render() {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    if (!isChunkLoadError(error)) throw error;
+    if (!this.keeps(error)) throw error;
+    const broke = !isChunkLoadError(error);
     const { shape, onRetry, onDismiss, Frame } = this.props;
     const dismiss = () => {
       onDismiss?.();
@@ -102,7 +114,11 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
       this.setState({ error: null });
     };
     const failure =
-      shape === "compact" ? (
+      broke && onDismiss !== undefined ? (
+        <AvalonDialogFailed error={error} onRetry={onRetry} onDismiss={dismiss} />
+      ) : broke ? (
+        <AvalonScreenFailed error={error} onRetry={onRetry} />
+      ) : shape === "compact" ? (
         <AvalonLazyFailedButton onRetry={onRetry} />
       ) : shape === "line" ? (
         <AvalonLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />
@@ -148,12 +164,6 @@ export function AvalonLazy(props: {
   );
 }
 
-/** What failed here is the app's own code, which Avalon Flow's computer may not be the one serving. */
-const useLazyHelp = () => {
-  const offline = useAvalonDeviceOffline();
-  return offline ? avalonConnectionHelp(true) : AVALON_SERVICE_SLOW;
-};
-
 function RetryLabel() {
   const gt = useGT();
   // oxlint-disable-next-line t3code/avalon-failure-words -- AVALON_RETRY translated; this part's code got no answer
@@ -162,7 +172,7 @@ function RetryLabel() {
 
 function AvalonLazyFailedButton(props: { readonly onRetry: () => void }) {
   const m = useMessages();
-  const help = useLazyHelp();
+  const help = useAvalonCodeHelp();
   return (
     <Button size="sm" variant="outline" onClick={props.onRetry} title={m(help)}>
       <RetryLabel />
@@ -175,7 +185,7 @@ function AvalonLazyFailedLine(props: {
   readonly onDismiss: (() => void) | null;
 }) {
   const m = useMessages();
-  const help = useLazyHelp();
+  const help = useAvalonCodeHelp();
   return (
     <AvalonPageLine>
       <T>This didn't load.</T> {m(help)}{" "}
@@ -193,7 +203,7 @@ function AvalonLazyFailedLine(props: {
 
 function AvalonLazyFailedBlock(props: { readonly onRetry: () => void }) {
   const m = useMessages();
-  const help = useLazyHelp();
+  const help = useAvalonCodeHelp();
   return (
     <div role="status" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-muted-foreground">

@@ -24,6 +24,11 @@ export interface AvalonLookContext {
   readonly locale?: string | undefined;
   /** Currencies written with every decimal here, since an amount beside them has some (`avalonEvenMoney`). */
   readonly cents?: ReadonlySet<string> | undefined;
+  /**
+   * A late row says one word, and its day stands bare. For the definition check, whose advice agents
+   * read: two records that differ only in how late they are still read the same.
+   */
+  readonly uncounted?: boolean | undefined;
   /** The app's message resolver (`useMessages()`); the source text when left out. */
   readonly m?: M | undefined;
 }

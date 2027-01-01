@@ -36,7 +36,10 @@ const { state } = vi.hoisted(() => ({
 }));
 
 vi.mock("./AvalonBriefs", () => ({ AvalonBriefsSection: () => null }));
-vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
+vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  View: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
   useNavigation: () => ({

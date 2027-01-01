@@ -4,7 +4,14 @@ import type {
 } from "@t3tools/contracts/avalonEngineSearch";
 
 import type { C, CKind } from "../lang.ts";
-import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
+import {
+  lateSince,
+  stageLabels,
+  standing,
+  titleOf,
+  typeIn,
+  type Lookup,
+} from "../service/shapes.ts";
 import { kindWords, partLabel } from "../service/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { shortKeyOf } from "./keys.ts";
@@ -103,6 +110,7 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
   const state = standing(c, row, me, now);
   const done = "done" in state && typeof state.done === "boolean" ? state.done : undefined;
   const late = "late" in state && typeof state.late === "boolean" ? state.late : undefined;
+  const by = late === true ? lateSince(c, row, me, now) : undefined;
   if (!includeDone && done === true && !exactKey) return undefined;
 
   // Gather only readable text cells and readable person cells on this specific record.
@@ -248,6 +256,7 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
     ...(stageLabel === undefined ? {} : { stage: stageLabel }),
     ...(done === undefined ? {} : { done }),
     ...(late === undefined ? {} : { late }),
+    ...(by === undefined ? {} : { by }),
     matchBy,
     score,
   };

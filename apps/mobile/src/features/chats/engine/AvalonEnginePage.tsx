@@ -1196,6 +1196,7 @@ function Page(
             <EngineFoundRow
               hit={item.hit}
               kind={item.list.block.kind}
+              context={context}
               separated={!item.first}
               onOpen={() => onOpen({ id: item.hit.id, kind: item.hit.kind })}
             />

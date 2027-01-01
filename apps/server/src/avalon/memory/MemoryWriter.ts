@@ -38,6 +38,7 @@ import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 import { asPersonWaits } from "../triggers/deferralGithub.ts";
 import { buildIndex } from "./buildIndex.ts";
+import { isCardDecision } from "./cardWords.ts";
 import { changedKeys, endedBy, MemoryItemError, parseFrontMatter } from "./frontMatter.ts";
 import { journalEntry, MemoryJournalError, type JournalContext } from "./journal.ts";
 import { quoteMatches } from "./keeping.ts";
@@ -156,6 +157,8 @@ export interface AvalonDecision {
   readonly itemId: AvalonMemoryItemId;
   readonly title: string;
   readonly body: string;
+  /** What the card said beside its question: the asking agent's words, kept apart from `body`. */
+  readonly askerWrote?: string;
   readonly saidBy: string;
   readonly trust: MemoryTrust;
   readonly source: string;
@@ -287,6 +290,14 @@ export class MemoryWriter extends Context.Service<
 const dreamBranch = /^dream\/\d{4}-\d{2}-\d{2}$/;
 const folders = ScopedMarkdownMemory.MEMORY_ITEM_FOLDERS;
 const render = (fields: object, body: string) => `---\n${stringify(fields)}---\n${body}`;
+/** A note's file with each card decision's words under who wrote them, for a reader of raw files. */
+const asItReads = Effect.fnUntraced(function* (orgId: AvalonOrgId, file: string, text: string) {
+  if (!file.startsWith("decisions/")) return text;
+  const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
+  return Option.isSome(parsed) && isCardDecision(parsed.value.frontMatter)
+    ? render(parsed.value.frontMatter, parsed.value.body)
+    : text;
+});
 
 interface SessionState {
   readonly files: Map<string, string>;
@@ -774,6 +785,7 @@ const make = Effect.gen(function* () {
           "source",
           "source_event",
           "quote",
+          "asker_wrote",
           "sensitive",
           "shared_by",
         ]);
@@ -827,7 +839,7 @@ const make = Effect.gen(function* () {
       trust,
       review_by: fm.review_by,
     };
-    const { quote: _quote, ...unquoted } = fields;
+    const { quote: _quote, asker_wrote: _asker, ...unquoted } = fields;
     const text = render(
       existing
         ? {
@@ -837,9 +849,10 @@ const make = Effect.gen(function* () {
             source: existing.source,
             source_event: existing.source_event,
             ...(existing.quote === undefined ? {} : { quote: existing.quote }),
+            ...(existing.asker_wrote === undefined ? {} : { asker_wrote: existing.asker_wrote }),
           }
         : fm.kind === "deferral" || verifiedQuote
-          ? fields
+          ? { ...unquoted, ...(fields.quote === undefined ? {} : { quote: fields.quote }) }
           : unquoted,
       parsed.body,
     );
@@ -1163,7 +1176,7 @@ const make = Effect.gen(function* () {
           const files = new Map<string, Buffer>();
           const shas = new Map<string, string>();
           for (const [file, slot] of slots) {
-            files.set(file, Buffer.from(slot.content, "utf8"));
+            files.set(file, Buffer.from(yield* asItReads(orgId, file, slot.content), "utf8"));
             shas.set(file, slot.sha256);
           }
           dreamBaseShas.set(`${orgId}\0${head}`, shas);
@@ -1400,6 +1413,7 @@ const make = Effect.gen(function* () {
               said_by: input.saidBy,
               trust: input.trust,
               links: [input.link],
+              ...(input.askerWrote === undefined ? {} : { asker_wrote: input.askerWrote }),
               sensitive: true,
             },
             `${input.body.trim()}\n`,

@@ -6,6 +6,12 @@ import {
   avalonDueElsewhere,
   avalonTimeName,
 } from "@t3tools/contracts/avalonWhen";
+import { mSource } from "gt-i18n";
+
+import { avalonEngineToday } from "./cells.ts";
+import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { avalonLateness } from "./late.ts";
+import type { AvalonLookContext } from "./lookTypes.ts";
 
 const EMPTY_ITEMS: ReadonlyArray<AvalonEngineWaitItem> = [];
 const EMPTY_BATCHES: ReadonlyArray<AvalonOpenBillBatch> = [];
@@ -98,60 +104,100 @@ export function avalonOpenSpaceWaitsSummary(
   return { items, asked, total, bySpace, batches };
 }
 
-const formatDay = (by: string, now: Date, zone: string) => {
+const formatDay = (
+  by: string,
+  { locale, now, zone }: Pick<AvalonLookContext, "locale" | "now" | "zone">,
+  timeZone = "",
+) => {
   const day = by.slice(0, 10);
   const parsed = Date.parse(`${day}T12:00:00Z`);
   if (Number.isNaN(parsed)) return by;
-  const style = Number(day.slice(0, 4)) === now.getFullYear() ? "date" : "dateYear";
-  const text = formatAvalonWhen(parsed, style, { zone: "UTC" });
-  return by.length > 10 ? `${text} at ${avalonTimeName(by)}${zone}` : text;
+  const style = day.slice(0, 4) === formatAvalonWhen(now, "year", { zone }) ? "date" : "dateYear";
+  const text = formatAvalonWhen(parsed, style, { zone: "UTC", locale });
+  return by.length > 10 ? `${text} at ${avalonTimeName(by, locale)}${timeZone}` : text;
 };
 
-/** One waiting record's line: when it was due, then where it is and why it waits. Late is said by the day. */
-export function avalonSpaceWaitParts(
-  item: AvalonEngineWaitItem,
-  now: Date,
-  /** This device's when left out. */
-  readerZone?: string,
-): { readonly due: string | null; readonly rest: string } {
-  const at = item.by !== undefined && item.by.length > 10 ? avalonTimeName(item.by) : null;
+type DueContext = Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">;
+
+/**
+ * How late something is and when it was due, as a row under Notifications says it. `zone` is the
+ * company's: a day is over when it is over there.
+ */
+function dueParts(
+  item: Pick<AvalonEngineWaitItem, "zone" | "late" | "dueToday"> & { readonly by: string },
+  context: DueContext,
+): { readonly late: string | null; readonly due: string } {
+  const { by } = item;
+  const isTimed = by.length > 10;
+  const company = { ...context, zone: item.zone ?? context.zone };
+  // Until the company's zone is known its day is a guess, and the host's own word stands.
+  const isGuess = company.zone === undefined;
+  const since = (isTimed || isGuess) && !item.late ? null : avalonLateness(by, company);
+  if (since !== null) return { late: since.late, due: since.due };
+  if (isGuess && item.late) {
+    const m = context.m ?? mSource;
+    const day = formatDay(by, company);
+    return { late: m(COPY.late), due: m(COPY.dueOn(day)) };
+  }
+  const at = isTimed ? avalonTimeName(by, context.locale) : null;
   const elsewhere =
-    item.by === undefined || item.zone === undefined
+    item.zone === undefined
       ? undefined
       : avalonDueElsewhere(
-          item.by,
+          by,
           item.zone,
-          readerZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-          now.getTime(),
+          context.readerZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          context.now,
+          context.locale,
         );
   const zone = elsewhere === undefined ? "" : ` ${elsewhere.zone}`;
-  const due =
-    item.by === undefined
-      ? null
-      : item.dueToday && elsewhere?.sameDay !== false
+  const isToday = item.dueToday || (!isTimed && by === avalonEngineToday(company));
+  return {
+    late: null,
+    due:
+      isToday && elsewhere?.sameDay !== false
         ? at === null
           ? "Due today"
           : `Due today at ${at}${zone}`
-        : item.late
-          ? `Was due ${formatDay(item.by, now, zone)}`
-          : `Due ${formatDay(item.by, now, zone)}`;
-  return {
-    due,
-    rest: [item.of ?? "", item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
+        : `Due ${formatDay(by, company, zone)}`,
   };
 }
 
-export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): string {
-  const { due, rest } = avalonSpaceWaitParts(item, now);
-  return [due ?? "", rest].filter((part) => part !== "").join(" · ");
+/** One waiting record's line: how late it is, when it was due, then where it is and why it waits. */
+export function avalonSpaceWaitParts(
+  item: AvalonEngineWaitItem,
+  context: DueContext,
+): { readonly late: string | null; readonly due: string | null; readonly rest: string } {
+  const { by } = item;
+  const rest = [item.of ?? "", item.spaceName, item.say ?? ""]
+    .filter((part) => part !== "")
+    .join(" · ");
+  return by === undefined
+    ? { late: null, due: null, rest }
+    : { ...dueParts({ ...item, by }, context), rest };
+}
+
+/** An update's line: one that something is due says so in the words its record's own row has. */
+export function avalonNewsLine(
+  item: AvalonBellItem,
+  context: DueContext,
+): { readonly late: string | null; readonly rest: string } {
+  if (item.due === undefined) return { late: null, rest: item.line };
+  const { late, due } = dueParts(item.due, context);
+  return { late, rest: [due, item.due.of, item.said].filter(Boolean).join(" · ") };
+}
+
+export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, context: DueContext): string {
+  const { late, due, rest } = avalonSpaceWaitParts(item, context);
+  return [late, due, rest].filter(Boolean).join(" · ");
 }
 
 /** The record a question's row is about, which its name there opens, and what is said of it. */
-export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, now: Date) {
+export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, context: DueContext) {
   if (item === undefined) return null;
-  const { due } = avalonSpaceWaitParts(item, now);
+  const { late, due } = avalonSpaceWaitParts(item, context);
   const { space, recordId, title } = item;
-  return { space, recordId, title, detail: [due, item.say].filter(Boolean).join(" · ") };
+  return { space, recordId, title, detail: [late, due, item.say].filter(Boolean).join(" · ") };
 }
 
 /** News of a record an open question is about goes on the question's row until read, and leaves the rest. */

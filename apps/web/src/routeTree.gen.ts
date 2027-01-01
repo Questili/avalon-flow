@@ -63,6 +63,7 @@ import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatSettingsSplatRouteImport } from './routes/_chat.settings.$'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
+import { Route as ChatAvalonSplatRouteImport } from './routes/_chat.avalon.$'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatAvalonEnvironmentIdOrgIdIndexRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.index'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
@@ -358,6 +359,11 @@ const ChatDraftDraftIdRoute = ChatDraftDraftIdRouteImport.update({
   path: '/draft/$draftId',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatAvalonSplatRoute = ChatAvalonSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => ChatAvalonRoute,
+} as any)
 const ChatEnvironmentIdThreadIdRoute =
   ChatEnvironmentIdThreadIdRouteImport.update({
     id: '/$environmentId/$threadId',
@@ -488,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/avalon/invite': typeof AvalonInviteRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/avalon/$': typeof ChatAvalonSplatRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
@@ -560,6 +567,7 @@ export interface FileRoutesByTo {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/avalon/$': typeof ChatAvalonSplatRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
@@ -634,6 +642,7 @@ export interface FileRoutesById {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/_chat/avalon/$': typeof ChatAvalonSplatRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/settings/$': typeof ChatSettingsSplatRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
@@ -709,6 +718,7 @@ export interface FileRouteTypes {
     | '/avalon/invite'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
+    | '/avalon/$'
     | '/draft/$draftId'
     | '/settings/$'
     | '/settings/about'
@@ -781,6 +791,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
+    | '/avalon/$'
     | '/draft/$draftId'
     | '/settings/$'
     | '/settings/about'
@@ -854,6 +865,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
+    | '/_chat/avalon/$'
     | '/_chat/draft/$draftId'
     | '/_chat/settings/$'
     | '/_chat/settings/about'
@@ -1303,6 +1315,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatDraftDraftIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/avalon/$': {
+      id: '/_chat/avalon/$'
+      path: '/$'
+      fullPath: '/avalon/$'
+      preLoaderRoute: typeof ChatAvalonSplatRouteImport
+      parentRoute: typeof ChatAvalonRoute
+    }
     '/_chat/$environmentId/$threadId': {
       id: '/_chat/$environmentId/$threadId'
       path: '/$environmentId/$threadId'
@@ -1451,6 +1470,7 @@ const ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren =
   )
 
 interface ChatAvalonRouteChildren {
+  ChatAvalonSplatRoute: typeof ChatAvalonSplatRoute
   ChatAvalonIndexRoute: typeof ChatAvalonIndexRoute
   ChatAvalonEnvironmentIdOrgIdSplatRoute: typeof ChatAvalonEnvironmentIdOrgIdSplatRoute
   ChatAvalonEnvironmentIdOrgIdChatIdRoute: typeof ChatAvalonEnvironmentIdOrgIdChatIdRoute
@@ -1469,6 +1489,7 @@ interface ChatAvalonRouteChildren {
 }
 
 const ChatAvalonRouteChildren: ChatAvalonRouteChildren = {
+  ChatAvalonSplatRoute: ChatAvalonSplatRoute,
   ChatAvalonIndexRoute: ChatAvalonIndexRoute,
   ChatAvalonEnvironmentIdOrgIdSplatRoute:
     ChatAvalonEnvironmentIdOrgIdSplatRoute,

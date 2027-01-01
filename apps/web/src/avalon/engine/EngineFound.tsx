@@ -1,6 +1,6 @@
-import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
+import type { AvalonLookContext } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import { avalonFoundLine } from "@t3tools/client-runtime/avalon/engine/search";
+import { avalonEngineHitLate, avalonFoundLine } from "@t3tools/client-runtime/avalon/engine/search";
 import type { AvalonEngineSearchHit } from "@t3tools/contracts/avalonEngineSearch";
 import { useMessages } from "gt-react";
 
@@ -23,6 +23,7 @@ export function EngineFound(props: {
   readonly kind: string;
   /** Named where the list itself found something, to tell these from its own. */
   readonly space: string | null;
+  readonly context: AvalonLookContext;
   readonly openId: string | null;
   readonly onOpen: (hit: AvalonEngineSearchHit) => void;
 }) {
@@ -38,6 +39,7 @@ export function EngineFound(props: {
           <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-engine-found>
             {hits.map((hit) => {
               const line = avalonFoundLine(hit, props.kind);
+              const late = avalonEngineHitLate(hit, props.context);
               return (
                 <li key={hit.id}>
                   <button
@@ -60,15 +62,15 @@ export function EngineFound(props: {
                       >
                         {hit.title}
                       </span>
-                      {line === "" && hit.late !== true ? null : (
+                      {line === "" && late === null ? null : (
                         <span className="flex min-w-0 gap-x-2 text-xs text-muted-foreground">
-                          {hit.late === true && hit.done !== true ? (
+                          {late === null ? null : (
                             <span
                               className={cn("shrink-0 font-medium", AVALON_TASK_LEAD_TONE.late)}
                             >
-                              {m(AVALON_ENGINE_COPY.late)}
+                              {late}
                             </span>
-                          ) : null}
+                          )}
                           <span dir="auto" className="min-w-0 truncate">
                             {line}
                           </span>

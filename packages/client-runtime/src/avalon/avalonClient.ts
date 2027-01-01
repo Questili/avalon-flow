@@ -70,12 +70,10 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { subscribe } from "../rpc/index.ts";
 import { followStreamInEnvironment } from "../state/environmentStreams.ts";
-import {
-  createEnvironmentQueryAtomFamily,
-  createEnvironmentSubscriptionAtomFamily,
-} from "../state/runtime.ts";
+import { createEnvironmentSubscriptionAtomFamily } from "../state/runtime.ts";
 import {
   createAvalonQueryAtomFamily,
+  createAvalonVisitQueryAtomFamily,
   createAvalonRpcCommand,
   refreshAvalonAccessMe,
   retryAvalonAccess,
@@ -724,7 +722,7 @@ export function makeAvalonClient<R, ER>(
       refreshTrigger: avalonRefreshOn("connections"),
     }),
     /** The repos Avalon watches with that login, each with the owner's switch. */
-    githubRepos: createEnvironmentQueryAtomFamily(runtime, {
+    githubRepos: createAvalonVisitQueryAtomFamily(runtime, {
       label: "avalon:github-repos",
       execute: Effect.fn("AvalonClient.githubRepos")(function* (input: AvalonGitHubInput) {
         return yield* readGitHubRepos(input);
@@ -1367,7 +1365,7 @@ export function makeAvalonClient<R, ER>(
     /** Whether the host streams the open list; null until its refreshes say. */
     openStreamed: avalonRefreshOn.serves("open"),
     /** The company's check-ins in the owner's time, for Settings. */
-    checkIns: createEnvironmentQueryAtomFamily(runtime, {
+    checkIns: createAvalonVisitQueryAtomFamily(runtime, {
       label: "avalon:checkIns",
       execute: Effect.fn("AvalonClient.checkIns")(function* (input: AvalonCheckInsInput) {
         return yield* readCheckIns(input);
@@ -1385,7 +1383,7 @@ export function makeAvalonClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => input.scheduleId },
     }),
     /** The caller's own briefs in the company's time, for Settings; none for who gets none. */
-    briefs: createEnvironmentQueryAtomFamily(runtime, {
+    briefs: createAvalonVisitQueryAtomFamily(runtime, {
       label: "avalon:briefs",
       execute: Effect.fn("AvalonClient.briefs")(function* (input: AvalonBriefsInput) {
         return yield* readBriefs(input);
@@ -1408,7 +1406,7 @@ export function makeAvalonClient<R, ER>(
     /** Its `permissionAtom` is whether Usage shows Avalon's cache line: the owner, with Usage's grant. */
     cacheDaily,
     /** The owner's day (today when omitted) and the complete day before it, for Usage's cache line. */
-    cacheDays: createEnvironmentQueryAtomFamily(runtime, {
+    cacheDays: createAvalonVisitQueryAtomFamily(runtime, {
       label: "avalon:host:cache-days",
       execute: Effect.fn("AvalonClient.cacheDays")(function* (input: AvalonCacheDailyInput) {
         const day = yield* readCacheDaily(input);
@@ -1701,7 +1699,7 @@ export function makeAvalonClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
     /** The host's minimum phone app level; read on each connection, as a restart changes it. */
-    appRequirement: createEnvironmentQueryAtomFamily(runtime, {
+    appRequirement: createAvalonVisitQueryAtomFamily(runtime, {
       label: "avalon:app:requirement",
       execute: Effect.fn("AvalonClient.appRequirement")(function* (
         input: AvalonAppRequirementInput,

@@ -47,6 +47,8 @@ export const AvalonEngineHistoryEntry = Schema.Struct({
     one: Words,
     /** True on the opened record itself; false on a record sitting under it. */
     own: Schema.Boolean,
+    /** Removed since, so there is no page to open. */
+    gone: Schema.optional(Schema.Boolean),
   }),
   op: Schema.Literals(["add", "edit", "move", "reverse"]),
   who: Schema.NullOr(AvalonEngineHistoryActor),

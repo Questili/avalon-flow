@@ -288,7 +288,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </Text>
       )}
-      <View className="flex-row items-center justify-end gap-2">
+      <View className="flex-row flex-wrap items-center justify-end gap-2">
         <Button
           label={AVALON_ASK_WORDS_COPY.cancel}
           tone="text"

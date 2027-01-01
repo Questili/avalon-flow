@@ -25,6 +25,9 @@ export const AvalonRootBar = createContext<{
   readonly places: ReadonlyArray<AvalonBarAct>;
 } | null>(null);
 
+/** Hears each title a page's bar draws, for the boundary that stands in for the page if it breaks. */
+export const AvalonDrawnTitle = createContext<((title: string) => void) | null>(null);
+
 export interface AvalonBarAction extends AppBarAction {
   /** A count over its corner; "" is a dot. */
   readonly count?: string;
@@ -52,6 +55,8 @@ function withPlaces(
 export function AppBar(bar: AvalonBarProps) {
   const attention = use(AvalonComputerAttention);
   const home = use(AvalonRootBar);
+  // As it draws, not after: a page that breaks under its bar never finishes drawing.
+  if (bar.title !== "") use(AvalonDrawnTitle)?.(bar.title);
   const gt = useGT();
   const m = useMessages();
   // A page with a way back isn't a tab's own, such as one list a Space opened alone.

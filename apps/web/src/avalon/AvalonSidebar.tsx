@@ -10,13 +10,12 @@ import { isChatOnlySession } from "./avalonChatOnlySession";
 import { AvalonChatList } from "./AvalonChatList";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { AVALON_MAIN_ID } from "./avalonFocus";
 import { AvalonNav } from "./AvalonNav";
 import { AvalonNewLeadButton } from "./AvalonNewLeadButton";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonComputerAttention } from "./AvalonSettingsIcon";
 import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
-
-export const AVALON_MAIN_ID = "avalon-main";
 
 /**
  * The app sidebar while Avalon Flow is open: top built-in links, the company's Spaces, and Chats

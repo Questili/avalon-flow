@@ -15,6 +15,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { LIST_SECTION_RADIUS } from "../../../components/ui/ListSection";
 import { cn } from "../../../lib/cn";
+import { avalonWholeWords, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** One colour and one grey; only what is late is red. */
 const FILLS = [
@@ -90,6 +91,7 @@ export function AvalonPanel(props: {
   /** The line on top where more is known than who changed it last. */
   readonly top?: ReactNode;
 }) {
+  const stacks = useAvalonTextStacks();
   const { charts, fresh, lead, rest } = props.look;
   const top =
     props.top != null ? (
@@ -126,6 +128,7 @@ export function AvalonPanel(props: {
                 {(lead.each.length === 0 ? ["–"] : lead.each).map((text) => (
                   <Text
                     key={text}
+                    {...avalonWholeWords(text, stacks)}
                     textRole={lead.each.length > 1 ? "largeTitle" : "display"}
                     className={cn(
                       "font-t3-semibold tabular-nums",
@@ -166,13 +169,17 @@ export function AvalonPanel(props: {
 }
 
 function Beside(props: { readonly figure: AvalonFigureLook }) {
+  const stacks = useAvalonTextStacks();
   const { figure } = props;
   const notes = notesOf(figure);
   return (
     <Opens
       behind={figure.behind}
       spoken={figure.spoken}
-      className="-mx-2 min-h-[44px] flex-row items-center justify-between gap-3 rounded-lg px-2 py-1.5"
+      className={cn(
+        "-mx-2 min-h-[44px] rounded-lg px-2 py-1.5",
+        stacks ? "gap-0.5" : "flex-row items-center justify-between gap-3",
+      )}
       pressedClassName="bg-subtle"
     >
       <View className="min-w-0 shrink">
@@ -185,10 +192,11 @@ function Beside(props: { readonly figure: AvalonFigureLook }) {
           </Text>
         )}
       </View>
-      <View className="items-end">
+      <View className={stacks ? "items-start" : "items-end"}>
         {(figure.each.length === 0 ? ["–"] : figure.each).map((text) => (
           <Text
             key={text}
+            {...avalonWholeWords(text, stacks)}
             textRole={figure.stopped ? "caption" : "body"}
             className={cn(
               figure.stopped
@@ -249,7 +257,7 @@ function Chart(props: { readonly chart: AvalonBarsLook; readonly folds: boolean 
                   {plot.series.map((one, at) => (
                     <View key={one.name} className="flex-row items-center gap-1.5">
                       <View className={cn("size-2 rounded-xs", fillOf(plot, at))} />
-                      <Text textRole="caption" className="text-foreground-muted">
+                      <Text textRole="caption" className="shrink text-foreground-muted">
                         {one.label}
                       </Text>
                     </View>
@@ -369,6 +377,7 @@ function Columns(props: { readonly plot: AvalonPlotLook }) {
 
 /** Choices, people or records: a row each, the largest first, so a long name is read whole. */
 function Rows(props: { readonly plot: AvalonPlotLook }) {
+  const stacks = useAvalonTextStacks();
   const gt = useGT();
   const { plot } = props;
   const [all, setAll] = useState(false);
@@ -378,18 +387,19 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
   return (
     <View className="gap-2.5">
       {shown.map((group) => (
-        <View key={group.key} className="flex-row items-center gap-3">
-          <Text textRole="footnote" className="w-2/5">
+        <View key={group.key} className={stacks ? "gap-1" : "flex-row items-center gap-3"}>
+          <Text textRole="footnote" className={stacks ? "" : "w-2/5"}>
             {group.label}
           </Text>
-          <View className="min-w-0 flex-1 gap-1">
+          <View className={cn("gap-1", !stacks && "min-w-0 flex-1")}>
             {group.bars.map((bar, at) => (
               <Opens
                 key={bar.key}
                 behind={bar.behind}
                 spoken={bar.spoken}
                 className={cn(
-                  "-my-1.5 flex-row items-center gap-2 py-1.5",
+                  "-my-1.5 flex-row items-center gap-x-2 py-1.5",
+                  stacks && "flex-wrap",
                   stepsBack(bar) && "opacity-40",
                 )}
               >

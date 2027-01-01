@@ -33,6 +33,22 @@ export const AvalonBellItem = Schema.Struct({
   space: Schema.optional(Schema.String),
   /** What happened to its record, without when it is due: for the record's own row where it waits. */
   said: Schema.optional(Schema.String),
+  /**
+   * When what it reminds of is due, for the app to say in the words every other screen uses, before
+   * `of` and `said`. `line` holds the same in words, for an older app and for an agent.
+   */
+  due: Schema.optional(
+    Schema.Struct({
+      /** A day or a moment on the company's clock, as a wait's. */
+      by: Schema.String,
+      /** The company's time zone, with a moment. */
+      zone: Schema.optional(Schema.String),
+      late: Schema.Boolean,
+      dueToday: Schema.Boolean,
+      /** What it is for or part of, and which of its days this is. */
+      of: Schema.optional(Schema.String),
+    }),
+  ),
   /** What sort of news it is, for its icon: "mention", "reminder", "done". Text, so a new one never fails an older app. */
   kind: Schema.optional(Schema.String),
   /** What a tap opens. */
