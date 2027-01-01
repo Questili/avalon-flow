@@ -35,6 +35,7 @@ import {
   avalonAccessAllows,
   avalonRpcAccess,
   AvalonChatAndBudgetRpcs,
+  AvalonRpcs,
 } from "@t3tools/contracts/avalonRpcs";
 import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -1932,7 +1933,33 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
       "EnvironmentAuthorizationError",
     );
     assert.isUndefined((yield* client["avalon.lead.restore"](target)).retired);
+    // Without Agents she sees none of them, even asking for the retired ones.
+    const refused = yield* member["avalon.leads.list"]({ ...org, includeRetired: true });
+    assert.deepStrictEqual(refused.leads, []);
+    assert.notProperty(refused, "unopened");
     yield* sql`INSERT INTO avalon_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
+    // Handed Agents, she sees every company agent, and never the owner's chat with one.
+    const handed = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(handed.leads, []);
+    assert.sameMembers(
+      (handed.unopened ?? []).map((lead) => lead.agentId),
+      [growth.agentId, social.agentId],
+    );
+    for (const lead of handed.unopened ?? []) assert.notProperty(lead, "ownerChatId");
+    // One she has a chat with is listed once, with her own chat.
+    const { chatId: opened } = yield* member["avalon.chats.createDirect"]({
+      ...org,
+      agentId: growth.agentId,
+    });
+    const after = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(
+      after.leads.map((lead) => [lead.agentId, lead.ownerChatId]),
+      [[growth.agentId, opened]],
+    );
+    assert.deepStrictEqual(
+      (after.unopened ?? []).map((lead) => lead.agentId),
+      [social.agentId],
+    );
     assert.deepStrictEqual((yield* member["avalon.agents.defaults"](org)).model, claude);
     const create = member["avalon.lead.create"]({
       ...noModel,
@@ -1960,6 +1987,9 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     assert.isDefined((yield* member["avalon.lead.retire"](agent)).retired);
     assert.isUndefined((yield* member["avalon.lead.restore"](agent)).retired);
     yield* sql`DELETE FROM avalon_handovers WHERE person_id = ${memberId}`;
+    const takenBack = yield* member["avalon.leads.list"](org);
+    assert.deepStrictEqual(takenBack.leads, []);
+    assert.notProperty(takenBack, "unopened");
     for (const operation of [
       Effect.flip(create),
       Effect.flip(changeCharacter),
@@ -1967,6 +1997,197 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
       Effect.flip(member["avalon.lead.restore"](agent)),
     ])
       assert.strictEqual((yield* operation)._tag, "EnvironmentAuthorizationError");
+  }).pipe(
+    Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })))),
+  ),
+);
+
+it.effect("managing agents opens no memory, no restricted chat and nobody else's chat", () =>
+  Effect.gen(function* () {
+    const { person, repo, chat } = yield* seed;
+    const settings = ServerSettings.layerTest();
+    const avalon = yield* Avalon.AvalonServer;
+    const services = Option.getOrThrow(avalon.services);
+    const identity = Context.get(services, AvalonIdentity);
+    const everything = RpcGroup.make(...AvalonRpcs, ...probe.requests.values()).middleware(
+      RpcScopeAuthorization,
+    );
+    const clientAs = (personId: AvalonPersonId) =>
+      makeAvalonHandlers(session).pipe(
+        Effect.provide(settings),
+        Effect.provideService(Avalon.AvalonServer, {
+          ...avalon,
+          services: Option.some(
+            Context.add(services, AvalonIdentity, {
+              ...identity,
+              resolve: () => Effect.succeed([{ _tag: "person", orgId: person.orgId, personId }]),
+            }),
+          ),
+        }),
+        Effect.flatMap((handlers) =>
+          RpcTest.makeClient(everything).pipe(
+            Effect.provide(
+              Layer.merge(
+                everything.toLayer({ ...handlers, "server.probe": () => Effect.succeed({}) }),
+                RpcAuthorization.layer(AuthStandardClientScopes),
+              ),
+            ),
+          ),
+        ),
+      );
+    const sql = yield* SqlClient.SqlClient;
+    const zoya = AvalonPersonId.make("zoya");
+    yield* repo.insertPerson({
+      orgId: person.orgId,
+      personId: zoya,
+      handle: "zoya",
+      displayName: "Zoya",
+      githubLogin: null,
+      createdAt: "1970-01-01T00:00:00.000Z",
+    });
+    const owner = yield* clientAs(person.personId);
+    const holder = yield* clientAs(zoya);
+    const org = { orgId: person.orgId };
+    const model = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" };
+    const make = (name: string, domain: string) =>
+      owner["avalon.lead.create"]({ ...org, name, domain, charter: "", model });
+    const finance = yield* make("Finance", "finance");
+    const growth = yield* make("Growth", "growth");
+    yield* sql`INSERT INTO avalon_handovers VALUES (${org.orgId}, ${zoya}, 'agents', '', ${person.personId}, 0)`;
+    const secret = "The Harbourline offer closes on Friday";
+    yield* chat.send(person, {
+      chatId: finance.ownerChatId,
+      body: secret,
+      clientMessageId: "owners-words",
+    });
+    // Finance is on a run in the owner's chat, which has a level of its own.
+    yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
+      VALUES ('owners-run', ${org.orgId}, ${finance.agentId}, ${finance.ownerChatId}, 'test', 0, 'running', '[]')`;
+    yield* sql`INSERT INTO avalon_chat_levels (org_id, agent_id, chat_id, level, level_since)
+      VALUES (${org.orgId}, ${finance.agentId}, ${finance.ownerChatId}, 'L0', 0)`;
+    // The month's figures: one reply in the owner's chat, one of hers once she has a chat.
+    yield* sql`INSERT INTO avalon_budget (org_id, day, lead_units) VALUES (${org.orgId}, '1970-01-28', 730)`;
+    const replied = Effect.fnUntraced(function* (wakeupId: string, chatId: string, units: number) {
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, reply_chat_id, model, kind, started_at, status, event_ids)
+        VALUES (${wakeupId}, ${org.orgId}, ${finance.agentId}, ${chatId}, 'test', 'turn', 0, 'completed', '[]')`;
+      yield* sql`INSERT INTO avalon_budget_charges (org_id, wakeup_id, day, units, tokens_json)
+        VALUES (${org.orgId}, ${wakeupId}, '1970-01-28', ${units}, '[]')`;
+    });
+    yield* replied("owners-reply", finance.ownerChatId, 700);
+    const target = { ...org, agentId: finance.agentId };
+    const usedBy = (client: typeof owner) =>
+      Effect.map(client["avalon.lead.page"](target), (page) => page.usedThisMonth);
+    const listedWorking = (list: {
+      readonly leads: ReadonlyArray<{ readonly agentId: string; readonly working: boolean }>;
+      readonly unopened?: typeof list.leads | undefined;
+    }) =>
+      [...list.leads, ...(list.unopened ?? [])].find((one) => one.agentId === finance.agentId)
+        ?.working;
+
+    // What agents remember stays with the owners; the same holder reads the standing rules.
+    for (const call of [
+      Effect.flip(holder["avalon.memory.list"](org)),
+      Effect.flip(holder["avalon.memory.list"]({ ...org, forgotten: true })),
+      Effect.flip(holder["avalon.memory.setTeamMemory"]({ ...org, on: true })),
+    ])
+      assert.propertyVal(yield* call, "_tag", "EnvironmentAuthorizationError");
+
+    // Nothing she can ask for names the owner's chat, its words, or that it is busy.
+    const shows = Effect.fnUntraced(function* () {
+      const list = yield* holder["avalon.leads.list"]({ ...org, includeRetired: true });
+      assert.isFalse(listedWorking(list));
+      const page = yield* holder["avalon.lead.page"](target);
+      assert.isFalse(page.profile.working);
+      return JSON.stringify([
+        list,
+        page,
+        yield* holder["avalon.levels.get"](target),
+        yield* holder["avalon.lead.update"]({ ...target, charter: "Keeps the books." }),
+        yield* holder["avalon.lead.pause"](target),
+        yield* holder["avalon.lead.resume"](target),
+        yield* holder["avalon.checkIns.list"](org),
+        yield* holder["avalon.search"]({ ...org, text: "Harbourline", messages: true }),
+      ]);
+    });
+    const before = yield* shows();
+    assert.notInclude(before, finance.ownerChatId);
+    assert.notInclude(before, "Harbourline");
+    assert.notProperty((yield* holder["avalon.lead.page"](target)).profile, "ownerChatId");
+    assert.propertyVal(
+      yield* Effect.flip(
+        holder["avalon.chat.history"]({ chatId: finance.ownerChatId, beforeSeq: 99, limit: 10 }),
+      ),
+      "reason",
+      "not_found",
+    );
+    assert.deepStrictEqual(yield* usedBy(holder), { turns: 0, tokens: 0 });
+    // With a chat of her own she is given that one, and still nothing of the owner's.
+    const hers = yield* holder["avalon.chats.createDirect"](target);
+    yield* replied("her-reply", hers.chatId, 30);
+    assert.deepStrictEqual(yield* usedBy(holder), { turns: 1, tokens: 30 });
+    assert.deepStrictEqual(yield* usedBy(owner), { turns: 2, tokens: 730 });
+    const after = yield* shows();
+    assert.include(after, hers.chatId);
+    assert.notInclude(after, finance.ownerChatId);
+    assert.notInclude(after, "Harbourline");
+    // The owner is told all of it.
+    assert.isTrue(listedWorking(yield* owner["avalon.leads.list"](org)));
+    assert.deepStrictEqual(
+      (yield* owner["avalon.levels.get"](target)).chats.map((one) => one.chatId),
+      [finance.ownerChatId],
+    );
+    assert.include(
+      JSON.stringify(
+        yield* owner["avalon.search"]({ ...org, text: "Harbourline", messages: true }),
+      ),
+      secret,
+    );
+
+    // Restricted from both, she manages them still, writes to neither and opens no chat.
+    yield* holder["avalon.messages.send"]({
+      chatId: hers.chatId,
+      body: "Are the bills in?",
+      clientMessageId: "before",
+    });
+    const unwritten = yield* holder["avalon.chats.createDirect"]({
+      ...org,
+      agentId: growth.agentId,
+    });
+    for (const agentId of [finance.agentId, growth.agentId])
+      yield* owner["avalon.reach.set"]({
+        ...org,
+        a: { kind: "agent", agentId },
+        b: { kind: "person", personId: zoya },
+        restricted: true,
+      });
+    // A chat closed before a word was written is gone from the list as from the agent's page.
+    const listed = yield* holder["avalon.leads.list"](org);
+    assert.notInclude(JSON.stringify(listed), unwritten.chatId);
+    assert.include(
+      (listed.unopened ?? []).map((one) => one.agentId),
+      growth.agentId,
+    );
+    assert.strictEqual(
+      (yield* holder["avalon.lead.update"]({ ...target, charter: "Bills." })).charter,
+      "Bills.",
+    );
+    for (const agentId of [finance.agentId, growth.agentId])
+      assert.propertyVal(
+        yield* Effect.flip(holder["avalon.chats.createDirect"]({ ...org, agentId })),
+        "reason",
+        "not_allowed",
+      );
+    assert.propertyVal(
+      yield* Effect.flip(
+        holder["avalon.messages.send"]({
+          chatId: hers.chatId,
+          body: "Hello",
+          clientMessageId: "restricted",
+        }),
+      ),
+      "reason",
+      "not_allowed",
+    );
   }).pipe(
     Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })))),
   ),

@@ -5,6 +5,7 @@ import {
   AVALON_RESTORE_ACTION,
   AVALON_RETIRED_LABEL,
   avalonAgentGroups,
+  avalonManagedAgents,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import {
   avalonAgentRowLine,
@@ -25,7 +26,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonTeamAgentDetail } from "@t3tools/client-runtime/avalon/avalonReach";
 import { AvalonOrgId, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
@@ -151,8 +152,8 @@ function AvalonAgentsBody(props: {
     ]),
   );
   // What was last read stays up while a change is read again.
-  const all = Option.getOrNull(AsyncResult.value(result))?.leads ?? null;
-  const groups = all === null ? null : avalonAgentGroups(all);
+  const listed = Option.getOrNull(AsyncResult.value(result));
+  const groups = listed === null ? null : avalonAgentGroups(avalonManagedAgents(listed));
   const agents = groups?.active ?? null;
   const retired = groups?.retired ?? [];
   const add = canAdd
@@ -256,7 +257,7 @@ function AvalonTalkToRows(props: {
   const setTeam = useAtomCommand(avalonClient.teamAgentSet, { reportFailure: false });
   const setCompany = useAtomCommand(avalonClient.groupSetCompany, { reportFailure: false });
   const reach = useAtomValue(avalonClient.reach({ environmentId, input: { orgId } }));
-  const leads = list?.leads ?? null;
+  const leads = list === null ? null : avalonManagedAgents(list);
   const teamAgent = list?.teamAgentId ?? null;
   return (
     <>
@@ -292,7 +293,7 @@ function AvalonTalkToRow(props: {
   readonly copy: { readonly label: string; readonly failed: string };
   readonly footer: string;
   /** Null until the host has answered. */
-  readonly leads: ReadonlyArray<AvalonLeadProfile> | null;
+  readonly leads: ReadonlyArray<AvalonManagedLead> | null;
   readonly current: AvalonAgentId | null;
   readonly suggest?: boolean;
   readonly canSet: boolean;

@@ -199,6 +199,8 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
       appAtomRegistry.refresh(avalonClient.agentPage({ environmentId, input: { orgId, agentId } }));
       return;
     }
+    // Someone who manages it with no chat with it stays where they are.
+    if (saved.chatId === undefined) return;
     void navigate({
       to: "/avalon/$environmentId/$orgId/$chatId",
       params: { environmentId, orgId, chatId: saved.chatId },

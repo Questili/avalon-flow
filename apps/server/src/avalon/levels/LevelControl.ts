@@ -114,9 +114,26 @@ const make = Effect.gen(function* () {
     return row;
   });
 
-  const view = Effect.fn("AvalonLevelControl.view")(function* (lead: Lead, canRestore: boolean) {
+  /** The agent's owner sees every chat with a level of its own; anyone else only chats they are in. */
+  const view = Effect.fn("AvalonLevelControl.view")(function* (
+    people: ReadonlyArray<PersonIdentity>,
+    lead: Lead,
+    canRestore: boolean,
+  ) {
     const row = yield* leadRow(lead);
     const level = yield* decodeLevel(row.level);
+    const reader = people.find((person) => person.orgId === lead.orgId)?.personId ?? "";
+    const mine = new Set(
+      canRestore
+        ? []
+        : (yield* run(
+            "AvalonLevelControl.readerChats",
+            sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM avalon_chat_members
+              WHERE org_id = ${lead.orgId} AND principal_kind = 'person' AND person_id = ${reader}
+                AND left_at IS NULL ORDER BY chat_id`,
+          )).map((chat) => chat.chatId),
+    );
+    const shown = (chatId: string) => canRestore || mine.has(chatId);
     const chats = yield* run(
       "AvalonLevelControl.chatLevels",
       sql<{ chatId: string; level: string; since: number }>`
@@ -137,16 +154,18 @@ const make = Effect.gen(function* () {
       level,
       levelSince: iso(row.since),
       chats: [
-        ...(yield* Effect.forEach(chats, (chat) =>
-          decodeLevel(chat.level).pipe(
-            Effect.map((chatLevel) => ({
-              chatId: AvalonChatId.make(chat.chatId),
-              level: chatLevel,
-              levelSince: iso(chat.since),
-            })),
-          ),
+        ...(yield* Effect.forEach(
+          chats.filter((chat) => shown(chat.chatId)),
+          (chat) =>
+            decodeLevel(chat.level).pipe(
+              Effect.map((chatLevel) => ({
+                chatId: AvalonChatId.make(chat.chatId),
+                level: chatLevel,
+                levelSince: iso(chat.since),
+              })),
+            ),
         )),
-        ...(dmLevel === undefined || dmLevel === level
+        ...(dmLevel === undefined || dmLevel === level || !shown(dmChatId)
           ? []
           : [{ chatId: dmChatId, level: dmLevel, levelSince: iso(row.since) }]),
       ],
@@ -157,7 +176,7 @@ const make = Effect.gen(function* () {
 
   return AvalonLevelControl.of({
     view: Effect.fn("AvalonLevelControl.get")(function* (people, input) {
-      return yield* view(input, yield* checkAccess(people, input));
+      return yield* view(people, input, yield* checkAccess(people, input));
     }, Effect.catch(toChatError)),
 
     restore: Effect.fn("AvalonLevelControl.restore")(function* (people, input) {
@@ -165,7 +184,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (!(yield* checkAccess(people, input))) return yield* notAllowed;
           yield* withSql(AvalonLevels.restore(input));
-          return yield* view(input, true);
+          return yield* view(people, input, true);
         }),
       );
     }, Effect.catch(toChatError)),
@@ -173,7 +192,7 @@ const make = Effect.gen(function* () {
     lower: Effect.fn("AvalonLevelControl.lower")(function* (people, input) {
       const canRestore = yield* checkAccess(people, input);
       yield* withSql(AvalonLevels.lower(input));
-      return yield* view(input, canRestore);
+      return yield* view(people, input, canRestore);
     }, Effect.catch(toChatError)),
   });
 });

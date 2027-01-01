@@ -14,6 +14,7 @@ import {
   avalonCharacterSeat,
   type AvalonLeadContact,
   type AvalonLeadProfile,
+  type AvalonLeadUnopened,
   type AvalonReachListResult,
   type AvalonReachParty,
   AVALON_LEAD_TRACKING_CAP,
@@ -51,7 +52,12 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { modelChangeNotice } from "../dreaming/dreamModel.ts";
 import * as Memory from "../memory/Memory.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import { isOwnerHimself, ownerLevelSql, ownsAgent } from "../people/AvalonAccess.ts";
+import {
+  isOwnerHimself,
+  isOwnerLevelSql,
+  ownerLevelSql,
+  ownsAgent,
+} from "../people/AvalonAccess.ts";
 import { askingOwner } from "../work/companyChange.ts";
 import { changingCompany } from "../work/companyHistory.ts";
 import { holders, holds } from "../people/handoverRows.ts";
@@ -524,6 +530,29 @@ export const waitingFor = Effect.fn("AvalonLeadProvision.waitingFor")(function* 
     });
 });
 
+/** Whether the run `w` answers in a chat `personId` is in now: the runs a non-owner hears of. */
+export const runInTheirChat = (sql: SqlClient.SqlClient, personId: AvalonPersonId) =>
+  sql`EXISTS (SELECT 1 FROM avalon_chat_members m WHERE m.org_id = w.org_id
+    AND m.chat_id = w.reply_chat_id AND m.principal_kind = 'person'
+    AND m.person_id = ${personId} AND m.left_at IS NULL)`;
+
+/** The agents on a run `personId` may know of: the owner level's any, else one in a chat they are in. */
+const workingFor = Effect.fn("AvalonLeadProvision.workingFor")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ agentId: string }>`SELECT DISTINCT w.agent_id AS "agentId"
+    FROM avalon_wakeups w
+    JOIN avalon_people p ON p.org_id = w.org_id AND p.person_id = ${personId}
+    WHERE w.org_id = ${orgId} AND w.status = 'running'
+      AND (${sql.literal(isOwnerLevelSql("p"))} OR ${runInTheirChat(sql, personId)})
+    ORDER BY w.agent_id`.pipe(
+    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.workingFor")),
+  );
+  return new Set(rows.map((row) => row.agentId));
+});
+
 const profileOf = (
   lead: LeadSummary,
   working: ReadonlySet<string>,
@@ -567,8 +596,11 @@ const profileOf = (
       }),
 });
 
-/** Managers see company agents, including retired ones on request, in their own chats. */
-export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
+/**
+ * The agents a person manages, retired ones too on request: those they have a chat with, each with
+ * their own chat, then the company's others. Anyone else has none.
+ */
+export const managed = Effect.fn("AvalonLeadProvision.managed")(function* (
   person: PersonIdentity,
   options: { readonly includeRetired?: boolean | undefined } = {},
 ) {
@@ -588,34 +620,48 @@ export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
         (yield* sql<{ agentId: string; chatId: AvalonChatId }>`SELECT l.agent_id AS "agentId",
             c.chat_id AS "chatId" FROM avalon_leads l
           JOIN avalon_chats c ON c.org_id = l.org_id AND c.kind = 'direct'
-            AND c.direct_key = ${person.personId} || ':' || l.agent_id
+            AND c.direct_key = ${person.personId} || ':' || l.agent_id AND c.archived_at IS NULL
+          JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+            AND m.principal_kind = 'person' AND m.person_id = ${person.personId}
+            AND m.left_at IS NULL
           WHERE l.org_id = ${person.orgId} ORDER BY l.agent_id`.pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profiles")),
+          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.managed")),
         )).map((row) => [row.agentId, row.chatId]),
       )
     : undefined;
-  const own = (yield* leadsIn(person.orgId, { liveOnly: !includeRetired })).flatMap((lead) => {
-    if (ownsAgent(lead, person.personId)) return [lead];
-    if (chatsOf === undefined) return [];
-    const chatId = chatsOf.get(lead.agentId);
-    return ownsAgent(lead, owner.personId) && chatId !== undefined
-      ? [{ ...lead, ownerChatId: chatId }]
-      : [];
-  });
-  const leads = [
-    ...own.filter((lead) => lead.retiredAt === null),
-    ...own.filter((lead) => lead.retiredAt !== null),
-  ];
-  if (leads.length === 0) return [];
-  const running = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM avalon_wakeups
-    WHERE org_id = ${person.orgId} AND status = 'running' ORDER BY agent_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profiles")),
-  );
-  const working = new Set(running.map((row) => row.agentId));
+  const own: Array<LeadSummary> = [];
+  const others: Array<LeadSummary> = [];
+  for (const lead of yield* leadsIn(person.orgId, { liveOnly: !includeRetired })) {
+    if (ownsAgent(lead, person.personId)) own.push(lead);
+    else if (chatsOf !== undefined && ownsAgent(lead, owner.personId)) {
+      const chatId = chatsOf.get(lead.agentId);
+      if (chatId === undefined) others.push(lead);
+      else own.push({ ...lead, ownerChatId: chatId });
+    }
+  }
+  if (own.length === 0 && others.length === 0) return { leads: [], unopened: [] };
+  const working = yield* workingFor(person.orgId, person.personId);
   const items = yield* tracked(person.orgId);
   const sees = yield* readableBy(person.orgId, person.personId);
   const waits = yield* waitingFor(person.orgId, person.personId);
-  return leads.map((lead) => profileOf(lead, working, items, sees, waits));
+  const shown = (leads: ReadonlyArray<LeadSummary>) =>
+    [
+      ...leads.filter((lead) => lead.retiredAt === null),
+      ...leads.filter((lead) => lead.retiredAt !== null),
+    ].map((lead) => profileOf(lead, working, items, sees, waits));
+  return {
+    leads: shown(own),
+    // Its chat here is the owner's own, so it is left out.
+    unopened: shown(others).map(({ ownerChatId: _owners, ...lead }): AvalonLeadUnopened => lead),
+  };
+});
+
+/** The agents a person manages and has a chat with. */
+export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
+  person: PersonIdentity,
+  options: { readonly includeRetired?: boolean | undefined } = {},
+) {
+  return (yield* managed(person, options)).leads;
 });
 
 /**
@@ -690,28 +736,25 @@ export const update = Effect.fn("AvalonLeadProvision.update")(function* (input: 
   );
 });
 
-/** One lead's profile as `reader` may see it, in the caller's transaction. */
+/** One lead's profile as `reader` may see it, in the caller's transaction: their own chat, or none. */
 export const profileIn = Effect.fn("AvalonLeadProvision.profileIn")(function* (
   lead: LeadSummary,
   reader: AvalonPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const running = yield* sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${lead.orgId}
-    AND agent_id = ${lead.agentId} AND status = 'running' ORDER BY wakeup_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profileIn")),
-  );
   const chatId = ownsAgent(lead, reader)
-    ? undefined
+    ? lead.ownerChatId
     : yield* directChatWith(sql, lead.orgId, reader, lead.agentId).pipe(
         Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.profileIn")),
       );
-  return profileOf(
-    chatId === undefined ? lead : { ...lead, ownerChatId: chatId },
-    new Set(running.length > 0 ? [lead.agentId] : []),
+  const { ownerChatId: _owners, ...profile } = profileOf(
+    lead,
+    yield* workingFor(lead.orgId, reader),
     yield* tracked(lead.orgId),
     yield* readableBy(lead.orgId, reader),
     yield* waitingFor(lead.orgId, reader, lead.agentId),
   );
+  return { ...profile, ...(chatId === undefined ? {} : { ownerChatId: chatId }) };
 });
 
 /** Checks management access inside the transaction. The host command acts as the owner. */

@@ -13,6 +13,7 @@ import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 
 import {
   avalonAgentGroups,
+  avalonManagedAgents,
   avalonRetiredDirectAgentId,
   avalonRetiredGroupAnswerer,
 } from "./avalonAgentRetire.ts";
@@ -145,7 +146,7 @@ export function avalonChatScreen(input: {
     /** The lead's charter, which the empty chat's intro opens with. */
     /** What the owner of someone else's lead wrote for the people it talks to. */
     about: contact === null || contact.intro.trim() === "" ? null : contact.intro,
-    activeAgents: leads === null ? 0 : avalonAgentGroups(leads.leads).active.length,
+    activeAgents: leads === null ? 0 : avalonAgentGroups(avalonManagedAgents(leads)).active.length,
     /** A retired direct agent's name; Restore is offered only on the viewer's own, when allowed. */
     retired:
       retiredName === null

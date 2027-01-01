@@ -1,5 +1,5 @@
 import type { AvalonStillRunning } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile, AvalonOrgState } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead, AvalonOrgState } from "@t3tools/contracts/avalonLead";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
@@ -45,7 +45,7 @@ export interface AvalonPausedAgents {
   readonly every: boolean;
 }
 
-export function avalonPausedAgents(leads: ReadonlyArray<AvalonLeadProfile>): AvalonPausedAgents {
+export function avalonPausedAgents(leads: ReadonlyArray<AvalonManagedLead>): AvalonPausedAgents {
   const active = avalonAgentGroups(leads).active;
   const agents = new Set(
     active.flatMap((lead) => (lead.paused === undefined ? [] : [lead.agentId])),

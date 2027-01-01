@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, type M } from "gt-i18n";
@@ -11,7 +11,7 @@ import type { AvalonHookApp } from "./avalonHookApp.ts";
 export function useAvalonChatCaps<R, ER>(
   app: AvalonHookApp<R, ER>,
   environmentId: EnvironmentId,
-  lead: AvalonLeadProfile,
+  lead: AvalonManagedLead,
   m: M,
 ) {
   const { avalonClient, registry } = app;

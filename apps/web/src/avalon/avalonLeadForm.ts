@@ -1,6 +1,6 @@
 import type { AvalonLeadDraft } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 export interface AvalonLeadFormTarget {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly lead: AvalonLeadProfile | null;
+  readonly lead: AvalonManagedLead | null;
   /** Kept only for the round trip to AI accounts. */
   readonly draft?: AvalonLeadDraft & {
     readonly character: string;

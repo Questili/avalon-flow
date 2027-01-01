@@ -509,6 +509,9 @@ export function makeAvalonClient<R, ER>(
         AsyncResult.map(get(source), (result) => ({
           ...result,
           leads: result.leads.filter((lead) => lead.retired === undefined),
+          ...(result.unopened === undefined
+            ? {}
+            : { unopened: result.unopened.filter((lead) => lead.retired === undefined) }),
         })),
       (refresh) => refresh(source),
     ).pipe(Atom.withLabel(`avalon:leads:live:${environmentId}:${orgId}`));

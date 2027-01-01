@@ -15,6 +15,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
+  avalonAgentGroups,
+  avalonManagedAgents,
   avalonRestoreCopy,
   avalonRetiredWhen,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
@@ -39,7 +41,7 @@ import { AvalonOrgId, type AvalonAgentId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonAgentChange,
   AvalonAgentPage,
-  AvalonLeadProfile,
+  AvalonManagedLead,
 } from "@t3tools/contracts/avalonLead";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -72,7 +74,6 @@ import { AvalonRestoreAgent, AvalonRetireAgent } from "./AvalonAgentRetire";
 import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonAvatar } from "./AvalonAvatar";
-import { prefillAvalonDraft } from "./avalonDraft";
 import { openAvalonSettingsInstead, openAvalonSettingsOver } from "./avalonSettingsAddress";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { AvalonAgentLook, AvalonAgentSection, AvalonAgentText } from "./AvalonLeadAccess";
@@ -93,6 +94,7 @@ import {
 } from "./settings/AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonWorkingAgents } from "./useAvalonHost";
+import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
@@ -102,7 +104,7 @@ type AvalonAgentOpenSettings = (
   find?: string,
 ) => void;
 
-const agentSubtitle = (lead: AvalonLeadProfile, working: boolean) =>
+const agentSubtitle = (lead: AvalonManagedLead, working: boolean) =>
   [avalonAgentArea(lead), working ? "Working now" : null]
     .filter((part) => part !== null)
     .join(" · ") || null;
@@ -185,7 +187,8 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
   const leads = Option.getOrNull(
     AsyncResult.value(useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }))),
   );
-  const own = leads?.leads.find((lead) => lead.agentId === agentId);
+  const agents = leads === null ? [] : avalonManagedAgents(leads);
+  const own = agents.find((lead) => lead.agentId === agentId);
   const contact = leads?.contacts?.find((one) => one.agentId === agentId);
   const name = own?.name ?? contact?.name ?? "Agent";
   const subtitle = own === undefined ? null : agentSubtitle(own, working.has(agentId));
@@ -207,9 +210,7 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
               environmentId={environmentId}
               orgId={orgId}
               agentId={agentId}
-              activeAgents={
-                (leads?.leads ?? []).filter((lead) => lead.retired === undefined).length
-              }
+              activeAgents={avalonAgentGroups(agents).active.length}
               onClose={closePage}
               onOpenSettings={(section, find) =>
                 openAvalonSettingsInstead(router.history, section, "agent", find)
@@ -333,7 +334,7 @@ function AgentPageBody(props: {
   );
   const lead = page.profile;
   const nowMs = useNowMinuteMs();
-  const navigate = useNavigate();
+  const openAgentChat = useAvalonOpenAgentChat();
   const retired = lead.retired !== undefined;
   const target = { environmentId, orgId, agentId: lead.agentId, name: lead.name };
   const canRestore = useAtomValue(avalonClient.leadRestore.permissionAtom(environmentId));
@@ -384,13 +385,11 @@ function AgentPageBody(props: {
       Edit agent
     </Button>
   );
-  const openChatWith = (line: string) => {
-    prefillAvalonDraft(environmentId, orgId, lead.ownerChatId, line);
-    props.onClose();
-    void navigate({
-      to: "/avalon/$environmentId/$orgId/$chatId",
-      params: { environmentId, orgId, chatId: lead.ownerChatId },
-    });
+  // By the agent, not `ownerChatId`: whoever has no chat with it yet gets one.
+  const openChatWith = async (line: string) => {
+    setProblem(
+      await openAgentChat(environmentId, orgId, lead.agentId, line, () => props.onClose()),
+    );
   };
 
   return (
@@ -613,7 +612,11 @@ function AgentPageBody(props: {
               </AvalonAgentSection>
             ))}
             {caps.failed ? <p role="alert">{AVALON_AGENT_PAGE.changeFailed}</p> : null}
-            <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
+            <AgentCharacter
+              {...props}
+              retired={retired}
+              onRewrite={(line) => void openChatWith(line)}
+            />
             {canShare ? (
               <AvalonAgentReach
                 lead={lead}
@@ -971,7 +974,7 @@ function AgentCheckIns(props: {
 }
 
 function AgentInHand(props: {
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly onClose: () => void;

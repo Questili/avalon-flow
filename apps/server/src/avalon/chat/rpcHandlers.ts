@@ -626,13 +626,15 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
                 teamAgentId: null,
                 companyChat: null,
               };
-            return yield* Effect.all({
-              leads: LeadProvision.profiles(person, { includeRetired: input.includeRetired }),
+            const { managed, ...rest } = yield* Effect.all({
+              managed: LeadProvision.managed(person, { includeRetired: input.includeRetired }),
               contacts: LeadProvision.contacts(person),
               messageable: LeadProvision.messageable(person),
               teamAgentId: LeadProvision.teamAgent(person.orgId),
               companyChat: companyChatOf(person.orgId),
             }).pipe(Effect.provideContext(avalon.value.services.value));
+            const { leads, unopened } = managed;
+            return { ...rest, leads, ...(unopened.length === 0 ? {} : { unopened }) };
           }),
         ),
         Effect.mapError(toLeadError),

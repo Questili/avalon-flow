@@ -11,7 +11,7 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import { avalonCheckInLine } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
-import type { AvalonAgentPage, AvalonLeadProfile } from "@t3tools/contracts/avalonLead";
+import type { AvalonAgentPage, AvalonManagedLead } from "@t3tools/contracts/avalonLead";
 import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -52,7 +52,7 @@ const ROW = "border-t border-border-subtle";
 export function AvalonAgentSections(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
   /** The viewer's mute and pin for its chat. */
   readonly top?: ReactNode;
   /** What it is for and the viewer's instructions. */

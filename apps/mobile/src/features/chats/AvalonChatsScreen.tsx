@@ -69,6 +69,7 @@ import {
   type AvalonInboxView,
   type AvalonThreadStatus,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   avalonPausedAgents,
@@ -260,7 +261,7 @@ function AvalonChatsForHost({
         bottomClearance={bottomClearance}
         {...(empty === undefined ? {} : { empty })}
         settleAfterHours={settleAfterHours}
-        paused={leads === null ? null : avalonPausedAgents(leads.leads)}
+        paused={leads === null ? null : avalonPausedAgents(avalonManagedAgents(leads))}
         agents={agents}
         onOpenAgent={(agentId) => {
           if (newLeadAt === null) return;

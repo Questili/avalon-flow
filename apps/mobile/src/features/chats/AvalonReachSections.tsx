@@ -10,7 +10,7 @@ import {
 import { useMessages } from "gt-react-native";
 import { makeAvalonReachHooks } from "@t3tools/client-runtime/avalon/react/avalonReachHooks";
 import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
-import type { AvalonLeadProfile, AvalonReachParty } from "@t3tools/contracts/avalonLead";
+import type { AvalonManagedLead, AvalonReachParty } from "@t3tools/contracts/avalonLead";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
@@ -124,7 +124,7 @@ function PickRow(props: {
 /** An agent's "Who can message": who can, who is restricted, and the way to change it. */
 export function AvalonAgentReachSection(props: {
   readonly environmentId: EnvironmentId;
-  readonly lead: AvalonLeadProfile;
+  readonly lead: AvalonManagedLead;
 }) {
   if (!useMayRestrict(props.environmentId)) return null;
   return <AgentReachBody {...props} />;
