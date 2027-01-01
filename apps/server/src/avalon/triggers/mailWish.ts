@@ -5,7 +5,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { everyText } from "../dayText.ts";
 import { wholeDay, workingAt } from "./quietHours.ts";
 
@@ -73,8 +72,9 @@ export const wishAfresh = (sql: SqlClient.SqlClient, now: number) =>
     run_now_at = CASE WHEN own_mail_json IS NULL THEN run_now_at ELSE ${now} END`;
 
 /**
- * A wish ends with the last of its person's own mailboxes, or when they leave. One switched off
- * on T3's own page, which knows no wish, loses its place, so it too starts anew when back on.
+ * A wish ends when its person leaves; with no mailbox of their own it waits for the next one they
+ * connect. One switched off on T3's own page, which knows no wish, loses its place, so it too
+ * starts anew when back on.
  */
 export const tendWishes = Effect.fn("AvalonMailWish.tend")(function* (
   orgId: AvalonOrgId,
@@ -84,11 +84,8 @@ export const tendWishes = Effect.fn("AvalonMailWish.tend")(function* (
   yield* sql`UPDATE avalon_schedules AS s SET deleted_at = ${now}, updated_at = ${now},
       run_now_at = NULL
     WHERE s.org_id = ${orgId} AND s.own_mail_json IS NOT NULL AND s.deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM avalon_connections c
-        JOIN avalon_people p ON p.org_id = c.org_id AND p.person_id = c.person_id
-          AND p.removed_at IS NULL
-        WHERE c.org_id = s.org_id AND c.person_id = s.said_by AND c.removed_at IS NULL
-          AND c.preset IN ${sql.in(MAIL_PRESETS)})`;
+      AND NOT EXISTS (SELECT 1 FROM avalon_people p
+        WHERE p.org_id = s.org_id AND p.person_id = s.said_by AND p.removed_at IS NULL)`;
   yield* sql`UPDATE avalon_schedules AS s
     SET own_mail_json = ${anew(sql)}
     WHERE s.org_id = ${orgId} AND s.own_mail_json IS NOT NULL

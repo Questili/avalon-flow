@@ -2454,15 +2454,44 @@ it.effect("new own mail wakes the agent only as its person asked, from when they
           yield* hour;
           assert.lengthOf(yield* wakes, heard + 1);
 
-          // Disconnected, it ends.
+          // Runs the agent couldn't finish are each said, and never switch it off.
           yield* told;
+          const deliveries = yield* LeadDelivery.AvalonLeadDelivery;
+          for (let run = 0; run < 3; run++) {
+            yield* arrive(NISHA);
+            yield* hour;
+            yield* sql`UPDATE avalon_events SET state = 'failed' WHERE state = 'queued'`;
+            yield* deliveries.settle(orgId);
+          }
+          const unreached = { ...item, id: scheduledId("native", "sch-unreached") };
+          const failed = yield* scheduled.get(people(member)[0]!, unreached);
+          assert.deepStrictEqual(
+            failed.runs.slice(0, 3).map(({ outcome }) => outcome),
+            ["could_not_run", "could_not_run", "could_not_run"],
+          );
+          assert.isNull(failed.item.pause);
+
+          // With no mailbox it waits, and hears the next one connected, from then on.
           yield* sql`UPDATE avalon_connections SET removed_at = 1 WHERE connection_id = ${own}`;
+          yield* arrive(NISHA);
           reads.length = 0;
           yield* hour;
-          yield* hour;
           assert.deepStrictEqual(reads, []);
+          const again = (yield* wakes).length;
+          yield* connectOwn(fake, member, MEERA);
+          yield* hour;
+          assert.lengthOf(yield* wakes, again);
+          yield* arrive(NISHA);
+          yield* hour;
+          assert.deepStrictEqual((yield* wakes).slice(again), [[NISHA]]);
+
+          // It ends with its person.
+          yield* sql`UPDATE avalon_people SET removed_at = '2026-12-01T00:00:00.000Z'
+            WHERE person_id = ${member}`;
+          yield* hour;
           assert.deepStrictEqual(
-            (yield* scheduled.list(people(member)[0]!, { orgId, scope: "mine" })).items,
+            yield* sql`SELECT 1 FROM avalon_schedules
+              WHERE own_mail_json IS NOT NULL AND deleted_at IS NULL`,
             [],
           );
         }).pipe(Effect.provide(scheduling(sql, workers, sorter)));
