@@ -297,7 +297,15 @@ import {
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { openToAll } from "../docs/homes.ts";
+import { chatReaders } from "../chat/messageLinks.ts";
 import { kindCarriesMoney, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import {
+  letterNote,
+  type PageChange,
+  paidSince,
+  unnamed,
+  updatedBelow,
+} from "../spaceEngine/prints/changed.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import {
@@ -314,7 +322,10 @@ import {
   type FromChoice,
   fromOf,
   prepareMail,
+  isPrintRefusal,
   printedChanged,
+  withPagesRemade,
+  type FileOf,
   type Prepared,
   PreparedJson,
   sendCard,
@@ -1125,6 +1136,8 @@ export type StaleAsk = {
   readonly row: AskRow;
   readonly label: string;
   readonly account: string | null;
+  /** What changed on its PDFs, made again since the mail was written. */
+  readonly changes?: ReadonlyArray<PageChange>;
 };
 export type AskAnswer =
   | { readonly _tag: "declined" | "send"; readonly askId: string }
@@ -1132,7 +1145,9 @@ export type AskAnswer =
       readonly _tag: "stale";
       readonly askId: string;
       readonly reason: string;
-      readonly fresh: StaleAsk | undefined;
+      readonly fresh?: StaleAsk;
+      /** In place of `fresh`, a mail whose PDF is out of date: it comes back through `remade`. */
+      readonly outdated?: StaleAsk;
     };
 export type FreshAsk = {
   readonly askId: string;
@@ -1151,6 +1166,8 @@ export type AskOutcome = {
   readonly reason: string | null;
   /** A mail its account's sign-in refused: the same mail again, for after the sign-in. */
   readonly fresh?: StaleAsk;
+  /** In place of `fresh`, a mail whose PDF is out of date: it comes back through `remade`. */
+  readonly outdated?: StaleAsk;
   /** A held call's answer: where it went beyond the card's chat, or why its confirmer got none. */
   readonly answer?: AvalonSendAnswer;
 };
@@ -1421,6 +1438,18 @@ export class AvalonConnections extends Context.Service<
       stale: StaleAsk,
       now: number,
     ) => Effect.Effect<FreshAsk | undefined, AvalonChatError>;
+    /**
+     * A refused mail with its out-of-date PDFs made again for whoever confirmed it, and what its card
+     * says to people of what changed. `reason` as it was, and no mail, when they can't be made.
+     */
+    readonly remade: (
+      orgId: AvalonOrgId,
+      outdated: StaleAsk,
+      reason: string,
+    ) => Effect.Effect<
+      { readonly reason: string; readonly fresh: StaleAsk | undefined },
+      AvalonChatError
+    >;
     /** A failed card's outcome line: why its mail can't come back, when it no longer fits. */
     readonly freshOutcome: (
       orgId: AvalonOrgId,
@@ -6481,13 +6510,21 @@ const make = Effect.gen(function* () {
     reason: string,
     prepared: Prepared | undefined,
   ) {
-    const again = reason.endsWith(FRESH_BELOW);
+    const again = reason.endsWith(FRESH_BELOW) || isPrintRefusal(reason);
     const newer = again && (yield* superseded(orgId, askId));
     return {
       told: newer ? reason.replace(FRESH_BELOW, REPLACED_SINCE) : reason,
       owes: prepared?._tag === "email" && again && !newer,
     };
   });
+
+  /** A refused mail that is owed a card: as it is, or only once its out-of-date PDF is made again. */
+  const cameBack = (reason: string | null, back: StaleAsk | undefined) =>
+    back !== undefined && reason !== null && isPrintRefusal(reason)
+      ? { outdated: back }
+      : back === undefined
+        ? {}
+        : { fresh: back };
 
   /** The ask on a card, while the card is an ask's: its id, and whether it still takes a tap. */
   const askOnCard = Effect.fnUntraced(function* (orgId: AvalonOrgId, widgetId: string) {
@@ -6617,10 +6654,10 @@ const make = Effect.gen(function* () {
   });
 
   /** A mail's attached records as PDFs of what they say now. */
-  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>, fileOf: FileOf) =>
     // Loaded here: printing a record draws its own send card with this module.
     Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
-      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args, fileOf)),
       provideSql,
     );
 
@@ -6656,6 +6693,10 @@ const make = Effect.gen(function* () {
         (yield* ownerLevel(turn.orgId, AvalonPersonId.make(row.personId)).pipe(provideSql)))
         ? yield* chatWhos(turn.orgId, asked.chatId).pipe(provideSql)
         : [];
+    const fileOf: FileOf = (id) =>
+      mailFiles === undefined
+        ? Effect.fail(noFiles)
+        : mailFileForTurn(mailFiles, turn, id).pipe(provideSql);
     const {
       prepared: called,
       picked,
@@ -6672,11 +6713,8 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args: yield* recordsPrinted(turn, args),
-              fileOf: (id) =>
-                mailFiles === undefined
-                  ? Effect.fail(noFiles)
-                  : mailFileForTurn(mailFiles, turn, id).pipe(provideSql),
+              args: yield* recordsPrinted(turn, args, fileOf),
+              fileOf,
             }).pipe(
               provideSql,
               Effect.catch((error) =>
@@ -7334,6 +7372,7 @@ const make = Effect.gen(function* () {
           ...card.send,
           ...(was?.mayHaveGone === undefined ? {} : { mayHaveGone: was.mayHaveGone }),
           ...(was?.edited === undefined ? {} : { edited: was.edited }),
+          ...(was?.letterNote === undefined ? {} : { letterNote: was.letterNote }),
         };
         const asked = yield* askOnCard(input.orgId, input.widgetId);
         const done =
@@ -7457,6 +7496,16 @@ const make = Effect.gen(function* () {
       });
       if (reason !== null) {
         const { told, owes } = yield* staleTold(input.orgId, row.askId, reason, drafted);
+        const back: StaleAsk | undefined =
+          owes && drafted?._tag === "email" && connection !== undefined
+            ? {
+                prepared: drafted,
+                // The fresh card is drawn as this tap's person may see each file.
+                row: { ...row, decidedBy: input.personId },
+                label: connection.label,
+                account: connection.accountLabel,
+              }
+            : undefined;
         yield* decide("stale", told, owes);
         yield* Operations.syncAskOperations(
           tx,
@@ -7471,16 +7520,7 @@ const make = Effect.gen(function* () {
           _tag: "stale" as const,
           askId: row.askId,
           reason: told,
-          fresh:
-            owes && drafted?._tag === "email" && connection !== undefined
-              ? {
-                  prepared: drafted,
-                  // The fresh card is drawn as this tap's person may see each file.
-                  row: { ...row, decidedBy: input.personId },
-                  label: connection.label,
-                  account: connection?.accountLabel ?? null,
-                }
-              : undefined,
+          ...cameBack(told, back),
         };
       }
       if (drafted?._tag === "email") {
@@ -7943,7 +7983,11 @@ const make = Effect.gen(function* () {
           tool: row.toolName,
           prepared: edited,
         });
-        const { fromChoices } = card.value.send;
+        const { fromChoices, letterNote: note } = card.value.send;
+        // What is said of the letter stands until its words change.
+        const isSameLetter =
+          drawn.send.body === card.value.send.body &&
+          drawn.send.subject === card.value.send.subject;
         // The words decide where it goes, so whether an earlier try there may have gone.
         const gone = yield* earlierGone(input.orgId, {
           askId: row.askId,
@@ -7955,6 +7999,7 @@ const make = Effect.gen(function* () {
         const send = {
           ...drawn.send,
           ...(fromChoices === undefined ? {} : { fromChoices }),
+          ...(note === undefined || !isSameLetter ? {} : { letterNote: note }),
           ...goneOn(gone),
           ...(sameWords(prepared, edited)
             ? {}
@@ -7999,10 +8044,12 @@ const make = Effect.gen(function* () {
       _tag: "stale" as const,
       askId,
       reason: row.reason ?? "Nothing was sent.",
-      fresh:
+      ...cameBack(
+        row.reason,
         owed?.owes === 1 && prepared?._tag === "email" && connection !== undefined
           ? { prepared, row, label: connection.label, account: connection.accountLabel }
           : undefined,
+      ),
     };
   }, settle);
 
@@ -8056,6 +8103,41 @@ const make = Effect.gen(function* () {
       was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
     return { attachments, connection, named, prepared, mail, kept };
   });
+  const remade = Effect.fn("AvalonConnections.remade")(function* (
+    orgId: AvalonOrgId,
+    outdated: StaleAsk,
+    reason: string,
+  ) {
+    const { row, prepared } = outdated;
+    const made =
+      row.decidedBy === null || (yield* superseded(orgId, row.askId))
+        ? undefined
+        : yield* withPagesRemade(orgId, prepared, row.decidedBy).pipe(
+            provideSql,
+            Effect.catchCause((cause) =>
+              Effect.logInfo("Avalon couldn't make a mail's out-of-date PDF again", { cause }).pipe(
+                Effect.as(undefined),
+              ),
+            ),
+          );
+    if (made === undefined || typeof made === "string") {
+      yield* settled(orgId, row.askId);
+      return { reason: made ?? reason, fresh: undefined };
+    }
+    const { mail } = made;
+    // What was paid is for owners: others here may not open the record.
+    const isOwners = (yield* chatReaders(orgId, row.chatId).pipe(provideSql))._tag === "ownerLevel";
+    const changes = isOwners ? made.changes : made.changes.map(unnamed);
+    if (mail === undefined) {
+      yield* settled(orgId, row.askId);
+      return { reason: isOwners ? paidSince(changes) : reason, fresh: undefined };
+    }
+    return {
+      reason: changes.length === 0 ? reason : updatedBelow(changes),
+      fresh: { ...outdated, prepared: mail, changes },
+    };
+  }, settle);
+
   /**
    * The failed card's outcome line when its mail would come back: the size words in place of
    * "a fresh card is below" when the files made again no longer fit, so no card goes up.
@@ -8065,7 +8147,8 @@ const make = Effect.gen(function* () {
     stale: StaleAsk,
     reason: string,
   ) {
-    const below = /(?:A fresh card is below\.|The same mail is below[^.]*\.)$/u;
+    const below =
+      /(?:A fresh card is below\.|The same mail is below[^.]*\.|The mail is below with the updated PDF\.)$/u;
     const confirmBelow = / before you confirm the same mail below\.$/u;
     if (!below.test(reason) && !confirmBelow.test(reason)) return reason;
     // Only words: a mail that can't be read back keeps the outcome as it was.
@@ -8177,6 +8260,14 @@ const make = Effect.gen(function* () {
         ...drawn.send,
         ...goneOn(gone),
         ...(kept?.edited === undefined ? {} : { edited: kept.edited }),
+        ...(stale.changes === undefined || stale.changes.length === 0
+          ? {}
+          : {
+              letterNote: capText(
+                letterNote(stale.changes, `${drawn.send.subject}\n${drawn.send.body}`),
+                1000,
+              ),
+            }),
       },
     };
     return {
@@ -8429,7 +8520,12 @@ const make = Effect.gen(function* () {
       prepared?._tag === "email" && connection !== undefined
         ? {
             ...failed,
-            fresh: { prepared, row, label: connection.label, account: connection.accountLabel },
+            ...cameBack(failed.reason, {
+              prepared,
+              row,
+              label: connection.label,
+              account: connection.accountLabel,
+            }),
           }
         : failed;
     const claim = yield* sql.withTransaction(
@@ -8788,8 +8884,11 @@ const make = Effect.gen(function* () {
         );
         return email ? again(failed, row, drafted, connection) : failed;
       }
-      // The same mail would carry the same old PDF, so it doesn't come back.
-      if (outdated !== undefined) return yield* finish(true, "failed", outdated, null);
+      if (outdated !== undefined) {
+        const owes = !(yield* superseded(orgId, askId));
+        const failed = yield* finish(true, "failed", outdated, null, owes);
+        return owes ? again(failed, row, drafted, connection) : failed;
+      }
       const after = yield* connectionById(orgId, row.connectionId).pipe(provideSql);
       // A refusal or a request that never left sent nothing, so when the retry it forced ended
       // here, that reason says what to do.
@@ -9221,12 +9320,12 @@ const make = Effect.gen(function* () {
           widgetId: row.widgetId,
           state: "failed",
           reason: row.reason,
-          fresh: {
+          ...cameBack(row.reason, {
             prepared,
             row,
             label: connection.label,
             account: connection.accountLabel,
-          },
+          }),
         });
       }
     }
@@ -9633,6 +9732,7 @@ const make = Effect.gen(function* () {
     sendEdited,
     saveEdited,
     freshAsk,
+    remade,
     freshOutcome,
     sendAsk,
     openWarnings,

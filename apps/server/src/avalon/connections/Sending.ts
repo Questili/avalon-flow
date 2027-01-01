@@ -24,11 +24,14 @@ import type * as SqlError from "effect/sql/SqlError";
 import { avalonClaimText } from "@t3tools/shared/avalonShownText";
 import { capText, oneLine } from "../text.ts";
 import { chatReaders } from "../chat/messageLinks.ts";
+import { bytesCameFrom, printedAs, type PrintFacts } from "../files/printedPages.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
+import type { PageChange } from "../spaceEngine/prints/changed.ts";
 import { PLAIN_PAGE, PRINT_DOC } from "../spaceEngine/prints/look.ts";
+import type { SpacePrints } from "../spaceEngine/prints/SpacePrints.ts";
 import { printedAmount, printsBank, printsOf } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
@@ -108,7 +111,7 @@ export type FileBytesOf = (
   fileId: string,
   cap: number,
 ) => Effect.Effect<{ readonly bytes: Uint8Array } | { readonly error: string }>;
-const isFileId = Schema.is(AvalonFileId);
+export const isFileId = Schema.is(AvalonFileId);
 const From = Schema.Struct({ address: Schema.String, name: Schema.NullOr(Schema.String) });
 export type From = typeof From.Type;
 const Thread = Schema.Struct({
@@ -830,27 +833,107 @@ export const subjectClosed = Effect.fn("AvalonSending.subjectClosed")(function* 
   return null;
 });
 
+/** A record's page on a mail, and what it said when it was made. */
+export type HeldPage = {
+  /** The file's name, as the card shows it. */
+  readonly name: string;
+  readonly record: string;
+  readonly page: string | undefined;
+  /** The hash of all it said. Without it the page is held to `rev`, or to what changed after `since`. */
+  readonly says: string | undefined;
+  readonly plain: boolean;
+  /** As whom it was made, when below the owner level. */
+  readonly person?: string | undefined;
+  readonly rev?: number | undefined;
+  readonly since?: { readonly at: number; readonly field: string };
+  readonly facts?: PrintFacts | undefined;
+};
+/** The page of its record an attachment says it is, on a card that names the record. */
+export const pageShown = (one: Attachment & { readonly entryRecordId: string }): HeldPage => ({
+  name: one.name,
+  record: one.entryRecordId,
+  page: one.printed?.page,
+  says: one.printed?.says,
+  plain: one.plain === true,
+  rev: one.entryRev,
+});
+
+const PRINTED_DOC = /^print(?:-for-[^:]+)?:\d+:([^:]+:[^:]+):(.+)$/s;
 /**
- * An attachment as its record's page holds it, or none for a file that is no record's page. One an
- * agent attached before `printed` takes it from the doc it is a version of, or is held to its
- * record's revision; a document made from a recipe goes as its card showed it.
+ * Which record's page an attachment is, however it was attached: by its record, its doc or its id in
+ * Files, or as a copy. Several only when records print the very same. None for any other file, and
+ * for an old page a person put in Files themselves.
  */
-const asPrinted = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment) {
-  if (one.entryRecordId === null) return [];
-  // A page sent from its record is a file in Files, also on a card from before `printed`.
-  if (one.printed !== undefined || one.fileId !== undefined) return [one];
+const pagesOf = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment) {
+  const { entryRecordId, fileId, name } = one;
+  const known = (yield* printedAs(orgId, one.sha256)).map((page): HeldPage => ({ ...page, name }));
+  if (entryRecordId !== null && (one.printed !== undefined || fileId !== undefined)) {
+    const facts = known.find((page) => page.record === entryRecordId)?.facts;
+    return [{ ...pageShown({ ...one, entryRecordId }), facts }];
+  }
+  if (fileId !== undefined) {
+    const { picked, kept } = yield* bytesCameFrom(orgId, fileId, one.sha256);
+    if (picked) return [];
+    if (kept === undefined) return known;
+    const own = known.filter((page) => page.record === kept.record);
+    if (own.length > 0) return own;
+    // Printed before its words were kept: held to what changed since.
+    const { c } = yield* (yield* spaceStore()).company(orgId);
+    const page = c.kinds[kindOfId(kept.record)]?.fields[kept.field]?.d.print;
+    const { record, field, at } = kept;
+    return [{ name, record, page, says: undefined, plain: false, since: { at, field } }];
+  }
   const sql = yield* SqlClient.SqlClient;
   const [doc] = yield* sql<{ origin: string | null }>`SELECT origin_key AS origin FROM avalon_docs
     WHERE org_id = ${orgId} AND record_id = ${one.recordId}`;
-  if (!/^print(?:-for-[^:]+)?:/.test(doc?.origin ?? "")) return [];
+  const made = PRINTED_DOC.exec(doc?.origin ?? "");
+  if (made === null) return [];
+  const [, record, page] = made as unknown as [string, string, string];
+  const held = { name, record, page, plain: one.plain === true };
   const now = Option.getOrUndefined(yield* attachmentOf(orgId, one.key).pipe(Effect.option));
+  const own = known.find((each) => each.record === record && each.page === page);
   // Filed again only when the page came to say something else: no page says this.
   if (now !== undefined && now.version !== one.version)
-    return [{ ...one, printed: { page: "", says: "superseded" } }];
-  if (now?.printed !== undefined) return [{ ...one, printed: now.printed }];
-  return one.entryRev === undefined ? [] : [one];
+    return [{ ...held, says: "superseded", facts: own?.facts }];
+  if (own !== undefined) return [own];
+  if (now?.printed !== undefined) return [{ ...held, says: now.printed.says }];
+  return one.entryRev === undefined ? [] : [{ ...held, says: undefined, rev: one.entryRev }];
 });
 
+const printService: Effect.Effect<Option.Option<SpacePrints["Service"]>> = Effect.gen(function* () {
+  // Loaded here: printing a record draws its own send card with this module.
+  const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
+  return yield* printsHere;
+});
+const asPerson = (orgId: AvalonOrgId, personId: string) =>
+  [{ _tag: "person", orgId, personId: AvalonPersonId.make(personId) }] as const;
+
+/** The page an attachment was printed as, when that page would say something else now. */
+export const outdatedPage = Effect.fn("AvalonSending.outdatedPage")(function* (
+  orgId: AvalonOrgId,
+  one: Attachment,
+  personId: string,
+): Effect.fn.Return<
+  HeldPage | undefined,
+  AvalonChatError | SqlError.SqlError,
+  SqlClient.SqlClient
+> {
+  const pages = yield* pagesOf(orgId, one);
+  if (pages.length === 0) return undefined;
+  const prints = yield* printService;
+  if (Option.isNone(prints))
+    return yield* new AvalonChatError({
+      reason: "unavailable",
+      message: "Avalon Flow couldn't check the attached PDF, so nothing was sent. Try again.",
+    });
+  for (const page of pages)
+    if (yield* prints.value.isCurrent(asPerson(orgId, personId), orgId, page)) return undefined;
+  return pages[0];
+});
+
+/** How an out-of-date PDF's refusal ends: the mail can come back once the PDF is made again. */
+const MAKE_AGAIN = "Make the mail again to send it as it is now.";
+export const isPrintRefusal = (reason: string) => reason.endsWith(MAKE_AGAIN);
 /**
  * Why a record's printed page may not go any more, or null: the page would say something else now,
  * as an invoice's does once a payment on it is recorded, though the invoice itself never changed.
@@ -861,23 +944,54 @@ export const printedChanged = Effect.fn("AvalonSending.printedChanged")(function
   confirmer: string | null,
 ) {
   if (prepared._tag !== "email" || confirmer === null) return null;
-  const pages = (yield* Effect.forEach(prepared.attachments, (one) =>
-    asPrinted(orgId, one),
-  )).flat();
-  if (pages.length === 0) return null;
-  // Loaded here: printing a record draws its own send card with this module.
-  const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
-  const prints = yield* printsHere;
-  if (Option.isNone(prints))
-    return yield* new AvalonChatError({
-      reason: "unavailable",
-      message: "Avalon Flow couldn't check the attached PDF, so nothing was sent. Try again.",
-    });
-  const people = [{ _tag: "person", orgId, personId: AvalonPersonId.make(confirmer) }] as const;
-  for (const page of pages)
-    if (!(yield* prints.value.isCurrent(people, orgId, page)))
-      return `${page.name} is out of date: its record changed since this card was made, so nothing was sent. Make the mail again to send it as it is now.`;
+  for (const one of prepared.attachments) {
+    const old = yield* outdatedPage(orgId, one, confirmer);
+    if (old !== undefined)
+      return `${old.name} is out of date: its record changed since this card was made, so nothing was sent. ${MAKE_AGAIN}`;
+  }
   return null;
+});
+
+/**
+ * A mail whose PDFs went out of date, with each made again as `personId` gets it now, and what
+ * changed on them. No mail when every bill on it was paid; a string when a record on it is closed.
+ */
+export const withPagesRemade = Effect.fn("AvalonSending.withPagesRemade")(function* (
+  orgId: AvalonOrgId,
+  mail: Email,
+  personId: string,
+) {
+  const prints = yield* printService;
+  if (Option.isNone(prints)) return undefined;
+  const people = asPerson(orgId, personId);
+  const old: Array<{ readonly at: number; readonly page: HeldPage; readonly change: PageChange }> =
+    [];
+  for (const [at, one] of mail.attachments.entries()) {
+    const page = yield* outdatedPage(orgId, one, personId);
+    if (page === undefined) continue;
+    const { entryRev: _, ...rest } = one;
+    const closed = yield* subjectClosed(orgId, {
+      ...mail,
+      attachments: [{ ...rest, entryRecordId: page.record }],
+    });
+    if (closed !== null) return closed;
+    old.push({ at, page, change: yield* prints.value.changeOf(people, orgId, page) });
+  }
+  const changes = old.map((one) => one.change);
+  if (changes.length === mail.attachments.length && changes.every((one) => one.isPaid))
+    return { mail: undefined, changes };
+  const attachments = [...mail.attachments];
+  for (const { at, page } of old) {
+    const { bankMissing, entryRecordId } = attachments[at]!;
+    const { printed, entryRev, ...made } = yield* prints.value.again(people, orgId, page);
+    attachments[at] = {
+      ...made,
+      entryRecordId,
+      ...(entryRecordId === null ? {} : { printed, entryRev }),
+      ...(bankMissing === undefined ? {} : { bankMissing }),
+    };
+  }
+  return { mail: { ...mail, attachments }, changes };
 });
 
 /** One of the account's addresses, with its From name; the default when `wanted` is null. */

@@ -426,6 +426,11 @@ function SendDetail(props: {
       {props.editor !== null && send.quoted !== null ? (
         <SendMessage body={null} quoted={send.quoted} />
       ) : null}
+      {send.letterNote === null ? null : (
+        <Text textRole="footnote" className="text-warning-foreground">
+          {send.letterNote}
+        </Text>
+      )}
       {send.attachments.map((file) => {
         const paper = props.papers.find((one) => one.sha256 === file.sha256);
         const words = (

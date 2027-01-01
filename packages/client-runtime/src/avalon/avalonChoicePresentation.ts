@@ -214,6 +214,8 @@ export interface AvalonSendView {
     readonly sha256: string | null;
     readonly detail: string;
   }>;
+  /** On a mail back with its PDF updated, until it is answered: what changed, and what to change in its letter. */
+  readonly letterNote: string | null;
   /** An attached invoice says nothing about how to pay: what is missing and where to add it. */
   readonly noBank: string | null;
   /** A mail's body folds under Read the whole email on a phone, so who, what and Confirm fit. */
@@ -596,6 +598,7 @@ function avalonSendView(
         .filter((part) => part !== null)
         .join(" · "),
     })),
+    letterNote: send.outcome === null ? (send.letterNote ?? null) : null,
     noBank: send.attachments.some((file) => file.bankMissing === true)
       ? AVALON_SEND_COPY.noBank
       : null,

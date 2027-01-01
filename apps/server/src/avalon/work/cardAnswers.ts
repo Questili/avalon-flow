@@ -384,14 +384,19 @@ const showOutcome = Effect.fn("AvalonCardAnswers.outcome")(function* (
   orgId: AvalonOrgId,
   widgetId: string,
   state: "sending" | "sent" | "failed",
-  reason: string | null,
-  fresh: StaleAsk | undefined,
+  why: string | null,
+  back: { readonly fresh?: StaleAsk | undefined; readonly outdated?: StaleAsk | undefined },
   now: number,
   answer?: AvalonSendAnswer,
 ) {
   const chat = yield* AvalonChatService;
   const connections = yield* AvalonConnections;
   const card = { orgId, widgetId: AvalonWidgetId.make(widgetId) };
+  // Printed before anything is drawn: no transaction waits on it.
+  const { reason, fresh } =
+    back.outdated === undefined || why === null
+      ? { reason: why, fresh: back.fresh }
+      : yield* connections.remade(orgId, back.outdated, why);
   const said =
     fresh === undefined || reason === null
       ? reason
@@ -468,25 +473,10 @@ const sendAsked = Effect.fn("AvalonCardAnswers.send")(function* (
   const connections = yield* AvalonConnections;
   const widgetId = input.widget.widgetId;
   if (asked._tag === "stale")
-    return yield* showOutcome(
-      input.orgId,
-      widgetId,
-      "failed",
-      asked.reason,
-      asked.fresh,
-      input.now,
-    );
-  yield* showOutcome(input.orgId, widgetId, "sending", null, undefined, input.now);
+    return yield* showOutcome(input.orgId, widgetId, "failed", asked.reason, asked, input.now);
+  yield* showOutcome(input.orgId, widgetId, "sending", null, {}, input.now);
   const done = yield* connections.sendAsk(input.orgId, asked.askId);
-  yield* showOutcome(
-    input.orgId,
-    widgetId,
-    done.state,
-    done.reason,
-    done.fresh,
-    input.now,
-    done.answer,
-  );
+  yield* showOutcome(input.orgId, widgetId, done.state, done.reason, done, input.now, done.answer);
 });
 
 /** After a Confirm on an ask's card: what the tap left its proposal as, sent or shown failed. */
@@ -505,15 +495,7 @@ export const resumeInterruptedSends = Effect.fn("AvalonCardAnswers.resume")(func
 ) {
   const outcomes = yield* (yield* AvalonConnections).interruptedSends(orgId, startedAt);
   for (const one of outcomes)
-    yield* showOutcome(
-      orgId,
-      one.widgetId,
-      one.state,
-      one.reason,
-      one.fresh,
-      startedAt,
-      one.answer,
-    ).pipe(
+    yield* showOutcome(orgId, one.widgetId, one.state, one.reason, one, startedAt, one.answer).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Avalon couldn't reopen a cut-off send", { cause }),
       ),

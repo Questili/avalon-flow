@@ -51,9 +51,12 @@ import {
   type Attachment,
   type FromChoice,
   type Prepared,
+  type HeldPage,
+  pageShown,
 } from "../../connections/Sending.ts";
 import * as Operations from "../../operations/Operations.ts";
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
+import { keepPrinted, type PrintFacts } from "../../files/printedPages.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import type { Taken } from "../../gendocs/returnPath.ts";
@@ -68,27 +71,33 @@ import {
   setPrintLook,
   textLocale,
 } from "../../work/companyProfile.ts";
+import { cutLine } from "../../text.ts";
+import { formatMoney } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { kindOfId } from "../engine.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { systemWho } from "../service/chatRefs.ts";
+import { kindCarriesMoney, leadingAmount, recordTitle, systemWho } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
 import { finishes, mentioned, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { kindWords } from "../service/words.ts";
 import { numberFields } from "../serials.ts";
 import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
+import { momentOf } from "../triggers/moment.ts";
 import type { C } from "../lang.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
+import { EVERYTHING, readDone } from "../waits/query.ts";
+import type { PageChange } from "./changed.ts";
 import { guessedLists } from "./guess.ts";
 import { invoiceContactAsk } from "./invoiceContact.ts";
 import { buildPrintDocument, mailToOf, saidLists, type PrintListRows } from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
-import { printOptionsOf, printsOf } from "./words.ts";
+import { printedAmount, printOptionsOf, printsBank, printsOf } from "./words.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
@@ -108,6 +117,11 @@ export type StoredPrint = {
   /** Why it is the plain page, when its own look couldn't be drawn. For an agent, not a screen. */
   readonly plain: string | undefined;
 };
+export type RemadePage = Omit<
+  Attachment,
+  "entryRecordId" | "entryRev" | "bankMissing" | "printed"
+> &
+  Required<Pick<Attachment, "entryRev" | "printed" | "fileId">>;
 /** One record's page for whoever changes how its kind looks. */
 export type LookPage = {
   readonly kind: string;
@@ -138,11 +152,11 @@ export class SpacePrints extends Context.Service<
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
     /** Whether a page on a mail still says what its record's page says now. Reads only. */
-    readonly isCurrent: (
-      people: People,
-      orgId: AvalonOrgId,
-      attached: Attachment,
-    ) => Answer<boolean>;
+    readonly isCurrent: (people: People, orgId: AvalonOrgId, attached: HeldPage) => Answer<boolean>;
+    /** What happened to a mailed page's record since it was printed. Reads only. */
+    readonly changeOf: (people: People, orgId: AvalonOrgId, old: HeldPage) => Answer<PageChange>;
+    /** An out-of-date page printed again as this owner gets it, filed as its own mail's is. */
+    readonly again: (people: People, orgId: AvalonOrgId, old: HeldPage) => Answer<RemadePage>;
     readonly lookPage: (people: People, input: AvalonEnginePrintInput) => Answer<LookPage>;
     /** The record's page in this look, saved nowhere, or why it can't be drawn. */
     readonly preview: (
@@ -158,6 +172,7 @@ export class SpacePrints extends Context.Service<
 
 const encodePrepared = Schema.encodeEffect(PreparedJson);
 const decodePrepared = Schema.decodeOption(PreparedJson);
+const asJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonChoiceCardState));
 /** What a mail card made from a printed page says made it: `print:<page>:<ask>`. */
 const MADE_BY_PRINT = "print";
@@ -391,6 +406,7 @@ const make = Effect.gen(function* () {
       row,
       kind,
       variant,
+      lists,
       built,
       logo,
       logoFileName,
@@ -474,24 +490,93 @@ const make = Effect.gen(function* () {
   const heldTo = (sheet: Effect.Success<ReturnType<typeof documentFor>>, isPlain: boolean) =>
     saysHashOf({ ...sheet, data: { ...sheet.data, printedOn: null } }, isPlain);
 
+  /** What of a page a person is told of, once it changes. */
+  const factsOf = ({
+    company,
+    lists,
+    built,
+  }: Effect.Success<ReturnType<typeof documentFor>>): PrintFacts => {
+    const { totals } = built.data;
+    const stands = totals.findLast((one) => one.big) ?? totals.at(-1);
+    return {
+      amount: stands === undefined ? null : { label: stands.label, value: stands.value },
+      listed: Object.fromEntries(
+        lists.flatMap(({ kind, rows }) => {
+          const listed = company.c.kinds[kind]!;
+          return listed.part || !kindCarriesMoney(listed)
+            ? []
+            : [[kind, rows.map((one) => one.id)]];
+        }),
+      ),
+    };
+  };
+
+  /** Whether what the page is made of changed since: the record, or one listed on it then or now. */
+  const changedSince = Effect.fn("SpacePrints.changedSince")(function* (
+    org: string,
+    { row, lists }: Effect.Success<ReturnType<typeof documentFor>>,
+    { at, field }: NonNullable<HeldPage["since"]>,
+  ) {
+    const shown = [row, ...lists.flatMap((list) => list.rows)].map((one) => one.id);
+    const kinds = lists.map((list) => list.kind);
+    const names = (held: "was" | "became") =>
+      sql`EXISTS (SELECT 1 FROM json_each(c.${sql(held)}) e WHERE e.value = ${row.id})`;
+    // Keeping its own PDF is no change to it.
+    const found = yield* sql`SELECT 1 FROM avalon_engine_changes c
+      JOIN avalon_engine_ids i ON i.rid = c.rid
+      WHERE c.org_id = ${org} AND c.at > ${at}
+        AND (i.id IN (SELECT value FROM json_each(${asJson(shown)}))
+          OR (substr(i.id, 1, instr(i.id, ':') - 1)
+              IN (SELECT value FROM json_each(${asJson(kinds)}))
+            AND (${names("was")} OR ${names("became")})))
+        AND NOT (c.op = 'edit' AND i.id = ${row.id} AND NOT EXISTS (
+          SELECT 1 FROM json_each(c.became) e WHERE CAST(e.key AS TEXT) NOT IN (
+            SELECT CAST(f.field AS TEXT) FROM avalon_engine_fields f
+            WHERE f.kind = c.kind AND f.name = ${field})))
+      LIMIT 1`;
+    return found.length > 0;
+  });
+
+  const inputOf = Effect.fnUntraced(function* (
+    asker: SpaceAsker,
+    { record, page }: Pick<HeldPage, "record" | "page">,
+  ) {
+    const { c } = yield* asker.store.company(asker.org);
+    const space = c.kinds[kindOfId(record)]?.space;
+    if (space === undefined) return yield* notTheirs;
+    return {
+      orgId: asker.orgId,
+      space,
+      record,
+      ...(page === undefined ? {} : { variant: page }),
+    } satisfies AvalonEnginePrintInput;
+  });
+
   /**
-   * One from before pages kept what they said is held to its record's revision. Read as an owner
-   * reads it, as it was drawn: whether whoever asks may open it is asked apart.
+   * One from before pages kept what they said is held to its record's revision, or to what changed
+   * since. Read as an owner reads it, or as the person it was made for, as it was drawn: whether
+   * whoever asks may open it is asked apart.
    */
   const saysTheSame = Effect.fn("SpacePrints.saysTheSame")(function* (
     asker: SpaceAsker,
-    { printed, entryRecordId: record, entryRev, plain }: Attachment,
+    held: HeldPage,
   ) {
-    if (record === null) return true;
-    const who = asker.who.owner ? asker.who : systemWho();
-    if (printed === undefined)
-      return (yield* asker.store.record(asker.org, who, record))?.rev === entryRev;
-    const { c } = yield* asker.store.company(asker.org);
-    const space = c.kinds[kindOfId(record)]?.space;
-    if (space === undefined) return false;
-    const input = { orgId: asker.orgId, space, record, variant: printed.page };
-    return yield* documentFor(asker, who, input, plain ? null : undefined).pipe(
-      Effect.map((sheet) => heldTo(sheet, plain === true) === printed.says),
+    const { record, says, plain, person, rev, since } = held;
+    const owner = asker.who.owner ? asker.who : systemWho();
+    if (says === undefined && since === undefined)
+      return (yield* asker.store.record(asker.org, owner, record))?.rev === rev;
+    return yield* Effect.gen(function* () {
+      const personId = person === undefined ? undefined : AvalonPersonId.make(person);
+      const as =
+        personId === undefined
+          ? owner
+          : (yield* engine.asker([{ _tag: "person", orgId: asker.orgId, personId }], asker.orgId))
+              .who;
+      const input = yield* inputOf(asker, held);
+      const sheet = yield* documentFor(asker, as, input, plain ? null : undefined);
+      if (since !== undefined) return !(yield* changedSince(asker.org, sheet, since));
+      return heldTo(sheet, plain) === says;
+    }).pipe(
       // A page that can't be made any more is not the one attached.
       Effect.catchTags({ AvalonChatError: () => Effect.succeed(false) }),
     );
@@ -500,6 +585,67 @@ const make = Effect.gen(function* () {
   const isCurrent: SpacePrints["Service"]["isCurrent"] = Effect.fn("SpacePrints.isCurrent")(
     function* (people, orgId, attached) {
       return yield* saysTheSame(yield* engine.asker(people, orgId), attached);
+    },
+    settled,
+    withEnv,
+  );
+
+  const changeOf: SpacePrints["Service"]["changeOf"] = Effect.fn("SpacePrints.changeOf")(
+    function* (people, orgId, old) {
+      const asker = yield* engine.asker(people, orgId);
+      if (!asker.who.owner) return yield* ownersOnly;
+      const sheet = yield* documentFor(asker, asker.who, yield* inputOf(asker, old));
+      const { company, kind, row, lists, built } = sheet;
+      const facts = factsOf(sheet);
+      const was = old.facts?.amount?.value;
+      const [more, another] = lists.flatMap(({ kind: name, rows }) => {
+        const before = old.facts?.listed[name];
+        const fresh = before && rows.filter((one) => !before.includes(one.id));
+        return fresh?.length && facts.listed[name] !== undefined ? [{ name, fresh }] : [];
+      });
+      const addedOf = () => {
+        if (more === undefined || another !== undefined) return undefined;
+        const { fresh, name } = more;
+        const listed = company.c.kinds[name]!;
+        const { one, many } = kindWords(name, listed.d);
+        if (fresh.length > 1) return { what: `${fresh.length} ${many.toLowerCase()}`, many: true };
+        // A listed record holds its amounts by currency: its own is the one to say.
+        const [record] = fresh;
+        const cells = Object.fromEntries(
+          Object.entries(record!.cells).map(([cell, held]) => [
+            cell,
+            typeof held === "object" && held !== null && !Array.isArray(held)
+              ? ((held as Record<string, number>)[record!.currency ?? ""] ?? null)
+              : held,
+          ]),
+        );
+        const amount = leadingAmount(
+          company.c,
+          listed,
+          { ...record!, cells },
+          printedAmount(listed),
+        );
+        return {
+          what: amount === undefined ? one : `${one} of ${formatMoney(amount)}`,
+          many: false,
+        };
+      };
+      const isDone =
+        printsBank(kind) &&
+        (yield* readDone({
+          orgId,
+          who: EVERYTHING,
+          moment: yield* momentOf(orgId),
+          kind: row.kind,
+          ids: [row.id],
+        })).has(row.id);
+      return {
+        title: cutLine(built.data.serial ?? recordTitle(kind, row), 60),
+        added: addedOf(),
+        was,
+        now: facts.amount,
+        isPaid: isDone && was !== facts.amount?.value,
+      } satisfies PageChange;
     },
     settled,
     withEnv,
@@ -552,6 +698,15 @@ const make = Effect.gen(function* () {
       settled,
       withEnv,
     );
+    // Kept before the PDF goes anywhere, so nothing that leaves this host is unknown to a mail.
+    yield* keepPrinted(input.orgId, pdf.sha256, {
+      record: input.record,
+      page: variant.id,
+      says: heldTo(sheet, plain !== undefined),
+      plain: plain !== undefined,
+      person: asker.who.owner ? undefined : asker.person.personId,
+      facts: factsOf(sheet),
+    });
     const unchanged = check(sheet.row.rev);
     const kept = yield* keep(asker, input, sheet, pdf, unchanged).pipe(
       Effect.catchIf(
@@ -694,6 +849,83 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
+  /** What a mail's card says of the PDF: "Invoice INV/26-27/001 · ₹37,200.00". */
+  const labelOfPage = ({ data }: Effect.Success<ReturnType<typeof renderFor>>["built"]) => {
+    const parts = [
+      data.serial ? `${data.heading} ${data.serial}` : data.heading,
+      (data.totals.findLast((one) => one.big) ?? data.totals.at(-1))?.value,
+    ].filter((one): one is string => one !== undefined && one !== "");
+    return parts.length > 0 ? parts.join(" · ") : null;
+  };
+
+  /** Files an owner's print in the owners' Prints folder, in the transaction this runs in. */
+  const filePrint = Effect.fn("SpacePrints.file")(function* (
+    { own }: AvalonFiles["Service"],
+    asker: SpaceAsker,
+    name: string,
+    tempPath: string,
+  ) {
+    const { orgId } = asker;
+    const root = yield* own.rootOf(orgId);
+    const folderId = yield* own.ensureFolder(
+      orgId,
+      "space_prints",
+      "Prints",
+      root.fileId,
+      "owners",
+    );
+    const content = yield* own.keepStoreFile(orgId, tempPath);
+    const chain = yield* own.chainOf(orgId, folderId);
+    return yield* own.addFile(
+      orgId,
+      { _tag: "person", personId: AvalonPersonId.make(asker.person.personId), ownTap: true },
+      own.newBatch(),
+      chain,
+      name,
+      content,
+      { mimeType: "application/pdf", audience: "owners" },
+    );
+  });
+  const writtenPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
+    const path = yield* fs.makeTempFileScoped({ prefix: "avalon-space-print-", suffix: ".pdf" });
+    yield* fs.writeFile(path, bytes);
+    return path;
+  });
+
+  const again: SpacePrints["Service"]["again"] = Effect.fn("SpacePrints.again")(
+    function* (people, orgId, old) {
+      if (Option.isNone(files)) return yield* unavailable;
+      const caller = yield* engine.asker(people, orgId);
+      if (!caller.who.owner) return yield* ownersOnly;
+      const made = yield* renderFor(people, yield* inputOf(caller, old));
+      const { asker, built, pdf, printed, entryRev, check, plain } = made;
+      const path = yield* writtenPdf(pdf.bytes);
+      const fileId = yield* check(entryRev).pipe(
+        Effect.andThen(filePrint(files.value, asker, built.fileName, path)),
+        sql.withTransaction,
+        (effect) => files.value.own.lockedChange(orgId, effect),
+      );
+      return {
+        key: fileId,
+        recordId: fileId,
+        version: 0,
+        attachmentId: "",
+        sha256: pdf.sha256,
+        name: built.fileName,
+        mimeType: "application/pdf",
+        bytes: pdf.bytes.length,
+        label: labelOfPage(built),
+        entryRev,
+        printed,
+        fileId,
+        ...(plain === undefined ? {} : { plain: true as const }),
+      };
+    },
+    Effect.scoped,
+    settled,
+    withEnv,
+  );
+
   const sendPlans = Effect.fnUntraced(function* (
     orgId: AvalonOrgId,
     connectionAskId: string,
@@ -789,7 +1021,9 @@ const make = Effect.gen(function* () {
     });
     return yield* Effect.forEach(found, ({ page, ...one }) =>
       Effect.gen(function* () {
-        const isOutdated = page.entryRev !== row.rev || !(yield* saysTheSame(asker, page));
+        const isOutdated =
+          page.entryRev !== row.rev ||
+          !(yield* saysTheSame(asker, pageShown({ ...page, entryRecordId: row.id })));
         return { ...one, fileName: page.name, isOutdated } satisfies Waiting;
       }),
     );
@@ -918,11 +1152,6 @@ const make = Effect.gen(function* () {
         }));
       });
 
-      const labelParts = [
-        built.data.serial ? `${built.data.heading} ${built.data.serial}` : built.data.heading,
-        (built.data.totals.findLast((one) => one.big) ?? built.data.totals.at(-1))?.value,
-      ].filter((one): one is string => one !== undefined && one !== "");
-
       const prepare = (fileId: string): Extract<Prepared, { _tag: "email" }> => {
         const attachment: Attachment = {
           key: fileId,
@@ -933,7 +1162,7 @@ const make = Effect.gen(function* () {
           name: built.fileName,
           mimeType: "application/pdf",
           bytes: pdf.bytes.length,
-          label: labelParts.length > 0 ? labelParts.join(" · ") : null,
+          label: labelOfPage(built),
           entryRecordId: input.record,
           entryRev,
           printed,
@@ -959,37 +1188,11 @@ const make = Effect.gen(function* () {
       if (tooBig !== undefined) return yield* invalid(tooBig);
 
       const filesService = files.value;
-      const root = yield* filesService.own.rootOf(input.orgId);
-      const tempPath = yield* fs.makeTempFileScoped({
-        prefix: "avalon-space-print-",
-        suffix: ".pdf",
-      });
-      yield* fs.writeFile(tempPath, pdf.bytes);
+      const tempPath = yield* writtenPdf(pdf.bytes);
       // A send card and its owners-only PDF must both be saved or neither.
       const posted = yield* Effect.gen(function* () {
         yield* check(entryRev);
-        const folderId = yield* filesService.own.ensureFolder(
-          input.orgId,
-          "space_prints",
-          "Prints",
-          root.fileId,
-          "owners",
-        );
-        const content = yield* filesService.own.keepStoreFile(input.orgId, tempPath);
-        const chain = yield* filesService.own.chainOf(input.orgId, folderId);
-        const fileId = yield* filesService.own.addFile(
-          input.orgId,
-          {
-            _tag: "person",
-            personId: AvalonPersonId.make(asker.person.personId),
-            ownTap: true,
-          },
-          filesService.own.newBatch(),
-          chain,
-          built.fileName,
-          content,
-          { mimeType: "application/pdf", audience: "owners" },
-        );
+        const fileId = yield* filePrint(filesService, asker, built.fileName, tempPath);
 
         const prepared = prepare(fileId);
         const card = sendCard({
@@ -1083,6 +1286,8 @@ const make = Effect.gen(function* () {
     print,
     stored,
     isCurrent,
+    changeOf,
+    again,
     lookPage,
     preview,
     looks,

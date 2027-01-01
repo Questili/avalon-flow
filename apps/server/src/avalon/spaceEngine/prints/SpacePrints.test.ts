@@ -52,7 +52,12 @@ import {
   zoya,
 } from "../../questions/AvalonAsks.testkit.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
-import { PreparedJson, printedChanged, subjectClosed } from "../../connections/Sending.ts";
+import {
+  attachmentOf,
+  PreparedJson,
+  printedChanged,
+  subjectClosed,
+} from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import {
   CompanyAsOf,
@@ -462,6 +467,25 @@ describe("a record's PDF from an agent", () => {
       assert.notInclude(JSON.stringify(lastSheet!.data), "Kaveri Foods");
       assert.isTrue(yield* openToAll(orgId, [zoya.personId], card!.recordId));
       assert.isFalse(yield* openToAll(orgId, [arjun.personId], card!.recordId));
+
+      // On a mail her page is held to what she may see of the project, not to an owner's page.
+      const attached = yield* attachmentOf(orgId, card!.key);
+      const { mail } = yield* SpacePrints.SpacePrints;
+      const { widgetId } = yield* mail([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+      });
+      const [asked] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
+        FROM avalon_connection_asks WHERE widget_id = ${widgetId}`;
+      const draft = decodePrepared(asked!.payload);
+      if (draft._tag !== "email") return assert.fail("no mail");
+      const hers = { ...draft, attachments: [attached] };
+      assert.isNull(yield* printedChanged(orgId, hers, zoya.personId));
+      yield* act(rhea, [
+        { do: "edit", id: seeded.projectId, with: { name: "Packaging relaunch" } },
+      ]);
+      assert.include(yield* printedChanged(orgId, hers, zoya.personId), "is out of date");
 
       const shared = yield* asksForPdf(rhea, groupId, { record: seeded.invoiceId }).pipe(
         Effect.flip,
