@@ -44,7 +44,7 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
         accessibilityLabel={`${AVALON_BILLS.added}: ${said.join(" ")}`}
         className="gap-2"
       >
-        <View className="flex-row items-baseline justify-between gap-3">
+        <View className="flex-row flex-wrap items-baseline justify-between gap-x-3">
           <Text textRole="caption" className="font-t3-medium text-foreground-muted">
             {AVALON_BILLS.added}
           </Text>

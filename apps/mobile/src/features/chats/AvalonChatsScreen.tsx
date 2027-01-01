@@ -138,6 +138,7 @@ import {
 } from "./components/avalonRowMotion";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
 
@@ -937,6 +938,7 @@ function AvalonAgentsToMessage(props: {
   const gt = useGT();
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? !props.hasChats;
+  const grows = useAvalonTextGrows();
   return (
     <View className="pt-2">
       <Pressable
@@ -969,13 +971,17 @@ function AvalonAgentsToMessage(props: {
                 <View className="min-w-0 flex-1 gap-0.5">
                   <Text
                     textRole="body"
-                    numberOfLines={1}
+                    numberOfLines={avalonLines(1, grows)}
                     className="font-t3-medium text-foreground"
                   >
                     {agent.name}
                   </Text>
                   {agent.intro === null ? null : (
-                    <Text textRole="footnote" numberOfLines={1} className="text-foreground-muted">
+                    <Text
+                      textRole="footnote"
+                      numberOfLines={avalonLines(1, grows)}
+                      className="text-foreground-muted"
+                    >
                       {agent.intro}
                     </Text>
                   )}

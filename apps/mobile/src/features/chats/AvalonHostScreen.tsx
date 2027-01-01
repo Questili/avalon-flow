@@ -322,7 +322,7 @@ function Host(props: {
               <Text className="text-sm text-foreground-muted">{AVALON_HOST_COPY.lowDetail}</Text>
             )}
             {space.parts.map((part) => (
-              <View key={part.name} className="flex-row justify-between gap-4">
+              <View key={part.name} className="flex-row flex-wrap justify-between gap-x-4">
                 <Text className="text-sm text-foreground-muted">{part.name}</Text>
                 <Text className="text-sm text-foreground">{part.value}</Text>
               </View>

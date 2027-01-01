@@ -16,7 +16,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useAvalonWorkLink } from "../state/avalonWorkLink";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { cn } from "../../../lib/cn";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** Opens a linked row: a chat at its message, a doc as a doc, a record in its Space. */
 export function useAvalonOpenLinked({ environmentId, orgId }: AvalonWorkTarget) {
@@ -38,6 +39,7 @@ export function AvalonLinkedSection(props: {
 }) {
   const m = useMessages();
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const [expanded, setExpanded] = useState<ReadonlySet<AvalonLinkedGroupName>>(new Set());
   const linked = avalonLinked(props.doc, undefined, expanded);
   if (linked.groups.length === 0 && linked.unlisted === 0) return null;
@@ -55,11 +57,11 @@ export function AvalonLinkedSection(props: {
             const title = item.title ?? m(AVALON_LINKED.message);
             const { open } = item;
             const row = (
-              <View className="min-w-0 flex-row gap-2 px-4 py-3">
+              <View className={cn("min-w-0 px-4 py-3", stacks ? "gap-1" : "flex-row gap-2")}>
                 <Text
                   textRole="body"
                   numberOfLines={avalonLines(1, grows)}
-                  className="min-w-0 flex-1 text-foreground"
+                  className={cn("text-foreground", !stacks && "min-w-0 flex-1")}
                 >
                   {title}
                 </Text>
