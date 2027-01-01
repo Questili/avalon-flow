@@ -203,7 +203,7 @@ export function AvalonNoteChange(
           onClick={() => openAvalonNote(at, { item, text: text.replace(/\r\n?/g, "\n") })}
         >
           <ACTION_ICONS.edit />
-          <span className="hidden sm:inline">{m(AVALON_FILES.noteChange)}</span>
+          <span className="hidden @5xl:inline">{m(AVALON_FILES.noteChange)}</span>
         </Button>
       )}
       <AvalonNoteDialog

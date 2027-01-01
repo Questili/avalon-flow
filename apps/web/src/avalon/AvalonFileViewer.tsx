@@ -297,7 +297,8 @@ export function AvalonFileViewer(
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      {/* The name keeps its room: the buttons drop their words first, as the pane is often narrow. */}
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
         {back}
         <h2
@@ -324,7 +325,7 @@ export function AvalonFileViewer(
             onClick={() => copyToClipboard(plain)}
           >
             <CopyIcon />
-            <span className="hidden sm:inline">{m(AVALON_FILES.noteCopyText)}</span>
+            <span className="hidden @5xl:inline">{m(AVALON_FILES.noteCopyText)}</span>
           </Button>
         )}
         <Button
@@ -335,7 +336,7 @@ export function AvalonFileViewer(
           onClick={() => setVersions(!versions)}
         >
           <HistoryIcon />
-          <span className="hidden sm:inline">{m(AVALON_FILES.history)}</span>
+          <span className="hidden @3xl:inline">{m(AVALON_FILES.history)}</span>
         </Button>
         {/* The previewer's Save is hidden here: it saves the preview's name (a page's source as
             .txt) and goes when Versions opens. This header's Download saves the file as it is. */}
@@ -351,7 +352,7 @@ export function AvalonFileViewer(
             onClick={() => setSending(true)}
           >
             <SendIcon />
-            <span className="hidden sm:inline">{m(AVALON_FILE_SEND.action)}</span>
+            <span className="hidden @3xl:inline">{m(AVALON_FILE_SEND.action)}</span>
           </Button>
         )}
         {open === null || importRows === undefined ? null : (
@@ -362,7 +363,7 @@ export function AvalonFileViewer(
             onClick={importRows}
           >
             <UploadIcon />
-            <span className="hidden sm:inline">{m(AVALON_IMPORT_FILE.action)}</span>
+            <span className="hidden @3xl:inline">{m(AVALON_IMPORT_FILE.action)}</span>
           </Button>
         )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}
@@ -375,7 +376,7 @@ export function AvalonFileViewer(
             onClick={() => void download(props, open, m(AVALON_FILES.openFailed))}
           >
             <DownloadIcon />
-            <span className="hidden sm:inline">{m(AVALON_FILES.download)}</span>
+            <span className="hidden @3xl:inline">{m(AVALON_FILES.download)}</span>
           </Button>
         )}
         {props.onClose === undefined ? null : (
