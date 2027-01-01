@@ -42,8 +42,8 @@ export const avalonConnectionHelp = (offline = avalonDeviceOffline()) =>
         "Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       );
 /** The same after `what`, whole, so it translates as one. */
-const unanswered = (what: string) =>
-  avalonDeviceOffline()
+const unanswered = (what: string, offline = avalonDeviceOffline()) =>
+  offline
     ? msg`${{ what }} Check your internet connection and try again.`
     : msg`${{ what }} Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.`;
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
@@ -405,7 +405,7 @@ export function avalonReadView(
       const own = failure.kind === "invalid" && failure.text !== `${words.what} Check the details.`;
       const text =
         failure.kind === "offline"
-          ? resolve(AVALON_READ_COPY.unanswered(words.what))
+          ? resolve(AVALON_READ_COPY.unanswered(words.what, input.deviceOffline))
           : failure.kind === "busy"
             ? resolve(AVALON_READ_COPY.busy(words.what))
             : own

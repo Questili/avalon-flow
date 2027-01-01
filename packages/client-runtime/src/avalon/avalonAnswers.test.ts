@@ -129,6 +129,20 @@ describe("which side didn't answer", () => {
       "Couldn't load Files. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
     );
     expect(page()).toMatchObject({ kind: "offline", title: "Can't reach Avalon Flow" });
+    // A screen that says which side it saw gets that side's words, whatever the device says now.
+    expect(
+      avalonReadView(
+        { _tag: "failed", cause: new Error("socket closed") },
+        {
+          words: { what: "Couldn't load Files." },
+          phase: "quiet",
+          offline: false,
+          deviceOffline: true,
+        },
+      ),
+    ).toMatchObject({
+      text: "Couldn't load Files. Check your internet connection and try again.",
+    });
     expect(avalonNotSent()).toBe(avalonConnectionHelp(false));
 
     const restore = setAvalonDeviceNetwork({ offline: () => true, subscribe: () => () => {} });
