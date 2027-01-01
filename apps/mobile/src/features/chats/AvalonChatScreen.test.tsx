@@ -335,7 +335,6 @@ vi.mock("./components/AvalonComposer", () => ({
 }));
 vi.mock("./components/AvalonDocRefs", () => stub());
 vi.mock("./components/AvalonEmptyChat", () => stub());
-vi.mock("./components/AvalonFoldLine", () => stub());
 vi.mock("./components/AvalonIntro", () => stub());
 vi.mock("./components/AvalonMessageText", () => stub());
 vi.mock("./components/AvalonMessageSheet", () => stub());
@@ -389,6 +388,7 @@ vi.mock("./components/AvalonScreenState", async () => {
   });
 });
 vi.mock("./components/AvalonTurnReceiptSheet", () => stub());
+vi.mock("./components/AvalonWorkPieces", () => stub({ useAvalonAskBeforeDiscard: () => () => {} }));
 vi.mock("./components/avalonTaskDiscussWords", () => stub());
 vi.mock("./components/avalonTextGrows", () => stub());
 vi.mock("./notifications/AvalonChatPushWatch", () => stub());
