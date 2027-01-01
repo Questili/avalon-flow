@@ -78,6 +78,23 @@ export const avalonFormOddDays = (
     }),
   );
 
+/**
+ * The fields that would say why a day is before what it is for, such as the advance a payment comes
+ * from. They are asked for beside such a day, and not behind "More details".
+ */
+export const avalonSettlesDay = (
+  doable: Pick<AvalonEngineDoable, "asks">,
+  odd: ReadonlyMap<string, AvalonOddDay>,
+  draft: AvalonEngineDraft,
+): ReadonlySet<string> =>
+  new Set(
+    doable.asks.flatMap(({ name, happened }) =>
+      (happened?.drawn ?? []).filter(
+        (link) => odd.get(name)?.before !== undefined || pickedOn(draft, link) !== null,
+      ),
+    ),
+  );
+
 /** Tells one answer from another: the same day is asked about once. */
 const keyOf = (odd: ReadonlyMap<string, AvalonOddDay>) => JSON.stringify([...odd]);
 
@@ -138,7 +155,7 @@ export const avalonImportAhead = (
     | ReadonlyArray<{
         readonly label: string;
         readonly count: number;
-        readonly line: number;
+        readonly row: number;
         readonly day: string;
         readonly counts?: true | undefined;
       }>
@@ -146,9 +163,9 @@ export const avalonImportAhead = (
   look: AvalonLookContext,
 ): ReadonlyArray<string> => {
   const m = look.m ?? mSource;
-  return (ahead ?? []).map(({ label, count, line, day, counts }) =>
+  return (ahead ?? []).map(({ label, count, row, day, counts }) =>
     [
-      m(COPY.rowsAhead(count, label, line, said(day, look))),
+      m(COPY.rowsAhead(count, label, row, said(day, look))),
       ...(counts === true ? [m(COPY.countsNow)] : []),
     ].join(" "),
   );

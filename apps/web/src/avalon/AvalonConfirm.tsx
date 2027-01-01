@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { useAvalonDialogFinalFocus } from "./avalonFocus";
 
 /** A yes-or-cancel question before a change the owner should mean. */
@@ -32,11 +33,38 @@ export function AvalonConfirm(props: {
   readonly notReady?: boolean;
   /** Takes the keyboard when the button that asked went with what it removed. */
   readonly after?: RefObject<HTMLElement | null>;
+  /** Its yes can open where the button that asked stood, so it takes no press at once. */
+  readonly settles?: boolean;
   readonly onConfirm: () => void;
   readonly onClose: () => void;
 }) {
   const { ask, after } = props;
   const back = useAvalonDialogFinalFocus(ask !== null);
+  const buttons = (
+    <>
+      <AlertDialogClose
+        render={<Button variant={ask?.suggestsCancel === true ? "default" : "outline"} />}
+      >
+        {ask?.cancel ?? AVALON_WORK_COPY.cancel}
+      </AlertDialogClose>
+      <Button
+        variant={
+          ask?.destructive === true
+            ? "destructive"
+            : ask?.suggestsCancel === true
+              ? "outline"
+              : "default"
+        }
+        disabled={props.notReady === true}
+        onClick={() => {
+          props.onClose();
+          props.onConfirm();
+        }}
+      >
+        {ask?.action}
+      </Button>
+    </>
+  );
   return (
     <AlertDialog
       open={ask !== null}
@@ -60,27 +88,13 @@ export function AvalonConfirm(props: {
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose
-            render={<Button variant={ask?.suggestsCancel === true ? "default" : "outline"} />}
-          >
-            {ask?.cancel ?? AVALON_WORK_COPY.cancel}
-          </AlertDialogClose>
-          <Button
-            variant={
-              ask?.destructive === true
-                ? "destructive"
-                : ask?.suggestsCancel === true
-                  ? "outline"
-                  : "default"
-            }
-            disabled={props.notReady === true}
-            onClick={() => {
-              props.onClose();
-              props.onConfirm();
-            }}
-          >
-            {ask?.action}
-          </Button>
+          {props.settles === true ? (
+            <AvalonCardPresses row={`${ask?.title} ${ask?.detail}`} className="contents">
+              {buttons}
+            </AvalonCardPresses>
+          ) : (
+            buttons
+          )}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

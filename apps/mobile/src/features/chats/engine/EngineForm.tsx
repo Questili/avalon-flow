@@ -31,6 +31,7 @@ import {
   avalonLookNow,
   avalonOddDayAsk,
   avalonOddDaySays,
+  avalonSettlesDay,
 } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonLookContext } from "@t3tools/client-runtime/avalon/engine/lookTypes";
@@ -44,7 +45,6 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
 
-import * as Dialog from "../../../components/ui/Dialog";
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -61,6 +61,7 @@ import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineFormBefore, engineStepSays } from "./engineUndo";
 import { useEngineActs, type EngineSend } from "./useEngineActs";
+import { useEngineDayAsk } from "./useEngineDayAsk";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
 /** Above what was typed there is room to name this many records. */
@@ -147,8 +148,7 @@ export function EngineForm(props: EngineFormProps) {
   );
   /** A day that may be a slip is asked about once, before anything is sent. */
   const agreed = useRef<string | null>(null);
-  /** Two quick taps bring up one question. */
-  const asking = useRef(false);
+  const askDay = useEngineDayAsk();
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -209,8 +209,11 @@ export function EngineForm(props: EngineFormProps) {
     draft,
     m,
   );
+  const settles = avalonSettlesDay(doable, odd, draft);
+  const beside = rest.filter((field) => settles.has(field.name));
+  const folded = rest.filter((field) => !settles.has(field.name));
   // A problem is never left behind the fold.
-  const open = all || rest.some((field) => problemOf(field.name) !== undefined);
+  const open = all || folded.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the save button repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
@@ -302,22 +305,12 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     const ask = avalonOddDayAsk(odd, agreed.current, dayLook, label);
     if (ask !== null) {
-      if (asking.current) return;
-      asking.current = true;
-      return void Dialog.confirm({
-        title: ask.title,
-        message: ask.detail,
-        confirmText: ask.action,
-        cancelText: ask.cancel,
-        onConfirm: () => {
-          asking.current = false;
+      return askDay(ask, {
+        yes: () => {
           agreed.current = ask.key;
           save(more);
         },
-        onCancel: () => {
-          asking.current = false;
-          setShow({ field: ask.field });
-        },
+        no: () => setShow({ field: ask.field }),
       });
     }
     void acts.run(doable.label, [command], before, { uploads }).then((done) => {
@@ -327,7 +320,7 @@ export function EngineForm(props: EngineFormProps) {
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
-  const markOf = avalonFormMark(open ? [...first, ...rest] : first, m);
+  const markOf = avalonFormMark([...first, ...(open ? rest : beside)], m);
   const sharedNote =
     row && avalonFormStart(doable, row, locale)["private"] === "yes" && draft["private"] === "no"
       ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
@@ -454,7 +447,8 @@ export function EngineForm(props: EngineFormProps) {
         {...(props.says === undefined ? {} : { footer: props.says })}
       >
         {fields(first, true)}
-        {rest.length === 0 || open ? null : (
+        {open ? null : fields(beside, false)}
+        {folded.length === 0 || open ? null : (
           <ListActionRow
             tone="accent"
             label={gt`More details`}

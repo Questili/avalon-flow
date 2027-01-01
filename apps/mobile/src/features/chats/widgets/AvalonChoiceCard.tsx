@@ -147,6 +147,11 @@ import {
   AvalonAskShows,
   AvalonAskWordsBox,
 } from "./AvalonAskBlocks";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
 const IMAGE_GROUND = "#8c8c8c";
@@ -156,6 +161,7 @@ function SendLines(props: {
   readonly lines: NonNullable<AvalonChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
 }) {
+  const stacks = useAvalonTextStacks();
   if (props.lines.length === 0) return null;
   return (
     <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
@@ -163,7 +169,7 @@ function SendLines(props: {
         <View
           key={line.label}
           className={cn(
-            "flex-row items-baseline gap-3",
+            stacks ? "gap-0.5" : "flex-row items-baseline gap-3",
             index > 0 && "border-t border-border-subtle pt-2",
           )}
         >
@@ -171,10 +177,16 @@ function SendLines(props: {
             props.fromAction
           ) : (
             <>
-              <Text textRole="footnote" className="w-16 shrink-0 text-foreground-muted">
+              <Text
+                textRole="footnote"
+                className={cn("text-foreground-muted", !stacks && "w-16 shrink-0")}
+              >
                 {line.label}{" "}
               </Text>
-              <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
+              <Text
+                textRole="footnote"
+                className={cn("text-foreground", !stacks && "min-w-0 flex-1")}
+              >
                 {avalonAddressPieces(line.value).join("​")}
               </Text>
             </>
@@ -338,6 +350,8 @@ function SendDetail(props: {
     readonly pick: (id: string) => void;
   } | null;
 }) {
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const gt = useGT();
   const { send, pickFrom } = props;
   const [choosing, setChoosing] = useState(false);
@@ -356,7 +370,11 @@ function SendDetail(props: {
             {send.thread.date === null ? "" : `, ${send.thread.date}`}
           </Text>
           {send.thread.lines === "" ? null : (
-            <Text textRole="footnote" className="text-foreground" numberOfLines={2}>
+            <Text
+              textRole="footnote"
+              className="text-foreground"
+              numberOfLines={avalonLines(2, grows)}
+            >
               {send.thread.lines}
             </Text>
           )}
@@ -372,7 +390,10 @@ function SendDetail(props: {
               accessibilityHint="Pick another address to send from"
               disabled={pickFrom.busy}
               onPress={() => setChoosing(!choosing)}
-              className="min-h-11 min-w-0 shrink flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-1"
+              className={cn(
+                "min-h-11 min-w-0 shrink flex-row items-center gap-x-2 rounded-2xl bg-subtle px-3 py-1",
+                stacks && "flex-wrap",
+              )}
             >
               <Text textRole="footnote" className="shrink text-foreground">
                 {send.from[0]?.label} {avalonAddressPieces(send.from[0]?.value ?? "").join("​")}
@@ -610,6 +631,7 @@ function SendEditor(props: {
   readonly problem: ReturnType<typeof avalonSendEditProblem>;
   readonly onChange: (draft: AvalonSendEditDraft) => void;
 }) {
+  const stacks = useAvalonTextStacks();
   const gt = useGT();
   const { draft, busy, problem } = props;
   const toField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -625,8 +647,11 @@ function SendEditor(props: {
     <AvalonCardField
       ref={name === "to" ? toField : undefined}
       label={label}
-      className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
-      inputClassName="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
+      className={cn("rounded-xl bg-subtle px-3", stacks ? "pt-2" : "flex-row items-center gap-2")}
+      inputClassName={cn(
+        "min-h-11 font-sans text-base text-foreground",
+        !stacks && "min-w-0 flex-1",
+      )}
       accessibilityHint={address ? addresses : undefined}
       value={draft[name]}
       editable={!busy}
@@ -656,7 +681,10 @@ function SendEditor(props: {
       <AvalonCardField
         label={gt({ context: "email body field" })`Message`}
         className="gap-1 rounded-xl bg-subtle px-3 py-2"
-        inputClassName="max-h-44 min-h-16 font-sans text-base text-foreground"
+        inputClassName={cn(
+          "min-h-16 font-sans text-base text-foreground",
+          stacks ? "max-h-72" : "max-h-44",
+        )}
         accessibilityLabel={gt`Mail message`}
         value={draft.body}
         editable={!busy}

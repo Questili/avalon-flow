@@ -9,6 +9,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { ToastProvider } from "../components/ui/toast";
+import { AvalonConfirm } from "./AvalonConfirm";
 import { useAvalonDocOpening } from "./AvalonWiderDialog";
 
 const { host } = vi.hoisted(() => ({
@@ -160,5 +161,32 @@ describe("a doc opened from its page", () => {
         { label: "avalon:docs:label", input: { orgId, key, asks: true, plan, sensitive: false } },
         { label: "avalon:files:undo", input: { orgId, batchId: "fb-1" } },
       ]);
+  });
+});
+
+describe("a question that opens where its button was", () => {
+  it("isn't answered by the second press of a double press", async () => {
+    const onConfirm = vi.fn();
+    await using _screen = await render(
+      <AvalonConfirm
+        ask={{ title: "Feb 5 hasn't come yet.", detail: "Use this day anyway?", action: "Issue" }}
+        settles
+        onConfirm={onConfirm}
+        onClose={() => {}}
+      />,
+    );
+    const yes = page.getByRole("alertdialog").getByRole("button", { name: "Issue" });
+    await expect.element(yes).toBeVisible();
+    const press = (at: number) => {
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+      Object.defineProperty(click, "timeStamp", { value: at });
+      yes.element().dispatchEvent(click);
+    };
+    // As early as it gets: before the question was there.
+    press(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    // Long after it opened.
+    press(1e12);
+    expect(onConfirm).toHaveBeenCalledOnce();
   });
 });

@@ -256,7 +256,8 @@ export const AvalonEngineTransferCheck = Schema.Struct({
       Schema.Struct({
         label: Words,
         count: NonNegativeInt,
-        line: NonNegativeInt,
+        /** As the rows are numbered in the check. */
+        row: NonNegativeInt,
         day: Schema.String,
         /** As on `AvalonOddDay`. */
         counts: Schema.optional(Schema.Literal(true)),

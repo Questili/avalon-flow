@@ -15,12 +15,11 @@ import {
   avalonCellLate,
   avalonCellLook,
   avalonCellText,
-  avalonDaysFrom,
   avalonEngineDay,
   avalonEngineTime,
-  avalonEngineToday,
 } from "./cells.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { avalonLateness, avalonSaysOnlyLate } from "./late.ts";
 import { avalonPanelLook } from "./panel.ts";
 import { avalonDayLanes } from "./viewLook.ts";
 import type {
@@ -386,22 +385,63 @@ function stays(
   });
 }
 
-const dayColumn = (name: string): AvalonEngineColumn => ({
+const dayColumn = (name: string, label: string): AvalonEngineColumn => ({
   name,
-  label: "",
+  label,
   type: { _tag: "date", time: false },
   worked: true,
   editable: false,
 });
 
 /** The fields that say late now, and whether it is. What a definition marks late decides over a passed day. */
-function lateness(columns: ReadonlyArray<AvalonEngineColumn>, row: AvalonEngineRow) {
+function lateness(
+  columns: ReadonlyArray<AvalonEngineColumn>,
+  row: AvalonEngineRow,
+  facts: AvalonEngineFacts | undefined,
+) {
   const marks = columns.filter((one) => one.late !== undefined);
   const saysSo = new Set(
     marks.filter((one) => avalonCellLate(one, row.cells[one.name])).map((one) => one.name),
   );
   const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
-  return { isLate, saysSo };
+  // What the record's own day makes late speaks first: its days are the ones counted.
+  const apart = facts?.lateApart ?? [];
+  const own = [...saysSo].filter((name) => !apart.includes(name));
+  return { isLate, saysSo, sayers: own.length > 0 ? new Set(own) : saysSo };
+}
+
+/**
+ * What a late record says: how many days, in place of a word that says only that. A word of its own,
+ * such as "Nothing yet", stays, with the days beside it when its day has passed too. A word about
+ * another day, as an overdue service beside a sign-off, stays alone: these aren't its days.
+ */
+function lateSaid(
+  row: AvalonEngineRow,
+  facts: AvalonEngineFacts | undefined,
+  word: string | undefined,
+  saysSo: ReadonlySet<string>,
+  context: AvalonLookContext,
+) {
+  const m = resolver(context);
+  const apart = facts?.lateApart ?? [];
+  const isApart = apart.length > 0 && [...saysSo].every((name) => apart.includes(name));
+  const due = facts?.due === undefined ? null : row.cells[facts.due];
+  const said = word ?? facts?.late ?? m(COPY.late);
+  const isOnly = avalonSaysOnlyLate(said, context.m);
+  const since =
+    context.uncounted !== true &&
+    typeof due === "string" &&
+    !isApart &&
+    (isOnly || row.late === true)
+      ? avalonLateness(due, context)
+      : null;
+  const days = since !== null && since.days > 0 ? since.late : null;
+  return {
+    /** "due Dec 20", for its day beside the words. */
+    due: since?.due ?? null,
+    days,
+    text: days === null ? said : isOnly ? days : `${said}${PARTED}${days}`,
+  };
 }
 
 /** A row nothing is used of: how many it has is worth saying, but not that one is one, or an amount twice. */
@@ -413,6 +453,9 @@ function wholeOf({ block }: ListPlan, row: AvalonEngineRow): "all" | "said" | nu
     return null;
   return left.currency !== null || left.size === 1 ? "said" : "all";
 }
+
+/** A day that is named otherwise says so: a quote is valid until its day, and isn't due. */
+const isDueLabel = (label: string) => /^due(?: (?:on|by|day|date))?$/i.test(label.trim());
 
 /** "Due back tomorrow", "Paid on Dec 20": a day in a row says which day it is. */
 function namedDay(one: AvalonCellLook, context: AvalonLookContext): string {
@@ -429,6 +472,20 @@ function namedDay(one: AvalonCellLook, context: AvalonLookContext): string {
     : m(COPY.onDay(one.label, text));
 }
 
+/**
+ * What the day a late row counts from is called. One worked out from another, as a bill's from "Due",
+ * goes by that one's name. Any other on the same day, as the day it was issued, lends it none.
+ */
+const dayLabel = ({ block, context }: ListPlan, row: AvalonEngineRow, day: string): string => {
+  if (context.uncounted === true) return "";
+  const own = block.columns.find((one) => one.name === day);
+  const due = block.columns.find(
+    (one) =>
+      one.type._tag === "date" && isDueLabel(one.label) && row.cells[one.name] === row.cells[day],
+  );
+  return (own ?? due)?.label ?? "";
+};
+
 function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const { block, context } = plan;
   const m = resolver(context);
@@ -436,7 +493,11 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const due = block.facts?.due;
   const dueShown =
     plan.columns.some((one) => one.name === due) || [plan.leadColumn?.name, plan.day].includes(due);
-  const { isLate, saysSo } = lateness(plan.block.columns, row);
+  const { isLate, saysSo, sayers } = lateness(
+    plan.block.columns,
+    row,
+    context.uncounted === true ? undefined : block.facts,
+  );
   const cells = plan.columns.map((column) => {
     const cell = avalonCellLook(
       column,
@@ -448,8 +509,9 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
-  const word = markWord(cells, saysSo);
-  const late = isLate ? (word ?? block.facts?.late ?? m(COPY.late)) : null;
+  const word = markWord(cells, sayers);
+  const lateBy = isLate ? lateSaid(row, block.facts, word, sayers, context) : null;
+  const late = lateBy?.text ?? null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
   const says = (one: AvalonCellLook) => !saysNothing(one, row.cells[one.name]);
@@ -485,7 +547,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   // A list that shows no day still says since when a late one is late.
   const since =
     late && !dueShown && due !== undefined && row.cells[due] != null
-      ? [avalonCellLook(dayColumn(due), row.cells[due], context, "late")]
+      ? [avalonCellLook(dayColumn(due, dayLabel(plan, row, due)), row.cells[due], context, "late")]
       : [];
   const line = [...since, ...stays(cells, row, context, plan.day)];
   const dueOn = line.some((one) => one.name === due && one.text !== null) ? row.cells[due!] : null;
@@ -506,9 +568,13 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     one.column.type._tag === "date" &&
     one.label !== "" &&
     one.column.until === undefined &&
-    !(late !== null && one.name === due);
+    !(
+      late !== null &&
+      one.name === due &&
+      (context.uncounted === true || (lateBy?.due != null && isDueLabel(one.label)))
+    );
   const isLateWord = (one: AvalonCellLook) =>
-    late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
+    late !== null && (isYesNo(one) ? one.label : labelled(one)) === word;
   // Beside a warning, none left is what it is about.
   const isNoneLeft = (one: AvalonCellLook) =>
     late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
@@ -558,16 +624,22 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     .slice(0, SECOND_LINE)
     .map((one) => ({
       ...one,
+      // Its words are its own: one finished may have the same day and say it another way.
+      ...(one.name === due && lateBy?.due != null && isDueLabel(one.label)
+        ? { column: { ...one.column, type: { _tag: "text" as const } } }
+        : {}),
       text:
-        one.name === level && lead._tag === "level"
-          ? lead.text
-          : isYesNo(one)
-            ? one.label
-            : whole === "all" && one.name === block.facts?.level?.left
-              ? m(COPY.left(one.text ?? ""))
-              : isNamedDay(one)
-                ? namedDay(one, context)
-                : named(one),
+        one.name === due && lateBy?.due != null && isDueLabel(one.label)
+          ? lateBy.due
+          : one.name === level && lead._tag === "level"
+            ? lead.text
+            : isYesNo(one)
+              ? one.label
+              : whole === "all" && one.name === block.facts?.level?.left
+                ? m(COPY.left(one.text ?? ""))
+                : isNamedDay(one)
+                  ? namedDay(one, context)
+                  : named(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
@@ -928,7 +1000,7 @@ type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _t
 
 const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, given: AvalonLookContext) => {
   const context = avalonEvenMoney(given, Object.values(block.row.cells));
-  const { isLate, saysSo } = lateness(block.columns, block.row);
+  const { isLate, saysSo } = lateness(block.columns, block.row, page.about?.facts);
   return block.columns.map((column) =>
     avalonCellLook(
       column,
@@ -972,8 +1044,11 @@ function leadsOf(page: AvalonEnginePageView, context: AvalonLookContext) {
     ...page.about.row,
     cells: Object.assign({}, ...own.map((one) => one.row.cells), page.about.row.cells),
   };
-  const { isLate, saysSo } =
-    row === undefined ? { isLate: false, saysSo: new Set<string>() } : lateness(columns, row);
+  const none = new Set<string>();
+  const { isLate, saysSo, sayers } =
+    row === undefined
+      ? { isLate: false, saysSo: none, sayers: none }
+      : lateness(columns, row, page.about?.facts);
   const key = own.flatMap((block) => {
     const cells = cellsOf(page, block, context).filter((one) => leads(block, one));
     return (block.lead ?? []).flatMap((name) => cells.find((one) => one.name === name) ?? []);
@@ -986,7 +1061,7 @@ function leadsOf(page: AvalonEnginePageView, context: AvalonLookContext) {
   const aside = marks.filter(
     (one, at) => isMoved && one !== status && (at === 0 || one.column.worked),
   );
-  return { row, columns, isLate, saysSo, key, marks, isMoved, status, aside };
+  return { row, columns, isLate, saysSo, sayers, key, marks, isMoved, status, aside };
 }
 
 function recordLook(
@@ -1024,6 +1099,10 @@ function recordLook(
 export const avalonDetailsCopy = ({ cut }: Pick<AvalonRecordLook, "cut">, mayEdit: boolean) =>
   mayEdit && !cut ? COPY.addDetails : COPY.moreDetails;
 
+/** A Space's own word for someone who answers for a thing, and needn't have it: a camera is lent. */
+const ANSWERS_FOR =
+  /\b(?:look\w* after|assigned|owners?|lead|checked|handled|responsible|charge)\b/i;
+
 /** The one person a record waits on, and the field that says so. */
 function holderOf(page: AvalonEnginePageView, context: AvalonLookContext) {
   const { about } = page;
@@ -1034,7 +1113,15 @@ function holderOf(page: AvalonEnginePageView, context: AvalonLookContext) {
   const [only, another] = cell.who;
   if (only === undefined || another !== undefined) return null;
   const m = resolver(context);
-  return { name, text: m(only.id === context.me ? COPY.youHaveIt : COPY.hasIt(only.name)) };
+  const isMine = only.id === context.me;
+  const words = ANSWERS_FOR.test(about.facts?.whoSays ?? "")
+    ? isMine
+      ? COPY.youLookAfter
+      : COPY.looksAfter(only.name)
+    : isMine
+      ? COPY.youHaveIt
+      : COPY.hasIt(only.name);
+  return { name, text: m(words) };
 }
 
 function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook["head"] {
@@ -1042,7 +1129,7 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   if (about === undefined) return null;
   const { facts } = about;
   const led = leadsOf(page, context);
-  const { aside, columns, isLate, isMoved, marks, row = about.row, saysSo, status } = led;
+  const { aside, columns, isLate, isMoved, marks, row = about.row, saysSo, sayers, status } = led;
   const stages = stagesOf(page);
   const key = led.key.filter((one) => !aside.includes(one));
   const word = status && isYesNo(status) ? status.label : status?.text;
@@ -1070,33 +1157,29 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
       : isMoved && step._tag === "stage"
         ? { ...levelled, text: `${step.text}${PARTED}${levelled.text}` }
         : levelled;
+  const said = markWord(
+    columns.map((one) => avalonCellLook(one, row.cells[one.name], context, "late")),
+    sayers,
+  );
+  const lateBy = isLate ? lateSaid(row, facts, said, sayers, context) : null;
+  // Its word in the step's place gives way to how many days it is.
+  const isStatusSaid = word != null && stands._tag === "stage" && word === said;
   const stood: AvalonRowLead =
     word == null || stands._tag !== "stage"
       ? stands
       : {
           ...stands,
-          text: word,
+          text: isStatusSaid && lateBy !== null ? lateBy.text : word,
           tone: isLate ? "late" : stands.tone,
         };
-  const due = facts?.due === undefined ? null : row.cells[facts.due];
-  const days =
-    isLate && typeof due === "string" ? avalonDaysFrom(due, avalonEngineToday(context)) : 0;
-  const m = resolver(context);
   // "Client" under a client's own name, or on a page headed Client, says nothing.
   const named = [page.screen.title, page.space.kinds.find((one) => one.kind === row.kind)?.one];
   const isNamed =
     stood._tag === "stage" &&
     named.some((one) => one?.trim().toLocaleLowerCase() === stood.text.toLocaleLowerCase());
   const lead = isNamed ? NO_LEAD : stood;
-  const said = markWord(
-    columns.map((one) => avalonCellLook(one, row.cells[one.name], context, "late")),
-    saysSo,
-  );
-  // The step's place or a number at the top already says it, in red, and its day beside it says since when.
-  const isSaid =
-    (said !== undefined && lead._tag === "stage" && lead.text === said) ||
-    key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
-  const isDayShown = columns.some((one) => one.name === facts?.due);
+  // A number at the top already says it, in red, but not for how long.
+  const isSaid = key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
   const big = key.filter(
     (one) =>
       (one !== status || stood._tag !== "stage") &&
@@ -1111,13 +1194,12 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
     lead,
     key: big,
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: !isLate
-      ? null
-      : days > 0 && !(isSaid && isDayShown)
-        ? m(COPY.daysLate(days))
+    late:
+      lateBy === null || (isStatusSaid && lead._tag === "stage")
+        ? null
         : isSaid
-          ? null
-          : (said ?? facts?.late ?? m(COPY.late)),
+          ? lateBy.days
+          : lateBy.text,
   };
 }
 

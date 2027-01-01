@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
-import { useAvalonTextGrows } from "./avalonTextGrows";
+import { useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 // Drawn as text, not a native symbol: each tone has its own shape as well as its colour.
 const MARKS = {
@@ -15,11 +15,13 @@ const MARKS = {
 } as const satisfies Record<AvalonCardReceiptTone, unknown>;
 
 const PILL =
-  "max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5";
+  "max-w-full flex-row items-center gap-1.5 self-start border border-border-subtle bg-card-alt/70 px-3 py-1.5";
 
 /**
  * A settled card as one quiet line: how it ended and what it was, with its one remaining tap
- * beside it. With `children`, a tap opens the card it stands for. Larger text wraps to two lines.
+ * beside it. With `children`, a tap opens the card it stands for. Larger text wraps to six lines,
+ * as "You answered:" alone can fill two and the question follows it; at the largest a line no tap
+ * opens is read whole here.
  */
 export function AvalonReceiptLine(props: {
   readonly tone: AvalonCardReceiptTone;
@@ -34,6 +36,8 @@ export function AvalonReceiptLine(props: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
+  const pill = cn(PILL, grows ? "rounded-3xl" : "rounded-full");
   const { mark, className } = MARKS[props.tone];
   const opens = props.children !== undefined && props.children !== null;
   const summary = props.summary == null || props.summary === props.status ? null : props.summary;
@@ -51,7 +55,7 @@ export function AvalonReceiptLine(props: {
         {mark}
       </Text>
       <Text
-        numberOfLines={grows ? 2 : 1}
+        numberOfLines={!grows ? 1 : stacks && !opens ? undefined : 6}
         textRole="footnote"
         className="shrink text-foreground-muted"
       >
@@ -87,12 +91,12 @@ export function AvalonReceiptLine(props: {
             accessibilityLabel={spoken}
             accessibilityState={{ expanded }}
             onPress={() => setExpanded(!expanded)}
-            className={cn(PILL, "active:opacity-70")}
+            className={cn(pill, "active:opacity-70")}
           >
             {line}
           </Pressable>
         ) : (
-          <View accessible accessibilityLabel={spoken} className={PILL}>
+          <View accessible accessibilityLabel={spoken} className={pill}>
             {line}
           </View>
         )}

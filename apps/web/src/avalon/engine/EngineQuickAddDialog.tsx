@@ -108,7 +108,8 @@ export function EngineQuickAddForm(props: {
     <EngineFormDialog
       can={can}
       row={undefined}
-      host={{ ...host, act }}
+      // Without `saved` the form takes its records for a draft's, and reads nothing of one picked on it.
+      host={{ ...host, act, saved: () => host.saved?.() }}
       space={space}
       about={about}
       currency={currency}

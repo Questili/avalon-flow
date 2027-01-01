@@ -6,6 +6,7 @@ import type {
   AvalonDigestCardView,
   AvalonDigestRow,
 } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
+import { avalonLines, useAvalonTextGrows } from "../components/avalonTextGrows";
 
 /** A server-drawn list: a routine. Plain text only; a row with a link opens it on a tap. */
 export const AvalonDigestCard = memo(function AvalonDigestCard(props: {
@@ -13,6 +14,7 @@ export const AvalonDigestCard = memo(function AvalonDigestCard(props: {
   /** The screen's safe link handler. */
   readonly onOpenLink: (url: string) => void;
 }) {
+  const grows = useAvalonTextGrows();
   const { digest } = props;
   const links = digest.rows.flatMap((row) => (row.link === null ? [] : [row.link]));
   const openRow = (row: AvalonDigestRow) => {
@@ -61,7 +63,11 @@ export const AvalonDigestCard = memo(function AvalonDigestCard(props: {
               </Text>
             )}
             {row.link === null ? null : (
-              <Text textRole="caption" numberOfLines={1} className="text-primary-text">
+              <Text
+                textRole="caption"
+                numberOfLines={avalonLines(1, grows)}
+                className="text-primary-text"
+              >
                 {new URL(row.link.url).hostname}
               </Text>
             )}

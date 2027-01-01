@@ -23,6 +23,8 @@ export const avalonIntroSendsTo = (agentName: string) => `Sends this to ${agentN
 export const AVALON_CONNECT_AI = {
   detail: msg("Connect an AI account so your agents can reply."),
   action: msg("Connect AI account"),
+  /** Of words asked before there was an agent to read them. */
+  waits: msg("Your message is sent once an AI account is connected."),
 };
 
 /** Inserts a starter prompt without discarding words already typed in the composer. */

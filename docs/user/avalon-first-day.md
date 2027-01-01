@@ -10,7 +10,7 @@ with the owner's access. Open it on the device you use most:
 
 - **In a browser** (on a computer or phone), open the link at your company's URL. Avalon Flow opens.
 - **On a phone,** use the Avalon Flow phone app when provided (tap **Join your team**, then scan the QR code or paste the link), or open the link directly in your phone's browser at your company's URL.
-- **In the desktop app,** paste the whole link under **Paste your join link** and choose **Join**.
+- **In the desktop app,** paste the whole link under **Paste your link** and choose **Join**.
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
 
@@ -27,7 +27,8 @@ Devices & sign-in**, on the phone under **Settings → This phone**.
 Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. A new company's
 first page asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
 want your agents: on the web it stays at the top of **Notifications** until there is one, and what needs you shows
-under it. You can also go there yourself under **Settings → AI accounts**. Agents can use this account for your whole team, even when no one is online. Choose an account that allows both.
+under it. If you ask the Chief of staff for a Space before that, your message is sent once the account is connected, as long as you
+keep the app open. You can also go there yourself under **Settings → AI accounts**. Agents can use this account for your whole team, even when no one is online. Choose an account that allows both.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose

@@ -84,7 +84,7 @@ function AvalonChatTaskLine(
   const { task } = props;
   const gt = useGT();
   const messages = useMessages();
-  const view = avalonTaskPinView(task, props.names, props.now);
+  const view = avalonTaskPinView(task, props.names, props.now, messages);
   const words = avalonTaskPinWords(view, messages);
   const { state, due, steps, holder, next } = words;
   return (

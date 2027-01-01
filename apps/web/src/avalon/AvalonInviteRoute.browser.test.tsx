@@ -183,7 +183,7 @@ describe("the invite page", () => {
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(screen.getByText("Can't open this join link")).toBeVisible();
+    await expect.element(screen.getByText("Can't open this invite link")).toBeVisible();
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
     );

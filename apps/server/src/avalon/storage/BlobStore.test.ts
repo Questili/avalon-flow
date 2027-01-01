@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -216,6 +217,26 @@ describe("BlobStore", () => {
         assert.strictEqual(gc.deletedBlobs, 0);
         assert.strictEqual(gc.skippedYoung, 1);
         assert.isTrue(yield* store.has(first.sha256));
+      }),
+    ),
+  );
+
+  it.effect("stores the same content again when the stored file is read-only", () =>
+    withTempStore((_rootDir, store) =>
+      Effect.gen(function* () {
+        // Windows refreshes a file's times only through a writable handle.
+        if (yield* HostProcess.isWindows) return;
+        const payload = new TextEncoder().encode("read-only after a restore");
+        const first = yield* store.put(payload);
+        const blobPath = yield* store.pathFor(first.sha256);
+        yield* Effect.promise(async () => {
+          await NodeFS.promises.utimes(blobPath, 1, 1);
+          await NodeFS.promises.chmod(blobPath, 0o400);
+        });
+
+        const again = yield* store.put(payload);
+        assert.deepStrictEqual(again, { ...first, created: false });
+        assert.isAbove((yield* store.stat(first.sha256)).mtimeMs, 1_000);
       }),
     ),
   );
