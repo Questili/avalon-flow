@@ -20,10 +20,13 @@ import { avalonHookApp } from "./avalonHookApp";
 
 const { useAvalonArrival } = makeAvalonShownOnceHooks(avalonHookApp);
 
+/** What is asked before something shown a single time goes. */
+export type AvalonShownOnceQuestion = NonNullable<ReturnType<typeof avalonShownOnceAsk>>;
+
 /** Asks before something shown a single time leaves the screen; Keep open is the safe answer. */
 export function useAvalonAskShownOnce() {
   const m = useMessages();
-  return (ask: NonNullable<ReturnType<typeof avalonShownOnceAsk>>, onClose: () => void) =>
+  return (ask: AvalonShownOnceQuestion, onClose: () => void) =>
     void Dialog.confirm({
       title: m(ask.title),
       message: m(ask.detail),
@@ -52,6 +55,7 @@ export function useAvalonShownOnce(input: {
   const notice = avalonShownOnceNotice(arrival);
   const ask = input.over ? null : avalonShownOnceAsk({ ...input, arrival });
   return {
+    ask,
     asks: ask !== null,
     close: (onClose: () => void) => (ask === null ? onClose() : askFirst(ask, onClose)),
     notice: input.over || notice === null ? null : m(notice),

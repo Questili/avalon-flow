@@ -16,6 +16,10 @@ const host = vi.hoisted(() => ({
   canMakeRecovery: false,
   recoveryQuery: "none" as "none" | "failed",
   recoveryMade: "AAAA-BBBB-CCCC-DDDD",
+  /** Set when the host waits to hear that the code arrived. */
+  recoveryUnseenUntil: undefined as string | undefined,
+  /** Whether the host answers that it heard; it stays silent otherwise. */
+  hearsArrival: true,
   recoveryRefreshCount: 0,
   recoveryDeferred: null as null | { resolve: (value: unknown) => void },
   pairingDeferred: null as null | { resolve: (value: unknown) => void },
@@ -147,7 +151,10 @@ vi.mock("@effect/atom-react", async () => {
 vi.mock("./state/avalonHookApp", () => ({
   avalonHookApp: {
     avalonClient: { received: {} },
-    useAtomCommand: () => async () => ({ _tag: "Success", value: { works: true } }),
+    useAtomCommand: () => () =>
+      host.hearsArrival
+        ? Promise.resolve({ _tag: "Success", value: { works: true } })
+        : new Promise(() => {}),
   },
 }));
 vi.mock("./state/avalonClient", () => ({
@@ -183,7 +190,11 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
             deferred.resolve = (value) => resolve(AsyncResult.success(value));
           });
         }
-        return AsyncResult.success({ code: host.recoveryMade });
+        return AsyncResult.success({
+          code: host.recoveryMade,
+          madeAt: "2026-12-08T09:00:00.000Z",
+          unseenUntil: host.recoveryUnseenUntil,
+        });
       }
       if (command.label === "let-back-in") host.letIn.push(request);
       if (host.answer === "refused")
@@ -320,6 +331,8 @@ beforeEach(() => {
   host.pairing = null;
   host.canMakeRecovery = false;
   host.recoveryQuery = "none";
+  host.recoveryUnseenUntil = undefined;
+  host.hearsArrival = true;
   host.recoveryRefreshCount = 0;
   host.recoveryDeferred = null;
   host.pairingDeferred = null;
@@ -556,6 +569,35 @@ it("guards an unsaved recovery code on Done, back navigation, and Link a device,
   await act(async () => button(container, "Done")?.click());
   expect(host.asked.length).toBe(askedBeforeDone);
   expect(container.textContent).not.toContain("AAAA-BBBB-CCCC-DDDD");
+});
+
+it("asks as Done does before Link a device replaces a copied code the host hasn't answered about", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.canMakeRecovery = true;
+  host.recoveryUnseenUntil = "2026-12-08T09:10:00.000Z";
+  host.hearsArrival = false;
+  host.pairing = {
+    id: "pair-4",
+    credential: "secret-4",
+    expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+  };
+  const container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Copy code")?.click());
+  expect(button(container, "Copied")).not.toBeNull();
+
+  for (const press of ["Done", "Link a device"]) {
+    host.asked.length = 0;
+    await act(async () => button(container, press)?.click());
+    expect(
+      host.asked.map(({ title }) => title),
+      press,
+    ).toEqual(["Close before this is ready to use?"]);
+    expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
+  }
+  await act(async () => host.asked[0]?.onConfirm());
+  expect(container.textContent).not.toContain("AAAA-BBBB-CCCC-DDDD");
+  expect(button(container, "Copy link")).not.toBeNull();
 });
 
 it("shows recovery-code load failure with accurate copy and a Retry action", async () => {

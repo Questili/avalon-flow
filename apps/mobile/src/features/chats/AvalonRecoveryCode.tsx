@@ -12,7 +12,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Platform, Share, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -28,7 +28,7 @@ import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonShownOnce } from "./state/useAvalonShownOnce";
+import { type AvalonShownOnceQuestion, useAvalonShownOnce } from "./state/useAvalonShownOnce";
 
 const LEAVE_WHILE_MAKING = {
   leave: msg("Leave anyway"),
@@ -43,8 +43,8 @@ interface Target {
   readonly linkingDevice?: boolean;
   /** Reports whether a new recovery code request is in flight. */
   readonly onBusyChange?: (busy: boolean) => void;
-  /** Reports whether an unsaved one-time recovery code is currently shown. */
-  readonly onUnsavedChange?: (unsaved: boolean) => void;
+  /** Reports what to ask before the code on screen goes, or null when nothing would be lost. */
+  readonly onAskChange?: (ask: AvalonShownOnceQuestion | null) => void;
 }
 
 /** An owner-level person's own recovery code in Your devices; nothing for anyone else. */
@@ -89,9 +89,15 @@ function AvalonRecoveryCodeRows(props: Target) {
           },
   });
 
+  const reportAsk = useEffectEvent((ask: typeof once.ask) => props.onAskChange?.(ask));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the screen's Back and Link a device asking until the code is saved and the host knows it arrived
+  useEffect(() => {
+    reportAsk(once.ask);
+    return () => reportAsk(null);
+  }, [once.ask]);
   useAvalonPreventRemove(once.asks || making, ({ data }) => {
     const leaveNow = () => {
-      props.onUnsavedChange?.(false);
+      props.onAskChange?.(null);
       props.onBusyChange?.(false);
       navigation.dispatch(data.action);
     };
@@ -108,16 +114,10 @@ function AvalonRecoveryCodeRows(props: Target) {
     once.close(leaveNow);
   });
 
-  const markSaved = () => {
-    setSaved(true);
-    props.onUnsavedChange?.(false);
-  };
-
   const clearMade = () => {
     setMade(null);
     setCopied(false);
     setSaved(false);
-    props.onUnsavedChange?.(false);
     refresh();
   };
 
@@ -140,7 +140,6 @@ function AvalonRecoveryCodeRows(props: Target) {
       setMade(answer.value);
       setCopied(false);
       setSaved(false);
-      props.onUnsavedChange?.(true);
     } else
       setProblem(
         avalonFailureText(
@@ -200,7 +199,7 @@ function AvalonRecoveryCodeRows(props: Target) {
               void tryCopyTextWithHaptic(made.code, { target: "recovery code" }).then((ok) => {
                 if (ok) {
                   setCopied(true);
-                  markSaved();
+                  setSaved(true);
                 }
               })
             }
@@ -219,7 +218,7 @@ function AvalonRecoveryCodeRows(props: Target) {
                       dismissedAction: Share.dismissedAction,
                     })
                   ) {
-                    markSaved();
+                    setSaved(true);
                   }
                 })
                 .catch(() => undefined)

@@ -63,6 +63,7 @@ import {
   useAvalonAskShownOnce,
   useAvalonHeldConnection,
   useAvalonShownOnce,
+  type AvalonShownOnceQuestion,
 } from "./state/useAvalonShownOnce";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
@@ -128,7 +129,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   const [made, setMade] = useState<AvalonDeviceLinkMade | null>(null);
   const [unsavedLink, setUnsavedLink] = useState(false);
   const askShownOnce = useAvalonAskShownOnce();
-  const [unsavedRecoveryCode, setUnsavedRecoveryCode] = useState(false);
+  const [recoveryCodeAsk, setRecoveryCodeAsk] = useState<AvalonShownOnceQuestion | null>(null);
   const [makingRecoveryCode, setMakingRecoveryCode] = useState(false);
   const [linking, setLinking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -156,7 +157,6 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
             ),
           ),
         );
-        setUnsavedRecoveryCode(false);
         setMade({
           linkId: paired.value.id,
           secret: paired.value.credential,
@@ -177,20 +177,14 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
     );
     setLinking(false);
     if (AsyncResult.isSuccess(outcome)) {
-      setUnsavedRecoveryCode(false);
       setMade(outcome.value);
     } else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(outcome)));
   };
 
   const requestLink = () => {
     if (linking || makingRecoveryCode) return;
-    const ask = avalonShownOnceAsk({
-      what: "recoveryCode",
-      unsaved: unsavedRecoveryCode,
-      arrival: "works",
-    });
-    if (ask === null) void link();
-    else askShownOnce(ask, () => void link());
+    if (recoveryCodeAsk === null) void link();
+    else askShownOnce(recoveryCodeAsk, () => void link());
   };
   const closeLink = () => {
     const ask = avalonShownOnceAsk({ what: "device", unsaved: unsavedLink, arrival: "works" });
@@ -202,7 +196,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={made === null ? m(AVALON_DEVICES_COPY.title) : m(AVALON_DEVICES_COPY.link)}
-        guardBack={made === null ? unsavedRecoveryCode || makingRecoveryCode : unsavedLink}
+        guardBack={made === null ? recoveryCodeAsk !== null || makingRecoveryCode : unsavedLink}
         onBack={() => (made === null ? navigation.goBack() : closeLink())}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: closeLink } })}
       />
@@ -249,7 +243,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                 orgId={target.orgId}
                 linkingDevice={linking}
                 onBusyChange={setMakingRecoveryCode}
-                onUnsavedChange={setUnsavedRecoveryCode}
+                onAskChange={setRecoveryCodeAsk}
               />
             </>
           )}
