@@ -3,6 +3,7 @@ import {
   decodeAvalonAskBlocks,
   AVALON_ASK_BLOCKS_VERSION,
   AVALON_ASK_SUBMIT_ACTION,
+  avalonAskNeeds,
   type AvalonAskBlock,
   type AvalonAskButton,
   type AvalonAskSubmit,
@@ -503,6 +504,24 @@ export function avalonHomeAskBar(
 /** What the person typed, by input id. */
 export type AvalonAskFilled = Readonly<Record<string, string>>;
 
+/** Under the box an answer still needs, where the press put the cursor. */
+export const AVALON_ASK_NEEDS_COPY = msg("Fill this in.");
+
+const shownValue = (
+  input: Extract<AvalonAskInputView, { kind: "value" }>,
+  filled: AvalonAskFilled,
+) => filled[input.id] ?? input.suggestion;
+
+/** The box a submit still needs filled; null when the answer can go. The host refuses it too. */
+export const avalonAskEmptyBox = (
+  ask: ReadonlyArray<AvalonAskInputView>,
+  filled: AvalonAskFilled,
+): string | null =>
+  avalonAskNeeds(
+    ask.flatMap((input) => (input.kind === "value" ? [input] : [])),
+    (input) => shownValue(input, filled),
+  )?.id ?? null;
+
 /** What a fill card's submit sends: typed values, else the host's suggestion for untouched ones. */
 function avalonAskSubmit(
   ask: ReadonlyArray<AvalonAskInputView>,
@@ -515,7 +534,7 @@ function avalonAskSubmit(
     if (input.kind === "fallback") continue;
     const typed = filled[input.id];
     if (input.kind === "value") {
-      const value = typed ?? input.suggestion;
+      const value = shownValue(input, filled);
       if (value !== null) values[input.id] = value;
     } else if (typed !== undefined && typed.trim() !== "") {
       words = typed;

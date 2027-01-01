@@ -104,6 +104,19 @@ export const AvalonAskSubmit = Schema.Struct({
 });
 export type AvalonAskSubmit = typeof AvalonAskSubmit.Type;
 
+/**
+ * An agent has only a box's label to say that it may stay empty ("Notes (optional)"), in the
+ * language it writes to the person in: here, English and the app's own languages.
+ */
+const MAY_STAY_EMPTY =
+  /optional|\bif any\b|opcional|optionnel|facultati[fv]|opcjonaln|необязательн|valfri|任意|可选|选填|선택 ?사항|\(선택\)/iu;
+
+/** The first box a submit still needs: empty, and not marked optional. */
+export const avalonAskNeeds = <Box extends { readonly id: string; readonly label: string }>(
+  boxes: ReadonlyArray<Box>,
+  valueOf: (box: Box) => string | null | undefined,
+): Box | undefined => boxes.find((box) => !valueOf(box)?.trim() && !MAY_STAY_EMPTY.test(box.label));
+
 const decodeBlocks = Schema.decodeUnknownOption(AvalonAskBlocks);
 
 export function decodeAvalonAskBlocks(input: unknown): AvalonAskBlocks | null {

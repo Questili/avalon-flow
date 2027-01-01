@@ -3,6 +3,7 @@ import type { AvalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
 import {
   AVALON_ASK_FOR_COPY,
+  AVALON_ASK_NEEDS_COPY,
   AVALON_ASK_WORDS_COPY,
   type AvalonAskAddressee,
   type AvalonAskFilled,
@@ -15,7 +16,8 @@ import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat"
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
-import { Fragment, useId } from "react";
+import { useMessages } from "gt-react";
+import { Fragment, useEffect, useId, useRef } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -160,6 +162,8 @@ function AvalonAskFacts(props: {
 export function AvalonAskInputs(props: {
   readonly ask: ReadonlyArray<AvalonAskInputView>;
   readonly filled: AvalonAskFilled;
+  /** The box a press found empty: it takes the cursor, and says so until it is filled. */
+  readonly needed: { readonly box: string } | null;
   readonly onFill: (id: string, value: string) => void;
   readonly disabled: boolean;
   readonly onEnter: () => void;
@@ -180,6 +184,7 @@ export function AvalonAskInputs(props: {
             key={input.id}
             input={input}
             value={filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "")}
+            needed={props.needed?.box === input.id ? props.needed : null}
             disabled={props.disabled}
             onChange={(value) => props.onFill(input.id, value)}
             onEnter={only ? props.onEnter : undefined}
@@ -201,12 +206,20 @@ const INPUT_FORMAT = {
 function AvalonAskField(props: {
   readonly input: Extract<AvalonAskInputView, { kind: "value" | "words" }>;
   readonly value: string;
+  readonly needed: { readonly box: string } | null;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
   readonly onEnter: (() => void) | undefined;
 }) {
-  const { input } = props;
+  const { input, needed } = props;
+  const m = useMessages();
   const id = useId();
+  const box = useRef<HTMLInputElement>(null);
+  const empty = needed !== null && props.value.trim() === "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the box the answer's press found empty, each time
+  useEffect(() => {
+    if (needed !== null) box.current?.focus();
+  }, [needed]);
   const tooLong = input.kind === "words" ? avalonAskWordsTooLong(props.value) : null;
   return (
     <div className="flex flex-col gap-1">
@@ -226,17 +239,27 @@ function AvalonAskField(props: {
           )}
         </>
       ) : (
-        <Input
-          id={id}
-          {...INPUT_FORMAT[input.format]}
-          value={props.value}
-          disabled={props.disabled}
-          onChange={(event) => props.onChange(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            if (props.value.trim() !== "") props.onEnter?.();
-          }}
-        />
+        <>
+          <Input
+            ref={box}
+            id={id}
+            {...INPUT_FORMAT[input.format]}
+            value={props.value}
+            disabled={props.disabled}
+            aria-invalid={empty}
+            aria-describedby={empty ? `${id}-needed` : undefined}
+            onChange={(event) => props.onChange(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              props.onEnter?.();
+            }}
+          />
+          {empty ? (
+            <p id={`${id}-needed`} role="alert" className="text-xs text-destructive-foreground">
+              {m(AVALON_ASK_NEEDS_COPY)}
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   );

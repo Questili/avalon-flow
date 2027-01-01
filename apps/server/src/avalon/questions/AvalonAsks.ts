@@ -3,6 +3,7 @@ import { capText } from "../text.ts";
 import {
   AVALON_ASK_BLOCKS_VERSION,
   AvalonAskBlocks,
+  avalonAskNeeds,
   decodeAvalonAskBlocks,
   type AvalonAskButton,
   type AvalonAskSubmit,
@@ -1829,11 +1830,17 @@ const make = Effect.gen(function* () {
       const fields = blocks.ask.flatMap((block) =>
         block.type === "value" && "id" in block ? [block] : [],
       );
-      if (fields.length > 0 && values === undefined) {
-        if (fields.some((field) => field.value === undefined))
+      if (fields.length > 0) {
+        // A field the answer leaves out stands as the card suggested it.
+        const left = fields.flatMap(({ id, value }) =>
+          value === undefined || values?.[id] !== undefined ? [] : [[id, value] as const],
+        );
+        const filled = { ...values, ...Object.fromEntries(left) };
+        if (avalonAskNeeds(fields, ({ id }) => filled[id]) !== undefined)
           return yield* invalid("Fill in the fields, or reply in this chat.");
-        values = Object.fromEntries(fields.map(({ id, value }) => [id, value!]));
-      }
+        values = filled;
+      } else if (blocks.ask.some((one) => one.type === "words") && !input.words?.trim())
+        return yield* invalid("Write a reply first.");
     }
     // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale.
     const plan = sealed?.plan;
