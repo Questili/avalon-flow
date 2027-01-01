@@ -357,6 +357,7 @@ describe("adding a connection with a key", () => {
     await userEvent.click(page.getByRole("button", { name: "Replace the key" }));
     await userEvent.fill(page.getByRole("dialog").getByLabelText("Key"), KEY);
     await act(() => view.router!.history.push("/avalon?settings=connections&open=conn-2"));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
     await expect.element(page.getByText("Second").first()).toBeVisible();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });

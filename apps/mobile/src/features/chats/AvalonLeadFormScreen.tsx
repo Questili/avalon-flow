@@ -1,4 +1,3 @@
-import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -40,7 +39,6 @@ import { TextInput, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -53,7 +51,7 @@ import { avalonClient, refreshAvalonAgents } from "./state/avalonClient";
 import { useAvalonFormLatch } from "./state/avalonFormLatch";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import { AvalonWorkFieldBox, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import {
   AvalonAgentEffortAdvice,
   AvalonAgentEffortRow,
@@ -225,8 +223,6 @@ function LeadForm(props: {
     readonly field: keyof AvalonLeadDraft | null;
     readonly text: string;
   } | null>(null);
-  // Set once the save lands, so the removal guard lets the form close.
-  const saved = useRef(false);
   const create = useAtomCommand(avalonClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(avalonClient.leadUpdate, { reportFailure: false });
   const allowed = useAtomValue(
@@ -266,26 +262,7 @@ function LeadForm(props: {
     draft.charter !== initial.charter ||
     draft.intro !== initial.intro;
 
-  useAvalonPreventRemove(dirty || saving, ({ data }) => {
-    if (saved.current) {
-      navigation.dispatch(data.action);
-      return;
-    }
-    if (saving) return;
-    Dialog.alert(
-      creating ? "Discard this agent?" : "Discard changes?",
-      "What you typed will be lost.",
-      [
-        { text: "Keep editing", style: "cancel" },
-        {
-          text: "Discard",
-          style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
-        },
-      ],
-      { cancelable: true },
-    );
-  });
+  const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
 
   const set = (patch: Partial<AvalonLeadDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -306,7 +283,7 @@ function LeadForm(props: {
     if (lead !== null) {
       const changes = avalonLeadChanges(lead, checked);
       if (changes === null) {
-        saved.current = true;
+        leave();
         navigation.goBack();
         return;
       }
@@ -326,7 +303,7 @@ function LeadForm(props: {
         });
         return;
       }
-      saved.current = true;
+      leave();
       refreshLeads();
       navigation.goBack();
       return;
@@ -349,7 +326,7 @@ function LeadForm(props: {
       setProblem({ field: null, text: avalonLeadSaveProblem(cause, true) });
       return;
     }
-    saved.current = true;
+    leave();
     refreshLeads();
     navigation.goBack();
     navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.ownerChatId });

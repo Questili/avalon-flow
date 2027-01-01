@@ -30,6 +30,7 @@ import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { cn } from "../../lib/utils";
 import { ACTION_ICONS } from "../avalonActionIcons";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { ShareBar } from "../space/values";
@@ -270,6 +271,12 @@ export function EnginePublish(props: {
   const m = useMessages();
   const whyId = useId();
   const [why, setWhy] = useState<string | null>(null);
+  // Sent with the note, the page goes on to what it made live, which asks nothing.
+  const [sent, setSent] = useState(false);
+  const discard = useAvalonFormDiscard(
+    why !== null && why.trim() !== "" && !(sent && props.problem === null),
+    () => setWhy(null),
+  );
   const mayPublish = props.mayPublish ?? true;
   const { title, act, groups, more } = avalonChangeCard(m, card);
   const Surface = outs === null ? SpaceSurface : "div";
@@ -300,6 +307,7 @@ export function EnginePublish(props: {
 
       {more.length === 0 ? null : <AllChanges groups={more} />}
 
+      {discard.ask}
       {why === null ? null : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={whyId} className="text-xs font-medium text-muted-foreground">
@@ -312,7 +320,10 @@ export function EnginePublish(props: {
             autoFocus
             value={why}
             disabled={busy || !mayPublish}
-            onChange={(event) => setWhy(event.target.value)}
+            onChange={(event) => {
+              setWhy(event.target.value);
+              setSent(false);
+            }}
           />
         </div>
       )}
@@ -333,7 +344,7 @@ export function EnginePublish(props: {
         )}
         <EngineChangeBar
           ready
-          outs={outs}
+          outs={outs === null ? null : { ...outs, onClose: () => discard.askThen(outs.onClose) }}
           blocked={busy || !online}
           onWhy={mayPublish && why === null ? () => setWhy("") : undefined}
         >
@@ -341,7 +352,10 @@ export function EnginePublish(props: {
             size="sm-multiline"
             disabled={busy || !online || !mayPublish}
             aria-busy={busy}
-            onClick={() => props.onPublish(card, why?.trim() || undefined)}
+            onClick={() => {
+              setSent(true);
+              props.onPublish(card, why?.trim() || undefined);
+            }}
           >
             <AvalonPendingLabel pending={busy}>{act}</AvalonPendingLabel>
           </Button>

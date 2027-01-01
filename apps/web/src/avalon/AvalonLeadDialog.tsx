@@ -124,6 +124,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
       writeForMe ||
       pickedModel !== null,
     closeLeadForm,
+    { saving: busy, staysOnPage: true },
   );
   const areaInvalid = area.trim() !== "" && avalonDomainSlug(area) === null;
   const canSave = checked.ok && !busy && !loadingDefaults && !missingModel;
@@ -247,7 +248,9 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                             ...props.target,
                             draft: { name, area, charter, intro, character, writeForMe },
                           });
-                          openAvalonAiAccounts(router.history, CLAUDE_INSTANCE);
+                          discard.leave(() =>
+                            openAvalonAiAccounts(router.history, CLAUDE_INSTANCE),
+                          );
                         }}
                       >
                         {m(noModel.signIn)}

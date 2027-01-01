@@ -290,6 +290,7 @@ import { avalonDraftKey } from "./state/avalonDraftKey";
 import { avalonRescueDraft, type AvalonRescueDraftResult } from "./state/avalonRescueDraft";
 import { useAvalonTaskDiscussWords } from "./components/avalonTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { askAvalonDiscard, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 
 const { useAvalonChatSession } = makeAvalonChatSessionHooks(avalonHookApp);
 const { useAvalonChatReactions } = makeAvalonChatReactionHooks(avalonHookApp);
@@ -1708,17 +1709,29 @@ function AvalonChatFeed(props: {
   const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editTyped, setEditTyped] = useState(false);
 
   // A chat that stops taking messages loses its composer, and the edit in it.
   if (editing !== null && !canReply) setEditing(null);
-  const openEditMessage = (message: AvalonMessage) => {
-    composerRef.current?.settle();
-    setEditError(null);
-    setEditing(message);
-  };
+  // Rows the list hasn't drawn again still see what is being edited now.
+  const openEditMessage = useEffectEvent((message: AvalonMessage) => {
+    if (savingEdit || editing?.messageId === message.messageId) return;
+    const open = () => {
+      composerRef.current?.settle();
+      setEditError(null);
+      setEditTyped(false);
+      setEditing(message);
+    };
+    if (editing !== null && editTyped) askAvalonDiscard(open);
+    else open();
+  });
 
+  // The chat itself can still be left while an edit saves.
+  useAvalonAskBeforeDiscard(editing !== null && editTyped && !savingEdit);
   const cancelEdit = () => {
-    if (!savingEdit) setEditing(null);
+    if (savingEdit) return;
+    if (editTyped) askAvalonDiscard(() => setEditing(null));
+    else setEditing(null);
   };
   useHardwareBack(editing !== null, () => {
     cancelEdit();
@@ -2182,6 +2195,7 @@ function AvalonChatFeed(props: {
                 saving: savingEdit,
                 error: editError,
                 onSave: saveEditedMessage,
+                onTyped: setEditTyped,
                 onCancel: cancelEdit,
               }
         }

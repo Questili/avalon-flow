@@ -844,7 +844,12 @@ export function AddDialog(props: {
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [changingClient, setChangingClient] = useState(false);
   const [ownClient, setOwnClient] = useState(false);
-  const discard = useAvalonFormDiscard(avalonConnectionDraftTyped(draft), props.onClose);
+  const [clientTyped, setClientTyped] = useState(false);
+  const discard = useAvalonFormDiscard(
+    avalonConnectionDraftTyped(draft) || clientTyped,
+    props.onClose,
+    { saving: busy },
+  );
   const ids = {
     clientId: useId(),
     clientSecret: useId(),
@@ -1069,6 +1074,7 @@ export function AddDialog(props: {
                   service={ownerClient}
                   signInAddress={props.signInAddress}
                   disabled={busy}
+                  onTyped={setClientTyped}
                   onSave={async (clientId, clientSecret) => {
                     if (props.actions === null) return null;
                     const saved = await props.actions.setOwnerClient(

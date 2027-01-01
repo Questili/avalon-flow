@@ -63,13 +63,14 @@ export function EngineMailPlan(props: {
     props.onDone();
   };
   const mail = useAvalonMailPlan({ ...space, feed, acts, onDone: finish });
+  const unsaved = mail.typed && !acts.busy;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved mail-plan edits
   useEffect(() => {
-    reportTyped(mail.typed);
+    reportTyped(unsaved);
     return () => reportTyped(false);
-  }, [mail.typed]);
-  const discard = useAvalonFormDiscard(mail.typed, finish);
+  }, [unsaved]);
+  const discard = useAvalonFormDiscard(mail.typed, finish, { saving: acts.busy });
   const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
     mail;
   const [asking, setAsking] = useState(false);

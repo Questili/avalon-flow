@@ -286,6 +286,7 @@ describe("Your own connections", () => {
     [...document.querySelectorAll("button")]
       .find((one) => one.textContent === "Go to Beta")!
       .click();
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
     await expect.element(page.getByText("Beta", { exact: true }).first()).toBeVisible();
     await expect.element(page.getByLabelText("Key")).not.toBeInTheDocument();
     expect(host.keys).toEqual([]);

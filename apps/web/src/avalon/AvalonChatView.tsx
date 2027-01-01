@@ -168,6 +168,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AVALON_OPEN_DIALOG } from "./avalonFocus";
 import { avalonHookApp } from "./avalonHookApp";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonGroupSheet } from "./AvalonGroupSheet";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
 import { AvalonLeadSheet, type AvalonLeadAbout } from "./AvalonLeadSheet";
@@ -1068,8 +1069,10 @@ function AvalonChatFeed(props: {
   const runEditMessage = useAtomCommand(avalonClient.editMessage, { reportFailure: false });
   const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
   const [editingMessageId, setEditingMessageId] = useState<AvalonMessageId | null>(null);
-  const [editDrafts, setEditDrafts] = useState<Readonly<Record<string, string>>>({});
-  const [savingEdit, setSavingEdit] = useState(false);
+  const [editDrafts, setEditDrafts] = useState<
+    Readonly<Record<string, { readonly text: string; readonly posted: string }>>
+  >({});
+  const [savingEdit, setSavingEdit] = useState<AvalonMessageId | null>(null);
   const [deletingMessage, setDeletingMessage] = useState<AvalonMessage | null>(null);
 
   const clearEditDraft = (messageId: AvalonMessageId) => {
@@ -1080,12 +1083,23 @@ function AvalonChatFeed(props: {
       return next;
     });
   };
+  // A side panel or Settings opens over the chat, which stays with its edit.
+  const editDiscard = useAvalonFormDiscard(
+    Object.entries(editDrafts).some(
+      ([id, { text, posted }]) => id !== savingEdit && text.trim() !== posted.trim(),
+    ),
+    () => {
+      setEditDrafts({});
+      setEditingMessageId(null);
+    },
+    { staysOnPage: true },
+  );
 
   const saveMessageEdit = (messageId: AvalonMessageId, body: string) => {
-    setSavingEdit(true);
+    setSavingEdit(messageId);
     void runEditMessage({ environmentId, input: { chatId: props.chatId, messageId, body } }).then(
       (result) => {
-        setSavingEdit(false);
+        setSavingEdit(null);
         if (AsyncResult.isFailure(result)) {
           toastManager.add({
             type: "error",
@@ -1166,14 +1180,27 @@ function AvalonChatFeed(props: {
         editing={
           editingMessageId === message.messageId
             ? {
-                draft: editDrafts[message.messageId] ?? message.body,
+                draft: editDrafts[message.messageId]?.text ?? message.body,
                 onDraftChange: (next) =>
-                  setEditDrafts((current) => ({ ...current, [message.messageId]: next })),
-                saving: savingEdit,
+                  setEditDrafts((current) => ({
+                    ...current,
+                    [message.messageId]: {
+                      text: next,
+                      posted: current[message.messageId]?.posted ?? message.body,
+                    },
+                  })),
+                saving: savingEdit !== null,
                 onSave: (body) => saveMessageEdit(message.messageId, body),
                 onCancel: () => {
-                  clearEditDraft(message.messageId);
-                  setEditingMessageId(null);
+                  const held = editDrafts[message.messageId];
+                  // Another message's unfinished edit stays.
+                  const drop = () => {
+                    clearEditDraft(message.messageId);
+                    setEditingMessageId(null);
+                  };
+                  if (held !== undefined && held.text.trim() !== held.posted.trim())
+                    editDiscard.askAbout(drop);
+                  else drop();
                 },
               }
             : null
@@ -1615,6 +1642,7 @@ function AvalonChatFeed(props: {
         onConfirm={confirmDeleteMessage}
         onClose={() => setDeletingMessage(null)}
       />
+      {editDiscard.ask}
     </div>
   );
 }

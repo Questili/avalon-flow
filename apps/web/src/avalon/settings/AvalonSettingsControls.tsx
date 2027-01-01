@@ -166,7 +166,7 @@ export function AvalonSettingsFormDialog(props: {
   const notReady = props.notReady ?? null;
   const form = useRef<HTMLFormElement>(null);
   const openAt = props.openAt ?? null;
-  const discard = useAvalonFormDiscard(props.typed, props.onClose);
+  const discard = useAvalonFormDiscard(props.typed, props.onClose, { saving: props.busy });
   return (
     <Dialog
       open

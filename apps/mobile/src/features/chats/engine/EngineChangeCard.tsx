@@ -264,14 +264,16 @@ export function EnginePublish(props: {
   /** It is no longer the card they tapped. */
   readonly moved?: boolean;
   readonly outs?: EngineChangeOuts;
+  /** The note for its history, once asked for. */
+  readonly why?: string | null;
+  readonly onWhy?: (why: string) => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
   readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { busy, card, mayPublish, online, outs = null, problem } = props;
-  const [why, setWhy] = useState<string | null>(null);
+  const { busy, card, mayPublish, online, onWhy, outs = null, problem, why = null } = props;
   const [open, setOpen] = useState(false);
   const { title, act, groups, more } = avalonChangeCard(m, card);
   return (
@@ -310,7 +312,7 @@ export function EnginePublish(props: {
             wraps
             autoFocus
             disabled={busy || !mayPublish}
-            onChangeText={setWhy}
+            onChangeText={(text) => onWhy?.(text)}
           />
         </ListSection>
       )}
@@ -326,7 +328,7 @@ export function EnginePublish(props: {
         ready
         outs={outs}
         blocked={busy || !online}
-        onWhy={mayPublish && why === null ? () => setWhy("") : undefined}
+        onWhy={mayPublish && why === null && onWhy ? () => onWhy("") : undefined}
       >
         <Button
           size={outs?.starter ? "default" : "compact"}

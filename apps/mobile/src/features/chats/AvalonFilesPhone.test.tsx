@@ -570,6 +570,7 @@ vi.mock("./components/AvalonScreenState", () => ({
 vi.mock("./components/AvalonWorkPieces", () => ({
   AvalonWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   AvalonWorkStaleNotice: () => null,
+  useAvalonAskBeforeDiscard: () => () => undefined,
   AvalonFoldSection: function Fold(props: Props) {
     const [open, setOpen] = useState(false);
     return (

@@ -53,6 +53,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Breakable } from "../AvalonBreakable";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonClient } from "../avalonClient";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { AvalonMailRuleEdit, AvalonMailRuleNew } from "./AvalonMailRuleNew";
@@ -658,6 +659,18 @@ export function AvalonMailRulePage(
   const limitFieldId = useId();
   const refocusChange = useRef(false);
   const online = () => avalonHostConnected(environmentId);
+  const closeLimit = () => {
+    refocusChange.current = true;
+    setLimit(null);
+  };
+  const limitDiscard = useAvalonFormDiscard(
+    limit !== null && rule !== null && limit.text.trim() !== String(rule.monthlyCap),
+    () => {
+      setLimitProblem(null);
+      closeLimit();
+    },
+    { saving: limit?.busy === true },
+  );
 
   if (block._tag === "absent") return null;
   if (block._tag === "loading")
@@ -700,10 +713,6 @@ export function AvalonMailRulePage(
     limitsOn,
     resolve: m,
   });
-  const closeLimit = () => {
-    refocusChange.current = true;
-    setLimit(null);
-  };
   const saveLimit = async (text: string) => {
     setLimit({ text, busy: true });
     setLimitProblem(null);
@@ -820,7 +829,7 @@ export function AvalonMailRulePage(
                       onKeyDown={(event) => {
                         if (event.key === "Escape" && !limit.busy) {
                           event.stopPropagation();
-                          closeLimit();
+                          limitDiscard.close();
                         }
                       }}
                     />
@@ -839,13 +848,11 @@ export function AvalonMailRulePage(
                     size="xs"
                     variant="ghost"
                     disabled={limit.busy}
-                    onClick={() => {
-                      setLimitProblem(null);
-                      closeLimit();
-                    }}
+                    onClick={limitDiscard.close}
                   >
                     {COPY.limitCancel}
                   </Button>
+                  {limitDiscard.ask}
                 </>
               }
             />

@@ -39,6 +39,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const inherited = Atom.make(
     AsyncResult.success({ model: { instanceId: "invented", model: "invented-model" } }),
   );
+  const instructions = Atom.make(AsyncResult.success({ body: "" }));
   const agentPage = Atom.make(() => AsyncResult.success(host.page)).pipe(Atom.keepAlive);
   const leads = Atom.make(() =>
     AsyncResult.success({ leads: [(host.page as AvalonAgentPage).profile] }),
@@ -57,6 +58,8 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         permissionAtom: () => allowed,
       },
       leadPause: { ...real.avalonClient.leadPause, permissionAtom: () => allowed },
+      instructions: () => instructions,
+      instructionsSet: { ...real.avalonClient.instructionsSet, permissionAtom: () => allowed },
       connectionAdd: {
         ...real.avalonClient.connectionAdd,
         permissionAtom: () => (host.seesConnections ? allowed : denied),
@@ -149,7 +152,7 @@ const screen = () => (
       {...target}
       agentId={finance.agentId}
       activeAgents={2}
-      onClose={() => {}}
+      onClose={(then) => then?.()}
       onOpenSettings={(...asked) => host.settings.push(asked)}
     />
     <AvalonLeadDialogHost />
@@ -475,6 +478,30 @@ it("closes the agent's sheet over its chat when its model sends the owner to sig
   expect(screen.router!.state.location.href).toBe(
     "/avalon/env-1/org-1/chat-finance?settings=providers",
   );
+});
+
+it("asks before its sheet closes over typed instructions, and only then opens what comes next", async () => {
+  setup(null);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ChatWithAgent />
+    </AppAtomRegistryProvider>,
+    { router: "/avalon/env-1/org-1/chat-finance" },
+  );
+  const sheet = page.getByRole("dialog", { name: "Finance" });
+  await expect.element(sheet).toBeVisible();
+  await userEvent.click(sheet.getByRole("button", { name: "Edit", exact: true }).first());
+  await userEvent.fill(page.getByRole("textbox"), "Short answers please");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByText("Discard what you typed?")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Keep editing" }));
+  await expect.element(page.getByRole("textbox")).toHaveValue("Short answers please");
+  await userEvent.click(sheet.getByRole("button", { name: "Edit agent" }));
+  await expect.element(page.getByText("Discard what you typed?")).toBeVisible();
+  expect(appAtomRegistry.get(avalonLeadFormAtom)).toBeNull();
+  await userEvent.click(page.getByRole("button", { name: "Discard" }));
+  await expect.element(sheet).not.toBeInTheDocument();
+  expect(appAtomRegistry.get(avalonLeadFormAtom)).not.toBeNull();
 });
 
 describe("an agent from Settings › Agents", () => {

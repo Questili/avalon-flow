@@ -10,7 +10,8 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page as browserPage, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
 import { render } from "../../../test/render";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { AvalonProvidersPage } from "./AvalonProvidersPage";
@@ -42,7 +43,7 @@ const environment = {
   connection: { phase: "connected" },
 } as unknown as EnvironmentPresentation;
 
-function setup(manage: boolean) {
+function setup(manage: boolean, shown = providers) {
   const session: AuthSessionState = {
     authenticated: true,
     scopes: manage ? ["providers:manage"] : [],
@@ -59,9 +60,7 @@ function setup(manage: boolean) {
       .spyOn(environmentSession, "sessionStateAtom")
       .mockReturnValue(Atom.make(AsyncResult.success(session))),
   );
-  spies.use(
-    vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make(providers)),
-  );
+  spies.use(vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make(shown)));
   spies.use(
     vi
       .spyOn(serverEnvironment, "providerInstallState")
@@ -162,6 +161,27 @@ it("lets the owner install, enable and save a key without exposing subscription 
       },
     },
   });
+});
+
+it("keeps a new key typed while the models load, and asks before leaving it", async () => {
+  using _state = setup(true, [
+    { ...providers[0]!, setup: { ...providers[0]!.setup!, apiKey: "configured" } },
+  ]);
+  let loaded = () => {};
+  const loading = new Promise<void>((resolve) => (loaded = resolve));
+  using load = vi
+    .spyOn(serverEnvironment.refreshProviders, "run")
+    .mockReturnValue(Effect.promise(() => loading.then(() => ({ providers: [] }))));
+  await using screen = await render(page(), { router: "/avalon" });
+  const key = screen.getByLabelText("API key");
+  await userEvent.fill(key, "fake-test-key");
+  await screen.getByRole("button", { name: "Load models" }).click();
+  expect(load).toHaveBeenCalledOnce();
+  screen.router!.history.push("/avalon/elsewhere");
+  await browserPage.getByRole("button", { name: "Keep editing" }).click();
+  loaded();
+  await expect.element(key).toBeEnabled();
+  await expect.element(key).toHaveValue("fake-test-key");
 });
 
 it("keeps provider changes out of read-only sessions", async () => {

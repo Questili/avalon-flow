@@ -5,7 +5,7 @@ import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCos
 import type { EnvironmentPresentation } from "../state/environments";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { ProviderAuthenticationSection } from "../components/settings/ProviderAuthenticationSection";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
@@ -20,6 +20,7 @@ import {
 } from "../components/ui/dialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironment } from "../state/environments";
+import { useAvalonModalCloseGuardHost } from "./AvalonRouteModalGuard";
 import { avalonAiAccountsAtom, useAvalonSpaceAskWaits } from "./avalonNavSpaces";
 import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { avalonAiAccountName, useAvalonAiAccounts } from "./settings/AvalonProvidersPage";
@@ -47,13 +48,21 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
   // None is ready here, but Settings can install one or turn it on.
   const setsUp = loaded && ready.length === 0 && shown.length > 0 && !readOnly;
   const connected = useAvalonAgentModels(environmentId).offered.length > 0;
+  const popup = useRef<HTMLDivElement>(null);
+  const guard = useAvalonModalCloseGuardHost(popup, (open) => open || close());
+  const goOn = useEffectEvent(() => guard.close());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go on
   useEffect(() => {
-    if (connected) close();
+    if (connected) goOn();
   }, [connected]);
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
-      <DialogPopup className="max-w-md" data-avalon-ai-accounts="">
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        if (!open && !guard.holds(details)) close();
+      }}
+    >
+      <DialogPopup ref={popup} className="max-w-md" data-avalon-ai-accounts="">
         <DialogHeader>
           <DialogTitle>{m(AVALON_CONNECT_AI.action)}</DialogTitle>
           {loaded ? (
@@ -82,17 +91,19 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
             </Button>
           ) : null}
           <SettingsGroup variant="plain" className="-mx-3 sm:-mx-4">
-            {ready.map((provider) => (
-              <ProviderAuthenticationSection
-                key={provider.instanceId}
-                title={avalonAiAccountName(provider)}
-                environmentId={environmentId}
-                environmentLabel={environment.label}
-                instanceId={provider.instanceId}
-                provider={provider}
-                readOnly={readOnly}
-              />
-            ))}
+            {guard.provide(
+              ready.map((provider) => (
+                <ProviderAuthenticationSection
+                  key={provider.instanceId}
+                  title={avalonAiAccountName(provider)}
+                  environmentId={environmentId}
+                  environmentLabel={environment.label}
+                  instanceId={provider.instanceId}
+                  provider={provider}
+                  readOnly={readOnly}
+                />
+              )),
+            )}
           </SettingsGroup>
         </DialogPanel>
       </DialogPopup>

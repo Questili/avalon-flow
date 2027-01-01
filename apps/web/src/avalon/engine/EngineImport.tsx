@@ -23,7 +23,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -61,6 +61,8 @@ export function EngineImportPanel(props: {
   readonly given?: AvalonImportGiven | undefined;
   readonly online: boolean;
   readonly calls?: AvalonImportCalls | undefined;
+  /** Whether closing now would lose pasted rows, or matches and fixes not imported yet. */
+  readonly onTyped?: ((typed: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -96,6 +98,17 @@ export function EngineImportPanel(props: {
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
+  const [pasted, setPasted] = useState("");
+  const typed =
+    busy !== "importing" &&
+    (review !== null ||
+      (book === null && applied === null && locked === null && pasted.trim() !== ""));
+  const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose an import in the making
+  useEffect(() => {
+    reportTyped(typed);
+    return () => reportTyped(false);
+  }, [typed]);
   const list = new Intl.ListFormat(useLocale());
   const said = (sums: ReturnType<typeof avalonImportSums>) =>
     list.format(sums.each.map(({ count, label }) => m(AVALON_IMPORT_FILE.sum(count, label))));
@@ -210,6 +223,8 @@ export function EngineImportPanel(props: {
             <Choose
               disabled={blocked}
               checking={busy === "checking"}
+              text={pasted}
+              onText={setPasted}
               onProblem={setProblem}
               onChoose={(source, label) => void importing.choose(source, label)}
             />
@@ -445,15 +460,17 @@ export function EngineUnlock(props: {
 function Choose(props: {
   readonly disabled: boolean;
   readonly checking: boolean;
+  /** The pasted rows, held by the panel, which says they would be lost. */
+  readonly text: string;
+  readonly onText: (text: string) => void;
   readonly onChoose: (source: AvalonEngineTransferSource, label: string) => void;
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const most = new Intl.NumberFormat(useLocale()).format(AVALON_ENGINE_TRANSFER_MAX_ROWS);
-  const { disabled, checking } = props;
-  const [paste, setPaste] = useState(false);
-  const [text, setText] = useState("");
+  const { disabled, checking, text } = props;
+  const [paste, setPaste] = useState(text !== "");
 
   return (
     <SpaceSurface className="flex flex-col gap-4 p-4">
@@ -489,7 +506,7 @@ function Choose(props: {
             rows={6}
             disabled={disabled}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => props.onText(event.target.value)}
           />
           <Button
             size="sm"

@@ -113,7 +113,7 @@ vi.mock("./state/useAvalonHost", () => ({
 }));
 vi.mock("./state/useAvalonShell", () => ({ useAvalonShell: () => null }));
 
-import { useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import { useAvalonAskBeforeDiscard, useAvalonSheetDiscard } from "./components/AvalonWorkPieces";
 
 function resetEnv() {
   env.preventEnabled = false;
@@ -192,6 +192,23 @@ describe("Mobile form discard guards", () => {
     expect(env.dispatched).toEqual([backAction]);
   });
 
+  it("asks before a sheet over a screen closes on typed words, and not on untouched ones", () => {
+    const held: { sheet: ReturnType<typeof useAvalonSheetDiscard> | null } = { sheet: null };
+    function Harness({ typed }: { readonly typed: boolean }) {
+      held.sheet = useAvalonSheetDiscard(typed);
+      return null;
+    }
+    resetEnv();
+    renderToStaticMarkup(<Harness typed={false} />);
+    // Nothing takes over the sheet's own close.
+    expect(held.sheet).toEqual({ open: true, onCloseRequest: undefined });
+    renderToStaticMarkup(<Harness typed />);
+    held.sheet?.onCloseRequest?.();
+    expect(env.alerts.map((alert) => alert.buttons.map((button) => button.text))).toEqual([
+      [AVALON_FORM_DISCARD.keep, AVALON_FORM_DISCARD.discard],
+    ]);
+  });
+
   it("removes a revoked company's dirty form even over another Home, but still guards ordinary resets", () => {
     function Harness() {
       useAvalonAskBeforeDiscard(true);
@@ -248,6 +265,7 @@ describe("Mobile form discard guards", () => {
     ["connections/AvalonOwnConnections", "ReplaceOwnKey", ["value"]],
     ["AvalonBriefs", "BriefForm", ["opened", "draft"]],
     ["AvalonAgentInstructions", "AvalonAgentInstructions", ["draft", "body"]],
+    ["AvalonCheckIns", "CheckInForm", ["opened", "draft"]],
   ] as const)("%s / %s guards unsaved edits", (path, name, fields) => {
     const file = `./${path}.tsx`;
     const { program } = parseSync(

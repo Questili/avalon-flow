@@ -48,13 +48,14 @@ export function EngineAppPlan(props: {
     props.onDone();
   };
   const plan = useAvalonSyncPlan({ space: space.space, sync, read, acts, onDone: finish });
+  const unsaved = plan.typed && !acts.busy;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose what was matched
   useEffect(() => {
-    reportTyped(plan.typed);
+    reportTyped(unsaved);
     return () => reportTyped(false);
-  }, [plan.typed]);
-  const discard = useAvalonFormDiscard(plan.typed, finish);
+  }, [unsaved]);
+  const discard = useAvalonFormDiscard(plan.typed, finish, { saving: acts.busy });
   const blocked = acts.busy || !props.online || !acts.may;
   const { service, tool, shown, columns } = plan;
   const label = service?.label ?? sync?.label ?? "";

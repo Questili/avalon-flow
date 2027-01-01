@@ -16,7 +16,6 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonEngineCard } from "@t3tools/contracts/avalonEngine";
 import {
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
@@ -39,7 +38,11 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
-import { AvalonWorkFrame, AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import {
+  askAvalonDiscard,
+  AvalonWorkFrame,
+  AvalonWorkTextField,
+} from "../components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { avalonHaptics } from "../avalonHaptics";
 import { targetOf } from "../components/AvalonFormShell";
@@ -184,16 +187,7 @@ function Import(props: {
           ],
           { cancelable: true },
         ),
-      onAlertDiscard: (onConfirmLeave) =>
-        Dialog.alert(
-          AVALON_FORM_DISCARD.title,
-          undefined,
-          [
-            { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-            { text: AVALON_FORM_DISCARD.discard, style: "destructive", onPress: onConfirmLeave },
-          ],
-          { cancelable: true },
-        ),
+      onAlertDiscard: askAvalonDiscard,
     });
   });
 

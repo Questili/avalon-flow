@@ -9,7 +9,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../../components/ui/sheet";
-import { useAvalonFormDiscard, useAvalonLeaveGuard } from "../AvalonFormDiscard";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineManageMail } from "./EngineManageMail";
 
@@ -26,11 +26,10 @@ export function EngineWhatIPaid(
   const { open, onOpenChange, ...managing } = props;
   const m = useMessages();
   const [typed, setTyped] = useState(false);
-  const discard = useAvalonFormDiscard(typed, () => {
+  const discard = useAvalonFormDiscard(open && typed, () => {
     setTyped(false);
     onOpenChange(false);
   });
-  const guard = useAvalonLeaveGuard(open && typed, () => setTyped(false));
   return (
     <>
       <Sheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : discard.close())}>
@@ -50,7 +49,6 @@ export function EngineWhatIPaid(
         </SheetPopup>
       </Sheet>
       {discard.ask}
-      {guard}
     </>
   );
 }

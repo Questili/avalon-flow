@@ -17,7 +17,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AvalonDayField } from "../components/AvalonDayField";
-import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { AvalonWorkTextField, useAvalonSheetDiscard } from "../components/AvalonWorkPieces";
 import { AvalonWorkToggleRow } from "../components/AvalonWorkToggleRow";
 import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
@@ -44,6 +44,9 @@ export function EngineViewSheet(props: {
   const { state, view } = props;
   const [name, setName] = useState(view?.name ?? "");
   const [shared, setShared] = useState(view?.shared ?? false);
+  const discard = useAvalonSheetDiscard(
+    name.trim() !== (view?.name ?? "").trim() || shared !== (view?.shared ?? false),
+  );
   const close = () => {
     state.clearSaveProblem();
     props.onClose();
@@ -59,6 +62,7 @@ export function EngineViewSheet(props: {
   return (
     <Sheet
       title={view === null ? gt`Save view` : gt`Update view`}
+      {...discard}
       dismissDisabled={state.saving}
       onClose={close}
     >
