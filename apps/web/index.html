@@ -758,9 +758,7 @@
           </div>
           <!-- Avalon: a slow start says so while the app's code is on its way, then AvalonOpening
           carries on in the same place. English, as no language has loaded. The desktop has its own. -->
-          <p id="boot-shell-slow" role="status">
-            <span>This is taking longer than usual.</span>
-          </p>
+          <p id="boot-shell-slow" role="status"></p>
           <style>
             #boot-shell-slow {
               position: absolute;
@@ -772,18 +770,16 @@
               line-height: 20px;
               opacity: 0.7;
             }
-            #boot-shell-slow > span {
-              visibility: hidden;
-              animation: boot-shell-slow 1ms 4s forwards;
-            }
-            @keyframes boot-shell-slow {
-              to {
-                visibility: visible;
-              }
-            }
           </style>
           <script>
-            if (window.desktopBridge) document.getElementById("boot-shell-slow").remove();
+            // Empty until then: a screen reader only says words that are added to a status line.
+            const slowStart = document.getElementById("boot-shell-slow");
+            if (window.desktopBridge) slowStart.remove();
+            else
+              setTimeout(
+                () => (slowStart.textContent = "This is taking longer than usual."),
+                4_000,
+              );
           </script>
         </div>
       </div>
