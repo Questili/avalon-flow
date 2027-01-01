@@ -3420,6 +3420,7 @@
   "b333695edbedd54d": "Esperando a que cargue el inicio de sesión de T3 Connect.",
   "84d2e00915e85ac4": "No se pudo crear la prueba de autorización del entorno.",
   "bb92b468263bf828": "No se pudo cargar la clave de autorización del entorno.",
+  "d567b096764d8c65": "Esta página no se pudo abrir. Inténtalo de nuevo o ve a otra página.",
   "10a08bee0ec77b65": "Se agotó el tiempo al renovar la credencial del entorno.",
   "9c707077ee352c90": ["Este servidor no admite este cliente. Actualiza la app o usa una versión compatible para conectarte a ", ["host"], "."],
   "c74f5d4944999841": ["Este cliente necesita un servidor más reciente. Actualiza T3 Code en ", ["host"], " para conectarte."],

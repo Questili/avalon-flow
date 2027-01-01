@@ -28,6 +28,7 @@ import * as EnvironmentSupervisor from "../../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../rpc/protocol.ts";
 import type * as RpcSession from "../../rpc/session.ts";
 import { awaitAtomResult } from "../../state/runtime.ts";
+import { forgetIdleAvalonReads } from "../avalonAccess.ts";
 import { makeAvalonEngineLivePages } from "./live.ts";
 import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
@@ -48,6 +49,8 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
     seq: 10,
     reads: 0,
     shut: false,
+    /** It has the question and hasn't answered. */
+    slow: false,
     subscribed: [] as Array<AvalonEngineLiveSubscribeInput>,
   };
   const events = yield* Queue.unbounded<AvalonEngineLiveEvent>();
@@ -104,6 +107,7 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
       () =>
         Effect.suspend((): Effect.Effect<AvalonEnginePageView, string> => {
           host.reads += 1;
+          if (host.slow) return Effect.never;
           return host.shut
             ? Effect.fail("not open to them")
             : Effect.succeed({ ...AVALON_ENGINE_SAMPLES.taskBoard, seq: host.seq });
@@ -115,6 +119,35 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
 });
 
 describe("Space live client (E4, E13, E14)", () => {
+  it.effect("asks the host again for a kept page nobody is showing, once told to forget it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { host, registry, pages } = yield* makeLiveHost();
+        const ask = (space: string) =>
+          pages.page({ environmentId, input: { orgId, space, screen: "home", viewer: "dev" } });
+        yield* AtomRegistry.mount(registry, ask("projects"));
+        yield* awaitAtomResult(registry, ask("projects"));
+        // A page that broke while drawing: read, then shown by nobody once the registry has tidied.
+        yield* awaitAtomResult(registry, ask("tasks"));
+        const tidied = Effect.gen(function* () {
+          for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        });
+        yield* tidied;
+        const seq = (space: string) =>
+          AsyncResult.getOrElse(registry.get(ask(space)), () => null)?.seq;
+        expect(seq("tasks")).toBe(10);
+        yield* tidied;
+
+        host.slow = true;
+        const reads = host.reads;
+        forgetIdleAvalonReads(registry);
+        expect(seq("tasks")).toBeUndefined();
+        expect(host.reads).toBe(reads + 1);
+        expect(seq("projects")).toBe(10);
+      }),
+    ),
+  );
+
   it.effect(
     "subscribes to the exact page, coalesces a burst into one refetch, and resumes with opaque cursor",
     () =>

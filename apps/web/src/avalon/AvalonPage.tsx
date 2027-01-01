@@ -43,6 +43,7 @@ import { AvalonLoadingLine } from "./AvalonPageLine";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
 import { AvalonPicturesHost } from "./avalonPictures";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
+import { AvalonScreenBoundary } from "./AvalonScreenBoundary";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonComputerAttention, AvalonSettingsIcon } from "./AvalonSettingsIcon";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
@@ -201,7 +202,9 @@ export function AvalonPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <span id={AVALON_MAIN_ID} tabIndex={-1} className="outline-none" />
       <AvalonUpdatedLine otherwise={<AvalonAlertNotice />} />
-      <Outlet />
+      <AvalonScreenBoundary page>
+        <Outlet />
+      </AvalonScreenBoundary>
       <AvalonShellPhoneBar />
       <AvalonDialogsWhenOpen />
       <AvalonUndoCompany />

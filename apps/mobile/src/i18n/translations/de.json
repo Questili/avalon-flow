@@ -3458,6 +3458,7 @@
   "b333695edbedd54d": "Warte, bis die Anmeldung bei T3 Connect geladen ist.",
   "84d2e00915e85ac4": "Der Autorisierungsnachweis für die Umgebung konnte nicht erstellt werden.",
   "bb92b468263bf828": "Der Autorisierungsschlüssel der Umgebung konnte nicht geladen werden.",
+  "d567b096764d8c65": "Diese Seite ließ sich nicht öffnen. Versuche es erneut oder wechsle zu einer anderen Seite.",
   "10a08bee0ec77b65": "Zeitüberschreitung beim Erneuern der Zugangsdaten der Umgebung.",
   "9c707077ee352c90": ["Dieser Client wird von diesem Server nicht unterstützt. Aktualisiere deine App oder verwende eine kompatible Version, um dich mit ", ["host"], " zu verbinden."],
   "c74f5d4944999841": ["Dieser Client benötigt einen neueren Server. Aktualisiere T3 Code auf ", ["host"], ", um dich zu verbinden."],

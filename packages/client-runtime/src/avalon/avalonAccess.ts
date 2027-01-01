@@ -376,6 +376,21 @@ export function createAvalonRpcCommand<
   return { ...command, permissionAtom, permissionStateAtom };
 }
 
+/** Every Avalon read's kept answer, for `forgetIdleAvalonReads`. */
+const keptAnswers = new WeakSet<Atom.Atom<unknown>>();
+
+/**
+ * Drops the kept answers no screen is showing, so the next screen that wants one asks the host. A
+ * page that breaks on a kept answer never mounts, so it would never read past it on its own.
+ */
+export function forgetIdleAvalonReads(registry: AtomRegistry.AtomRegistry): void {
+  for (const node of registry.getNodes().values()) {
+    if (!keptAnswers.has(node.atom) || !node.canBeRemoved) continue;
+    node.setInitialValue(AsyncResult.initial());
+    registry.refresh(node.atom);
+  }
+}
+
 /**
  * An Avalon read whose `refreshTrigger` follows the host's revisions and change numbers, which resume
  * across a reconnect: its answer stays through one, and it reads again only when the trigger moves.
@@ -386,6 +401,10 @@ export function createAvalonQueryAtomFamily<R, ER, Input, A, E>(
 ) {
   return createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(runtime, {
     ...options,
+    refreshTrigger: (target, kept) => {
+      keptAnswers.add(kept);
+      return options.refreshTrigger?.(target, kept);
+    },
     keepAcrossSessions: true,
   });
 }
