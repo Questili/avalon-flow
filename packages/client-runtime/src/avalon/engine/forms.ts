@@ -259,17 +259,21 @@ export const avalonFormTells = (
 ): ReadonlyMap<string, string | null> => {
   const start = avalonFormStart(doable);
   return new Map(
-    doable.asks.flatMap(({ from }) => {
-      if (doable.id !== "add" || from === undefined) return [];
-      const id = pickedOn(draft, from);
-      return id === pickedOn(start, from) ? [] : [[from, id] as const];
-    }),
+    doable.asks.flatMap(({ from, happened }) =>
+      [from, happened?.by].flatMap((link) => {
+        if (doable.id !== "add" || link === undefined) return [];
+        const id = pickedOn(draft, link);
+        return id === pickedOn(start, link) ? [] : [[link, id] as const];
+      }),
+    ),
   );
 };
+/** A form as it opens on each record picked on it, by the link's name; undefined until that is read. */
+export type AvalonToldForms = ReadonlyMap<string, AvalonEngineDoable | undefined>;
 /** What those fields start as now. `forms` is this form as it opens on each record picked. */
 export const avalonFormTold = (
   doable: AvalonEngineDoable,
-  forms: ReadonlyMap<string, AvalonEngineDoable | undefined>,
+  forms: AvalonToldForms,
 ): AvalonEngineDraft =>
   Object.fromEntries(
     doable.asks.flatMap(({ name, from }) =>

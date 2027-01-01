@@ -7,7 +7,7 @@ import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_BILLS,
@@ -74,6 +74,7 @@ import {
   type AvalonSendEditAck,
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
+import { avalonCardOddDays } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
   clearAvalonAsk,
   fillAvalonAsk,
@@ -1056,6 +1057,8 @@ function AvalonChoiceCard(props: {
     () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
   );
   const nowMs = useNowMinuteMs();
+  const locale = useLocale();
+  const oddDays = avalonCardOddDays(choice.oddDays, { now: nowMs, locale, m });
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);
@@ -1442,6 +1445,9 @@ function AvalonChoiceCard(props: {
           ) : (
             <>
               <CardNotice notice={status?.notice} />
+              {oddDays === null ? null : (
+                <p className="text-pretty text-xs text-warning-foreground">{oddDays}</p>
+              )}
               {bar === null ? null : (
                 <>
                   <AvalonAskInputs

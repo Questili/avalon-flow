@@ -6,7 +6,9 @@ import {
   type AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineFile } from "@t3tools/contracts/avalonEngineFiles";
+import type { AvalonOddDay } from "@t3tools/contracts/avalonOddDay";
 import { avalonDayName } from "@t3tools/contracts/avalonWhen";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -23,10 +25,13 @@ import {
   type SpaceActPlan,
 } from "../../widgets/cardPlans.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { unreadableBy } from "../../work/teamView.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
+import { goesAfter, oddDaysIn } from "../service/happened.ts";
 import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
 import { formatMoneyValue, ownTitle, shownAuto, UNNAMED_FILE } from "../service/shapes.ts";
@@ -74,6 +79,8 @@ export type PreparedActCard = {
   readonly button: string;
   readonly line: string;
   readonly show: ReadonlyArray<AvalonAskBlock>;
+  /** Days it would save that may be a slip, for the apps to say. None of it is in the card's words. */
+  readonly oddDays: ReadonlyArray<AvalonOddDay>;
 };
 
 export type ActStaleCheck =
@@ -563,6 +570,19 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ]),
   };
 
+  const today = dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId));
+  const oddDays: Array<AvalonOddDay> = [];
+  for (const [at, { before, kind }] of groups.entries()) {
+    const { cells } = rows[at]!.row;
+    const set = Object.fromEntries(
+      Object.entries(cells).filter(([name, value]) => !sameRaw(before?.cells[name], value)),
+    );
+    const id = before === undefined ? cells[goesAfter(c, c.kinds[kind]!)?.link ?? ""] : undefined;
+    const row = typeof id !== "string" || made.has(id) ? undefined : yield* read(id);
+    const first = row && { row, title: lookup.titles.get(row.id) ?? "" };
+    for (const { field: _, ...odd } of oddDaysIn(c, kind, set, today, first)) oddDays.push(odd);
+  }
+
   const reworded = rewordedIn(c, commands);
   const marks = amountMarks();
   const { say } = marks;
@@ -808,6 +828,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     button,
     line: plan.line,
     show: shown.show,
+    oddDays,
   } satisfies PreparedActCard;
 });
 

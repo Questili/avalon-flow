@@ -32,6 +32,12 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
+  avalonFormOddDays,
+  avalonOddDayAsk,
+  avalonOddDaySays,
+  type AvalonOddDayAsk,
+} from "@t3tools/client-runtime/avalon/engine/oddDays";
+import {
   avalonPickAdded,
   avalonPickAddForm,
   avalonPickAddNow,
@@ -54,6 +60,7 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { useLiveRegion } from "../../hooks/useLiveRegion";
 import { cn } from "../../lib/utils";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
@@ -118,11 +125,8 @@ export function EngineFormDialog(props: {
   const [typed, setTyped] = useState<AvalonEngineDraft>(begun?.typed ?? {});
   // Practice ids can collide with live records, so never resolve them against live Space reads.
   const liveCan = host.saved === undefined ? { ...can, asks: [] } : can;
-  const told = avalonLocalDraft(
-    can,
-    useAvalonEngineTold(host.target, liveCan, { ...start, ...typed }, row),
-    locale,
-  );
+  const { starts, forms } = useAvalonEngineTold(host.target, liveCan, { ...start, ...typed }, row);
+  const told = avalonLocalDraft(can, starts, locale);
   const country = useAvalonCountryFirst(host.target, m);
   const [asksCountry] = useState(country !== null);
   const settled =
@@ -145,6 +149,9 @@ export function EngineFormDialog(props: {
   const [answer, setAnswer] = useState<AvalonEngineAnswer | null>(begun?.answer ?? null);
   const [sent, setSent] = useState<ReadonlyArray<AvalonEngineCommand>>([]);
   const [adding, setAdding] = useState<Adding | null>(null);
+  /** A day that may be a slip is asked about once, before anything is sent. */
+  const [dayAsk, setDayAsk] = useState<(AvalonOddDayAsk & { readonly more: boolean }) | null>(null);
+  const agreed = useRef<string | null>(null);
   const { uploading, onUploading } = useEngineUploading();
   const amount = country === null ? null : avalonFormAmount(can, draft);
   /** Only somebody else can say what the amount is in, and the form says so under it. */
@@ -170,6 +177,7 @@ export function EngineFormDialog(props: {
   const markOf = avalonFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
   const look = { now: host.now, zone: host.zone, locale, m };
+  const odd = avalonFormOddDays(can, start, draft, forms, look);
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id, look) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -215,6 +223,7 @@ export function EngineFormDialog(props: {
       setTyped({});
       setTried(false);
       setAnswer(null);
+      agreed.current = null;
       return requestAnimationFrame(() => focus(first));
     }
     if (next._tag === "refused" && props.onRefused?.({ typed, answer: next }) === true) return;
@@ -238,6 +247,8 @@ export function EngineFormDialog(props: {
       return;
     }
     if (made.command === null) return props.onClose();
+    const ask = avalonOddDayAsk(can, odd, agreed.current, look);
+    if (ask !== null) return setDayAsk({ ...ask, more });
     void send(same === null ? [made.command] : avalonSameChoices(same, sent, m).both);
   };
   const open = (to: AvalonEngineRow) => {
@@ -325,7 +336,16 @@ export function EngineFormDialog(props: {
       }
       onClose={props.onClose}
       over={
-        adding === null ? null : (
+        adding === null ? (
+          <AvalonConfirm
+            ask={dayAsk && { ...dayAsk, suggestsCancel: true }}
+            onConfirm={() => {
+              agreed.current = dayAsk?.key ?? null;
+              submit(dayAsk?.more);
+            }}
+            onClose={() => setDayAsk(null)}
+          />
+        ) : (
           <EngineFormDialog
             can={adding.can}
             row={undefined}
@@ -377,10 +397,12 @@ export function EngineFormDialog(props: {
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={
-              field.type._tag === "person"
-                ? unseen(field.name, m)
-                : (field.name === "private" && sharedNote) ||
-                  avalonFormKept(can, start, draft, field.name, m)
+              odd.has(field.name)
+                ? avalonOddDaySays(odd.get(field.name)!, look)
+                : field.type._tag === "person"
+                  ? unseen(field.name, m)
+                  : (field.name === "private" && sharedNote) ||
+                    avalonFormKept(can, start, draft, field.name, m)
             }
             mark={markOf(field)}
             // Until the country is chosen nobody knows what the amount is in.

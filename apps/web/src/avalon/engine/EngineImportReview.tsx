@@ -9,6 +9,7 @@ import {
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
+import { avalonImportAhead } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import { AVALON_CURRENCY_CODES } from "@t3tools/contracts/avalonCurrency";
 import type {
   AvalonEngineTransferCheck,
@@ -17,7 +18,7 @@ import type {
   AvalonEngineTransferPreviewRow,
   AvalonEngineTransferRowProblem,
 } from "@t3tools/contracts/avalonEngineTransfer";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -42,6 +43,7 @@ import {
 } from "../../components/ui/table";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { useNowMinuteMs } from "../useAvalonClock";
 
 const CURRENCIES = [...AVALON_CURRENCY_CODES];
 interface AskProps {
@@ -59,6 +61,8 @@ export function EngineImportReview(props: AskProps) {
   const gt = useGT();
   const m = useMessages();
   const { check, answers, busy, onAnswer, stale } = props;
+  const locale = useLocale();
+  const now = useNowMinuteMs();
   const skip = (rows: ReadonlyArray<number>) =>
     onAnswer({ skipRows: avalonImportWithRows(answers.skipRows, rows) });
   return (
@@ -66,6 +70,11 @@ export function EngineImportReview(props: AskProps) {
       {check.notices.map((notice) => (
         <Alert key={notice} variant="info">
           <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ))}
+      {avalonImportAhead(check.ahead, { now, locale, m }).map((line) => (
+        <Alert key={line} variant="warning">
+          <AlertDescription>{line}</AlertDescription>
         </Alert>
       ))}
       <Columns {...props} />

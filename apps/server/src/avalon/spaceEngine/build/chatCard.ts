@@ -440,10 +440,11 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     files,
     ownChat: yield* isOwnChat(orgId, chat.chatId),
   });
-  const { question, detail, button, line } = prepared;
+  const { question, detail, button, line, oddDays } = prepared;
   const asks = {
     question,
     detail,
+    ...(oddDays.length === 0 ? {} : { oddDays }),
     options: [
       { label: button, kind: "yes" as const },
       { label: "Not now", kind: "no" as const },

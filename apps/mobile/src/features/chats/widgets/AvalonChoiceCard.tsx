@@ -43,7 +43,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import {
   Fragment,
   memo,
@@ -132,10 +132,12 @@ import {
   type AvalonSendEditAck,
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
+import { avalonCardOddDays } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
   type AvalonCardNotice,
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
+import { engineLocale } from "../engine/enginePage";
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
@@ -817,6 +819,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   );
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
+  const locale = engineLocale(useLocale());
+  const oddDays = avalonCardOddDays(choice.oddDays, { now: nowMs, locale, m: messages });
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);
@@ -1269,6 +1273,11 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           ) : (
             <>
               {notice}
+              {oddDays === null ? null : (
+                <Text textRole="footnote" className="text-warning-foreground">
+                  {oddDays}
+                </Text>
+              )}
               {bar === null ? null : (
                 <>
                   {blocks === null ? null : (

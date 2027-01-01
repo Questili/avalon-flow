@@ -36,6 +36,7 @@ import {
   avalonFormTells,
   avalonFormTold,
   type AvalonEngineDraft,
+  type AvalonToldForms,
 } from "./forms.ts";
 import { makeAvalonEngineTaps, type AvalonEngineAnswer } from "./act.ts";
 import { makeAvalonEngineClient } from "./engineClient.ts";
@@ -201,15 +202,15 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   }
 
   /**
-   * What a form's fields start as from the records picked on it, such as the price of the item. A
-   * step's form starts from what its own record already says.
+   * What a form's fields start as from the records picked on it, such as the price of the item, and
+   * the form as it opens on each of them. A step's form starts from what its own record already says.
    */
   function useAvalonEngineTold(
     target: AvalonScreenTarget,
     can: AvalonEngineDoable,
     draft: AvalonEngineDraft,
     row?: AvalonEngineRow,
-  ): AvalonEngineDraft {
+  ): { readonly starts: AvalonEngineDraft; readonly forms: AvalonToldForms } {
     const { environmentId, orgId } = target;
     const { viewer } = useAvalonLiveScope(target);
     const { kind, id } = can;
@@ -245,7 +246,8 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       [environmentId, orgId, viewer, kind, picked, step],
     );
     const forms = new Map(useAtomValue(atom));
-    return step === undefined ? avalonFormTold(can, forms) : avalonFormBegun(forms.get(""));
+    const starts = step === undefined ? avalonFormTold(can, forms) : avalonFormBegun(forms.get(""));
+    return { starts, forms };
   }
 
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */

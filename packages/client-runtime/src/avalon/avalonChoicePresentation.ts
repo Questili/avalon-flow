@@ -35,6 +35,7 @@ import type {
   AvalonConnectionSetSendFromInput,
 } from "@t3tools/contracts/avalonConnections";
 import { AVALON_NO_ADDRESS_REFUSAL } from "@t3tools/contracts/avalonLead";
+import type { AvalonOddDay } from "@t3tools/contracts/avalonOddDay";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -83,6 +84,8 @@ export interface AvalonChoiceCardView {
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
   /** The Space draft an answer would publish. */
   readonly spaceDraft: string | null;
+  /** Days a yes would save that may be a slip, said while it is open. */
+  readonly oddDays: ReadonlyArray<AvalonOddDay>;
   /** Lines the reader can take off before their yes, shown instead of `detail` while it is open. */
   readonly picks: AvalonChoicePicks | null;
   readonly answer: {
@@ -873,6 +876,7 @@ export function avalonChoiceCardView(
       card.answer !== null && card.outcome?.refused === true,
     ),
     spaceDraft: card.answer === null ? (card.spaceDraft ?? null) : null,
+    oddDays: card.answer === null && widget.closedAt === null ? (card.oddDays ?? []) : [],
     picks: card.answer === null && widget.closedAt === null ? (card.picks ?? null) : null,
     options,
     image: card.image === undefined ? null : card.image,

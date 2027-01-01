@@ -11,6 +11,7 @@ import {
   type AvalonWidget,
   type AvalonChoicePicks,
 } from "@t3tools/contracts/avalonChat";
+import type { AvalonOddDay } from "@t3tools/contracts/avalonOddDay";
 import { AvalonText, AvalonTrimmedText } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -90,6 +91,8 @@ export type AskInput = typeof AskInput.Type & {
   readonly spaceDraft?: string;
   /** Lines the person can take off before their yes; `detail` says the same whole. */
   readonly picks?: AvalonChoicePicks;
+  /** Days a yes would save that may be a slip: the apps word them, so no agent reads it. */
+  readonly oddDays?: ReadonlyArray<AvalonOddDay>;
   readonly send?: AvalonSendCard;
   readonly addressedTo?: AvalonChoiceCardState["addressedTo"];
   /** Asked for someone else: the card's first line (`askedBy` in `openQuestions.ts`). */
@@ -176,6 +179,7 @@ export const choiceCardState = (input: AskInput): AvalonChoiceCardState => {
     ...(input.draftDoc === undefined ? {} : { draftDoc: input.draftDoc }),
     ...(input.spaceDraft === undefined ? {} : { spaceDraft: input.spaceDraft }),
     ...(input.picks === undefined ? {} : { picks: input.picks }),
+    ...(input.oddDays === undefined ? {} : { oddDays: input.oddDays }),
     ...(input.untilAnswered === true ? { untilAnswered: true as const } : {}),
     answer: null,
   };

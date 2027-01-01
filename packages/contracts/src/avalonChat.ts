@@ -27,6 +27,7 @@ import {
 } from "./chatAttachment.ts";
 import { AvalonEmbed, AVALON_MESSAGE_FIGURES_MAX } from "./avalonEmbed.ts";
 import { AvalonUiRef, AVALON_MESSAGE_UI_MAX } from "./avalonUiBlock.ts";
+import { AvalonOddDay } from "./avalonOddDay.ts";
 import { AvalonOutsideMediaItem } from "./avalonOutsideMedia.ts";
 export { AvalonText, AvalonTrimmedText } from "./baseSchemas.ts";
 import { TimeZone } from "./avalonTime.ts";
@@ -815,6 +816,8 @@ export const AvalonChoiceCardState = Schema.Struct({
   /** On a card that asks to publish a Space: its draft, which opens to be looked round first. */
   spaceDraft: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(200))),
   picks: Schema.optionalKey(AvalonChoicePicks),
+  /** Days a yes would save that may be a slip. The apps say so above the buttons. */
+  oddDays: Schema.optionalKey(Schema.Array(AvalonOddDay)),
   // As many options as the asker gives: an agent's avalon_ask or one of Avalon's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
   options: Schema.Array(AvalonChoiceOption).check(Schema.isMinLength(2)),

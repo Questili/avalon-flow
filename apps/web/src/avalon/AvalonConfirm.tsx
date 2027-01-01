@@ -23,6 +23,8 @@ export function AvalonConfirm(props: {
     /** The way out, when "Cancel" would read wrong: "Keep link". */
     readonly cancel?: string;
     readonly destructive?: boolean;
+    /** The way out is the one we suggest: what was typed may be a slip. */
+    readonly suggestsCancel?: boolean;
   } | null;
   /** One control the answer needs, under the question: where a removed stage's deals go. */
   readonly children?: ReactNode;
@@ -58,11 +60,19 @@ export function AvalonConfirm(props: {
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose
+            render={<Button variant={ask?.suggestsCancel === true ? "default" : "outline"} />}
+          >
             {ask?.cancel ?? AVALON_WORK_COPY.cancel}
           </AlertDialogClose>
           <Button
-            variant={ask?.destructive === true ? "destructive" : "default"}
+            variant={
+              ask?.destructive === true
+                ? "destructive"
+                : ask?.suggestsCancel === true
+                  ? "outline"
+                  : "default"
+            }
             disabled={props.notReady === true}
             onClick={() => {
               props.onClose();

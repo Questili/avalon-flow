@@ -2025,6 +2025,19 @@ describe("SpaceTransfer", () => {
           mapping: { ...payCheck1.mapping, dateFormat: "dmy" },
         });
         assert.isTrue(payCheck2.ready, JSON.stringify(payCheck2.problems));
+        assert.isUndefined(payCheck2.ahead);
+        // A day that hasn't come is told of before the import, and doesn't stop it.
+        const late = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "invoices",
+          kind: "payments",
+          source: { _tag: "paste", text: payCsv.replace("03/12/2026", "05/02/2027") },
+          mapping: payCheck2.mapping,
+        });
+        assert.isTrue(late.ready, JSON.stringify(late.problems));
+        assert.deepStrictEqual(late.ahead, [
+          { label: "Paid on", count: 1, line: 2, day: "2027-02-05" },
+        ]);
         const payApplied = yield* transfer.apply(as("rhea"), {
           orgId,
           space: "invoices",

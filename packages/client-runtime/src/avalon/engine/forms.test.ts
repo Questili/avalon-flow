@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import { avalonAmountTyped, avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
 import {
   avalonCellCommand,
@@ -10,6 +11,7 @@ import {
   avalonFieldSent,
   avalonReadNumber,
 } from "./forms.ts";
+import { avalonCardOddDays, avalonFormOddDays, avalonOddDayAsk } from "./oddDays.ts";
 
 it("keeps fractional quantities and refuses broken grouping", () => {
   for (const [text, expected] of [
@@ -153,4 +155,59 @@ it("sends null for an explicitly cleared optional Add field while omitting untou
       with: { name: "Orbit", valid_until: "2026-12-31" },
     },
   });
+});
+
+it("asks once about a payment's day that hasn't come or is before its invoice, and never refuses it", () => {
+  const look = { now: Date.parse("2027-01-01T09:00:00Z"), zone: "Asia/Kolkata" };
+  const invoice = (title: string, day?: string): AvalonEngineDoable => ({
+    id: "add",
+    kind: "payments",
+    label: "Record payment",
+    confirm: false,
+    asks: [
+      {
+        name: "paid_on",
+        label: "Paid on",
+        type: { _tag: "date", time: false },
+        need: true,
+        start: "2027-01-01",
+        happened: { by: "invoice", ...(day === undefined ? {} : { after: { day, title } }) },
+      },
+    ],
+  });
+  const pay = invoice("INV/26-27/002", "2026-12-20");
+  const start = avalonFormStart(pay);
+  const odd = (paid_on: string, forms = new Map<string, AvalonEngineDoable | undefined>()) =>
+    avalonFormOddDays(pay, start, { ...start, paid_on }, forms, look);
+  const ask = (day: string, agreed: string | null = null) =>
+    avalonOddDayAsk(pay, odd(day), agreed, look);
+
+  // The day it is filled in with, and any day since the invoice went out, are never asked about.
+  for (const day of ["2027-01-01", "2026-12-20", ""]) expect(ask(day)).toBeNull();
+
+  const ahead = ask("2027-02-05")!;
+  expect(ahead).toMatchObject({ field: "paid_on", cancel: "Change the day" });
+  expect(ahead.title).toBe("Feb 5 hasn't come yet.");
+  expect(ahead.detail).toContain("It counts right away");
+  const early = ask("2026-01-05")!;
+  expect(early.title).toBe("Jan 5, 2026 is before INV/26-27/002, which is dated Dec 20, 2026.");
+  expect(early.detail).not.toContain("It counts right away");
+
+  // Their yes is to that day alone.
+  expect(ask("2027-02-05", ahead.key)).toBeNull();
+  expect(ask("2027-02-06", ahead.key)).not.toBeNull();
+
+  // Another invoice picked on the form is the one it is held against.
+  const other = new Map([["invoice", invoice("INV/26-27/001", "2026-01-02")]]);
+  expect(odd("2026-01-05", other).size).toBe(0);
+
+  // A change to something else says nothing of the day that was there.
+  const edit = { ...pay, id: "edit" };
+  const held = { paid_on: "2027-02-05" };
+  expect(avalonFormOddDays(edit, held, held, new Map(), look).size).toBe(0);
+
+  // A card left open until the day has come stops saying that it hasn't.
+  const days = [{ day: "2027-02-05" }];
+  expect(avalonCardOddDays(days, look)).toContain("Feb 5 hasn't come yet.");
+  expect(avalonCardOddDays(days, { ...look, now: Date.parse("2027-02-05T09:00:00Z") })).toBeNull();
 });

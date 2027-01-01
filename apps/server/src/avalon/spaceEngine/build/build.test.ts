@@ -259,6 +259,7 @@ let posted: Array<{
   question: string;
   options: ReadonlyArray<{ label: string }>;
   detail: string;
+  oddDays?: unknown;
 }> = [];
 const ask: AvalonLevelGate["Service"]["ask"] = (_agent, input, bind) =>
   Effect.gen(function* () {
@@ -268,6 +269,7 @@ const ask: AvalonLevelGate["Service"]["ask"] = (_agent, input, bind) =>
       question: input.question,
       options: input.options,
       detail: input.detail ?? "",
+      oddDays: input.oddDays,
     });
     yield* bind!(widget).pipe(Effect.orDie);
     return widget;
@@ -4341,6 +4343,66 @@ it("a long definition is read by its parts, a short one whole", () => {
   });
   assert.deepStrictEqual(definitionRead("space: a\nname: A"), { definition: "space: a\nname: A" });
 });
+
+it.effect(
+  "a card for a payment carries the day that may be a slip, and its words stay the same",
+  () =>
+    Effect.gen(function* () {
+      const { kept, on, asRhea } = yield* importing(importSpaces);
+      const made = yield* kept.act(orgId, asRhea, {
+        requestId: "odd-day",
+        via: "app",
+        commands: [
+          { do: "add", kind: "clients", as: "client", with: { name: "Orbit Dental" } },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "bill",
+            with: { what: "Site", client: "$client", typed_total: 1_000_000, tax_percent: 0 },
+          },
+          { do: "move", id: "$bill", by: "issue", with: { issued: "2026-12-10" } },
+        ],
+      });
+      if (!("ok" in made)) throw new Error(JSON.stringify(made));
+      const invoice = made.wrote.find((one) => one.as === "bill")!.id;
+      const title = (yield* kept.titles(orgId, asRhea, [invoice])).get(invoice)!;
+      const card = (paid_on: string) =>
+        postActCard(
+          {
+            _tag: "agent" as const,
+            orgId,
+            agentId: lead,
+            ownerPersonId: rhea,
+            threadId: ThreadId.make("lead-thread"),
+            wakeupId: "wake",
+            startedAt: 0,
+          },
+          orgId,
+          {
+            askerId: rhea,
+            commands: [
+              {
+                do: "add",
+                kind: "payments",
+                with: { invoice, how: "money received", amount: 1_000_000, paid_on },
+              },
+            ],
+          },
+        ).pipe(Effect.provideService(SpaceBuildHost, on));
+      const days = [
+        ["2026-12-22", undefined],
+        ["2027-02-05", [{ day: "2027-02-05" }]],
+        ["2025-12-10", [{ day: "2025-12-10", before: { day: "2026-12-10", title } }]],
+      ] as const;
+      for (const [day, odd] of days) {
+        yield* card(day);
+        const { question, detail, oddDays } = posted.at(-1)!;
+        assert.deepStrictEqual(oddDays, odd);
+        // An agent reads these back, so the warning stays out of them.
+        assert.notMatch(`${question} ${detail}`, /come yet|is before/);
+      }
+    }).pipe(Effect.provide(layer)),
+);
 
 const REGISTER = {
   kind: "invoices",

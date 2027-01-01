@@ -5550,6 +5550,23 @@
   "790e0e47094255e3": "Enter an amount.",
   "2e3d86b02f74160c": "Pick a day.",
   "684f4a98e7cd6f98": "Pick a day and a time.",
+  "cf5755cc6e8678ac": ["Dzień ", ["day"], " jeszcze nie nadszedł."],
+  "2f91e74ca099ee28": ["Dzień ", ["day"], " jest wcześniejszy niż data ", ["title"], ": ", ["out"], "."],
+  "6715a8ef6f03b693": "Liczy się od razu, a nie od tego dnia.",
+  "455481153d8ce5e3": "Użyć tego dnia mimo to?",
+  "909885718819bfdd": "Zmień dzień",
+  "8050d64ed95ac479": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wiersz ", ["line"], " ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł: ", ["day"], "."],
+        "few": [["count"], " wiersze mają w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."],
+        "many": [["count"], " wierszy ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."],
+        "other": [["count"], " wiersza ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."]
+      }
+    ]
+  ],
   "dbcf9e8665b87fcf": ["Bez zmian: ", ["fields"], ". Sprawdź przed zapisaniem."],
   "b6adacccaf2a8d10": "It's the same one",
   "36124cade014ed77": "Najpierw wybierz swój kraj albo podaj walutę, na przykład USD 100.",

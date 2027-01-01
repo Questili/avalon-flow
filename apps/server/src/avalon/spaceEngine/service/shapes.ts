@@ -31,6 +31,7 @@ import { isKeptIn } from "../promises/builtIn.ts";
 import { printsOf } from "../prints/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { goesAfter, isHappened } from "./happened.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
@@ -534,6 +535,7 @@ const formField = (
       ? { currency: lookup.home }
       : {}),
     ...(field.d.signed ? { signed: true } : {}),
+    ...(isHappened(kind, name) ? { happened: {} } : {}),
     ...appliesOf(kind, rights, kindName, name),
   };
 };
@@ -912,6 +914,18 @@ export const addDoable = (
     );
   };
   const terms = termsOf(c, kind, linked);
+  const sent = goesAfter(c, kind);
+  /** What a payment is for, and the day that went out, when this form already knows which it is. */
+  const happened = (): AvalonEngineFormField["happened"] => {
+    const first = sent && begun.get(sent.link);
+    const day = sent && first?.cells?.[sent.day];
+    return {
+      ...(sent === undefined ? {} : { by: sent.link }),
+      ...(first === undefined || typeof day !== "string"
+        ? {}
+        : { after: { day, title: asking.lookup.titles.get(first.id) ?? "" } }),
+    };
+  };
   const asks = fields.map((field) => {
     const here = field === link;
     const via =
@@ -929,6 +943,7 @@ export const addDoable = (
         about?.currency ?? null,
       ),
       ...(from === undefined ? {} : { from }),
+      ...(isHappened(kind, field.name) ? { happened: happened() } : {}),
       ...ownCell(field),
     };
     // Taken over from another record, so it is in sight and not under More.

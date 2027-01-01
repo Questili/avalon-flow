@@ -6,6 +6,7 @@ import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId, AvalonUpdateConflicts } from "./avalonChat.ts";
 import { AvalonEngineFile, AvalonEngineUploads } from "./avalonEngineFiles.ts";
 import { AvalonDay } from "./avalonMoney.ts";
+import { AvalonWentOut } from "./avalonOddDay.ts";
 import { AVALON_ENGINE_NOTES_RPC_SCOPES, AvalonEngineNotesRpcs } from "./avalonEngineNotes.ts";
 import {
   AVALON_ENGINE_HISTORY_RPC_SCOPES,
@@ -142,6 +143,13 @@ export const AvalonEngineFormField = Schema.Struct({
   more: Schema.optional(Schema.Boolean),
   /** The link on this form whose record says what this starts as, such as an item's price. */
   from: Schema.optional(Name),
+  /**
+   * The day something happened, so one still to come is asked about before it is saved. `by` is the
+   * link whose record went out first, such as a payment's invoice, and `after` that record.
+   */
+  happened: Schema.optional(
+    Schema.Struct({ by: Schema.optional(Name), after: Schema.optional(AvalonWentOut) }),
+  ),
   applies: Applies,
 });
 export type AvalonEngineFormField = typeof AvalonEngineFormField.Type;
