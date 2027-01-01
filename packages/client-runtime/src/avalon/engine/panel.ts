@@ -275,11 +275,17 @@ export function avalonPanelLook(
 ): AvalonPanelLook | null {
   const figures = page.blocks.flatMap((one) => (one._tag === "figures" ? one.items : []));
   const bars = page.blocks.flatMap((one) => (one._tag === "bars" ? [one] : []));
+  const charts = bars
+    .map((one) => barsLook(one, context))
+    .filter((one) => one.plots.some((plot) => plot.groups.length > 0));
   // A total of nothing says nothing beside one that adds something up, nor above a list or a chart.
-  // Alone, they are all the page has to say.
+  // Alone, they are all the page has to say, and a record's page has no menu to keep them in.
   const isNone = ({ partly, value }: AvalonEngineFigure) => partly !== true && isNothing(value);
   const isAll =
-    figures.every(isNone) && !page.blocks.some((one) => one._tag === "list" || one._tag === "bars");
+    page.blocks.some((one) => one._tag === "record") ||
+    (figures.every(isNone) &&
+      charts.length === 0 &&
+      !page.blocks.some((one) => one._tag === "list"));
   const said = isAll ? figures : figures.filter((one) => !isNone(one));
   const lookOf = (one: AvalonEngineFigure) => {
     const look = avalonFigureLook(one, context);
@@ -289,12 +295,12 @@ export function avalonPanelLook(
       : { ...look, from: null };
   };
   const looks = said.map(lookOf);
-  const charts = bars
-    .map((one) => barsLook(one, context))
-    .filter((one) => one.plots.some((plot) => plot.groups.length > 0));
   const block = page.blocks.find((one) => one._tag === "figures" || one._tag === "bars");
   if (block === undefined || (looks.length === 0 && charts.length === 0)) return null;
-  const lead = looks.find((one) => !one.stopped) ?? null;
+  const lead =
+    looks.find((one, at) => !one.stopped && !isNone(said[at]!)) ??
+    looks.find((one) => !one.stopped) ??
+    null;
   // What each is a part of, and that it leaves some out, is said once: by the first it is so for.
   const told = new Set<string | null>([null]);
   const first = (note: string | null) => {
@@ -367,8 +373,10 @@ export function avalonPanelShown(
     ...look,
     blocks: look.blocks.flatMap((one) => (one !== panel ? [one] : next === null ? [] : [next])),
   });
+  const whole = put({ ...panel, rest: [...panel.rest, ...panel.none] });
   // With nothing below it, the panel is all there is to the page.
-  if (!look.blocks.some((one) => one._tag === "list")) return { look, held: 0 };
+  if (!look.blocks.some((one) => one._tag === "list"))
+    return { look: asked.all === true ? whole : look, held: panel.none.length };
   if (asked.searching === true) return { look: put(null), held: 0 };
   const charts = panel.charts.filter(comparesSome).slice(0, MOST_CHARTS);
   const isCharted = inChart(charts);
@@ -382,8 +390,7 @@ export function avalonPanelShown(
   const rest = panel.rest.filter((one) => kept.has(one));
   const held =
     panel.rest.length - rest.length + panel.none.length + panel.charts.length - charts.length;
-  if (asked.all === true)
-    return { look: put({ ...panel, rest: [...panel.rest, ...panel.none] }), held };
+  if (asked.all === true) return { look: whole, held };
   const isEmpty = panel.lead === null && rest.length === 0 && charts.length === 0;
   return { look: put(isEmpty ? null : { ...panel, rest, charts }), held };
 }
