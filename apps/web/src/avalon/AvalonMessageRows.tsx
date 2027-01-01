@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
 import {
+  avalonRelayReplyTarget,
   avalonReplyTarget,
   type AvalonReplyTarget,
 } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
@@ -1019,6 +1020,8 @@ export function AvalonRelayRow(props: {
   readonly orgId: string;
   readonly previewKey: string;
   readonly direct?: boolean | undefined;
+  /** Answers a person's words an agent passed on; null while the viewer can't write here. */
+  readonly onReply?: (() => void) | null;
 }) {
   const gt = useGT();
   const { row } = props;
@@ -1045,50 +1048,55 @@ export function AvalonRelayRow(props: {
     const showVia = props.direct !== true;
     const personId = row.message.relay?.personId;
     return (
-      <div className={cn(ROW, "pt-3", "items-start")}>
-        <div
-          role="article"
-          aria-label={`Sent by ${row.personLabel}${showVia ? `, via ${row.agentLabel}` : ""}, ${time}: ${avalonPlainText(words)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className={RELAY_SURFACE}
-        >
-          <p className="flex flex-wrap items-center gap-x-1.5 px-3.5 pt-2 text-xs text-muted-foreground">
-            <ArrowRightIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="font-medium text-foreground">
-              {gt`Sent by`}{" "}
-              {personId === undefined ? (
-                row.personLabel
-              ) : (
-                <button
-                  type="button"
-                  className="rounded-xs font-medium text-info-foreground outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
-                  onClick={() =>
-                    openAvalonProfile({
-                      environmentId: props.environmentId,
-                      orgId: AvalonOrgId.make(props.orgId),
-                      personId,
-                    })
-                  }
-                >
-                  {row.personLabel}
-                </button>
-              )}
-            </span>
-            <span>
-              {showVia ? `via ${row.agentLabel} · ` : null}
-              <span className="tabular-nums">{time}</span>
-            </span>
-          </p>
-          <div className="px-3.5 pb-2 pt-1">
-            <AvalonBody
-              markdown={words}
-              environmentId={props.environmentId}
-              outsideMedia={avalonMessageOutsideMedia(row.message)}
-            />
-          </div>
-          {row.afterReading === undefined ? null : (
-            <p aria-hidden className="px-3.5 pb-2 text-xs text-muted-foreground">
-              {row.afterReading}
+      <div className={cn(ROW, "group/avalon-message pt-3", "items-start")}>
+        <div className="flex w-full items-center gap-1">
+          <div
+            role="article"
+            aria-label={`Sent by ${row.personLabel}${showVia ? `, via ${row.agentLabel}` : ""}, ${time}: ${avalonPlainText(words)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
+            className={RELAY_SURFACE}
+          >
+            <p className="flex flex-wrap items-center gap-x-1.5 px-3.5 pt-2 text-xs text-muted-foreground">
+              <ArrowRightIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="font-medium text-foreground">
+                {gt`Sent by`}{" "}
+                {personId === undefined ? (
+                  row.personLabel
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded-xs font-medium text-info-foreground outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
+                    onClick={() =>
+                      openAvalonProfile({
+                        environmentId: props.environmentId,
+                        orgId: AvalonOrgId.make(props.orgId),
+                        personId,
+                      })
+                    }
+                  >
+                    {row.personLabel}
+                  </button>
+                )}
+              </span>
+              <span>
+                {showVia ? `via ${row.agentLabel} · ` : null}
+                <span className="tabular-nums">{time}</span>
+              </span>
             </p>
+            <div className="px-3.5 pb-2 pt-1">
+              <AvalonBody
+                markdown={words}
+                environmentId={props.environmentId}
+                outsideMedia={avalonMessageOutsideMedia(row.message)}
+              />
+            </div>
+            {row.afterReading === undefined ? null : (
+              <p aria-hidden className="px-3.5 pb-2 text-xs text-muted-foreground">
+                {row.afterReading}
+              </p>
+            )}
+          </div>
+          {props.onReply == null ? null : (
+            <AvalonReplyAction about={avalonRelayReplyTarget(row)} onReply={props.onReply} />
           )}
         </div>
         {files}

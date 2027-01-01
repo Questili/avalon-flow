@@ -10,7 +10,7 @@ import type {
   AvalonScheduledId,
   AvalonScheduledRow,
 } from "@t3tools/contracts/avalonScheduled";
-import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { avalonZoneShort, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -319,11 +319,10 @@ const avalonScheduledAt = (
 ) => {
   const instant = Date.parse(at);
   const time = formatAvalonWhen(instant, "dayTime", { zone, locale });
-  if (opening) return `${time}, ${avalonZoneLabel(zone, locale, instant)}`;
-  const abbreviation = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
-    .formatToParts(instant)
-    .find((part) => part.type === "timeZoneName")?.value;
-  return `${time}, ${abbreviation ?? avalonZoneLabel(zone, locale, instant)}`;
+  const name = opening
+    ? avalonZoneLabel(zone, locale, instant)
+    : avalonZoneShort(zone, instant, locale);
+  return `${time}, ${name}`;
 };
 
 /**

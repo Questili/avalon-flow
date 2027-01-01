@@ -62,9 +62,7 @@ describe("the hosted app's way to a recovery code", () => {
     );
     {
       await using screen = await render(connect);
-      await expect
-        .element(screen.getByRole("button", { name: "Enter pairing code" }))
-        .toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Enter a link" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Use a recovery code" }).elements()).toEqual([]);
     }
     using _hosted = hostedHere();
@@ -192,7 +190,7 @@ describe("the recovery entry on a host's own sign-in page", () => {
       await expect
         .element(
           screen.getByText(
-            "Diese Anmeldung ist abgelaufen. Gib einen neuen Wiederherstellungscode ein oder bitte dein Team um einen Link.",
+            "Diese Anmeldung ist abgelaufen. Gib einen neuen Wiederherstellungscode ein oder bitte dein Team um einen Einladungslink.",
           ),
         )
         .toBeVisible();

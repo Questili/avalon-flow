@@ -266,6 +266,7 @@ import {
   type AvalonWorkTrailStep,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatWorkTrail";
 import {
+  avalonRelayReplyTarget,
   avalonReplyTarget,
   type AvalonReplyTarget,
 } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
@@ -1652,8 +1653,11 @@ function AvalonChatFeed(props: {
   };
   // Every message a row draws, for a reply's quote and a jump to the message it answers.
   const messageRows = new Map<string, MessageRow>();
+  const relayTargets = new Map<string, AvalonReplyTarget>();
   for (const row of rows) {
     if (row.type === "message") messageRows.set(row.message.messageId, row);
+    else if (row.type === "relay")
+      relayTargets.set(row.message.messageId, avalonRelayReplyTarget(row));
     else if (row.type === "cards")
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
@@ -1683,7 +1687,9 @@ function AvalonChatFeed(props: {
   ): AvalonReplyTarget | null => {
     if (messageId == null) return null;
     const row = messageRows.get(messageId);
-    return row === undefined ? null : avalonReplyTarget(row.message, authorOf(row));
+    return row === undefined
+      ? (relayTargets.get(messageId) ?? null)
+      : avalonReplyTarget(row.message, authorOf(row));
   };
   const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
     if (messageId == null) return null;
@@ -2015,6 +2021,12 @@ function AvalonChatFeed(props: {
             onLinkPress={onLinkPress}
             onPressPreview={setPreviewFile}
             direct={props.direct}
+            onReply={
+              canReply && item.message.status === "posted"
+                ? () => composerRef.current?.reply(avalonRelayReplyTarget(item))
+                : null
+            }
+            onOpenActions={() => openActions(item.message.messageId)}
             onOpenPerson={(personId) =>
               navigation.navigate("AvalonProfile", {
                 environmentId: props.environmentId,
@@ -2295,9 +2307,16 @@ function AvalonChatFeed(props: {
     actionsFor === null
       ? undefined
       : feedRows.find(
-          (candidate) => candidate.type === "message" && candidate.message.messageId === actionsFor,
+          (candidate) =>
+            (candidate.type === "message" || candidate.type === "relay") &&
+            candidate.message.messageId === actionsFor,
         );
-  const actionsMessage = actionsRow?.type === "message" ? actionsRow.message : null;
+  const actionsMessage =
+    actionsRow?.type === "message"
+      ? actionsRow.message
+      : actionsRow?.type === "relay"
+        ? { ...actionsRow.message, body: actionsRow.text ?? actionsRow.message.body }
+        : null;
   const receiptRow =
     receiptFor === null
       ? undefined
@@ -2574,10 +2593,17 @@ function AvalonChatFeed(props: {
           widget={
             actionsMessage.widgetId === null ? undefined : widgets.get(actionsMessage.widgetId)
           }
-          reacting={reactions.forMessage(
-            actionsMessage,
-            actionsMessage.widgetId === null ? undefined : widgets.get(actionsMessage.widgetId),
-          )}
+          reacting={
+            // Its card shows no reactions, so none is offered.
+            actionsRow?.type === "relay"
+              ? { chips: [], onReact: null }
+              : reactions.forMessage(
+                  actionsMessage,
+                  actionsMessage.widgetId === null
+                    ? undefined
+                    : widgets.get(actionsMessage.widgetId),
+                )
+          }
           environmentId={props.environmentId}
           canImport={canImport}
           markdownStyle={markdownStyle}
@@ -2586,10 +2612,8 @@ function AvalonChatFeed(props: {
           actionsMessage.author._tag !== "system"
             ? {
                 onReply: () => {
-                  const row = messageRows.get(actionsMessage.messageId);
-                  if (row !== undefined) {
-                    composerRef.current?.reply(avalonReplyTarget(actionsMessage, authorOf(row)));
-                  }
+                  const target = replyTargetOf(actionsMessage.messageId);
+                  if (target !== null) composerRef.current?.reply(target);
                 },
               }
             : {})}
