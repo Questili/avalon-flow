@@ -172,7 +172,11 @@ it.effect("keeps a team that was already on a plan working, until it has its own
     );
     yield* key.accountsChanged;
     yield* key.accountsChanged;
-    assert.lengthOf(yield* news, 1, "told once");
+    assert.deepEqual(
+      (yield* news).map(({ to }) => to),
+      [{ _tag: "settings", page: "ai_accounts" }],
+      "told once, and it opens where the key goes",
+    );
 
     now({ work: claudeKey });
     assert.isTrue(yield* key.accountsChanged);

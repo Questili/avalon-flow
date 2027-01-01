@@ -8,7 +8,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { avalonChatFilePlace, avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_ENGINE_PATH } from "./avalonPlaceSearch";
 import { openAvalonProfile } from "./avalonProfileState";
-import { openAvalonSettings } from "./avalonSettingsAddress";
+import { openAvalonAiAccounts, openAvalonSettings } from "./avalonSettingsAddress";
 
 /** What this person was told, on this browser's connection. */
 export const avalonBell = makeAvalonBellClient(connectionAtomRuntime);
@@ -47,6 +47,8 @@ export function openAvalonBellTarget(
         personId: AvalonPersonId.make(to.personId),
       });
     case "settings":
-      return openAvalonSettings(history);
+      return to.page === "ai_accounts"
+        ? openAvalonAiAccounts(history)
+        : openAvalonSettings(history);
   }
 }

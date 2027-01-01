@@ -79,7 +79,9 @@ export function useAvalonOpenTarget(environmentId: EnvironmentId, orgId: string)
           ? navigation.navigate("AvalonFiles", { ...where, folder: to.id })
           : navigation.navigate("AvalonFile", { ...where, file: to.id });
       case "settings":
-        return navigation.navigate("SettingsAvalon");
+        return to.page === "ai_accounts"
+          ? navigation.navigate("SettingsProviderAccounts")
+          : navigation.navigate("SettingsAvalon");
       case "record":
         if (to.space !== undefined)
           return navigation.navigate("AvalonEngineRecord", {
