@@ -6,8 +6,10 @@ import {
   avalonDueElsewhere,
   avalonTimeName,
 } from "@t3tools/contracts/avalonWhen";
+import { mSource } from "gt-i18n";
 
 import { avalonEngineToday } from "./cells.ts";
+import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 import { avalonLateness } from "./late.ts";
 import type { AvalonLookContext } from "./lookTypes.ts";
 
@@ -126,8 +128,15 @@ export function avalonSpaceWaitParts(
   if (by === undefined) return { late: null, due: null, rest };
   const isTimed = by.length > 10;
   const company = { ...context, zone: item.zone ?? context.zone };
-  const since = isTimed && !item.late ? null : avalonLateness(by, company);
+  // Until the company's zone is known its day is a guess, and the host's own word stands.
+  const isGuess = company.zone === undefined;
+  const since = (isTimed || isGuess) && !item.late ? null : avalonLateness(by, company);
   if (since !== null) return { late: since.late, due: since.due, rest };
+  if (isGuess && item.late) {
+    const m = context.m ?? mSource;
+    const day = formatDay(by, context.now, "", context.locale);
+    return { late: m(COPY.late), due: m(COPY.dueOn(day)), rest };
+  }
   const at = isTimed ? avalonTimeName(by, context.locale) : null;
   const elsewhere =
     item.zone === undefined

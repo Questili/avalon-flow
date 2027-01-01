@@ -130,6 +130,16 @@ describe("client-runtime engine waits helpers", () => {
       ).toMatchObject({ late, due, rest: expect.stringContaining("Orbit Dental Care") });
   });
 
+  it("goes by the host's word for late until the company's zone is known", () => {
+    const now = Date.parse("2027-01-01T12:00Z");
+    const late = (by: string, isLate: boolean) =>
+      avalonSpaceWaitParts(item({ by, late: isLate }), { now, locale: "en-US" });
+    expect(late("2026-12-20", true)).toMatchObject({ late: "12 days late", due: "due Dec 20" });
+    // This reader's own day is the other side of midnight from the company's.
+    expect(late("2026-12-30", false)).toMatchObject({ late: null, due: "Due Dec 30, 2026" });
+    expect(late("2027-01-03", true)).toMatchObject({ late: "Late", due: "due Jan 3" });
+  });
+
   it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {
     const a = item({ space: "clinic", recordId: "bookings:1", title: "Asha", late: true });
     const b = item({
