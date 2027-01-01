@@ -146,6 +146,21 @@ describe("a Space's page at first sight", () => {
     expect(found.blocks.map((one) => one._tag)).toEqual(["list"]);
   });
 
+  it("names a day without its year under a bar, and with it when the bar is read out", () => {
+    const moved = total("moved by day", 5, {
+      parts: [
+        { key: "2026-12-31", value: 2 },
+        { key: "2027-01-01", value: 3 },
+      ],
+    });
+    const page = { ...sample, blocks: [chart("days", moved), mine!] };
+    const look = spaceLook(page, { ...context, now: Date.parse("2027-01-01T06:00:00Z") });
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    const groups = panel?.charts[0]?.plots[0]?.groups ?? [];
+    expect(groups.map(({ label }) => label)).toEqual(["31 Dec", "1 Jan"]);
+    expect(groups[0]?.bars[0]?.spoken).toContain("2026");
+  });
+
   it("gives a row only to what there is some of, and to none when that is where it is", () => {
     const by = total("open by store", 5, {
       parts: [
