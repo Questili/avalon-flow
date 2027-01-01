@@ -588,6 +588,9 @@ it("says in the form what nothing takes back, and only alerts for a step with no
   const remove = { id: "reverse", label: "Remove invoice", asks: [], confirm: true, final: true };
   expect(engineStepWay(remove)).toBe("alert");
   expect(says(remove)).toBe("This can't be undone.");
+  expect(says({ ...remove, removes: { what: "₹20,000, Orbit" } })).toBe(
+    "₹20,000, Orbit. This can't be undone.",
+  );
   expect(engineStepWay({ ...remove, confirm: false })).toBe("now");
   // A step that can be taken back has nothing to warn of.
   expect(says({ label: "Rename" })).toBeNull();

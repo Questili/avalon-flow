@@ -1115,7 +1115,12 @@ function AvalonRelayBubbleBody(props: {
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly direct?: boolean | undefined;
   readonly onOpenPerson?: ((personId: AvalonPersonId) => void) | undefined;
+  /** Answers a person's words an agent passed on; null while the viewer can't write here. */
+  readonly onReply?: (() => void) | null;
+  /** The long-press sheet, on a person's words. */
+  readonly onOpenActions?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
   const iconSubtleColor =
@@ -1139,16 +1144,34 @@ function AvalonRelayBubbleBody(props: {
     const personId = row.message.relay?.personId;
     const canOpenPerson = personId !== undefined && props.onOpenPerson !== undefined;
     const meta = showVia ? `via ${row.agentLabel} · ${time}` : time;
-    return (
+    const { onReply, onOpenActions } = props;
+    // On whichever of the card and its words VoiceOver stops at.
+    const replyAction =
+      onReply == null
+        ? {}
+        : {
+            accessibilityActions: [{ name: "reply", label: gt`Reply` }],
+            onAccessibilityAction: () => onReply(),
+          };
+    const content = (
       <View className="items-start gap-1 px-4 pt-3">
-        <View
+        <Pressable
           accessible={!canOpenPerson}
           accessibilityLabel={
             canOpenPerson
               ? undefined
               : `Sent by ${row.personLabel}${showVia ? `, via ${row.agentLabel}` : ""}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`
           }
-          className={cn("w-full", RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}
+          onLongPress={
+            onOpenActions === undefined
+              ? undefined
+              : () => {
+                  avalonHaptics.longPress();
+                  onOpenActions();
+                }
+          }
+          {...replyAction}
+          className={cn("w-full active:opacity-60", RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}
         >
           <View className="flex-row flex-wrap items-center gap-1.5">
             <SymbolView
@@ -1179,7 +1202,12 @@ function AvalonRelayBubbleBody(props: {
               {meta}
             </Text>
           </View>
-          <Text textRole="body" selectable className="text-foreground">
+          <Text
+            textRole="body"
+            selectable={onOpenActions === undefined}
+            className="text-foreground"
+            {...replyAction}
+          >
             {words}
           </Text>
           {row.afterReading === undefined ? null : (
@@ -1187,9 +1215,14 @@ function AvalonRelayBubbleBody(props: {
               {row.afterReading}
             </Text>
           )}
-        </View>
+        </Pressable>
         {files}
       </View>
+    );
+    return onReply == null ? (
+      content
+    ) : (
+      <AvalonReplySwipe onReply={onReply}>{content}</AvalonReplySwipe>
     );
   }
   const label = `Sent by ${row.agentLabel}`;

@@ -252,6 +252,25 @@ describe("avalonGroupCardRows", () => {
     });
   });
 
+  it("names the questions of plain answers, not the answers", () => {
+    const answered = (id: string, asked: string) => {
+      const card = question(id, true);
+      const state = card.state as {
+        options: ReadonlyArray<{ optionId: string; label: string }>;
+        answer: { optionId: string };
+      };
+      const text = state.options.find((one) => one.optionId === state.answer.optionId)!.label;
+      return {
+        ...card,
+        state: { ...state, question: asked, outcome: { title: "Answered", text } },
+      };
+    };
+    const cards = [answered("a", "Move the launch?"), answered("b", "Remind Anita?")];
+    expect(avalonSettledRunLine(cards as ReadonlyArray<AvalonWidget>)?.summary).toBe(
+      "Move the launch? · Remind Anita?",
+    );
+  });
+
   it("keeps the group's identity when a task changes state, so only that row redraws", () => {
     const first = shape([{ card: question("a", true) }, { card: task("a") }, { card: task("b") }]);
     const widgets = new Map(first.widgets);

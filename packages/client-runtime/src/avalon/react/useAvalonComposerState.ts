@@ -9,7 +9,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { mSource } from "gt-i18n";
 
-import { avalonPlainText } from "../avalonChatFeed.ts";
+import { avalonPlainText, type AvalonFeedRow } from "../avalonChatFeed.ts";
 import {
   avalonApplyMention,
   avalonMentionQuery,
@@ -65,6 +65,15 @@ export function avalonReplyTarget(
       plain.length <= REPLY_LINE_MAX ? plain : `${plain.slice(0, REPLY_LINE_MAX - 1).trimEnd()}…`,
   };
 }
+
+/** A person's words an agent passed on, quoted as their "Sent by" card shows them. */
+export const avalonRelayReplyTarget = (
+  row: Extract<AvalonFeedRow, { readonly type: "relay" }>,
+): AvalonReplyTarget =>
+  avalonReplyTarget(
+    { messageId: row.message.messageId, body: row.text ?? row.message.body },
+    row.personLabel ?? row.agentLabel,
+  );
 
 /**
  * What sits over the box, inline: the message being answered, the doc section pointed at, and

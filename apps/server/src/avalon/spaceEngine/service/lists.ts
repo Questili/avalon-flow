@@ -383,6 +383,37 @@ export const plainColumns = (room: Room, kind: string, without?: string) => {
   return [...new Set(chosen.filter((name) => name !== undefined))];
 };
 
+/**
+ * The amounts some record's page lists these by, as a client's page does its invoices: what one comes
+ * to and what is still owed on it. Listed on any other page, the same record says the same.
+ */
+const amountsListed = (room: Room, kind: string): ReadonlyArray<string> => {
+  const { fields, values } = room.c.kinds[kind]!;
+  return (
+    room.outlines
+      .flatMap((outline) =>
+        Object.entries(outline.screens).flatMap(([screen, { of }]) =>
+          of === undefined ? [] : blocksOf(room, outline, screen),
+        ),
+      )
+      .find(({ list }) => list?.kind === kind && list.where === undefined)
+      ?.list?.show.filter(
+        (name) =>
+          (values[name]?.node.ty ?? fields[name]?.ty)?.t === "money" &&
+          room.rights.reads(kind, name),
+      ) ?? []
+  );
+};
+
+const linkedColumns = (room: Room, kind: string, link: string) => {
+  const names = plainColumns(room, kind, link);
+  const amounts = amountsListed(room, kind);
+  const { fields } = room.c.kinds[kind]!;
+  return amounts.length === 0
+    ? names
+    : [...names.filter((name) => fields[name]?.ty.t !== "money"), ...amounts];
+};
+
 /** Every kind that links to this record, from any Space, unless the screen already lists it. */
 const linkedSpecs = (
   room: Room,
@@ -406,7 +437,7 @@ const linkedSpecs = (
           id: `${LINKED}${kind}.${field.name}`,
           kind,
           label: fields.length > 1 ? `${many}: ${labelOf(field.name, field.d as never)}` : many,
-          ...withStage(room, { kind, show: plainColumns(room, kind, field.name) }),
+          ...withStage(room, { kind, show: linkedColumns(room, kind, field.name) }),
           views: ["rows"],
           linked: { field: field.name, to: about.id },
           ...(near ? {} : { from: source?.name ?? many }),
