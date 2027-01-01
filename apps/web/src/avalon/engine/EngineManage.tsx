@@ -240,7 +240,7 @@ export function EngineManageMenu(
               <SheetDescription>
                 {[
                   avalonSpaceOrigin(m, managed.readyMade),
-                  m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis),
+                  m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenThis),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

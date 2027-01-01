@@ -1,4 +1,5 @@
 import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { useAvalonAppLinkForm } from "@t3tools/client-runtime/avalon/engine/appLinkForm";
 import {
   AVALON_ENGINE_SYNC_COPY as COPY,
   avalonSourceLines,
@@ -14,6 +15,7 @@ import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon, PlusIcon, RefreshCwIcon, UnplugIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -106,12 +108,7 @@ function EngineApps(
           <SpaceNote>{stuck}</SpaceNote>
         ) : null}
       </section>
-      <AppLink
-        key={`${read.link?.name ?? ""}:${read.link?.url ?? ""}`}
-        link={read.link}
-        acts={acts}
-        blocked={blocked}
-      />
+      <AppLink link={read.link} acts={acts} blocked={blocked} />
     </>
   );
 }
@@ -285,10 +282,7 @@ function AppLink(props: {
   const { link, acts, blocked } = props;
   const m = useMessages();
   const id = useId();
-  const [name, setName] = useState(link?.name ?? "");
-  const [url, setUrl] = useState(link?.url ?? "");
-  const next = { name: name.trim(), url: url.trim() };
-  const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
+  const { name, url, setName, setUrl, next, isSame, moved } = useAvalonAppLinkForm(link);
   return (
     <section className="flex flex-col gap-3" data-engine-app-link>
       <SpaceHeading title={m(COPY.link)} />
@@ -327,6 +321,13 @@ function AppLink(props: {
             />
           </div>
         </div>
+        {moved !== null ? (
+          <Alert variant="warning" role="alert">
+            <AlertDescription className="wrap-anywhere">
+              {m(COPY.linkMoved(link, moved))}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
             type="submit"

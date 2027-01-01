@@ -80,7 +80,7 @@ export const AVALON_AGENT_PAGE = {
   avalonPartDetail: "Avalon Flow keeps this part up to date.",
   ownPart: "Your part",
   ownPartHint:
-    "What this agent should know about your company, and anything you want done differently. Your part wins where the two differ.",
+    "What this agent should know about your company, and anything you want done differently. Your part wins where the two differ, in everyone's chats with it.",
   ownPartEmpty: "Nothing of your own yet.",
   editCharacter: "Edit",
   instructions: "Your instructions",

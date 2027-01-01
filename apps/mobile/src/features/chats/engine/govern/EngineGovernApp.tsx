@@ -1,3 +1,4 @@
+import { useAvalonAppLinkForm } from "@t3tools/client-runtime/avalon/engine/appLinkForm";
 import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
@@ -19,6 +20,7 @@ import { ListRow } from "../../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
+import { Notice } from "../../../../components/ui/Notice";
 import { useNowMinuteMs } from "../../../../lib/clock";
 import { avalonHaptics } from "../../avalonHaptics";
 import { AvalonWorkTextField } from "../../components/AvalonWorkPieces";
@@ -117,13 +119,7 @@ export function EngineGovernApp(props: {
                 <ListRowLayout label={stuck} disabled />
               </ListSection>
             ) : null}
-            <AppLink
-              key={`${read.link?.name ?? ""}:${read.link?.url ?? ""}`}
-              link={read.link}
-              acts={acts}
-              blocked={blocked}
-              onSaid={said}
-            />
+            <AppLink link={read.link} acts={acts} blocked={blocked} onSaid={said} />
             {inside}
           </>
         );
@@ -272,10 +268,7 @@ function AppLink(props: {
 }) {
   const { link, acts, blocked } = props;
   const m = useMessages();
-  const [name, setName] = useState(link?.name ?? "");
-  const [url, setUrl] = useState(link?.url ?? "");
-  const next = { name: name.trim(), url: url.trim() };
-  const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
+  const { name, url, setName, setUrl, next, isSame, moved } = useAvalonAppLinkForm(link);
   return (
     <View className="gap-3">
       <ListSection title={m(COPY.link)} footer={m(COPY.linkHint)}>
@@ -305,6 +298,13 @@ function AppLink(props: {
           />
         )}
       </ListSection>
+      {moved !== null ? (
+        <Notice
+          tone="warning"
+          icon="exclamationmark.triangle"
+          message={m(COPY.linkMoved(link, moved))}
+        />
+      ) : null}
       {isSame ? null : (
         <Button
           fullWidth

@@ -37,6 +37,14 @@ export const AVALON_ENGINE_CHANGE_COPY = {
   updated: (name: string) => msg`${{ name }} is updated`,
   asItWas: (name: string) => msg`${{ name }} is as it was`,
   goBack: (version: number) => msg`Go back to version ${{ version }}`,
+  /** Under the question, before any of it happens. */
+  goBackForAll: (name: string) =>
+    msg`This changes ${{ name }} at once for everyone who uses it. What people wrote in it is kept.`,
+  goBackUndoes: msg("These changes go away"),
+  goBackRedoes: msg("These changes come back"),
+  goBackWaits: msg(
+    "Another change is waiting. It isn't part of this and keeps waiting, so read it again before you publish it.",
+  ),
   goingBack: (version: number) =>
     msg`Going back to version ${{ version }}. You can leave, and it carries on.`,
   wentBack: (version: number) => msg`Went back to version ${{ version }}.`,

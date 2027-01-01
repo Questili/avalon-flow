@@ -2,11 +2,14 @@ import {
   AVALON_ENGINE_CHANGE_COPY,
   avalonWentBackSays,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
+import {
+  avalonGoingBackSays,
+  avalonVersionsLikeLive,
+} from "@t3tools/client-runtime/avalon/engine/governClient";
 import type { AvalonEngineVersion } from "@t3tools/contracts/avalonEngine";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -14,18 +17,28 @@ import { Button } from "../../../../components/ui/Button";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
+import { Sheet } from "../../../../components/ui/Sheet";
+import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { AvalonTimelineRail } from "../../components/AvalonManageMarks";
 import { AvalonBadge } from "../../components/AvalonMarks";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { EngineGovernLooks } from "./EngineGovernLooks";
-import { GovernGap, GovernNotice } from "./EngineGovernParts";
+import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineNewerReady } from "./EngineNewerReady";
 import { governBlocked } from "./governState";
-import type { useAvalonEngineVersions } from "./useAvalonEngineGovern";
+import { useAvalonEngineNewer, type useAvalonEngineVersions } from "./useAvalonEngineGovern";
 
 const SAYS_SHOWN = 2;
+const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
+
+/** As it was when they were asked: one that went live since is refused, never undone unseen. */
+type GoingBack = ReturnType<typeof avalonGoingBackSays> & {
+  readonly version: number;
+  readonly over: number;
+  readonly waits: boolean;
+};
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
 export function EngineGovernVersions(props: {
@@ -42,6 +55,8 @@ export function EngineGovernVersions(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
+  const { waits } = useAvalonEngineNewer(props.target, props.space);
+  const [asking, setAsking] = useState<GoingBack | null>(null);
   const [asked, setAsked] = useState<number | null>(null);
   const [went, setWent] = useState<{
     readonly version: number;
@@ -120,17 +135,87 @@ export function EngineGovernVersions(props: {
               }
               onGoBack={() => {
                 if (live !== undefined)
-                  void run(
-                    one.version,
-                    live.version,
-                    m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.version)),
-                  );
+                  setAsking({
+                    ...avalonGoingBackSays(all, one.version),
+                    version: one.version,
+                    over: live.version,
+                    waits,
+                  });
               }}
             />
           ))}
         </ListSection>
       )}
+      {asking === null ? null : (
+        <GoBackSheet
+          going={asking}
+          spaceName={props.spaceName}
+          blocked={blocked}
+          onClosed={(isYes) => {
+            setAsking(null);
+            if (isYes)
+              void run(
+                asking.version,
+                asking.over,
+                m(AVALON_ENGINE_CHANGE_COPY.wentBack(asking.version)),
+              );
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** What going back does, and for whom, before it does. */
+function GoBackSheet(props: {
+  readonly going: GoingBack;
+  readonly spaceName: string;
+  readonly blocked: boolean;
+  /** Once it has left the screen, so what comes next can be shown. */
+  readonly onClosed: (isYes: boolean) => void;
+}) {
+  const { going } = props;
+  const m = useMessages();
+  const [open, setOpen] = useState(true);
+  const isYes = useRef(false);
+  return (
+    <Sheet
+      title={m(AVALON_ENGINE_CHANGE_COPY.goBack(going.version))}
+      open={open}
+      onClose={() => {
+        const said = isYes.current;
+        isYes.current = false;
+        props.onClosed(said);
+      }}
+    >
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+        <Text textRole="body" className="px-2">
+          {m(AVALON_ENGINE_CHANGE_COPY.goBackForAll(props.spaceName))}
+        </Text>
+        <GoingBackSays title={m(AVALON_ENGINE_CHANGE_COPY.goBackUndoes)} says={going.undone} />
+        <GoingBackSays title={m(AVALON_ENGINE_CHANGE_COPY.goBackRedoes)} says={going.redone} />
+        {going.waits ? (
+          <Notice icon="clock" message={m(AVALON_ENGINE_CHANGE_COPY.goBackWaits)} />
+        ) : null}
+        <Button
+          fullWidth
+          label={m(AVALON_ENGINE_CHANGE_COPY.goBack(going.version))}
+          disabled={props.blocked || !open}
+          onPress={() => {
+            isYes.current = true;
+            setOpen(false);
+          }}
+        />
+      </SheetScrollView>
+    </Sheet>
+  );
+}
+
+function GoingBackSays(props: { readonly title: string; readonly says: ReadonlyArray<string> }) {
+  return props.says.length === 0 ? null : (
+    <ListSection title={props.title}>
+      <GovernBullets lines={props.says} />
+    </ListSection>
   );
 }
 
@@ -200,8 +285,7 @@ function VersionStop(props: {
                 size="compact"
                 tone="outline"
                 icon="arrow.uturn.backward"
-                label={m(AVALON_ENGINE_CHANGE_COPY.goOn)}
-                accessibilityLabel={m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
+                label={m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
                 disabled={props.blocked}
                 loading={props.loading}
                 onPress={props.onGoBack}

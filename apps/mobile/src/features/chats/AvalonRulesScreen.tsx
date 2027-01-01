@@ -252,11 +252,11 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
           <View className="px-2">
             <AvalonGuideLink context="rules" environmentId={environmentId} orgId={orgId} />
           </View>
-          {view.empty ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {AVALON_RULES_COPY.empty}
-            </Text>
-          ) : null}
+          <Text textRole="footnote" className="px-2 text-foreground-muted">
+            {view.empty
+              ? `${AVALON_RULES_COPY.scope} ${AVALON_RULES_COPY.empty}`
+              : AVALON_RULES_COPY.scope}
+          </Text>
           {view.replacing === null ? null : (
             <Notice message={`${view.replacing.title}. ${view.replacing.detail}`} />
           )}

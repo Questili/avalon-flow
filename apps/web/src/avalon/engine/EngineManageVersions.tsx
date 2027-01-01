@@ -3,7 +3,11 @@ import {
   AVALON_ENGINE_CHANGE_COPY,
   avalonWentBackSays,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
+import {
+  avalonGoingBackSays,
+  avalonVersionsLikeLive,
+} from "@t3tools/client-runtime/avalon/engine/governClient";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
@@ -12,13 +16,18 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { toastAvalonUndo } from "../avalonUndoToast";
 import { cn } from "../../lib/utils";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineNewerReady } from "./EngineNewerReady";
 import { EngineManageLooks } from "./EngineManageLooks";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
-import { useAvalonEngineRestore, useAvalonEngineVersions } from "./avalonEngineGovernHooks";
+import {
+  useAvalonEngineNewer,
+  useAvalonEngineRestore,
+  useAvalonEngineVersions,
+} from "./avalonEngineGovernHooks";
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
 export function EngineManageVersions(
@@ -33,7 +42,17 @@ export function EngineManageVersions(
     space.space,
   );
   const restore = useAvalonEngineRestore(target);
+  const { waits } = useAvalonEngineNewer(target, space.space);
   const [asked, setAsked] = useState<number | null>(null);
+  /** As it was when they were asked: one that went live since is refused, never undone unseen. */
+  const [asking, setAsking] = useState<
+    | (ReturnType<typeof avalonGoingBackSays> & {
+        readonly version: number;
+        readonly over: number;
+        readonly waits: boolean;
+      })
+    | null
+  >(null);
   if (versions._tag !== "ready")
     return <ManageGap target={target} state={versions} online={online} onRetry={refresh} />;
   const { versions: all } = versions.value;
@@ -130,7 +149,14 @@ export function EngineManageVersions(
                     variant="outline"
                     className="self-start"
                     disabled={blocked}
-                    onClick={() => void back(one.version, live.version)}
+                    onClick={() =>
+                      setAsking({
+                        ...avalonGoingBackSays(all, one.version),
+                        version: one.version,
+                        over: live.version,
+                        waits,
+                      })
+                    }
                   >
                     {m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
                   </Button>
@@ -150,7 +176,50 @@ export function EngineManageVersions(
           );
         })}
       </ol>
+      <AvalonConfirm
+        ask={
+          asking === null
+            ? null
+            : {
+                title: m(AVALON_ENGINE_PAGE_COPY.goBackToOf(asking.version, space.name)),
+                detail: m(AVALON_ENGINE_CHANGE_COPY.goBackForAll(space.name)),
+                action: m(AVALON_ENGINE_CHANGE_COPY.goBack(asking.version)),
+              }
+        }
+        onConfirm={() => {
+          if (asking !== null) void back(asking.version, asking.over);
+        }}
+        onClose={() => setAsking(null)}
+      >
+        {asking === null ? null : (
+          <div className="flex flex-col gap-3 text-start">
+            <GoingBackSays title={m(AVALON_ENGINE_CHANGE_COPY.goBackUndoes)} says={asking.undone} />
+            <GoingBackSays title={m(AVALON_ENGINE_CHANGE_COPY.goBackRedoes)} says={asking.redone} />
+            {asking.waits ? (
+              <Alert variant="info">
+                <AlertDescription>{m(AVALON_ENGINE_CHANGE_COPY.goBackWaits)}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+        )}
+      </AvalonConfirm>
     </>
+  );
+}
+
+function GoingBackSays(props: { readonly title: string; readonly says: ReadonlyArray<string> }) {
+  if (props.says.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-sm font-medium text-foreground">{props.title}</h3>
+      <ul className="flex list-disc flex-col gap-1 ps-4 text-sm text-muted-foreground">
+        {props.says.map((line) => (
+          <li key={line} className="wrap-anywhere">
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

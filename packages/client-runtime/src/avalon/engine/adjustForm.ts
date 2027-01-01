@@ -8,6 +8,11 @@ import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
+  avalonAdjustCarried,
+  avalonAdjustReplaces,
+  type AvalonAdjustMoved,
+} from "./adjustCarry.ts";
+import {
   avalonAdjustBlockKey,
   avalonAdjustEdits,
   avalonAdjustPatch,
@@ -24,9 +29,45 @@ export interface AvalonAdjustUnknown {
   readonly problem: string;
 }
 
+interface Form {
+  /** The version the edits were typed on. */
+  readonly view: AvalonEngineAdjustView;
+  readonly edits: AvalonAdjustEdits;
+  readonly moved: AvalonAdjustMoved | null;
+  /** Saved, so it no longer counts as a change while the new version is read. */
+  readonly sent: { readonly written: string; readonly edits: AvalonAdjustEdits } | null;
+}
+
+const asLive = (view: AvalonEngineAdjustView): Form => ({
+  view,
+  edits: avalonAdjustEdits(view),
+  moved: null,
+  sent: null,
+});
+
+/** What they typed, on the version that is live now. With nothing typed it just shows that one. */
+function onNewVersion({ view: was, edits, moved, sent }: Form, view: AvalonEngineAdjustView): Form {
+  const typed = avalonAdjustPatch(was, edits);
+  if (typed === null || JSON.stringify(typed) === sent?.written) return asLive(view);
+  const carried = avalonAdjustCarried(was, edits, view, sent?.edits);
+  const { theirs, gone } = carried.moved;
+  // Their own save coming back, with more typed since.
+  if (sent !== null && gone.length === 0 && Object.keys(theirs).length === 0)
+    return { view, edits: carried.edits, moved, sent: null };
+  return {
+    view,
+    edits: carried.edits,
+    sent: null,
+    moved: {
+      theirs: { ...moved?.theirs, ...theirs },
+      gone: [...new Set([...(moved?.gone ?? []), ...gone])],
+    },
+  };
+}
+
 /**
  * A Space's settings while an owner edits them: what they typed, what that changes, and what the
- * host says it would do. Key the screen by the version, so a new one starts from what is live.
+ * host says it would do. When someone else puts a version live, what they typed moves onto it.
  */
 export function useAvalonAdjustForm(input: {
   readonly view: AvalonEngineAdjustView;
@@ -37,20 +78,30 @@ export function useAvalonAdjustForm(input: {
   ) => Promise<AvalonEngineAdjustPreview | AvalonAdjustUnknown>;
 }) {
   const { view, online } = input;
-  const [edits, setEdits] = useState<AvalonAdjustEdits>(() => avalonAdjustEdits(view));
-  /** Saved, so it no longer counts as a change while the new version is read. */
-  const [sent, setSent] = useState<string | null>(null);
+  const [held, setForm] = useState<Form>(() => asLive(view));
+  const setEdits = (next: (was: AvalonAdjustEdits) => AvalonAdjustEdits) =>
+    setForm((was) => ({ ...was, edits: next(was.edits) }));
   const [answer, setAnswer] = useState<{
     readonly key: string;
     readonly value: AvalonEngineAdjustPreview | AvalonAdjustUnknown;
   } | null>(null);
   const [tries, setTries] = useState(0);
+  let form = held;
+  if (form.view.version !== view.version) {
+    form = onNewVersion(form, view);
+    setForm(form);
+  }
+  const { edits, sent } = form;
 
   // By what they change: closing the keyboard writes the same change another way.
   const changes = avalonAdjustPatch(view, edits);
   const written = JSON.stringify(changes);
-  const patch = sent === written ? null : changes;
-  const key = patch === null ? null : JSON.stringify([tries, patch]);
+  const patch = sent?.written === written ? null : changes;
+  const moved = form.moved && {
+    ...form.moved,
+    theirs: avalonAdjustReplaces(form.moved.theirs, edits, view),
+  };
+  const key = patch === null ? null : JSON.stringify([view.version, tries, patch]);
   const said = key !== null && answer?.key === key ? answer.value : null;
 
   const ask = useEffectEvent(async (asked: string) => {
@@ -67,6 +118,16 @@ export function useAvalonAdjustForm(input: {
   return {
     edits,
     patch,
+    /** Someone else changed the Space while they typed, until they have read it, saved or discarded. */
+    moved: patch === null && moved?.gone.length === 0 ? null : moved,
+    /** The version that notice is about, whatever is typed meanwhile: a page brings it into view once. */
+    movedAt: moved === null ? null : view.version,
+    /** What a save would put the owner's over. It is asked about first. */
+    replaces:
+      patch === null || moved === null || Object.keys(moved.theirs).length === 0
+        ? null
+        : moved.theirs,
+    readMoved: () => setForm((was) => ({ ...was, moved: null })),
     preview: said?.kind === "unknown" ? null : said,
     asking: key !== null && online && said === null,
     /** Why the host couldn't say what the edits would do; `again` asks it once more. */
@@ -88,8 +149,14 @@ export function useAvalonAdjustForm(input: {
           : { ...was, blocks: { ...was.blocks, [at]: { ...mine, ...next } } };
       }),
     /** They are live now, or wait in a draft. */
-    saved: () => setSent(written),
-    reset: () => setEdits(avalonAdjustEdits(view)),
+    saved: () =>
+      setForm((was) =>
+        // The version it made can be here before the answer, and nothing could be typed since.
+        was.view.version === view.version
+          ? { ...was, moved: null, sent: { written, edits } }
+          : asLive(was.view),
+      ),
+    reset: () => setForm(asLive(view)),
   };
 }
 

@@ -1,6 +1,10 @@
 import { EngineNewerReady } from "./EngineNewerReady";
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_MANAGE_COPY,
+  avalonAdjustMovedSays,
+  avalonAdjustReplaceAsk,
+} from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonAdjustBlockKey } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import {
@@ -9,10 +13,12 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
-import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 
+import * as Dialog from "../../../../components/ui/Dialog";
+import { AppText as Text } from "../../../../components/ui/AppText";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
@@ -30,7 +36,11 @@ import { engineIcon } from "../engineIcon";
 import { EngineGovernBlock, EngineGovernKind } from "./EngineGovernKind";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
-import { useAvalonEngineAdjust, useOpenEngineChange } from "./useAvalonEngineGovern";
+import {
+  useAvalonEngineAdjust,
+  useAvalonEngineVersions,
+  useOpenEngineChange,
+} from "./useAvalonEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
@@ -67,7 +77,7 @@ export function EngineGovernSettings(props: {
     );
   return (
     <Settings
-      key={view.value.version}
+      key={view.value.space}
       target={target}
       view={view.value}
       online={online}
@@ -94,14 +104,28 @@ function Settings(props: {
   const { may, busy, problem } = adjust;
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
+  const { versions } = useAvalonEngineVersions(props.target, view.space);
+  /** Who put this version live, once that is read. */
+  const by =
+    versions._tag === "ready"
+      ? (versions.value.versions.find((one) => one.version === view.version)?.by.name ?? null)
+      : null;
   const openChange = useOpenEngineChange(props.target);
   const form = useAvalonAdjustForm({ view, online, preview: adjust.preview });
-  const { edits, patch, preview } = form;
+  const { edits, patch, preview, movedAt, replaces } = form;
+  const moved = form.moved === null ? null : avalonAdjustMovedSays(form.moved, by, locale, m);
   const [reviewing, setReviewing] = useState(false);
   /** When the change just made was saved. */
-  const [made, setMade] = useState<number | null>(null);
-  const openMade = useEffectEvent((savedAt: number) => openChange(view.space, savedAt));
+  const [made, setMade] = useState<{ readonly savedAt: number } | null>(null);
+  const opened = useRef<typeof made>(null);
+  const openMade = useEffectEvent((change: NonNullable<typeof made>) => {
+    // Once: typing more here and discarding it again leads nowhere.
+    if (opened.current === change) return;
+    opened.current = change;
+    openChange(view.space, change.savedAt);
+  });
   const [topTick, setTopTick] = useState(0);
   useAvalonAskBeforeDiscard(patch !== null);
   const blocked = governBlocked({ online, may, busy });
@@ -128,7 +152,19 @@ function Settings(props: {
         summary: done.summary,
       });
     props.onSaved(null);
-    setMade(done.draft.savedAt ?? 0);
+    setMade({ savedAt: done.draft.savedAt ?? 0 });
+  };
+  /** What someone else put live is never replaced before the owner has read what it is. */
+  const askAndSave = () => {
+    if (replaces === null) return void save();
+    const ask = avalonAdjustReplaceAsk(replaces, by, locale, m);
+    void Dialog.confirm({
+      title: ask.title,
+      message: ask.detail,
+      confirmText: ask.action,
+      cancelText: gt`Cancel`,
+      onConfirm: () => void save(),
+    });
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
   useEffect(() => {
@@ -148,19 +184,31 @@ function Settings(props: {
       form
       onBack={() => navigation.goBack()}
       guardBack={patch !== null}
-      showTop={topTick === 0 ? null : String(topTick)}
+      showTop={topTick === 0 && movedAt === null ? null : `${topTick}:${movedAt ?? ""}`}
       confirm={{
         label: looks ? gt`Save` : gt`Review`,
         disabled: blocked || preview === null || preview.kind === "none",
         loading: busy,
         onPress: () => {
           Keyboard.dismiss();
-          if (preview?.canApply === true && !held) void save();
+          if (preview?.canApply === true && !held) askAndSave();
           else setReviewing(true);
         },
       }}
     >
+      <Text textRole="footnote" className="px-2 text-foreground-muted">
+        {m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenSpace(view.name))}
+      </Text>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={adjust.clear} />
+      {moved === null ? null : (
+        <Notice
+          tone="warning"
+          icon="exclamationmark.triangle"
+          title={moved.title}
+          message={moved.detail}
+          onDismiss={form.readMoved}
+        />
+      )}
       {form.unknown === null ? null : (
         <GovernNotice
           online
@@ -172,7 +220,7 @@ function Settings(props: {
       {saved === null || saved.version !== view.version || patch !== null ? null : (
         <Notice
           icon="checkmark.circle"
-          message={[m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway), ...saved.summary].join("\n")}
+          message={[m(AVALON_ENGINE_MANAGE_COPY.updatedForEveryone), ...saved.summary].join("\n")}
           action={{ label: gt`Undo`, onPress: () => void undo(saved), pending: blocked }}
         />
       )}

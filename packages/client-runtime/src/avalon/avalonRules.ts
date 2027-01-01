@@ -25,10 +25,13 @@ export const AVALON_RULES_MAX_BYTES = 256 * 1024;
 /** The owner's standing rules, the same words on web and phone. */
 export const AVALON_RULES_COPY = {
   title: "Standing rules",
+  /** Agents get the rules as written, and nothing says which owner wrote one. */
+  scope:
+    "Every agent follows these in everyone's chats, not only yours. Where a rule says “me”, write the person's name instead.",
   /** Above the list while there are no rules yet. */
   empty: "Add your first rule, or pick an example below.",
   // Said as a hint, so an empty field never reads as one already written.
-  placeholder: "For example, ask me before agreeing a price with a client.",
+  placeholder: "For example, ask an owner before agreeing a price with a client.",
   add: "Add rule",
   /** The field a rule is written in. */
   field: "Rule",

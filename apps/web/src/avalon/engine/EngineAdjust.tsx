@@ -1,6 +1,10 @@
 import { EngineNewerReady } from "./EngineNewerReady";
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_MANAGE_COPY,
+  avalonAdjustMovedSays,
+  avalonAdjustReplaceAsk,
+} from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   AVALON_ADJUST_CHOICES_MOST,
   AVALON_ADJUST_STEPS_MOST,
@@ -22,6 +26,7 @@ import {
   type AvalonAdjustKindEdits,
 } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_CARD_BAR_COPY } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import {
   useAvalonAdjustForm,
   type AvalonAdjustUnknown,
@@ -34,7 +39,7 @@ import type {
   AvalonEngineAdjustPreview,
   AvalonEngineAdjustView,
 } from "@t3tools/contracts/avalonEngineAdjust";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -60,11 +65,13 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineIconPick } from "./EngineIconPick";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
+import { useAvalonEngineVersions } from "./avalonEngineGovernHooks";
 import { avalonEngineHooks } from "./avalonEngineHooks";
 import { mayShowAgain } from "./mayShowAgain";
 
@@ -83,6 +90,7 @@ export function EngineAdjust(
 ) {
   const { target, space, online } = props;
   const adjust = useAvalonEngineAdjust(target, space.space);
+  const { versions } = useAvalonEngineVersions(target, space.space);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -94,10 +102,16 @@ export function EngineAdjust(
       <ManageGap target={target} state={adjust.view} online={online} onRetry={adjust.refresh} />
     );
 
+  const view = adjust.view.value;
   return (
     <EngineAdjustEditor
-      key={adjust.view.value.version}
-      view={adjust.view.value}
+      key={view.space}
+      view={view}
+      by={
+        versions._tag === "ready"
+          ? versions.value.versions.find((one) => one.version === view.version)?.by.name
+          : undefined
+      }
       online={online}
       may={adjust.may}
       busy={adjust.busy}
@@ -129,6 +143,8 @@ export function EngineAdjust(
 
 export function EngineAdjustEditor(props: {
   readonly view: AvalonEngineAdjustView;
+  /** Who put the version in `view` live, once that is read. */
+  readonly by?: string | undefined;
   readonly online: boolean;
   readonly may: boolean;
   readonly busy: boolean;
@@ -151,8 +167,11 @@ export function EngineAdjustEditor(props: {
   const { view, online, may, busy, problem, lastUndo, onPreview } = props;
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const form = useAvalonAdjustForm({ view, online, preview: onPreview });
-  const { edits: draft, patch, preview, asking: previewing } = form;
+  const { edits: draft, patch, preview, asking: previewing, replaces } = form;
+  /** The version they were asked about. Another one since is asked about anew. */
+  const [asking, setAsking] = useState<number | null>(null);
   const dirty = patch !== null;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved Space settings
@@ -162,6 +181,8 @@ export function EngineAdjustEditor(props: {
   }, [dirty]);
 
   const blocked = busy || !online || !may;
+  const moved =
+    form.moved === null ? null : avalonAdjustMovedSays(form.moved, props.by ?? null, locale, m);
 
   /** One change waits at a time, and nobody's is written over from here. */
   const held = preview?.kind === "meaning" && view.draftWaits;
@@ -174,10 +195,21 @@ export function EngineAdjustEditor(props: {
     <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
 
+      {moved === null ? null : (
+        <Alert ref={intoView} variant="warning" role="alert" data-engine-adjust-moved>
+          <AlertTitle>{moved.title}</AlertTitle>
+          <AlertDescription>{moved.detail}</AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={form.readMoved}>
+              {m(AVALON_CARD_BAR_COPY.dismiss)}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
       {props.review}
       {lastUndo !== null && lastUndo.version === view.version ? (
         <Alert ref={intoView} variant="success" data-engine-adjust-undo>
-          <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway)}</AlertTitle>
+          <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.updatedForEveryone)}</AlertTitle>
           <AlertDescription>
             {lastUndo.summary[0] ?? gt`Display changes are live for everyone.`}
           </AlertDescription>
@@ -274,7 +306,7 @@ export function EngineAdjustEditor(props: {
             {preview !== null ? (
               <Badge variant={preview.kind === "looks" ? "secondary" : "warning"}>
                 {preview.kind === "looks"
-                  ? gt`Display only: updates now`
+                  ? gt`Display only: updates for everyone now`
                   : gt`Changes how it works: read it first`}
               </Badge>
             ) : null}
@@ -342,13 +374,22 @@ export function EngineAdjustEditor(props: {
               size="sm"
               disabled={blocked || held || previewing || preview === null || !preview.canApply}
               aria-busy={busy || previewing}
-              onClick={() => void submit()}
+              onClick={() => (replaces === null ? void submit() : setAsking(view.version))}
             >
               {preview?.kind === "looks" ? gt`Save` : m(AVALON_ENGINE_CHANGE_COPY.review)}
             </Button>
           </div>
         </div>
       ) : null}
+      <AvalonConfirm
+        ask={
+          asking !== view.version || replaces === null
+            ? null
+            : avalonAdjustReplaceAsk(replaces, props.by ?? null, locale, m)
+        }
+        onConfirm={() => void submit()}
+        onClose={() => setAsking(null)}
+      />
     </div>
   );
 }

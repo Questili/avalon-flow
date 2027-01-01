@@ -343,6 +343,8 @@ export function makeAvalonEngineGovernHooks<R, ER>(
           : []),
         ...(custom ? [{ space: custom.draftId, update: false, made: 0 }] : []),
       ] satisfies AvalonEngineReview[],
+      /** A change is saved and not live yet. An update nobody took isn't one. */
+      waits: starter !== undefined || custom !== undefined,
       starter: starter !== undefined,
       lines: offer?.lines ?? [],
       read,
