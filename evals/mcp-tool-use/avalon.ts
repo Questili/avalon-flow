@@ -217,7 +217,6 @@ import {
   LEFT_RULE,
   OUTSIDE_NOT_LISTED_LINE,
   MAIL_DIGEST_LINE,
-  MAIL_DIGEST_OWN_LINE,
   MORNING_RULE,
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
@@ -1262,7 +1261,6 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replaceAll("{{LEFT_RULE}}", LEFT_RULE)
     .replaceAll("{{OUTSIDE_THREAD_LINE}}", OUTSIDE_THREAD_LINE)
     .replaceAll("{{MAIL_DIGEST_LINE}}", MAIL_DIGEST_LINE)
-    .replaceAll("{{MAIL_DIGEST_OWN_LINE}}", MAIL_DIGEST_OWN_LINE)
     .replaceAll("{{OUTSIDE_NOT_LISTED_LINE}}", OUTSIDE_NOT_LISTED_LINE)
     // A quiet bills turn's section for files named as the bill ids Avalon gives them (`billTurn.ts`);
     // `{{BILLS_TURN:mail:<names>}}` when some came by mail.

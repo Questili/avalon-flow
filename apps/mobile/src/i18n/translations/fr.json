@@ -8507,26 +8507,6 @@
   "052a1b8fb3cecdf1": "Impossible de déconnecter cette boîte mail.",
   "08aa57185c8ea2ee": "Impossible de déplacer cette boîte mail.",
   "b1fd424b49ac47af": "Déconnecter cette boîte mail ?",
-  "0f68c1209b1df884": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous, et Avalon Flow la consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
-        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous, et Avalon Flow les consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
-      }
-    ]
-  ],
-  "bab58d71a022b71a": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Les agents ne la lisent que dans vos chats directs avec eux, et Avalon Flow la consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
-        "other": "Les agents ne les lisent que dans vos chats directs avec eux, et Avalon Flow les consulte toutes les heures pour un résumé privé. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
-      }
-    ]
-  ],
   "ca518b6e905ce82e": [["address"], " doit être reconnecté"],
   "8123d0f54fcb08ee": "Les agents ne peuvent pas utiliser cette messagerie d'entreprise tant que vous ne vous reconnectez pas.",
   "cf7b3fa8bfdcd601": [["count"], " comptes de messagerie de l'entreprise doivent être reconnectés"],
@@ -9534,6 +9514,26 @@
   "f0c2a92012694eac": ["Déconnecter la boîte mail de ", ["name"], " ?"],
   "a6ac762b54fe2ac3": ["Déconnecter la boîte mail de ", ["name"], ", ", ["address"], " ?"],
   "0a3f38f870730718": "Avalon Flow cessera de lire et d'envoyer des mails avec cette boîte. Seule cette personne peut la reconnecter.",
+  "046386820da5b477": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
+        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
+      }
+    ]
+  ],
+  "e84d3f60219d5b47": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Les agents ne la lisent que dans vos chats directs avec eux et ne vous parlent de ses e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
+        "other": "Les agents ne les lisent que dans vos chats directs avec eux et ne vous parlent de leurs e-mails que si vous le demandez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
+      }
+    ]
+  ],
   "7d8ac13078cd7c4e": "Avalon Flow cesse de la lire et ne peut plus rédiger ni envoyer depuis cette adresse. Vous pourrez la reconnecter plus tard.",
   "0d6b14541e650eb4": "nothing",
   "b594c55622d16da8": "Demandez à un propriétaire de le publier.",

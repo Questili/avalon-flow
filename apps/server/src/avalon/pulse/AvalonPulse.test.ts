@@ -127,7 +127,7 @@ const factOn = (id: string, at: number, viewer?: AvalonPulse.Viewer) =>
   read(at, viewer).pipe(Effect.map(({ facts }) => facts.find((fact) => fact.subject.key === id)!));
 
 describe("AvalonPulse", () => {
-  it.effect("tells a recent mailbox gap once, only to readers who can see the mailbox", () =>
+  it.effect("tells a recent company mailbox gap once, and never a person's own", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -161,7 +161,7 @@ describe("AvalonPulse", () => {
           Effect.map(({ facts }) => facts.filter((fact) => fact.key.startsWith("mail_gap:"))),
         );
       const ownerGaps = yield* gaps();
-      assert.lengthOf(ownerGaps, 2);
+      assert.lengthOf(ownerGaps, 1);
       const line =
         "Not read 25 Nov, 09:00–14:00. Checking approved senders' mail now; other mail from then hasn't been looked at.";
       const company = ownerGaps.find((fact) => fact.key === `mail_gap:${stored!.id}`)!;
@@ -174,16 +174,9 @@ describe("AvalonPulse", () => {
       assert.deepStrictEqual(company.actor, { _tag: "owner" });
       assert.strictEqual(DateTime.toEpochMillis(company.since), to);
 
-      const personal = yield* gaps({ _tag: "people", people: [mate] });
-      assert.lengthOf(personal, 1);
-      assert.deepStrictEqual(personal[0]!.actor, { _tag: "person", personId: mate });
-      assert.strictEqual(personal[0]!.subject.title, "Own mail");
-      assert.includeDeepMembers(ownerGaps, personal);
-      assert.isEmpty(yield* gaps({ _tag: "people", people: [AvalonPersonId.make("zoya")] }));
-      assert.isEmpty(yield* gaps({ _tag: "people", people: [mate, owner] }));
-      assert.isEmpty(yield* gaps({ _tag: "people", people: [mate], excludeOwnMail: true }));
+      assert.isEmpty(yield* gaps({ _tag: "people", people: [mate] }));
       assert.isEmpty(screenFacts(ownerGaps, undefined));
-      assert.lengthOf(screenFacts(ownerGaps, ["mail_gap"]), 2);
+      assert.lengthOf(screenFacts(ownerGaps, ["mail_gap"]), 1);
 
       const checkIn = yield* buildPulseSection({
         orgId,
@@ -734,45 +727,6 @@ describe("AvalonPulse", () => {
         yield* TestClock.setTime(t5);
         const fifth = yield* AvalonPulse.tick(orgId, t5);
         assert.include(fifth.woken, "mail_sender_checks:mb-outlook");
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "personal mailbox sender-check alert is shown only to its own person and never wakes Chief of staff",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const t1 = B + DAY + 12 * HOUR;
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
-          reach, state, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'mb-mate', 'microsoft', 'Outlook', 'mate@ambermill.example', 'builtin', 'graph.microsoft.com', 'oauth', 'closed', 'active', 1, 1, ${mate})`;
-        for (let i = 0; i < 10; i++)
-          yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id, noticed_at, class, state, sender_check, sender_check_reason)
-            VALUES (${orgId}, ${`pm-${i}`}, 'mb-mate', ${`m-pm-${i}`}, ${t1 - (15 - i) * MINUTE}, 'other', 'settled', 'not checked', 'unknown_stamp')`;
-
-        yield* TestClock.setTime(t1);
-        const tick = yield* AvalonPulse.tick(orgId, t1);
-        assert.notInclude(tick.woken, "mail_sender_checks:mb-mate");
-
-        const checksFor = (viewer: AvalonPulse.Viewer, personId?: string) =>
-          AvalonPulse.read({ orgId, at: t1, viewer, personId }).pipe(
-            Effect.map(({ facts }) => facts.filter((fact) => fact.sense === "mail_sender_checks")),
-          );
-
-        const own = yield* checksFor({ _tag: "people", people: [mate] });
-        assert.lengthOf(own, 1);
-        assert.deepStrictEqual(own[0]!.actor, { _tag: "person", personId: mate });
-        assert.strictEqual(own[0]!.wake, "brief");
-        assert.strictEqual(
-          own[0]!.consequence,
-          "mate@ambermill.example (Outlook): Avalon Flow couldn't read the mail server's sender check on 10 of 10 mails this week.",
-        );
-        assert.isEmpty(yield* checksFor({ _tag: "owner" }, owner));
-        assert.isEmpty(yield* checksFor({ _tag: "owner" }));
-        assert.isEmpty(yield* checksFor({ _tag: "people", people: [AvalonPersonId.make("zoya")] }));
-        assert.isEmpty(yield* checksFor({ _tag: "people", people: [mate, owner] }));
-        assert.isEmpty(yield* checksFor({ _tag: "people", people: [mate], excludeOwnMail: true }));
       }).pipe(Effect.provide(layer)),
   );
 });

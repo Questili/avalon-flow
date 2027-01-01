@@ -14039,23 +14039,23 @@
   "f0c2a92012694eac": ["Postfach von ", ["name"], " trennen?"],
   "a6ac762b54fe2ac3": ["Postfach von ", ["name"], ", ", ["address"], ", trennen?"],
   "0a3f38f870730718": "Avalon Flow liest und sendet dann keine E-Mails mehr über dieses Postfach. Nur diese Person kann es wieder verbinden.",
-  "0f68c1209b1df884": [
+  "046386820da5b477": [
     [
       "count",
       "plural",
       {
-        "=1": "Deine Agenten lesen es nur, wenn sie für dich arbeiten, und Avalon Flow prüft es stündlich für eine private Zusammenfassung. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf.",
-        "other": "Deine Agenten lesen diese nur, wenn sie für dich arbeiten, und Avalon Flow prüft sie stündlich für eine private Zusammenfassung. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf."
+        "=1": "Deine Agenten lesen es nur, wenn sie für dich arbeiten, und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf.",
+        "other": "Deine Agenten lesen diese nur, wenn sie für dich arbeiten, und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf."
       }
     ]
   ],
-  "bab58d71a022b71a": [
+  "e84d3f60219d5b47": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen, und Avalon Flow prüft es stündlich für eine private Zusammenfassung. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adresse, nie deine E-Mails.",
-        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen, und Avalon Flow prüft sie stündlich für eine private Zusammenfassung. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adressen, nie deine E-Mails."
+        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adresse, nie deine E-Mails.",
+        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adressen, nie deine E-Mails."
       }
     ]
   ],

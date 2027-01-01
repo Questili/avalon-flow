@@ -1,5 +1,5 @@
 import { capText } from "../../text.ts";
-import { AvalonAgentId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonAgentId } from "@t3tools/contracts/avalonChat";
 import { avalonMailGapText } from "@t3tools/contracts/avalonMailGap";
 import { AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 import * as DateTime from "effect/DateTime";
@@ -94,7 +94,6 @@ export const systemSenses = Effect.fn("AvalonPulse.systemSenses")(function* (ctx
   }
   const gaps = yield* cappedRows<{
     arrivalId: string;
-    personId: string | null;
     mailbox: string;
     from: number;
     to: number;
@@ -104,12 +103,12 @@ export const systemSenses = Effect.fn("AvalonPulse.systemSenses")(function* (ctx
     ctx,
     facts,
     { sense: "mail_gap", plural: "mail gaps" },
-    sql`SELECT a.arrival_id AS "arrivalId", c.person_id AS "personId",
+    sql`SELECT a.arrival_id AS "arrivalId",
       COALESCE(c.account_label, c.label) AS mailbox, a.received_at AS "from", a.noticed_at AS "to",
       a.retry_at AS "retryAt", a.refs_json AS "refsJson"
     FROM avalon_arrivals a
     JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
-      AND c.removed_at IS NULL
+      AND c.removed_at IS NULL AND c.person_id IS NULL
     WHERE a.org_id = ${orgId} AND a.class = 'gap' AND a.settled_at IS NOT NULL
       AND a.received_at IS NOT NULL AND a.noticed_at > ${at - GAP_SHOWN_MS} AND a.noticed_at <= ${at}
     ORDER BY a.noticed_at, a.arrival_id`,
@@ -128,18 +127,12 @@ export const systemSenses = Effect.fn("AvalonPulse.systemSenses")(function* (ctx
         { from: row.from, to: row.to, catchUp: mailGapCatchUpOf(row) },
         { zone: ctx.zone, locale: AVALON_TEXT_LOCALE },
       ),
-      actor:
-        row.personId === null
-          ? { _tag: "owner" }
-          : { _tag: "person", personId: AvalonPersonId.make(row.personId) },
+      actor: { _tag: "owner" },
       sensitive: true,
       wake: "brief",
     });
   }
-  for (const row of yield* unreadableSenderCheckMailboxes(orgId, at, {
-    until: at,
-    includePersonal: true,
-  }))
+  for (const row of yield* unreadableSenderCheckMailboxes(orgId, at))
     facts.push({
       sense: "mail_sender_checks",
       family: "system",
@@ -148,12 +141,9 @@ export const systemSenses = Effect.fn("AvalonPulse.systemSenses")(function* (ctx
       scope: {},
       since: iso(row.since),
       consequence: senderCheckHealthLine(row),
-      actor:
-        row.personId === null
-          ? agentOrOwner(ctx.chief)
-          : { _tag: "person", personId: AvalonPersonId.make(row.personId) },
+      actor: agentOrOwner(ctx.chief),
       sensitive: true,
-      wake: row.personId === null ? "now" : "brief",
+      wake: "now",
     });
   return facts;
 });

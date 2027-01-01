@@ -167,7 +167,7 @@ const FAKE_DIGEST_FAILS = "[fake-digest-fails]";
 
 /** The rig's digest helper: a line a mail from the mail's own fields, no model. */
 const fakeMailDigester = AvalonMailDigester.of({
-  digest: Effect.fn("AvalonMailDigester.fake")(function* (_mailbox, mails, own) {
+  digest: Effect.fn("AvalonMailDigester.fake")(function* (_mailbox, mails) {
     if (mails.some((mail) => (mail.text ?? "").includes(FAKE_DIGEST_FAILS)))
       return yield* new AvalonMailDigestUnavailable({});
     return mails.map((mail) => ({
@@ -175,7 +175,6 @@ const fakeMailDigester = AvalonMailDigester.of({
       gist: `fake digest line for "${mail.subject ?? ""}"`,
       needs_person: false,
       dates_and_amounts: [],
-      ...(own === undefined ? {} : { about: "company" as const, urgent: false, told: false }),
     }));
   }),
 });

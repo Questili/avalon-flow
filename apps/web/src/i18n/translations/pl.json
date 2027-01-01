@@ -14638,23 +14638,23 @@
   "f0c2a92012694eac": ["Odłączyć skrzynkę użytkownika ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Odłączyć skrzynkę użytkownika ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow przestanie czytać i wysyłać pocztę z tej skrzynki. Tylko ta osoba może połączyć ją ponownie.",
-  "0f68c1209b1df884": [
+  "046386820da5b477": [
     [
       "count",
       "plural",
       {
-        "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują dla ciebie, a Avalon Flow sprawdza ją co godzinę na potrzeby prywatnego podsumowania. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek.",
-        "other": "Twoi agenci czytają je tylko wtedy, gdy pracują dla ciebie, a Avalon Flow sprawdza je co godzinę na potrzeby prywatnego podsumowania. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek."
+        "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują dla ciebie, a o poczcie z niej mówią ci tylko wtedy, gdy o to poprosisz. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek.",
+        "other": "Twoi agenci czytają je tylko wtedy, gdy pracują dla ciebie, a o poczcie z nich mówią ci tylko wtedy, gdy o to poprosisz. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek."
       }
     ]
   ],
-  "bab58d71a022b71a": [
+  "e84d3f60219d5b47": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenci czytają ją tylko na twoich bezpośrednich czatach z nimi, a Avalon Flow sprawdza ją co godzinę na potrzeby prywatnego podsumowania. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą jej adres, nigdy twoją pocztę.",
-        "other": "Agenci czytają je tylko na twoich bezpośrednich czatach z nimi, a Avalon Flow sprawdza je co godzinę na potrzeby prywatnego podsumowania. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą ich adresy, nigdy twoją pocztę."
+        "=1": "Agenci czytają ją tylko na twoich bezpośrednich czatach z nimi, a o poczcie z niej mówią ci tylko wtedy, gdy o to poprosisz. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą jej adres, nigdy twoją pocztę.",
+        "other": "Agenci czytają je tylko na twoich bezpośrednich czatach z nimi, a o poczcie z nich mówią ci tylko wtedy, gdy o to poprosisz. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą ich adresy, nigdy twoją pocztę."
       }
     ]
   ],

@@ -20,7 +20,7 @@ type Turn = {
 };
 
 /** Whatever turn `eventId` wakes is `personId`'s alone (`inheritCarried`). */
-export const markEventPrivate = Effect.fn("AvalonPrivateCarry.markEvent")(function* (
+const markEventPrivate = Effect.fn("AvalonPrivateCarry.markEvent")(function* (
   orgId: AvalonOrgId,
   eventId: string,
   personId: string,

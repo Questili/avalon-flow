@@ -37,7 +37,8 @@ import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCa
 import { type ArrivalRows, classify, senderOf } from "./classify.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts, matchMailRule } from "./ruleMatch.ts";
-import { digestHeldMail, digestOwnMail, mailDigester } from "./mailDigest.ts";
+import { digestHeldMail, mailDigester } from "./mailDigest.ts";
+import { retireOwnDigests, tellSignedOut } from "./ownMailboxes.ts";
 import {
   holdForDigest,
   playbookRoute,
@@ -405,7 +406,11 @@ const runtimeLayer = Layer.effectDiscard(
       digester: yield* mailDigester,
       budget: yield* Effect.serviceOption(AvalonBudget),
     };
-    const ownDigest = { ...digest, chats: Option.some(chat), retryAt: new Map<string, number>() };
+    yield* retireOwnDigests().pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Avalon couldn't put away earlier own-mail digests", { cause }),
+      ),
+    );
     const mailboxStopped = care?.mailboxStopped;
     const mailboxesRead = care?.mailboxesRead;
     const drain =
@@ -582,9 +587,10 @@ const runtimeLayer = Layer.effectDiscard(
           Effect.provideService(AvalonEventQueue, queue),
           Effect.catch((cause) => Effect.logWarning("Avalon couldn't digest held mail", { cause })),
         );
-        yield* digestOwnMail(ownDigest, now).pipe(
-          Effect.provideService(AvalonEventQueue, queue),
-          Effect.catch((cause) => Effect.logWarning("Avalon couldn't digest own mail", { cause })),
+        yield* tellSignedOut().pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Avalon couldn't tell a person their mailbox signed out", { cause }),
+          ),
         );
         for (const company of billWorkDue)
           yield* offer(company, now, Option.getOrUndefined(digest.budget)).pipe(
