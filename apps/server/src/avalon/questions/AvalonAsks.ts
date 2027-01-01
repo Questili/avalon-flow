@@ -1839,8 +1839,7 @@ const make = Effect.gen(function* () {
         if (avalonAskNeeds(fields, ({ id }) => filled[id]) !== undefined)
           return yield* invalid("Fill in the fields, or reply in this chat.");
         values = filled;
-      } else if (blocks.ask.some((one) => one.type === "words") && !input.words?.trim())
-        return yield* invalid("Write a reply first.");
+      }
     }
     // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale.
     const plan = sealed?.plan;
