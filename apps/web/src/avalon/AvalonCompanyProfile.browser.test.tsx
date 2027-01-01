@@ -203,8 +203,8 @@ describe("Settings → Company details form", () => {
       </AppAtomRegistryProvider>,
     );
     await expect.element(page.getByText("Saturday, Sunday")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Edit working days" }));
-    const form = page.getByRole("dialog", { name: "Edit working days" });
+    await userEvent.click(page.getByRole("button", { name: "Edit working days and hours" }));
+    const form = page.getByRole("dialog", { name: "Edit working days and hours" });
     await userEvent.click(form.getByRole("button", { name: "Saturday" }));
     const holidays = form.getByRole("textbox", { name: "Holidays" });
     await userEvent.fill(holidays, "26 January 2027\tRepublic Day\n04/05/2027\tSpring");

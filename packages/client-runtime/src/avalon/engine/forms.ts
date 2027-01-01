@@ -981,13 +981,11 @@ export const avalonPlaceHint = (
   country: string | null | undefined,
 ): string | Msg | null => {
   const region = regionOf(country);
-  if (region?.byState === undefined) return null;
+  if (region?.byState === undefined || region.tax === null) return null;
   if (field.type._tag !== "text" || field.type.as !== "place") return null;
   if (field.name === "place_of_supply")
-    return msg`The state or country this client is in. It decides which tax they are charged. If they have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`;
+    return msg`The state or country this client is in. If you charge ${{ tax: region.tax }}, this decides which kind. If they have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`;
   return field.name === "bill_to_place"
-    ? msg(
-        "The state or country the client is in. It decides which tax is charged. Left empty, it comes from their tax number or their client page.",
-      )
+    ? msg`The state or country the client is in. If you charge ${{ tax: region.tax }}, this decides which kind. Left empty, it comes from their tax number or their client page.`
     : null;
 };

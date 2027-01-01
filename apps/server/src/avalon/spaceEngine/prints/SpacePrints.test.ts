@@ -1852,6 +1852,10 @@ describe("SpacePrints", () => {
         (SELECT MAX(seq) FROM avalon_engine_changes)`,
       );
       assert.isUndefined(yield* keepsOld(invoiceId));
+      yield* company({ brand: { footer: "See you soon." } });
+      assert.isTrue(yield* keepsOld(invoiceId));
+      yield* company({ brand: { footer: "Thank you for your business." } });
+      assert.isUndefined(yield* keepsOld(invoiceId));
       // A phone number the company had none of then is on no page that is out already.
       yield* company({ phone: "+91 484 000 0000" });
       assert.deepStrictEqual(yield* Effect.forEach(out, page), before);

@@ -203,7 +203,12 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
         invoice: true,
         help: msg("New invoices and drafts use it. Issued ones keep the address they had."),
       },
-      { id: "phone", label: msg("Phone number"), phone: true },
+      {
+        id: "phone",
+        label: msg("Phone number"),
+        phone: true,
+        help: msg("Printed under the address on new invoices and drafts, so clients see it."),
+      },
       {
         id: "startedOn",
         label: msg("Company started on"),
@@ -298,9 +303,11 @@ const AVALON_COMPANY_SECTIONS: ReadonlyArray<{
           const region = regionOf(country);
           return region?.byState === undefined
             ? null
-            : {
-                help: msg`Invoices are taxed by state. If you have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`,
-              };
+            : region.tax === null
+              ? {}
+              : {
+                  help: msg`If you charge ${{ tax: region.tax }}, this decides which kind. If you have a ${{ number: region.taxIdLabel }}, the state in it is used instead.`,
+                };
         },
         label: msg("State you sell from"),
         invoice: true,

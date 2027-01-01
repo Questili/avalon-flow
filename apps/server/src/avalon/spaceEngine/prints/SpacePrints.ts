@@ -437,7 +437,14 @@ const make = Effect.gen(function* () {
   ) {
     const { data: now } = (yield* documentNow(asker, asker.who, input)).built;
     const saysOf = ({ company, pay }: PrintDocumentData) =>
-      stableStringify([company.name, company.subtitle, company.address, company.lines, pay]);
+      stableStringify([
+        company.name,
+        company.subtitle,
+        company.address,
+        company.lines,
+        company.footer,
+        pay,
+      ]);
     return saysOf(then) !== saysOf(now);
   });
 
