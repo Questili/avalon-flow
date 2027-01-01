@@ -713,7 +713,7 @@ const OWN_READS = [
   MAIL_TOOL.events,
   MAIL_TOOL.event,
 ];
-/** What an old send that never went keeps of its arguments: to whom, about what and when. No words. */
+/** What an old refused send keeps of its arguments: to whom, about what and when. No words. */
 const KEPT_OF_UNSENT = [
   "to",
   "cc",
@@ -748,13 +748,17 @@ const withoutWords = (argsJson: string) => {
   return toJson(kept);
 };
 
-/** A refused call is logged as the agent made it, a mail's whole text included: the words go. */
+/**
+ * A refused call is logged as the agent made it, a mail's whole text included: the words go. Only
+ * "refused" proves nothing was sent. An "error" may have gone (no answer came, or a restart cut it
+ * off), so it keeps its words.
+ */
 const dropUnsentWords = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, before: number) {
   const sends = [...MAIL_SEND_TOOL_NAMES];
   for (let i = 0; i < CONNECTION_LIMITS.pruneBatches; i++) {
     const rows = yield* sql<{ rowid: number; args: string }>`SELECT o.rowid, o.args_json AS args
       FROM avalon_operations o
-      WHERE o.at < ${before} AND o.status IN ('refused', 'error')
+      WHERE o.at < ${before} AND o.status = 'refused'
         AND (o.operation = 'mail.send'
           OR o.operation IN ${sql.in(sends.map((tool) => `connection:${tool}`))}
           OR o.operation IN (SELECT 'mcp:' || o.target || '/' || value FROM json_each(${toJson(sends)})))

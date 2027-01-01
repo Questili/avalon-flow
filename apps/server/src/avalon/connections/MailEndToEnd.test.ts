@@ -11289,7 +11289,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
-    "the daily clean keeps every send and who tapped it, and drops old reads and unsent words",
+    "the daily clean keeps every send and who tapped it, and drops old reads and refused words",
     () =>
       setUp((fake, cards) =>
         Effect.gen(function* () {
@@ -11314,6 +11314,24 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* send("Cancelled");
           yield* tap(cards.at(-1)!.widgetId, owner, false);
           yield* send("Waiting");
+          // Confirmed, then no clear answer: it may have gone. An older log line held its words, and
+          // so did one still marked as started when the server died.
+          yield* send("May have gone");
+          fake.setDown(ACCOUNTS, true);
+          yield* tap(cards.at(-1)!.widgetId, owner);
+          fake.setDown(ACCOUNTS, false);
+          const words = {
+            to: ["ravi@lumen.example"],
+            subject: "May have gone",
+            body: "Our offer.",
+          };
+          yield* sql`UPDATE avalon_operations SET args_json = ${JSON.stringify(words)}
+            WHERE operation = 'mail.send' AND status = 'error'`;
+          yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind,
+            actor_id, via, target, status, args_json, error)
+          SELECT org_id, 'op-cut-off', at, operation, mark, actor_kind, actor_id, via, target, status,
+            args_json, 'It was started, and no answer has come back.'
+          FROM avalon_operations WHERE operation = 'mail.send' AND status = 'error'`;
           // Marked a read like the note above, yet kept: one a person allowed, one a person was asked
           // for, and an outside service's call from before a plain write had its own mark.
           yield* search("allowed");
@@ -11365,8 +11383,17 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const { calls } = yield* connections.calls(people(owner), { orgId });
           const shown = (toolName: string) =>
             calls.filter((one) => one.toolName === toolName).map((one) => one.status);
-          assert.sameMembers(shown("mail_send"), ["ok", ...Array(6).fill("refused")]);
-          // What never went keeps its line, whom it was for and its subject, not its words.
+          assert.sameMembers(shown("mail_send"), [
+            "ok",
+            "error",
+            "error",
+            ...Array(6).fill("refused"),
+          ]);
+          const mayHaveGone = calls.filter(
+            (one) => one.toolName === "mail_send" && one.status === "error",
+          );
+          for (const one of mayHaveGone) assert.deepStrictEqual(JSON.parse(one.args!), words);
+          // What was refused keeps its line, whom it was for and its subject, not its words.
           assert.notInclude(JSON.stringify(calls), "secret words");
           const kept = calls.filter((one) => one.args?.includes("zoya@tidewater.example"));
           assert.lengthOf(kept, 3);

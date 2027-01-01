@@ -39,7 +39,10 @@ its `avalon_connection_asks` row, which is also kept. A mail refused before it b
 row: the log holds it as the agent wrote it, cut at 8 KB, and after 90 days the daily clean takes the
 words out and keeps to whom and about what.
 
-A mail that got a card but never went (cancelled, replaced, failed or never answered) keeps its whole
+A mail that may have gone keeps its words. When a send got no clear answer, or a restart cut it off,
+its row says `error`, and the clean takes nothing out of it. Only `refused` proves nothing was sent.
+
+A mail that got a card but never went (cancelled, replaced, failed, or its card never answered) keeps its whole
 text on its `avalon_connection_asks` row, with no time limit. Clearing chats in the app leaves it there.
 
 No button or setting deletes these rows, and clearing chats, disconnecting a mailbox or removing a
