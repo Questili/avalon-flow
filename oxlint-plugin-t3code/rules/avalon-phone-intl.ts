@@ -1,10 +1,10 @@
 import { defineRule, type ESTree } from "@oxlint/plugins";
 
 const MISSING = new Map([
-  ["ListFormat", "Join names with `avalonList` (client-runtime, avalon/avalonList.ts)."],
+  ["ListFormat", "Join names with `avalonListed` (client-runtime, avalon/avalonList.ts)."],
   ["RelativeTimeFormat", "Write the time with the formatters in contracts' avalonWhen.ts."],
 ]);
-const MISSING_ON_NUMBERS = new Set(["formatToParts", "formatRange", "formatRangeToParts"]);
+const RANGES = new Set(["formatRange", "formatRangeToParts"]);
 
 /** `X` in `Intl.X`, for a `new` or a call. */
 const intlName = (node: ESTree.Node): string | undefined => {
@@ -25,6 +25,10 @@ export default defineRule({
     schema: [],
   },
   create(context) {
+    const numberFormats = new Set<string>();
+    const isNumberFormat = (node: ESTree.Node) =>
+      intlName(node) === "NumberFormat" ||
+      (node.type === "Identifier" && numberFormats.has(node.name));
     const constructed = (node: ESTree.Node) => {
       const name = intlName(node);
       const instead = name === undefined ? undefined : MISSING.get(name);
@@ -33,19 +37,20 @@ export default defineRule({
     };
     return {
       NewExpression: constructed,
+      VariableDeclarator(node) {
+        if (node.id.type === "Identifier" && node.init != null && isNumberFormat(node.init))
+          numberFormats.add(node.id.name);
+      },
       CallExpression(node) {
         constructed(node);
         const { callee } = node;
-        // Dates have these on an iPhone, so only a number formatter counts.
-        if (
-          callee.type === "MemberExpression" &&
-          callee.property.type === "Identifier" &&
-          MISSING_ON_NUMBERS.has(callee.property.name) &&
-          intlName(callee.object) === "NumberFormat"
-        )
+        if (callee.type !== "MemberExpression" || callee.property.type !== "Identifier") return;
+        const method = callee.property.name;
+        // A date's `formatToParts` is there on an iPhone; a number's isn't, and no range is.
+        if (RANGES.has(method) || (method === "formatToParts" && isNumberFormat(callee.object)))
           context.report({
             node,
-            message: `iPhones have no NumberFormat.${callee.property.name}. Use \`format\`, or the amounts in contracts' avalonCurrency.ts.`,
+            message: `iPhones have no ${method} here. Use \`format\`, or the amounts in contracts' avalonCurrency.ts and the days in avalonWhen.ts.`,
           });
       },
     };

@@ -131,8 +131,11 @@ export const avalonLintOverrides = [
     // An iPhone's engine lacks parts of `Intl` that Node and browsers have; using one closes the app.
     files: [
       "packages/client-runtime/src/avalon/**",
+      "packages/client-runtime/src/avalon*.ts",
       "packages/contracts/src/avalon*.ts",
+      "packages/shared/src/avalon*.ts",
       "apps/mobile/src/features/chats/**",
+      "apps/mobile/src/lib/avalon*.{ts,tsx}",
     ],
     excludeFiles: ["**/*.{test,testkit}.{ts,tsx}"],
     rules: { "t3code/avalon-phone-intl": "error" },
