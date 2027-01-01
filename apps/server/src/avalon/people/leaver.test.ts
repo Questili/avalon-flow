@@ -1380,7 +1380,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   avalon_connection_asks: "agent_id asked_by decided_by",
   avalon_connection_calls: "agent_id",
   // A person's own mailbox: removing them removes it and stales its asks (`AvalonPeople.test.ts`).
-  avalon_connections: "person_id",
+  // Who connected a service: only while they are here and look after Connections (`closedServiceUsers`).
+  avalon_connections: "open_to_person person_id",
   avalon_discussions: "ask_agent_id decider_agent_id opened_by_agent_id",
   avalon_doc_changes: "actor_id asked_by_person_id",
   avalon_doc_comments: "asked_by_person_id author_id removed_by_id",

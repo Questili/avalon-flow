@@ -147,6 +147,13 @@ export const AVALON_CONNECTIONS_COPY = {
   teammatesDetail: msg(
     "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
+  openWaits: msg("Waiting for an owner to say yes."),
+  openAsked: (name: string) => msg`${{ name }} asked for everyone to use it.`,
+  openNeedsOwner: msg("An owner approves before everyone can use it."),
+  openToYou: msg("Only you and the owners can use it now."),
+  openToOne: (name: string) => msg`Only ${{ name }} and the owners can use it now.`,
+  openToOwners: msg("Only owners can use it now."),
+  openTakeBack: msg({ context: "withdraw a request that waits for an owner" })`Take back`,
   toolsDetailHeld: msg("Waits for your tap shows you a card with exactly what it will do."),
   alwaysAsk: msg("Sends from your account: always asks you"),
   holdNotJudged: msg("Not looked at yet."),
@@ -428,15 +435,50 @@ export const avalonToolAudienceOptionLabel = (audience: AvalonConnectionToolAudi
 /** Why a tool is owner level only by default; nothing while teammates can't use it at all. */
 export const avalonToolOwnerOnlyCopy = (
   row: Pick<AvalonToolRow, "ownerOnlyReason">,
-  connection: { readonly teammatesAllowed?: boolean | undefined },
+  connection: Pick<AvalonConnection, "teammatesAllowed" | "openTo">,
 ) =>
-  connection.teammatesAllowed === false
+  connection.teammatesAllowed === false && connection.openTo === undefined
     ? null
     : row.ownerOnlyReason === "changesAccess"
       ? AVALON_CONNECTIONS_COPY.audienceChangesAccess
       : row.ownerOnlyReason === "irreversibleDelete"
         ? AVALON_CONNECTIONS_COPY.audienceDeletes
         : null;
+
+/**
+ * What "Teammates can use this connection" says and offers: `takeBack` for the viewer's own ask,
+ * `waits` for another teammate's, which only an owner answers.
+ */
+export function avalonTeammatesSwitch(
+  connection: Pick<AvalonConnection, "teammatesAllowed" | "openTo" | "openAskedBy">,
+  viewer: { readonly personId: string | undefined; readonly ownerLevel: boolean },
+  resolve: M = mSource,
+): { readonly detail: string; readonly control: "switch" | "takeBack" | "waits" } {
+  const { openTo, openAskedBy } = connection;
+  const general = resolve(AVALON_CONNECTIONS_COPY.teammatesDetail);
+  if (connection.teammatesAllowed !== false) return { detail: general, control: "switch" };
+  if (viewer.ownerLevel && openTo === undefined && openAskedBy === undefined)
+    return { detail: general, control: "switch" };
+  const mine = openAskedBy !== undefined && openAskedBy.personId === viewer.personId;
+  const asked = mine
+    ? resolve(AVALON_CONNECTIONS_COPY.openWaits)
+    : openAskedBy !== undefined
+      ? resolve(AVALON_CONNECTIONS_COPY.openAsked(openAskedBy.name))
+      : viewer.ownerLevel
+        ? null
+        : resolve(AVALON_CONNECTIONS_COPY.openNeedsOwner);
+  const now =
+    openTo === undefined
+      ? resolve(AVALON_CONNECTIONS_COPY.openToOwners)
+      : openTo.personId === viewer.personId
+        ? resolve(AVALON_CONNECTIONS_COPY.openToYou)
+        : resolve(AVALON_CONNECTIONS_COPY.openToOne(openTo.name));
+  return {
+    detail: asked === null ? now : `${asked} ${now}`,
+    control:
+      viewer.ownerLevel || openAskedBy === undefined ? "switch" : mine ? "takeBack" : "waits",
+  };
+}
 
 const HOLD_COPY = {
   not_judged: AVALON_CONNECTIONS_COPY.holdNotJudged,

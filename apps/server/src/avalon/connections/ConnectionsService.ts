@@ -55,6 +55,7 @@ import {
 import {
   AvalonConnectionId,
   type AvalonConnectionAcceptInput,
+  type AvalonConnection,
   type AvalonConnectionAddInput,
   type AvalonConnectionCall,
   type AvalonConnectionCalls,
@@ -160,6 +161,7 @@ import { quote } from "../lead/quote.ts";
 import {
   callable,
   changed,
+  closedServiceUsers,
   connectionAllowsTeammates,
   connectionAskForHolders,
   connectionById,
@@ -331,7 +333,13 @@ import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
 import { readCallArguments } from "./callArguments.ts";
 import { AvalonGitHubLogin } from "./GitHubLogin.ts";
-import { askingOwner } from "../work/companyChange.ts";
+import {
+  askingOwner,
+  askToOpen,
+  nameOf,
+  openingAsks,
+  settleOpening,
+} from "../work/companyChange.ts";
 import { changingCompany } from "../work/companyHistory.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -819,8 +827,12 @@ const teammateGone = Effect.fnUntraced(function* (
   connection: ConnectionRow,
   tool: ToolRow,
 ) {
-  if (connection.kind === "remote" && !connectionAllowsTeammates(connection))
-    return `Teammates can't use ${connection.label} now ("Teammates can use this connection" is off), so nothing was sent.`;
+  const askers = heldAskersOf(row.askedBy);
+  if (connection.kind === "remote" && !connectionAllowsTeammates(connection)) {
+    const users = yield* closedServiceUsers(orgId, connection);
+    if (askers.length === 0 || !askers.every((one) => users.has(one)))
+      return `Teammates can't use ${connection.label} now ("Teammates can use this connection" is off), so nothing was sent.`;
+  }
   if (
     requiresOwnerLevelTool(
       tool.marksJson,
@@ -830,7 +842,6 @@ const teammateGone = Effect.fnUntraced(function* (
     )
   )
     return `${row.toolName} is Owner level only now, so a teammate's ask can't run it and nothing was sent.`;
-  const askers = heldAskersOf(row.askedBy);
   if (askers.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const found = yield* sql<{ id: string; name: string; removed: number; inChat: number }>`SELECT
@@ -1072,7 +1083,7 @@ export const confirmRefusal = Effect.fn("AvalonConnections.confirmRefusal")(func
         (prepared?._tag === "call" &&
           askId !== undefined &&
           (yield* holds(orgId, AvalonPersonId.make(personId), "connections")) &&
-          (yield* connectionAskForHolders(orgId, { askId }))))
+          (yield* connectionAskForHolders(orgId, { askId }, personId))))
       ? null
       : "Only an owner confirms what Avalon Flow sends.";
   if (own !== personId || present.length === 0) return OWN_CONFIRM_ONLY;
@@ -1612,14 +1623,38 @@ const make = Effect.gen(function* () {
             () => notFound,
           ),
         );
+  /** Of the services not open to everyone, who connected and uses each, and who asked to open it. */
+  const openingOf = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    rows: ReadonlyArray<ConnectionRow>,
+  ) {
+    const closed = rows.filter(
+      (row) => row.kind === "remote" && row.personId == null && !connectionAllowsTeammates(row),
+    );
+    const asks = closed.length === 0 ? [] : yield* openingAsks(orgId);
+    const who = (id: string) =>
+      Effect.map(nameOf(orgId, id), (name) => ({ personId: AvalonPersonId.make(id), name }));
+    const found = new Map<string, Pick<AvalonConnection, "openTo" | "openAskedBy">>();
+    for (const row of closed) {
+      const user = row.openToPerson;
+      const ask = asks.find(({ connectionId }) => connectionId === row.connectionId);
+      const isUsed = user != null && (yield* closedServiceUsers(orgId, row)).has(user);
+      found.set(row.connectionId, {
+        ...(isUsed ? { openTo: yield* who(user) } : {}),
+        ...(ask === undefined ? {} : { openAskedBy: yield* who(ask.by) }),
+      });
+    }
+    return (row: ConnectionRow) => found.get(row.connectionId) ?? {};
+  }, provideSql);
   const detail = Effect.fn("AvalonConnections.detail")(function* (
     orgId: AvalonOrgId,
     connectionId: string,
   ) {
     const row = yield* live(orgId, connectionId);
     const tools = yield* toolsOf(orgId, connectionId).pipe(provideSql);
+    const opening = yield* openingOf(orgId, [row]);
     return {
-      connection: yield* withSendState(row, connectionView(row, tools)),
+      connection: { ...(yield* withSendState(row, connectionView(row, tools))), ...opening(row) },
       tools: tools.map((tool) =>
         toolView(tool, alwaysAsk(row, tool.name), row.kind === "builtin" || row.personId != null),
       ),
@@ -1662,10 +1697,12 @@ const make = Effect.gen(function* () {
     );
   const view = Effect.fn("AvalonConnections.view")(function* (orgId: AvalonOrgId, people: People) {
     const rows = yield* liveConnections(orgId).pipe(provideSql);
+    const opening = yield* openingOf(orgId, rows);
     const connections = yield* Effect.forEach(rows, (row) =>
       toolsOf(orgId, row.connectionId).pipe(
         provideSql,
         Effect.flatMap((tools) => withSendState(row, connectionView(row, tools))),
+        Effect.map((one) => ({ ...one, ...opening(row) })),
       ),
     );
     const caller = people.find((person) => person.orgId === orgId)!;
@@ -2103,8 +2140,9 @@ const make = Effect.gen(function* () {
             connectionId: string;
             url: string | null;
             teammatesAllowed: number;
-          }>`SELECT
-              connection_id AS "connectionId", url, teammates_allowed AS "teammatesAllowed"
+            openToPerson: string | null;
+          }>`SELECT connection_id AS "connectionId", url, teammates_allowed AS "teammatesAllowed",
+              open_to_person AS "openToPerson"
             FROM avalon_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
               AND url_host = ${row.urlHost} AND COALESCE(account_key, '') = ${key ?? ""}
@@ -2114,10 +2152,11 @@ const make = Effect.gen(function* () {
       (removed) => (removed.url === null ? null : addressKey(removed.url)) === here,
     );
     const isReadd = priorRemoved !== undefined;
-    const teammatesAllowed =
-      priorRemoved !== undefined && row.kind === "remote"
-        ? priorRemoved.teammatesAllowed
-        : (row.teammatesAllowed ?? 1);
+    // What an owner closed stays closed. One no owner had opened yet is as new as any other.
+    const wasClosed =
+      row.kind === "remote" &&
+      priorRemoved?.teammatesAllowed === 0 &&
+      priorRemoved.openToPerson === null;
     // A second live connection to the same vendor (its host, preset or typed in) is its own:
     // nothing carries between the two, and its tools start not judged.
     const secondLive =
@@ -2145,14 +2184,22 @@ const make = Effect.gen(function* () {
       by,
       Effect.gen(function* () {
         const now = row.createdAt;
+        const connector =
+          row.kind !== "remote" ||
+          row.personId != null ||
+          wasClosed ||
+          by === null ||
+          (yield* ownerLevel(orgId, AvalonPersonId.make(by)))
+            ? null
+            : by;
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url,
-            url_host, auth, auth_header, reach, teammates_allowed, state, account_label,
+            url_host, auth, auth_header, reach, teammates_allowed, open_to_person, state, account_label,
             send_as_json, issuer, resource, protocol_version, instructions_text,
             instructions_digest, instructions_accepted_text, instructions_accepted_digest,
             created_at, updated_at, listed_at, last_ok_at, person_id, account_key, inside_host)
           SELECT ${orgId}, ${row.connectionId}, ${row.preset}, ${row.label}, ${row.kind},
             ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach},
-            ${teammatesAllowed}, 'active', ${row.accountLabel}, ${row.sendAsJson},
+            ${wasClosed || connector !== null ? 0 : 1}, ${connector}, 'active', ${row.accountLabel}, ${row.sendAsJson},
             ${signIn?.issuer ?? null}, ${signIn?.resource ?? null},
             ${listed.protocolVersion}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${listed.instructions ?? null},
@@ -2282,6 +2329,10 @@ const make = Effect.gen(function* () {
               .pipe(Effect.ignore);
           }
         }
+        if (connector !== null)
+          yield* askToOpen(orgId, connector, row).pipe(
+            Effect.provideService(AvalonChatService, chatService),
+          );
         yield* touched(orgId);
       }),
     );
@@ -3352,7 +3403,9 @@ const make = Effect.gen(function* () {
             FROM avalon_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
         const applySwitch = Effect.gen(function* () {
           yield* sql`UPDATE avalon_connections
-              SET teammates_allowed = ${input.teammatesAllowed ? 1 : 0}, updated_at = ${now}
+              SET open_to_person = CASE WHEN teammates_allowed = ${input.teammatesAllowed ? 1 : 0}
+                  THEN open_to_person END,
+                teammates_allowed = ${input.teammatesAllowed ? 1 : 0}, updated_at = ${now}
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
           yield* touched(input.orgId);
@@ -3380,6 +3433,14 @@ const make = Effect.gen(function* () {
             Effect.mapError((error) =>
               isChatError(error) ? error : fail("not_allowed", error.message),
             ),
+          );
+        const isOwner = yield* ownerLevel(input.orgId, callerPerson.personId);
+        if (isOwner || !input.teammatesAllowed)
+          yield* settleOpening(
+            input.orgId,
+            row,
+            input.teammatesAllowed ? "opened" : isOwner ? "kept" : "taken_back",
+            callerPerson.personId,
           );
       }),
       () => Effect.void,
@@ -3567,6 +3628,12 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
             yield* endMailboxHandovers(input.orgId, input.connectionId);
+            yield* settleOpening(
+              input.orgId,
+              row,
+              "disconnected",
+              people.find((person) => person.orgId === input.orgId)!.personId,
+            ).pipe(Effect.provideService(AvalonChatService, chatService));
             const reason = mailProviderOf(row) === undefined ? OWN_CONNECTION_GONE : MAILBOX_GONE;
             yield* close(
               yield* staleAsksOn(input.orgId, [input.connectionId], reason, now).pipe(provideSql),

@@ -58,7 +58,7 @@ import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
 import { cutText } from "../text.ts";
-import { companyChangeShown, runCompanyChange } from "../work/companyChange.ts";
+import { companyChangeShown, ownersAnswer, runCompanyChange } from "../work/companyChange.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -649,6 +649,8 @@ const companyChangeEntry = define({
   ) {
     // Saying no changes nothing, so someone who no longer manages the company still can.
     const { orgId, personId } = ctx.tap;
+    if (!ctx.owner && ownersAnswer(plan))
+      return yield* notAllowed("Only an owner can open a service to everyone.");
     if (plan.apply && !ctx.owner && !(yield* Handovers.holds(orgId, personId, "company")))
       return yield* notAllowed(
         "Only owners and teammates who manage company settings can change this.",
@@ -733,7 +735,11 @@ const mailEntry = <K extends MailPlan["kind"]>(
         !(
           plan.connectionCall &&
           (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections")) &&
-          (yield* connectionAskForHolders(ctx.tap.orgId, { askId: plan.connectionAskId }))
+          (yield* connectionAskForHolders(
+            ctx.tap.orgId,
+            { askId: plan.connectionAskId },
+            ctx.tap.personId,
+          ))
         )
       )
         return yield* notAllowed(REFUSAL_WORDS.confirmSend);

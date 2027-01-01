@@ -26,7 +26,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { turnAsker } from "../lead/Audience.ts";
 import { CHECK_IT } from "../lead/OutsideContent.ts";
-import { holders, holds } from "../people/handoverRows.ts";
+import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
+import { holders, holds, holdsSql } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { openHeldCards, sealPlans, type ConnectionNotePlan } from "../widgets/cardPlans.ts";
@@ -71,6 +72,10 @@ export type ConnectionRow = {
   readonly removedAt: number | null;
   /** Company remote connections: 0 restricts the whole connection to owner-level asks; 1/null allows teammates. */
   readonly teammatesAllowed?: number | null;
+  /** The teammate who connected it, who uses it besides the owners until one opens it to everyone. */
+  readonly openToPerson?: string | null;
+  /** Everyone behind this turn may use it though it isn't open to everyone (`turnMailboxes`), never stored. */
+  readonly openHere?: true;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
   /** A company mailbox a turn reaches for its calendar alone (`turnMailboxes`), never stored. */
@@ -115,14 +120,40 @@ export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
 /** Single policy switch: whether teammates may reach a company remote connection at all. */
 export const connectionAllowsTeammates = (
-  row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed">,
-) => row.kind === "remote" && row.personId == null && row.teammatesAllowed !== 0;
+  row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed" | "openHere">,
+) =>
+  row.kind === "remote" &&
+  row.personId == null &&
+  (row.teammatesAllowed !== 0 || row.openHere === true);
 
-/** Only an ordinary shared tool set to Ask can go to Connections holders. Read it again on each tap and dispatch. */
+/**
+ * Who may use a service that isn't open to everyone, where a teammate connected it: they, while they
+ * look after Connections, and the owners. Nobody by this rule for any other.
+ */
+export const closedServiceUsers = Effect.fn("AvalonConnectionRows.closedServiceUsers")(function* (
+  orgId: AvalonOrgId,
+  row: Pick<ConnectionRow, "openToPerson">,
+) {
+  if (row.openToPerson == null) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT p.person_id AS id FROM avalon_people p
+    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "connections"))}
+      AND (p.person_id = ${row.openToPerson} OR ${sql.literal(isOwnerLevelSql("p"))})
+    ORDER BY p.person_id`;
+  return new Set(rows.map(({ id }) => id));
+});
+
+/**
+ * Only an ordinary shared tool set to Ask can go to Connections holders, and one of a service not
+ * open to everyone only to who connected it. Read it again on each tap and dispatch.
+ */
 export const connectionAskForHolders = Effect.fn("AvalonConnectionRows.connectionAskForHolders")(
   function* (
     orgId: AvalonOrgId,
     target: { readonly askId: string } | { readonly widgetId: string },
+    /** Who would answer; without one, whether any teammate may. */
+    personId?: string,
   ) {
     const sql = yield* SqlClient.SqlClient;
     const [tool] = yield* sql<Pick<ToolRow, "marksJson" | "ownerMarksJson" | "pinDigest">>`
@@ -132,7 +163,9 @@ export const connectionAskForHolders = Effect.fn("AvalonConnectionRows.connectio
     JOIN avalon_connection_tools t ON t.org_id = a.org_id AND t.connection_id = a.connection_id
       AND t.tool_name = a.tool_name AND t.pin_digest = a.pin_digest
     WHERE a.org_id = ${orgId} AND ${"askId" in target ? sql`a.ask_id = ${target.askId}` : sql`a.widget_id = ${target.widgetId}`}
-      AND c.kind = 'remote' AND c.person_id IS NULL AND c.teammates_allowed = 1
+      AND c.kind = 'remote' AND c.person_id IS NULL
+      AND (c.teammates_allowed = 1
+        OR c.open_to_person = ${personId === undefined ? sql`c.open_to_person` : personId})
       AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'`;
     return (
       tool !== undefined &&
@@ -159,7 +192,7 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  teammates_allowed AS "teammatesAllowed", person_id AS "personId", inside_host AS "insideHost"`;
+  teammates_allowed AS "teammatesAllowed", open_to_person AS "openToPerson", person_id AS "personId", inside_host AS "insideHost"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",

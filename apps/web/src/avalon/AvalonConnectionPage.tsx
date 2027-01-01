@@ -5,6 +5,7 @@ import {
   AVALON_MY_MAILBOX_COPY as MINE,
   AVALON_TOOL_AUDIENCES,
   avalonTakesMailbox,
+  avalonTeammatesSwitch,
   AVALON_MAIL_PERMISSIONS,
   avalonAcceptAll,
   avalonConnectionStatus,
@@ -29,7 +30,7 @@ import {
   avalonAccountName,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
-import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
+import { avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
@@ -131,9 +132,8 @@ export function AvalonConnectionPage(props: {
   const setKey = useAtomCommand(avalonClient.connectionSetKey, { reportFailure: false });
   const move = useAtomCommand(avalonClient.mailboxMove, { reportFailure: false });
   const canMove = useAtomValue(avalonClient.mailboxMove.permissionAtom(environmentId));
-  const takes = avalonTakesMailbox(
-    useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId)),
-  );
+  const me = useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId));
+  const takes = avalonTakesMailbox(me?.access);
   const [taking, setTaking] = useState(false);
   const save = useAvalonSettingsSave();
   const [place, setPlace] = useState<Place | null>(null);
@@ -150,6 +150,11 @@ export function AvalonConnectionPage(props: {
 
   const connection = detail?.connection ?? props.connection;
   const mail = avalonIsMailConnection(connection);
+  const opening = avalonTeammatesSwitch(connection, { personId: me?.personId, ownerLevel }, m);
+  const openToTeammates = (teammatesAllowed: boolean) =>
+    void run("account", "teammates", "change that", () =>
+      setTeammatesAllowed({ environmentId, input: { ...ref, teammatesAllowed } }),
+    );
   const status = avalonConnectionStatus(connection, m);
   const tools = detail?.tools ?? [];
   const rows = mail ? avalonMailToolOrder(avalonToolRows(tools)) : avalonToolRows(tools);
@@ -482,21 +487,25 @@ export function AvalonConnectionPage(props: {
           <AvalonSettingsRow
             title={m(COPY.teammatesTitle)}
             wrap
-            detail={m(COPY.teammatesDetail)}
+            detail={opening.detail}
             control={
-              <Switch
-                aria-label={m(COPY.teammatesTitle)}
-                checked={connection.teammatesAllowed}
-                disabled={save.busy !== null}
-                onCheckedChange={(checked) =>
-                  void run("account", "teammates", "change that", () =>
-                    setTeammatesAllowed({
-                      environmentId,
-                      input: { ...ref, teammatesAllowed: checked },
-                    }),
-                  )
-                }
-              />
+              opening.control === "takeBack" ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={save.busy !== null}
+                  onClick={() => openToTeammates(false)}
+                >
+                  {m(COPY.openTakeBack)}
+                </Button>
+              ) : (
+                <Switch
+                  aria-label={m(COPY.teammatesTitle)}
+                  checked={connection.teammatesAllowed}
+                  disabled={save.busy !== null || opening.control === "waits"}
+                  onCheckedChange={openToTeammates}
+                />
+              )
             }
           />
         ) : null}

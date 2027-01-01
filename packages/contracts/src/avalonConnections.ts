@@ -104,6 +104,8 @@ export const AvalonMailAddress = Schema.Struct({
 });
 export type AvalonMailAddress = typeof AvalonMailAddress.Type;
 
+const AvalonConnectionPerson = Schema.Struct({ personId: AvalonPersonId, name: Schema.String });
+
 export const AvalonConnection = Schema.Struct({
   connectionId: AvalonConnectionId,
   preset: Schema.NullOr(AvalonConnectionPreset),
@@ -116,6 +118,10 @@ export const AvalonConnection = Schema.Struct({
   reach: AvalonConnectionReach,
   /** Company remote connections only: false restricts the whole connection to owner-level asks. */
   teammatesAllowed: Schema.optional(Schema.Boolean),
+  /** Not open to everyone: the teammate who connected it, who uses it besides the owners. */
+  openTo: Schema.optionalKey(AvalonConnectionPerson),
+  /** Who asked for it to be open to everyone, while no owner has answered. */
+  openAskedBy: Schema.optionalKey(AvalonConnectionPerson),
   /** An owner allowed it to reach its address inside their own network. */
   reachesInside: Schema.optionalKey(Schema.Literal(true)),
   state: AvalonConnectionState,

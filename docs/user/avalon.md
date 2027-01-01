@@ -644,10 +644,17 @@ address is asked about again.
 ### Company connections and teammate access
 
 Each company connection under **Settings → Connections**, other than mail, has a **Teammates can
-use this connection** switch, on to start with.
+use this connection** switch. It starts on when an owner connects the service.
+
+When a teammate who manages Connections connects one, only they and the owners can use it at first.
+The owners get a card asking whether to open it to everyone, and any owner can answer. The
+teammate can **Take back** the request on the connection's page while it waits, and is told the
+answer. Opening an existing connection waits for an owner the same way. Turning the switch off or
+removing the connection never waits.
 
 - **On:** teammates can use it through the company's agents, following each tool's settings below.
-- **Off:** only owners can use it. It is also hidden in every chat teammates can
+- **Off:** only owners can use it, and the teammate who connected it while it waits for a yes or
+  after an owner said no. It is also hidden in every chat teammates can
   read, such as groups and the company chat, even when an owner asks there; ask in a
   chat only owners read instead.
 
