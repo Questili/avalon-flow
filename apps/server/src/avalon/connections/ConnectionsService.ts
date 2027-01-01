@@ -132,6 +132,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { type AgentIdentity, AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AVALON_MAIL_FILE_OWNER } from "../chat/AvalonAttachmentStore.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { chatShared } from "../chat/sharing.ts";
 import {
   peopleBehind,
@@ -7173,7 +7174,7 @@ const make = Effect.gen(function* () {
               JOIN avalon_messages m ON m.org_id = e.org_id
                 AND m.message_id = json_extract(e.json, '$.messageId')
               WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
-                AND e.tag = 'chat.message' AND m.author_kind = 'human'
+                AND e.tag = 'chat.message' AND ${sql.literal(typedSql("m"))}
                 AND m.author_person_id = ${edited.personId} AND m.created_at > ${one.drawnAt}
               LIMIT 1`;
             if (since === undefined) return true;
