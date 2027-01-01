@@ -22,8 +22,10 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { EnvironmentRpcInput, EnvironmentUnaryRpcTag } from "../rpc/client.ts";
 import {
+  awaitAtomResult,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
+  environmentConnectionAtom,
   type AtomCommand,
 } from "../state/runtime.ts";
 import { sameData } from "../state/sameData.ts";
@@ -376,6 +378,58 @@ export function createAvalonRpcCommand<
   return { ...command, permissionAtom, permissionStateAtom };
 }
 
+/** Every Avalon read's kept answer, with whether its host can be asked right now. */
+const keptAnswers = new WeakMap<object, (registry: AtomRegistry.AtomRegistry) => boolean>();
+type KeptAnswer = Atom.Atom<AsyncResult.AsyncResult<unknown>>;
+
+/**
+ * Asks the hosts again for every answer Avalon holds, shown or not, and ends once they are in, or
+ * after a few seconds. A page that breaks on an answer never mounts, so it would never read past it
+ * on its own. Each answer stays until the next one replaces it, and where the host can't be reached.
+ */
+export const askAvalonAgain = (registry: AtomRegistry.AtomRegistry): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const kept = [...registry.getNodes().values()].flatMap(({ atom }) =>
+      keptAnswers.get(atom)?.(registry) === true ? [atom as KeptAnswer] : [],
+    );
+    // The newest first: what the broken page asked for is among them.
+    return Effect.forEach(
+      kept.reverse(),
+      (atom) => Effect.exit(awaitAtomResult(registry, atom, { refresh: true })),
+      { concurrency: 8, discard: true },
+    );
+  }).pipe(Effect.timeoutOption("5 seconds"), Effect.asVoid);
+
+/** Options for an Avalon read that `askAvalonAgain` asks again. */
+function askedAgain<R, ER, Input, A, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: Parameters<typeof createEnvironmentQueryAtomFamily<R, ER, Input, A, E>>[1],
+): typeof options {
+  return {
+    ...options,
+    refreshTrigger: (target, kept) => {
+      const connection = environmentConnectionAtom(runtime, target.environmentId);
+      keptAnswers.set(
+        kept,
+        (registry) =>
+          AsyncResult.getOrElse(registry.get(connection), () => null)?.[0].phase === "connected",
+      );
+      return options.refreshTrigger?.(target, kept);
+    },
+  };
+}
+
+/** An Avalon read that is asked for again on each connection, with no change numbers to follow. */
+export function createAvalonVisitQueryAtomFamily<R, ER, Input, A, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: Parameters<typeof createEnvironmentQueryAtomFamily<R, ER, Input, A, E>>[1],
+) {
+  return createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
+    runtime,
+    askedAgain(runtime, options),
+  );
+}
+
 /**
  * An Avalon read whose `refreshTrigger` follows the host's revisions and change numbers, which resume
  * across a reconnect: its answer stays through one, and it reads again only when the trigger moves.
@@ -385,7 +439,7 @@ export function createAvalonQueryAtomFamily<R, ER, Input, A, E>(
   options: Parameters<typeof createEnvironmentQueryAtomFamily<R, ER, Input, A, E>>[1],
 ) {
   return createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(runtime, {
-    ...options,
+    ...askedAgain(runtime, options),
     keepAcrossSessions: true,
   });
 }

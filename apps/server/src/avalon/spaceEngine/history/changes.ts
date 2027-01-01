@@ -7,7 +7,13 @@ import { readLoggedPair } from "../store/logged.ts";
 import type { Held, Viewer } from "../store/viewer.ts";
 import type { Change, RawRow } from "../types.ts";
 
-export type SeenChange = { readonly row: RawRow; readonly own: boolean; readonly change: Change };
+export type SeenChange = {
+  readonly row: RawRow;
+  readonly own: boolean;
+  /** The record was removed since, so nothing opens it. */
+  readonly gone: boolean;
+  readonly change: Change;
+};
 
 type ChangeRow = Omit<Change, "id" | "was" | "became"> & {
   readonly kind: number;
@@ -122,6 +128,8 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   about: Held,
   ask: {
     readonly under: ReadonlyArray<Under>;
+    /** Records removed since whose past is asked for too, with only what is told of them. */
+    readonly removed: ReadonlyArray<Held>;
     readonly before?: number | undefined;
     readonly limit: number;
   },
@@ -129,12 +137,15 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   { readonly items: ReadonlyArray<SeenChange>; readonly left: number },
   SqlError.SqlError
 > {
+  const gone = new Map(ask.removed.map(({ rid, row }) => [rid, row]));
+  // That one was added and removed is read without keys.
+  const under = [...ask.under, ...[...gone.keys()].map((rid) => ({ rid, keys: "[]" }))];
   const q = viewer.query();
   const rows = yield* viewer.run<ChangeRow>(
     q.done(`SELECT h.seq, h.at, h.by_id AS "by", h.via, h.op, h.was, h.became, h.kind, h.rid,
         COUNT(*) OVER () AS "left"
       FROM (SELECT value ->> 0 AS rid, value ->> 1 AS keys
-          FROM json_each(${q.bind(listed(ask.under))})) under
+          FROM json_each(${q.bind(listed(under))})) under
         CROSS JOIN avalon_engine_changes h ON h.rid = under.rid
       WHERE ${ask.before === undefined ? "1" : `h.seq < ${q.bind(ask.before)}`}
         ${viewer.who.owner ? "" : `AND (h.owner_only = 0 OR h.by_id = ${q.bind(viewer.who.id)})`}
@@ -144,7 +155,7 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
       ORDER BY h.seq DESC LIMIT ${q.bind(ask.limit)}`),
   );
   const kindOf = new Map([...viewer.catalog.values()].map((table) => [table.kind, table]));
-  const held = new Map<number, RawRow>([[about.rid, about.row]]);
+  const held = new Map<number, RawRow>([[about.rid, about.row], ...gone]);
   for (const [number, some] of Map.groupBy(rows, (row) => row.kind)) {
     const rids = [...new Set(some.map((row) => row.rid))].filter((rid) => !held.has(rid));
     if (rids.length === 0) continue;
@@ -155,8 +166,17 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
     const row = held.get(rid);
     if (row === undefined) return [];
     const table = kindOf.get(kind)!;
-    const pair = readLoggedPair(table, viewer.who, row.cells, was, became);
-    return [{ row, own: rid === about.rid, change: { ...change, id: row.id, ...pair } }];
+    // Not even an owner reads more of a removed record than its row tells.
+    const who = gone.has(rid) ? { ...viewer.who, owner: false } : viewer.who;
+    const pair = readLoggedPair(table, who, row.cells, was, became);
+    return [
+      {
+        row,
+        own: rid === about.rid,
+        gone: gone.has(rid),
+        change: { ...change, id: row.id, ...pair },
+      },
+    ];
   });
   return { items, left: rows[0]?.left ?? 0 };
 });

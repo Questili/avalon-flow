@@ -188,6 +188,7 @@ const {
   chat: _chat,
   source_event: _sourceEvent,
   quote: _quote,
+  asker_wrote: _askerWrote,
   sensitive: _sensitive,
   shared_by: _sharedBy,
   shared_from: _sharedFrom,
@@ -218,6 +219,7 @@ const WriteItem = Schema.Struct({
 const legacyServerFields = [
   "source_event",
   "quote",
+  "asker_wrote",
   "shared_by",
   "shared_from",
   "for_chat",

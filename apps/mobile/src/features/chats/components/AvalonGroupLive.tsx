@@ -8,14 +8,20 @@ import { Pressable, View } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /** Who else is typing, at the end of the chat where the agents' working lines sit. */
 export function AvalonTypingLine(props: { readonly live: AvalonGroupLive }) {
   const text = useAvalonTypingText(props.live, useMessages());
+  const grows = useAvalonTextGrows();
   if (text === "") return null;
   return (
     <View accessibilityLiveRegion="polite" className="px-5 py-1">
-      <AppText textRole="caption" numberOfLines={1} className="text-foreground-muted">
+      <AppText
+        textRole="caption"
+        numberOfLines={avalonLines(1, grows)}
+        className="text-foreground-muted"
+      >
         {text}
       </AppText>
     </View>

@@ -68,6 +68,7 @@ import { readProject } from "../state/entities";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { AvalonUpdatedPage, avalonShowsUpdatedPage } from "../avalon/AvalonUpdatedLine";
+import { useAvalonOwedReload } from "../avalon/useAvalonOwedReload";
 import { useAvalonToastPosition } from "../avalon/avalonToastPosition";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -277,6 +278,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
     ? window.desktopBridge.restoreBundledFrontend
     : undefined;
 
+  if (useAvalonOwedReload(error)) return null;
   if (avalonShowsUpdatedPage(error)) return <AvalonUpdatedPage />;
   return (
     <StandalonePage>

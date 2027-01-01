@@ -3,7 +3,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonRecordStep } from "./avalonPins.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
-import { avalonWorkDueDays, avalonWorkDueText, type AvalonWorkNames } from "./avalonWork.ts";
+import { avalonWorkDueText, avalonWorkLateness, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonTaskChatContext = { readonly key: string; readonly title: string };
 
@@ -13,9 +13,11 @@ export interface AvalonTaskPinView {
   readonly state: AvalonChatTaskState;
   /** The step it is on, in its Space's words; null where it has none. */
   readonly step: string | null;
-  /** "Fri 18 Dec"; null with no date or once it is closed. */
+  /** "Fri 18 Dec", or "due Dec 18" once it is late; null with no date or once it is closed. */
   readonly due: string | null;
   readonly late: boolean;
+  /** "12 days late", as the task's own row has it; null when its day doesn't say so. */
+  readonly since: string | null;
   /** Null without steps, and once it is closed. */
   readonly steps: { readonly done: number; readonly total: number } | null;
   readonly closed: boolean;
@@ -29,15 +31,17 @@ export function avalonTaskPinView(
   task: AvalonChatTaskRef,
   names: Pick<AvalonWorkNames, "zone" | "readerZone">,
   now: Date,
+  m: M = mSource,
 ): AvalonTaskPinView {
   const closed = task.state === "done" || task.state === "dropped";
-  const days = closed ? null : avalonWorkDueDays(task, names, now);
+  const late = closed ? null : avalonWorkLateness(task, names, now, m);
   return {
     title: task.title,
     state: task.state,
     step: avalonRecordStep(task),
-    due: closed || task.dueAt === null ? null : avalonWorkDueText(task, names, now),
-    late: !closed && (task.late || (days !== null && days < 0)),
+    due: closed || task.dueAt === null ? null : (late?.due ?? avalonWorkDueText(task, names, now)),
+    late: !closed && (task.late || late !== null),
+    since: late?.late ?? null,
     steps: closed ? null : (task.steps ?? null),
     closed,
     holder: task.holderName ?? null,
@@ -79,9 +83,11 @@ export function avalonTaskPinWords(view: AvalonTaskPinView, resolve: M = mSource
     due:
       view.due === null
         ? null
-        : view.late
-          ? resolve(msg`Late, due ${{ day: view.due }}`)
-          : resolve(msg`Due ${{ day: view.due }}`),
+        : view.since !== null
+          ? `${view.since} · ${view.due}`
+          : view.late
+            ? resolve(msg`Late, due ${{ day: view.due }}`)
+            : resolve(msg`Due ${{ day: view.due }}`),
     steps:
       view.steps === null
         ? null
