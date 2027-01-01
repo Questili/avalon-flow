@@ -209,7 +209,7 @@ describe("Scheduled rows", () => {
               })),
         );
       });
-    const card = (reader: string) =>
+    const card = (reader: string, timeZone = "America/New_York") =>
       avalonScheduledTaskCardView(
         {
           widgetId: "scheduled:org:sch-1",
@@ -219,7 +219,7 @@ describe("Scheduled rows", () => {
             itemId: "sch-1",
             title: "Share the launch plan",
             every: { at: "23:00", days: [1, 2, 3, 4, 5] },
-            timeZone: "America/New_York",
+            timeZone,
             status: "active",
             nextRunAt: null,
             lastRun: null,
@@ -229,6 +229,8 @@ describe("Scheduled rows", () => {
       )!.lines[0];
     expect(card("Asia/Kolkata")).toBe("Weekdays at 23:00 (Eastern Time).");
     expect(card("America/Toronto")).toBe("Weekdays at 23:00.");
+    // One clock in January and in July, an hour apart in April.
+    expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 23:00 \(.+\)\.$/);
     const india = row("india", { timeZone: "Asia/Kolkata" });
     expect(avalonScheduledWhen(india, now, undefined, "en-US").full).toMatch(/3:00 PM, GMT\+5:30$/);
     expect(avalonScheduledListZone([india], undefined, "en-US").note).toBe(

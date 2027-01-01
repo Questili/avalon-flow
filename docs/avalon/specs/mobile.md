@@ -246,7 +246,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 - A tap on a card that changed since it was drawn is refused as changed: "This card changed. Check it again." A refusal stays on the card for the person who tapped even when the card changed or closed before the answer came; what was sent stays with its revision.
 - Notices belong to the revision they were raised on and disappear when the card changes. A retry of the same action on the same revision after a dropped send reuses its `clientActionId`.
 - The countdown follows the shared minute tick, never a timer of its own.
-- All times are in the device timezone, written as "Fri 13 Nov, 9:00". They are built from whole `Intl.DateTimeFormat` strings, because Hermes leaves `hour` and `minute` out of `formatToParts`.
+- All times are in the device timezone, written as "Fri 13 Nov, 9:00". They are built from whole `Intl.DateTimeFormat` strings, because Hermes cuts some parts, such as a time zone's name, into pieces in `formatToParts`.
 
 **Historical approval card.** Phone-signed approvals are retired. A saved card shows “Approval”
 and “Approvals were removed from Avalon Flow.” It has no action buttons or signing prompt.

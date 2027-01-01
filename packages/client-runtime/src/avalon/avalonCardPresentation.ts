@@ -405,17 +405,16 @@ function reminderActions(
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-// Asia/Kolkata and Asia/Calcutta are one zone; the same offset now and in six months is too.
+// Asia/Kolkata and Asia/Calcutta are one zone. So are two whose clocks agree all through the
+// coming year. Two fixed dates miss Cairo and Beirut (apart in April) and Vancouver and Los Angeles.
 const sameZone = (a: string, b: string) => {
   if (a === b) return true;
+  const now = Date.now();
   try {
     // Clock readings, not offset names: an iPhone's engine cuts every offset's name to "GMT".
     const clocks = (zone: string) =>
-      [0, 182].map((days) => {
-        const { isoDay, hour, minute } = avalonWhenParts(
-          Date.UTC(2026, 0, 1) + days * 86_400_000,
-          zone,
-        );
+      Array.from({ length: 13 }, (_, month) => {
+        const { isoDay, hour, minute } = avalonWhenParts(now + month * 30 * 86_400_000, zone);
         return `${isoDay} ${hour}:${minute}`;
       });
     return clocks(a).join() === clocks(b).join();
