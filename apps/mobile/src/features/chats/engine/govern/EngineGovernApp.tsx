@@ -298,8 +298,12 @@ function AppLink(props: {
           />
         )}
       </ListSection>
-      {moved ? (
-        <Notice tone="warning" icon="exclamationmark.triangle" message={m(COPY.linkMoved(link))} />
+      {moved !== null ? (
+        <Notice
+          tone="warning"
+          icon="exclamationmark.triangle"
+          message={m(COPY.linkMoved(link, moved))}
+        />
       ) : null}
       {isSame ? null : (
         <Button

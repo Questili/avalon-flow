@@ -3,6 +3,7 @@ import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine
 import {
   AVALON_ENGINE_MANAGE_COPY,
   avalonAdjustMovedSays,
+  avalonAdjustReplaceAsk,
 } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   AVALON_ADJUST_CHOICES_MOST,
@@ -64,6 +65,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
@@ -167,7 +169,9 @@ export function EngineAdjustEditor(props: {
   const m = useMessages();
   const locale = useLocale();
   const form = useAvalonAdjustForm({ view, online, preview: onPreview });
-  const { edits: draft, patch, preview, asking: previewing } = form;
+  const { edits: draft, patch, preview, asking: previewing, replaces } = form;
+  /** The version they were asked about. Another one since is asked about anew. */
+  const [asking, setAsking] = useState<number | null>(null);
   const dirty = patch !== null;
   const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved Space settings
@@ -370,13 +374,22 @@ export function EngineAdjustEditor(props: {
               size="sm"
               disabled={blocked || held || previewing || preview === null || !preview.canApply}
               aria-busy={busy || previewing}
-              onClick={() => void submit()}
+              onClick={() => (replaces === null ? void submit() : setAsking(view.version))}
             >
               {preview?.kind === "looks" ? gt`Save` : m(AVALON_ENGINE_CHANGE_COPY.review)}
             </Button>
           </div>
         </div>
       ) : null}
+      <AvalonConfirm
+        ask={
+          asking !== view.version || replaces === null
+            ? null
+            : avalonAdjustReplaceAsk(replaces, props.by ?? null, locale, m)
+        }
+        onConfirm={() => void submit()}
+        onClose={() => setAsking(null)}
+      />
     </div>
   );
 }

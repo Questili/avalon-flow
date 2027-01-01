@@ -321,9 +321,11 @@ function AppLink(props: {
             />
           </div>
         </div>
-        {moved ? (
+        {moved !== null ? (
           <Alert variant="warning" role="alert">
-            <AlertDescription className="wrap-anywhere">{m(COPY.linkMoved(link))}</AlertDescription>
+            <AlertDescription className="wrap-anywhere">
+              {m(COPY.linkMoved(link, moved))}
+            </AlertDescription>
           </Alert>
         ) : null}
         <div className="flex flex-wrap gap-2">

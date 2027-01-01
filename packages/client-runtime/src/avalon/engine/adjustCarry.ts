@@ -8,13 +8,64 @@ import {
   type AvalonAdjustKindEdits,
   type AvalonAdjustStep,
 } from "./adjustEdit.ts";
+import { avalonReadNumber } from "./forms.ts";
+
+/** What is live where both changed something: its words, a rule with its number, or null for the icon. */
+export type AvalonAdjustTheirs =
+  | string
+  | null
+  | { readonly rule: string; readonly value: number; readonly unit?: string | undefined };
 
 /** What someone else's new version did to what an owner was still typing. */
 export interface AvalonAdjustMoved {
-  /** What both changed, as it is live now, by place; null is the icon. Saving puts the owner's over it. */
-  readonly theirs: Readonly<Record<string, string | null>>;
+  /** What both changed, as it is live now, by place. Saving puts the owner's over it. */
+  readonly theirs: Readonly<Record<string, AvalonAdjustTheirs>>;
   /** What they had changed that isn't there any more. */
   readonly gone: ReadonlyArray<string>;
+}
+
+/** What is written at each place `theirs` names. */
+const writtenAt = (edits: AvalonAdjustEdits): Readonly<Record<string, string>> =>
+  Object.fromEntries([
+    ["name", edits.name.trim()],
+    ["icon", edits.icon],
+    ...Object.entries(edits.kinds).flatMap(([name, kind]) => {
+      const at = (part: string, words: string) => [`${name}\0${part}`, words.trim()] as const;
+      const each = (part: string, labels: Readonly<Record<string, string>>) =>
+        Object.entries(labels).map(([id, label]) => at(`${part}\0${id}`, label));
+      return [
+        at("one", kind.one),
+        at("many", kind.many),
+        at("add", kind.add),
+        ...each("field", kind.fieldLabels),
+        ...each("move", kind.moveLabels),
+        at("stages", kind.stages.map((one) => one.key).join("\0")),
+        ...kind.stages.map((one) => at(`stages\0${one.key}`, one.label)),
+        ...Object.entries(kind.choices).map(([field, options]) =>
+          at(`choices\0${field}`, options.join("\0")),
+        ),
+        ...Object.entries(kind.numbers).map(([id, { value, say = "" }]) =>
+          at(`number\0${id}`, `${avalonReadNumber(value) ?? value}\0${say.trim()}`),
+        ),
+      ];
+    }),
+    ...Object.entries(edits.blocks).flatMap(([key, { label, shown }]) => [
+      [`block\0${key}`, label.trim()] as const,
+      [`block\0${key}\0shown`, shown.join("\0")] as const,
+    ]),
+  ]);
+
+/** What of `theirs` a save would still replace: they may have typed what is live since, or nothing. */
+export function avalonAdjustReplaces(
+  theirs: AvalonAdjustMoved["theirs"],
+  edits: AvalonAdjustEdits,
+  now: AvalonEngineAdjustView,
+): AvalonAdjustMoved["theirs"] {
+  const mine = writtenAt(edits);
+  const live = writtenAt(avalonAdjustEdits(now));
+  return Object.fromEntries(
+    Object.entries(theirs).filter(([place]) => mine[place] !== "" && mine[place] !== live[place]),
+  );
 }
 
 /** An ordered list both may have added to, taken from and moved around in. */
@@ -47,19 +98,27 @@ function mergedList(
 /**
  * What an owner typed on `was`, on top of `now`, which someone put live meanwhile. Whatever only one
  * of them changed is as they left it. Where both did, the owner's stays and `theirs` says what is live.
+ * `sent` is what the owner saved on `was` just before: only what they typed after it is theirs to keep.
  */
 export function avalonAdjustCarried(
   was: AvalonEngineAdjustView,
   edits: AvalonAdjustEdits,
   now: AvalonEngineAdjustView,
+  sent?: AvalonAdjustEdits,
 ): { readonly edits: AvalonAdjustEdits; readonly moved: AvalonAdjustMoved } {
-  const theirs: Record<string, string | null> = {};
+  const theirs: Record<string, AvalonAdjustTheirs> = {};
   const gone = new Set<string>();
-  const before = avalonAdjustEdits(was);
+  const before = sent ?? avalonAdjustEdits(was);
   const live = avalonAdjustEdits(now);
   const typed = avalonAdjustPatch(was, edits);
 
-  const words = (place: string, old: string, mine: string, next: string, say = next) => {
+  const words = (
+    place: string,
+    old: string,
+    mine: string,
+    next: string,
+    say: AvalonAdjustTheirs = next,
+  ) => {
     // As a save reads it: a space a keyboard added is no change.
     if (mine === old || mine.trim() === old) return next;
     if (mine.trim() !== "" && next !== old && next !== mine.trim()) theirs[place] = say;
@@ -152,6 +211,11 @@ export function avalonAdjustCarried(
         add: words(at("add"), old.add, mine.add, next.add),
         fieldLabels: labels(at("field"), old.fieldLabels, mine.fieldLabels, next.fieldLabels),
         moveLabels: labels(at("move"), old.moveLabels, mine.moveLabels, next.moveLabels),
+        // One more that went with that save is there by now.
+        newStep: mine.newStep === old.newStep ? "" : mine.newStep,
+        newChoices: Object.fromEntries(
+          Object.entries(mine.newChoices).filter(([field, text]) => text !== old.newChoices[field]),
+        ),
         stages: stages(at("stages"), old, mine, next),
         choices: Object.fromEntries(
           Object.entries(next.choices).map(([field, options]) => {
@@ -165,13 +229,13 @@ export function avalonAdjustCarried(
           }),
         ),
         numbers: Object.fromEntries(
-          kind.numbers.map(({ id, label, value, say }) => {
+          kind.numbers.map(({ id, label, value, say, unit }) => {
             const own = mine.numbers[id];
             const had = old.numbers[id];
             const there = next.numbers[id]!;
             if (own === undefined || had === undefined) return [id, there];
             const place = at(`number\0${id}`);
-            const told = say ?? `${label}: ${value}`;
+            const told = { rule: say ?? label, value, unit };
             return [
               id,
               {
@@ -198,11 +262,13 @@ export function avalonAdjustCarried(
       const names = new Map(block.available.map((one) => [one.name, one.label]));
       const { list, bothMoved } = mergedList(old.shown, mine.shown, next.shown);
       if (bothMoved)
-        theirs[`${key}\0shown`] = next.shown.map((name) => names.get(name) ?? name).join(", ");
+        theirs[`block\0${key}\0shown`] = next.shown
+          .map((name) => names.get(name) ?? name)
+          .join(", ");
       return [
         key,
         {
-          label: words(key, old.label, mine.label, next.label),
+          label: words(`block\0${key}`, old.label, mine.label, next.label),
           shown: list.filter((name) => names.has(name) || next.shown.includes(name)),
         },
       ] as const;
@@ -218,13 +284,21 @@ export function avalonAdjustCarried(
   const isIconMine = edits.icon !== before.icon;
   if (isIconMine && live.icon !== before.icon && live.icon !== edits.icon) theirs.icon = null;
 
+  const name = words("name", before.name, edits.name, live.name);
+  // In a draft that waits, what was sent isn't live, and what nobody changed there is nobody's.
+  const wasAt = writtenAt(avalonAdjustEdits(was));
+  const liveAt = writtenAt(live);
+  const changed = Object.entries(theirs).filter(
+    ([place]) => sent === undefined || wasAt[place] !== liveAt[place],
+  );
+
   return {
     edits: {
-      name: words("name", before.name, edits.name, live.name),
+      name,
       icon: isIconMine ? edits.icon : live.icon,
       kinds: Object.fromEntries(kinds),
       blocks: Object.fromEntries(blocks),
     },
-    moved: { theirs, gone: [...gone] },
+    moved: { theirs: Object.fromEntries(changed), gone: [...gone] },
   };
 }

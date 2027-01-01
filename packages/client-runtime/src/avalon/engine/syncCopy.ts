@@ -78,10 +78,15 @@ export const AVALON_ENGINE_SYNC_COPY = {
   linkName: msg({ context: "label, the name of an app" })`Name`,
   linkUrl: msg("Web address"),
   removeLink: msg("Remove link"),
-  linkMoved: (link: { readonly name: string; readonly url: string } | undefined) =>
+  linkMoved: (
+    link: { readonly name: string; readonly url: string } | undefined,
+    moved: "both" | "beside",
+  ) =>
     link === undefined
       ? msg("This link was removed while you were typing. Saving adds yours.")
-      : msg`This link changed while you were typing. It is now ${{ name: link.name }}, ${{ url: link.url }}. Saving puts yours in its place.`,
+      : moved === "beside"
+        ? msg("This link changed while you were typing. What you typed is kept.")
+        : msg`This link changed while you were typing. It is now ${{ name: link.name }}, ${{ url: link.url }}. Saving puts yours in its place.`,
   open: (name: string) => msg`Open ${{ name }}`,
   openRecord: (label: string) => msg`Open in ${{ label }}`,
   changeThere: (fields: string, label: string) =>

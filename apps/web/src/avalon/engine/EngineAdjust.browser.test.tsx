@@ -355,7 +355,12 @@ it("keeps an owner's typing when another owner saves the Space, and says so", as
     .element(page.getByText("Meera changed this Space while you were editing."))
     .toBeVisible();
   await expect.element(page.getByText(/Live now: “Orders”/)).toBeVisible();
+  // Nothing goes over the other owner's words before this one has read what they are.
   await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  const ask = page.getByRole("alertdialog", { name: "Replace what Meera changed?" });
+  await expect.element(ask.getByText(/Live now: “Orders”/)).toBeVisible();
+  expect(applied).toHaveLength(1);
+  await userEvent.click(ask.getByRole("button", { name: "Replace" }));
   // Only what this owner typed is sent, over the version they were shown.
   expect(applied.slice(1)).toEqual([[2, { name: "Sales" }]]);
   await expect.element(page.getByText(/while you were editing/)).not.toBeInTheDocument();

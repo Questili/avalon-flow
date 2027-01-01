@@ -3,6 +3,7 @@ import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine
 import {
   AVALON_ENGINE_MANAGE_COPY,
   avalonAdjustMovedSays,
+  avalonAdjustReplaceAsk,
 } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonAdjustBlockKey } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
@@ -12,11 +13,11 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
-import type { AvalonAdjustMoved } from "@t3tools/client-runtime/avalon/engine/adjustCarry";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 
+import * as Dialog from "../../../../components/ui/Dialog";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
@@ -103,10 +104,18 @@ function Settings(props: {
   const { may, busy, problem } = adjust;
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
+  const { versions } = useAvalonEngineVersions(props.target, view.space);
+  /** Who put this version live, once that is read. */
+  const by =
+    versions._tag === "ready"
+      ? (versions.value.versions.find((one) => one.version === view.version)?.by.name ?? null)
+      : null;
   const openChange = useOpenEngineChange(props.target);
   const form = useAvalonAdjustForm({ view, online, preview: adjust.preview });
-  const { edits, patch, preview } = form;
+  const { edits, patch, preview, movedAt, replaces } = form;
+  const moved = form.moved === null ? null : avalonAdjustMovedSays(form.moved, by, locale, m);
   const [reviewing, setReviewing] = useState(false);
   /** When the change just made was saved. */
   const [made, setMade] = useState<{ readonly savedAt: number } | null>(null);
@@ -145,6 +154,18 @@ function Settings(props: {
     props.onSaved(null);
     setMade({ savedAt: done.draft.savedAt ?? 0 });
   };
+  /** What someone else put live is never replaced before the owner has read what it is. */
+  const askAndSave = () => {
+    if (replaces === null) return void save();
+    const ask = avalonAdjustReplaceAsk(replaces, by, locale, m);
+    void Dialog.confirm({
+      title: ask.title,
+      message: ask.detail,
+      confirmText: ask.action,
+      cancelText: gt`Cancel`,
+      onConfirm: () => void save(),
+    });
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
   useEffect(() => {
     if (made !== null && patch === null) openMade(made);
@@ -163,14 +184,14 @@ function Settings(props: {
       form
       onBack={() => navigation.goBack()}
       guardBack={patch !== null}
-      showTop={topTick === 0 ? null : String(topTick)}
+      showTop={topTick === 0 && movedAt === null ? null : `${topTick}:${movedAt ?? ""}`}
       confirm={{
         label: looks ? gt`Save` : gt`Review`,
         disabled: blocked || preview === null || preview.kind === "none",
         loading: busy,
         onPress: () => {
           Keyboard.dismiss();
-          if (preview?.canApply === true && !held) void save();
+          if (preview?.canApply === true && !held) askAndSave();
           else setReviewing(true);
         },
       }}
@@ -179,8 +200,14 @@ function Settings(props: {
         {m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenSpace(view.name))}
       </Text>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={adjust.clear} />
-      {form.moved === null ? null : (
-        <Moved target={props.target} view={view} moved={form.moved} onDismiss={form.readMoved} />
+      {moved === null ? null : (
+        <Notice
+          tone="warning"
+          icon="exclamationmark.triangle"
+          title={moved.title}
+          message={moved.detail}
+          onDismiss={form.readMoved}
+        />
       )}
       {form.unknown === null ? null : (
         <GovernNotice
@@ -241,33 +268,6 @@ function Settings(props: {
         <InTheWay preview={preview} held={held} onClose={() => setReviewing(false)} />
       ) : null}
     </AvalonWorkFrame>
-  );
-}
-
-/** Another version went live while they typed: who did it, and what that did to what they typed. */
-function Moved(props: {
-  readonly target: AvalonWorkTarget;
-  readonly view: AvalonEngineAdjustView;
-  readonly moved: AvalonAdjustMoved;
-  readonly onDismiss: () => void;
-}) {
-  const { view } = props;
-  const m = useMessages();
-  const locale = useLocale();
-  const { versions } = useAvalonEngineVersions(props.target, view.space);
-  const by =
-    versions._tag === "ready"
-      ? versions.value.versions.find((one) => one.version === view.version)?.by.name
-      : undefined;
-  const { title, detail } = avalonAdjustMovedSays(props.moved, by ?? null, locale, m);
-  return (
-    <Notice
-      tone="warning"
-      icon="exclamationmark.triangle"
-      title={title}
-      message={detail}
-      onDismiss={props.onDismiss}
-    />
   );
 }
 

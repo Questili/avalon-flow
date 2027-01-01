@@ -141,8 +141,46 @@ const MOVED = {
   both: (now: string) =>
     msg`You both changed the same thing. Live now: ${{ now }}. Saving puts yours in its place.`,
   icon: msg({ context: "in a list of what someone else changed in a Space" })`another icon`,
+  replaceTitle: (name: string) => msg`Replace what ${{ name }} changed?`,
+  replaceTitleSomeone: msg("Replace what someone else changed?"),
+  replaceDetail: (now: string) => msg`Live now: ${{ now }}. Saving puts yours in its place.`,
+  replace: msg({ context: "button, saves over what another owner changed" })`Replace`,
   gone: (what: string) => msg`No longer there, so your change to it is gone: ${{ what }}.`,
 };
+/** What is live where both changed it, as a list: “Orders”, “Ask an owner first” (10,000) and another icon. */
+const theirsSays = (theirs: AvalonAdjustMoved["theirs"], locale: string, m: M) =>
+  formatConjunctionList(
+    [
+      ...new Set(
+        Object.values(theirs).map((now) => {
+          if (now === null) return m(MOVED.icon);
+          if (typeof now === "string") return quoted(now, m);
+          const figure = now.value.toLocaleString(locale);
+          return saysNumber(now.rule, figure) || saysNumber(now.rule, String(now.value))
+            ? quoted(now.rule, m)
+            : `${quoted(now.rule, m)} (${now.unit === undefined ? figure : `${figure} ${now.unit}`})`;
+        }),
+      ),
+    ],
+    locale,
+    m,
+  );
+const saysNumber = (words: string, figure: string) =>
+  new RegExp(`(?<![\\d.,])${figure.replaceAll(".", "\\.")}(?!\\d|[.,]\\d)`).test(words);
+const quoted = (words: string, m: M) => m(msg({ context: "words people wrote" })`“${{ words }}”`);
+
+/** Asked before a save puts an owner's words over ones that someone else put live meanwhile. */
+export const avalonAdjustReplaceAsk = (
+  theirs: AvalonAdjustMoved["theirs"],
+  by: string | null,
+  locale: string,
+  m: M,
+) => ({
+  title: m(by === null ? MOVED.replaceTitleSomeone : MOVED.replaceTitle(by)),
+  detail: m(MOVED.replaceDetail(theirsSays(theirs, locale, m))),
+  action: m(MOVED.replace),
+});
+
 /** Over what an owner typed in a Space's settings, when another version went live meanwhile. */
 export function avalonAdjustMovedSays(
   { theirs, gone }: AvalonAdjustMoved,
@@ -151,18 +189,24 @@ export function avalonAdjustMovedSays(
   locale: string,
   m: M,
 ): { readonly title: string; readonly detail: string } {
-  const quoted = (words: string) => m(msg({ context: "words people wrote" })`“${{ words }}”`);
-  const both = [
-    ...new Set(Object.values(theirs).map((now) => (now === null ? m(MOVED.icon) : quoted(now)))),
-  ];
   return {
     title: m(by === null ? MOVED.someone : MOVED.by(by)),
     detail: [
       m(MOVED.kept),
-      ...(both.length === 0 ? [] : [m(MOVED.both(formatConjunctionList(both, locale, m)))]),
+      ...(Object.keys(theirs).length === 0 ? [] : [m(MOVED.both(theirsSays(theirs, locale, m)))]),
       ...(gone.length === 0
         ? []
-        : [m(MOVED.gone(formatConjunctionList(gone.map(quoted), locale, m)))]),
+        : [
+            m(
+              MOVED.gone(
+                formatConjunctionList(
+                  gone.map((one) => quoted(one, m)),
+                  locale,
+                  m,
+                ),
+              ),
+            ),
+          ]),
     ].join(" "),
   };
 }
