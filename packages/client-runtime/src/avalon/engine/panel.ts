@@ -5,6 +5,7 @@ import type {
   AvalonEnginePageView,
 } from "@t3tools/contracts/avalonEngine";
 import { AVALON_READ_STOPPED, avalonEngineBehindPart } from "@t3tools/contracts/avalonEngine";
+import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import { mSource } from "gt-i18n";
 
 import { formatAvalonChartValue } from "../avalonChart.ts";
@@ -117,6 +118,9 @@ export function avalonFigureLook(
 /** A new year is the one place a row of months needs its year. */
 const monthName = (month: string) =>
   `${avalonMonthLabel(month, true).slice(0, 3)}${month.endsWith("-01") ? ` ’${month.slice(2, 4)}` : ""}`;
+/** Without its year, which each day of last year would say in January, over the next one's name. */
+const dayName = (day: string, { locale }: AvalonLookContext) =>
+  formatAvalonWhen(Date.parse(day), "date", { zone: "UTC", locale });
 const nextMonth = (month: string) => {
   const [year = 0, number = 1] = month.split("-").map(Number);
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
@@ -169,12 +173,13 @@ function barsLook(
     key === ""
       ? m(upright ? COPY.noDate : COPY.none)
       : (names.get(key) ??
-        (MONTH.test(key)
-          ? monthName(key)
-          : DAY.test(key)
-            ? avalonEngineDay(key, context, true)
-            : key));
-  const fullOf = (key: string) => (MONTH.test(key) ? avalonMonthLabel(key) : labelOf(key));
+        (MONTH.test(key) ? monthName(key) : DAY.test(key) ? dayName(key, context) : key));
+  const fullOf = (key: string) =>
+    MONTH.test(key)
+      ? avalonMonthLabel(key)
+      : DAY.test(key)
+        ? avalonEngineDay(key, context, true)
+        : labelOf(key);
   const currencies = new Set<string | null>();
   for (const { value } of parts)
     if (typeof value === "number") currencies.add(null);
