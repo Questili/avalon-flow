@@ -382,7 +382,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     onPress={submit}
                   />
                   <PairingScanCard
-                    caption={gt`Invite or pairing QR code`}
+                    caption={gt`Invite or device link QR code`}
                     cameraActive={scanning && cameraPermission?.granted === true && focused}
                     onScan={onScan}
                     onScanPress={() => void startScanning()}

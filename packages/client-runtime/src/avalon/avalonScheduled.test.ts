@@ -4,6 +4,7 @@ import {
   AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
+  type AvalonWidget,
 } from "@t3tools/contracts/avalonChat";
 import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
 import {
@@ -11,8 +12,9 @@ import {
   type AvalonScheduledDetail,
   type AvalonScheduledRow,
 } from "@t3tools/contracts/avalonScheduled";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { avalonScheduledTaskCardView } from "./avalonCardPresentation.ts";
 import {
   avalonScheduledAllowance,
   avalonScheduledCheckInId,
@@ -182,6 +184,58 @@ describe("Scheduled rows", () => {
     expect(
       avalonScheduledWhen({ ...checkIn, waitsUntil: checkIn.nextAt }, now, undefined, "en-US").full,
     ).not.toContain("Window opens");
+  });
+
+  it("says whose clock a time is on an iPhone, whose engine returns zone names in pieces", () => {
+    // As Hermes returned them on iOS 27.3: [type, value], "n" for timeZoneName and "l" for literal.
+    const pieces: Readonly<Record<string, string>> = {
+      "India Standard Time": "n:India|l: |l:Standard|l: |n:Time",
+      "Eastern Time": "n:Eastern|l: |l:Time",
+      "GMT+5:30": "n:GMT|l:+|l:5|l::|l:30",
+      "GMT+05:30": "n:GMT|l:+|l:05|l::|n:30",
+      "GMT-05:00": "n:GMT|l:-|l:05|l::|n:00",
+      "GMT-04:00": "n:GMT|l:-|l:04|l::|n:00",
+    };
+    const whole = Intl.DateTimeFormat.prototype.formatToParts;
+    using _parts = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "formatToParts")
+      .mockImplementation(function (this: Intl.DateTimeFormat, at) {
+        return whole.call(this, at).flatMap((part) =>
+          part.type !== "timeZoneName" || pieces[part.value] === undefined
+            ? [part]
+            : pieces[part.value]!.split("|").map((piece) => ({
+                type: piece.startsWith("n:") ? ("timeZoneName" as const) : ("literal" as const),
+                value: piece.slice(2),
+              })),
+        );
+      });
+    const card = (reader: string, timeZone = "America/New_York") =>
+      avalonScheduledTaskCardView(
+        {
+          widgetId: "scheduled:org:sch-1",
+          revision: 1,
+          closedAt: null,
+          state: {
+            itemId: "sch-1",
+            title: "Share the launch plan",
+            every: { at: "23:00", days: [1, 2, 3, 4, 5] },
+            timeZone,
+            status: "active",
+            nextRunAt: null,
+            lastRun: null,
+          },
+        } as unknown as AvalonWidget,
+        reader,
+      )!.lines[0];
+    expect(card("Asia/Kolkata")).toBe("Weekdays at 23:00 (Eastern Time).");
+    expect(card("America/Toronto")).toBe("Weekdays at 23:00.");
+    // One clock in January and in July, an hour apart in April.
+    expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 23:00 \(.+\)\.$/);
+    const india = row("india", { timeZone: "Asia/Kolkata" });
+    expect(avalonScheduledWhen(india, now, undefined, "en-US").full).toMatch(/3:00 PM, GMT\+5:30$/);
+    expect(avalonScheduledListZone([india], undefined, "en-US").note).toBe(
+      "Times are in India Standard Time.",
+    );
   });
 
   it("says that new mail starts one, on the days and hours its person said, and edits only its words", () => {

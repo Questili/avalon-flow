@@ -59,7 +59,7 @@ const denied = new AvalonChatError({
 });
 const ownerSession = new AvalonChatError({
   reason: "not_allowed",
-  message: "This session cannot manage devices as the owner.",
+  message: "This device can't manage the owner's devices. Use one that can manage access.",
 });
 const unavailable = new AvalonChatError({
   reason: "unavailable",

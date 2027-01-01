@@ -62,10 +62,11 @@ const shared = {
   failureMode: "return" as const,
   dependencies: [AvalonServer, McpInvocationContext, ThreadManagementService],
 };
-// A lead posts text; files come only from a person's composer.
+// A lead posts text; files, and who wrote a held message, come only from a person's composer.
 const {
   chatId: _chatId,
   attachments: _attachments,
+  writtenAs: _writtenAs,
   body: _body,
   refs: _refs,
   ...agentSendFields

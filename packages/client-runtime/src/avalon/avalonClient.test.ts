@@ -36,6 +36,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
+import { rereadAvalonAsk } from "./avalonAskRead.ts";
 import { makeAvalonClient, type AvalonClientPlatform } from "./avalonClient.ts";
 import { avalonDirectoryOrgsAtom } from "./avalonRefresh.ts";
 import { avalonLatestStop } from "./react/avalonStopPending.ts";
@@ -365,7 +366,11 @@ describe("makeAvalonClient", () => {
   it.effect("reads a private ask once for its line; one the host won't give stays a line", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const ask = { askId: "ask-14", chatId: "zoya-finance", widget: { widgetId: "w-14" } };
+        let ask = {
+          askId: "ask-14",
+          chatId: "zoya-finance",
+          widget: { widgetId: "w-14", revision: 1 },
+        };
         const { avalonClient, registry, count } = yield* setup({
           "avalon.asks.get": (input: { readonly askId: string }) =>
             input.askId === "ask-14"
@@ -380,6 +385,13 @@ describe("makeAvalonClient", () => {
         yield* settled(registry, line("ask-14"));
         expect(count("avalon.asks.get")).toBe(1);
         expect(yield* settled(registry, line("ask-15"))).toEqual(Exit.succeed({ kind: "line" }));
+        // What a save waits for before its editor closes: the card as the host now holds it.
+        ask = { ...ask, widget: { ...ask.widget, revision: 2 } };
+        yield* Effect.promise(() => rereadAvalonAsk(registry, line("ask-14")));
+        expect(Option.getOrThrow(AsyncResult.value(registry.get(line("ask-14"))))).toEqual({
+          kind: "card",
+          ask,
+        });
       }),
     ),
   );

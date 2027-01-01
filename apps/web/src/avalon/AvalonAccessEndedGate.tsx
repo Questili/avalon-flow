@@ -234,8 +234,8 @@ function AvalonAccessEndedPage(props: {
   const company = props.company ?? "Avalon Flow";
   const title = left ? gt`You left this team` : gt`Your access to ${{ company }} has ended`;
   const description = left
-    ? gt`This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.`
-    : gt`Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.`;
+    ? gt`This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new invite link: opening it brings you back with your chats and tasks.`
+    : gt`Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new invite link: opening it brings you back with your chats and tasks.`;
   return (
     <StandalonePage>
       <StandalonePageHeader title={title} description={description} />
