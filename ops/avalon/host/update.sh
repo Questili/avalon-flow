@@ -477,7 +477,10 @@ restore_db() {
       return 1
     fi
   done
+  bash "$(dirname "$SELF")/went-back.sh" "$(dirname "$DB")" "$tmp" update "$kept" ||
+    say "WARNING: couldn't mark the database as an earlier copy. Phones may still show what was written after it."
   if ! mv -f "$tmp" "$DB"; then
+    rm -f "$(dirname "$DB")/avalon-went-back.json"
     put_back "$kept" ${moved[@]+"${moved[@]}"}
     say "couldn't rename $tmp to $DB."
     return 1

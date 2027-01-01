@@ -1355,12 +1355,14 @@ SERVER_STATE=failed
 ${deploy}
 echo "current $(basename "$(readlink "$CURRENT")")"
 echo "database at $(heads): $(sqlite3 "$DB" "SELECT group_concat(body) FROM notes;")"
-echo "kept $(sqlite3 "$DB.failed-bbbbbbbbbbbb" "SELECT max(migration_id) FROM avalon_sql_migrations;")"`);
+echo "kept $(sqlite3 "$DB.failed-bbbbbbbbbbbb" "SELECT max(migration_id) FROM avalon_sql_migrations;")"
+echo "marked $(jq -r '.road + " " + .replaced' "$(dirname "$DB")/avalon-went-back.json" | sed "s|$DB|db|")"`);
     expect(out, said).toEqual([
       "status 1",
       "current old",
       "database at 148: before the update",
       "kept 149",
+      "marked update db.failed-bbbbbbbbbbbb",
     ]);
     expect(said).toContain("didn't stay up (ActiveState=failed NRestarts=0)");
     expect(said).toContain("restored the database from");

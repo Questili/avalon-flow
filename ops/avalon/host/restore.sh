@@ -19,6 +19,8 @@
 
 # shellcheck source=ops/avalon/host/health.sh
 source "$(dirname "${BASH_SOURCE[0]}")/health.sh" || exit 1
+# shellcheck source=ops/avalon/host/went-back.sh
+source "$(dirname "${BASH_SOURCE[0]}")/went-back.sh" || exit 1
 
 RESTORE_CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
@@ -483,6 +485,11 @@ restore_main() (
     mkdir "$RESTORE_RECOVERY/previous"
     printf 'Recovery directory: %s\n' "$RESTORE_RECOVERY"
   fi
+  # While still staged, so the server never starts on this copy without knowing that it is one.
+  local replaced=""
+  if [ "$same_env_id" -eq 1 ]; then replaced="$RESTORE_RECOVERY/previous/userdata/statev2.sqlite"; fi
+  mark_went_back "$staged_ud" "$staged_ud/statev2.sqlite" restore "$replaced" "$userdata/avalon-went-back.json" ||
+    restore_die "couldn't mark the copy as an earlier one. If the disk is full, make room on it."
 
   # Hold HUP/INT/TERM across the swap so an SSH drop cannot leave no live userdata.
   trap 'RESTORE_SWAP_SIGNAL=1' HUP INT TERM

@@ -131,6 +131,10 @@ echo "prev_row=$(sqlite3 -readonly "$prev_dir/userdata/statev2.sqlite" "SELECT t
 grep -q 'LIVE_MARKER=1' "$prev_dir/service.env" && echo "prev_env_kept=yes"
 echo "prev_dir_mode=$(stat -c '%a' "$(dirname "$prev_dir")")"
 [ -f "$HOME/.t3/userdata/avalon-backup-status.json" ] && echo "backup_status_carried=yes"
+echo "mark_names_replaced=$([ "$(jq -r .replaced "$HOME/.t3/userdata/avalon-went-back.json")" -ef "$prev_dir/userdata/statev2.sqlite" ] && echo yes)"
+# Put back again before the server ever started: what the company last ran on is still the first one.
+restore_main "$BACKUP_DIR_PATH" --replace-existing --no-start
+echo "mark_keeps_first=$([ "$(jq -r .replaced "$HOME/.t3/userdata/avalon-went-back.json")" -ef "$prev_dir/userdata/statev2.sqlite" ] && echo yes)"
 echo "backup_status_mode=$(stat -c '%a' "$HOME/.t3/userdata/avalon-backup-status.json")"
 `);
       expect(status, said).toBe(0);
@@ -143,6 +147,8 @@ echo "backup_status_mode=$(stat -c '%a' "$HOME/.t3/userdata/avalon-backup-status
       expect(out, said).toContain("prev_env_kept=yes");
       expect(out, said).toContain("prev_dir_mode=700");
       expect(out, said).toContain("backup_status_carried=yes");
+      expect(out, said).toContain("mark_names_replaced=yes");
+      expect(out, said).toContain("mark_keeps_first=yes");
       expect(out, said).toContain("backup_status_mode=600");
       expect(said).toMatch(/--replace-existing/);
     },

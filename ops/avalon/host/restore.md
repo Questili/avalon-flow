@@ -61,6 +61,8 @@ What `restore.sh` checks before stopping services or touching live files:
 3. Verifies `statev2.sqlite` (`PRAGMA integrity_check`, `PRAGMA foreign_key_check`, `avalon_sql_migrations`), refuses backups whose migrations are newer than the installed build, verifies UUID format on `environment-id` (and match with the live host unless `--different-company` is given), and verifies SHA-256 hashes of every blob referenced by `avalon_blob_refs`, `avalon_memory_slots`, and `avalon_memory_slot_versions`.
 4. Takes an exclusive lock (`~/.t3/.avalon-state.lock`, shared with `update.sh`), stops `avalon-server` (and `avalon-litestream` if present), prints `Recovery directory: <path>` before moving old data aside, holds `HUP`/`INT`/`TERM` across the `mv -T` swap, prints a plain count/size summary (no secrets or content), starts services, and runs [`health.sh`](health.sh).
 
+Before the swap it marks the copy as an earlier one ([`went-back.sh`](went-back.sh)). On its next start Avalon Flow tells everyone in the company up to when the copy goes and that anything after it is gone, and phones and browsers drop what they still showed of it. If nothing was written after the copy, nobody is told anything. Anything else that puts an older database back must call the same script first.
+
 Exit codes:
 
 - `0`: restore succeeded and `health.sh` passed (`Restore succeeded. Health: OK.`), or services were left stopped: you gave `--no-start`, or the backup is from before the lists moved into Spaces. Then run the command it prints before you start anything.
@@ -115,6 +117,7 @@ Then, in an `avalon` shell (`sudo -iu avalon`), restore the SQLite replica to a 
   for ext in '' -wal -shm -journal; do
     if [ -e "$db$ext" ]; then mv -T "$db$ext" "$aside/statev2.sqlite$ext"; fi
   done
+  "$HOME/t3code/ops/avalon/host/went-back.sh" "$HOME/.t3/userdata" "$stage" litestream "$aside/statev2.sqlite"
   mv -T "$stage" "$db"
 
   systemctl --user start avalon-server
