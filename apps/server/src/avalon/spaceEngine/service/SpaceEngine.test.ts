@@ -2157,6 +2157,47 @@ screens:
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("says what marks a record late for another day than the one it is due", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: gear
+name: Gear
+kinds:
+  machines:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { type: person, start: me }
+      service: { type: date }
+      sent: { type: date }
+      sign_off: { type: date }
+      finished: { type: choice, of: ["yes", "no"], start: "'no'" }
+    values:
+      sign_by: "if(blank(sign_off), sent, sign_off)"
+      unserviced: { is: "if(not blank(service) and service < today, 'yes', 'no')", late: true }
+      unsigned: { is: "if(not blank(sign_by) and sign_by < today, 'yes', 'no')", late: true }
+    done: "finished = 'yes'"
+    waits: { on: keeper, by: sign_by }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "gear", version: 1, body }],
+      over: definition,
+      checkId: "gear",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    const added = yield* act("rhea", [
+      { do: "add", kind: "machines", as: "one", with: { name: "Press", sign_off: TODAY } },
+    ]);
+    const facts = (yield* page("rhea", "gear", idOf(added, "one"))).about?.facts;
+    assert.strictEqual(facts?.due, "sign_by");
+    assert.deepEqual(facts?.lateApart, ["unserviced"]);
+    assert.strictEqual(facts?.whoSays, "Keeper");
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("shows how much is left only of what other records use up", () =>
   Effect.gen(function* () {
     yield* seed;

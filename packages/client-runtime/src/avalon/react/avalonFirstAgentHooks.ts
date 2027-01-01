@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { AvalonAgentId, AvalonChatId } from "@t3tools/contracts/avalonChat";
+import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useEffect, useRef, useState } from "react";
+import * as Atom from "effect/reactivity/Atom";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import type { AvalonClient } from "../avalonClient.ts";
@@ -29,9 +31,71 @@ export type AvalonFirstAgent =
   | { readonly _tag: "account" }
   | { readonly _tag: "failed"; readonly problem: string; readonly retry: () => void };
 
+const noLeadsAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonLeadsListResult, unknown>> = Atom.make(
+  AsyncResult.initial<AvalonLeadsListResult, unknown>(),
+);
+
+/** Whether this company never had an agent, and this person may add its first. */
+function useWantsFirstAgent(avalonClient: AvalonClient, target: AvalonScreenTarget | null) {
+  const canAdd = useAtomValue(
+    avalonClient.leadCreate.permissionAtom(target?.environmentId ?? null),
+  );
+  const leads = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue<AsyncResult.AsyncResult<AvalonLeadsListResult, unknown>>(
+        target === null
+          ? noLeadsAtom
+          : avalonClient.leads({
+              environmentId: target.environmentId,
+              input: { orgId: target.orgId },
+            }),
+      ),
+    ),
+  );
+  return canAdd && leads !== null && leads.leads.length === 0;
+}
+
+/** Whether the first agent waits for an AI account, for the screens that don't make it themselves. */
+export const makeAvalonNeedsAiHook = (avalonClient: AvalonClient) =>
+  function useAvalonNeedsAi(
+    target: AvalonScreenTarget | null,
+    models: Pick<AvalonOfferedModels, "offered" | "checking">,
+  ): boolean {
+    const wanted = useWantsFirstAgent(avalonClient, target);
+    return wanted && !models.checking && models.offered.length === 0;
+  };
+
+/**
+ * Keeps a question for the Chief of staff until there is one, then asks it: at once where there is
+ * one already. Says why instead when the first agent couldn't be made.
+ */
+export function useAvalonAskOnceMade(
+  chiefAgentId: AvalonAgentId | null,
+  first: AvalonFirstAgent | null,
+  ask: (agentId: AvalonAgentId, words: string) => void,
+  onFailed: (problem: string) => void,
+) {
+  const held = useRef<string | null>(null);
+  const problem = first?._tag === "failed" ? first.problem : null;
+  const settled = useEffectEvent((agentId: AvalonAgentId | null, why: string | null) => {
+    const words = held.current;
+    if (words === null || (agentId === null && why === null)) return;
+    held.current = null;
+    if (agentId !== null) ask(agentId, words);
+    else if (why !== null) onFailed(why);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks when the host's first agent appears, which no tap here announces
+  useEffect(() => settled(chiefAgentId, problem), [chiefAgentId, problem]);
+  return (words: string) => {
+    if (chiefAgentId !== null) return ask(chiefAgentId, words);
+    held.current = words;
+    if (first?._tag === "failed") first.retry();
+  };
+}
+
 /**
  * A new company's Chief of staff is made with its defaults the first time someone who may add
- * agents opens Chats and an AI account can run it, then `onMade` opens its chat.
+ * agents opens Chats or Help and an AI account can run it, then `onMade` opens its chat.
  */
 export function makeAvalonFirstAgentHook<R, ER>(
   app: Pick<AvalonHookApp<R, ER>, "useAtomCommand"> & {
@@ -44,26 +108,24 @@ export function makeAvalonFirstAgentHook<R, ER>(
 ) {
   const { avalonClient, refreshAvalonAgents, useAtomCommand } = app;
   return function useAvalonFirstAgent(
-    { environmentId, orgId }: AvalonScreenTarget,
+    target: AvalonScreenTarget | null,
     models: AvalonOfferedModels,
     onMade: (chatId: AvalonChatId) => void,
   ): AvalonFirstAgent | null {
-    const canAdd = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
-    const leads = Option.getOrNull(
-      AsyncResult.value(useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }))),
-    );
+    const wanted = useWantsFirstAgent(avalonClient, target);
     const create = useAtomCommand(avalonClient.leadCreate, { reportFailure: false });
     const [problem, setProblem] = useState<string | null>(null);
     const making = useRef(false);
     const shown = useRef(false);
-    const wanted = canAdd && leads !== null && leads.leads.length === 0;
     const model = avalonLeadFormModel(models.offered, null, models.withMediumEffort);
     const start = wanted && model !== null && problem === null;
 
     const make = async () => {
+      // Help can be open over Home and both ask: the host answers the second with the first's agent.
       const draft = avalonLeadDraftCheck(AVALON_CHIEF_OF_STAFF);
-      if (making.current || model === null || !draft.ok) return;
+      if (making.current || target === null || model === null || !draft.ok) return;
       making.current = true;
+      const { environmentId, orgId } = target;
       const { name, domain, charter } = draft;
       const result = await create({
         environmentId,

@@ -672,6 +672,7 @@ function ReadyPage(props: {
               <EngineStackSearch
                 host={host}
                 page={page}
+                context={context}
                 name={name}
                 text={looksFor}
                 openId={props.openId}

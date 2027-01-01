@@ -46,6 +46,10 @@ describe("avalonTaskPinView and avalonTaskChatReadOnly", () => {
       ),
     ).toMatchObject({ state: "doing", late: true, closed: false, steps: { done: 1, total: 2 } });
     expect(
+      avalonTaskPinWords(avalonTaskPinView(ref({ dueAt: "2026-12-07T00:00:00.000Z" }), zones, now))
+        .due,
+    ).toMatch(/^\d+ days? late · due /);
+    expect(
       avalonTaskPinView(ref({ state: "done", steps: { done: 2, total: 2 } }), zones, now),
     ).toMatchObject({ due: null, late: false, steps: null, closed: true });
   });
