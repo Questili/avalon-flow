@@ -46,6 +46,7 @@ import { stageSaidBy } from "./stageSaid.ts";
 import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { formLookup } from "./formStarts.ts";
 import { pickNone } from "./pickNone.ts";
+import { reopens } from "./reopening.ts";
 import {
   type Drawing,
   type ListSpec,
@@ -129,15 +130,6 @@ const readList = Effect.fnUntraced(function* (
     const open = yield* room.store.titles(room.org, room.who, wanted);
     if (wanted.some((id) => !open.has(id))) return;
   }
-  // What is finished comes newest first, where the Space gives it no order of its own.
-  const sort =
-    changes.sort ??
-    (spec.list !== undefined &&
-    spec.list.sort === undefined &&
-    kind.facts.stage_since &&
-    isPast(room.c, spec.list)
-      ? { name: "stage_since", down: true }
-      : undefined);
   const group = changes.group ?? (views.includes("board") && !spec.later ? by : undefined);
   let stopped = false;
   const read = room.store.list(room.org, room.who, {
@@ -146,7 +138,7 @@ const readList = Effect.fnUntraced(function* (
     ...(spec.linked === undefined ? {} : { linked: spec.linked }),
     ...(changes.search === undefined ? {} : { search: changes.search }),
     ...(changes.filters === undefined ? {} : { filters: changes.filters as never }),
-    ...(sort === undefined ? {} : { sort }),
+    ...(changes.sort === undefined ? {} : { sort: changes.sort }),
     ...(group === undefined ? {} : { group }),
     ...(changes.cursor === undefined ? {} : { cursor: changes.cursor }),
     size: spec.later ? 0 : spec.size,
@@ -319,6 +311,8 @@ const aboutView = (
   /** Kinds that could point at it and that no list here shows, as there are none yet. */
   unlisted: ReadonlyArray<string>,
   alreadyMade: ReadonlySet<string>,
+  /** Its move that opens it again, once it is finished. */
+  reopening: string | undefined,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
@@ -335,6 +329,7 @@ const aboutView = (
     row: about,
   }).map((one) => {
     const count = adds.get(one.id);
+    if (one.id === reopening) return { ...one, reopens: true };
     return one.adds === undefined || count === undefined
       ? one
       : { ...one, adds: { count, what: kindCountLabel(c, kind.makes[one.id]!.kind, count) } };
@@ -657,6 +652,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
             locked,
             [...new Set(linked.map((spec) => spec.kind))].filter((kind) => !listed.has(kind)),
             alreadyMade,
+            yield* reopens(room, about),
           ),
         }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),

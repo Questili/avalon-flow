@@ -690,6 +690,7 @@ export const listBlock = (
           : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
       ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
+      ...(spec.list && isPast(c, spec.list) ? { past: true as const } : {}),
       ...(spec.later && answer.count > 0 ? { later: true as const } : {}),
     };
   };

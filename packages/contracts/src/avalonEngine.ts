@@ -188,6 +188,8 @@ export const AvalonEngineDoable = Schema.Struct({
    * On the record's own page only while all of those are empty, and then `labels` names them.
    */
   blanks: Schema.optional(Schema.Struct({ labels: Schema.optional(Schema.Array(Words)) })),
+  /** On a finished record's own page, the move that opens it again and would go through now. */
+  reopens: Schema.optional(Schema.Boolean),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -317,6 +319,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
+  /** Every record it can hold is finished. */
+  past: Schema.optional(Schema.Literal(true)),
   /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
   later: Schema.optional(Schema.Literal(true)),
   /** Reading it took too long and was stopped: what to say in its place. It may well hold records. */

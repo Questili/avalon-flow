@@ -30,7 +30,6 @@ import {
   fieldFor,
   kindOfId,
   knows,
-  seer,
   topAggs,
   topKind,
   type Rec,
@@ -44,7 +43,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
-import { throughKey, withKeyRole } from "../keyRole.ts";
+import { withKeyRole, writtenHidden } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
 import { exportVersion } from "../service/compose.ts";
 import { rowTogether } from "../service/together.ts";
@@ -774,15 +773,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       yield* sql`INSERT INTO avalon_engine_currencies (org_id, code) VALUES (${org}, ${code})
         ON CONFLICT DO NOTHING`;
     const { c, catalog, definition } = live;
-    const key = throughKey(who.id);
-    const [beforeOpen, afterOpen] = [seer(c, before, key), seer(c, after.state, key)];
-    const ownerOnly = new Set(
-      after.wrote.flatMap((rec) => {
-        const was = loader.recs.get(rec.id)?.rec;
-        return (was && beforeOpen && !beforeOpen(was)) || (afterOpen && !afterOpen(rec))
-          ? [rec.id]
-          : [];
-      }),
+    const ownerOnly = writtenHidden(
+      c,
+      { state: before, rec: (id) => loader.recs.get(id)?.rec },
+      after,
+      who,
     );
     const wrote = yield* provide(
       saveRecords(

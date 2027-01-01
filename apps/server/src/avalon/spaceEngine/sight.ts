@@ -16,7 +16,7 @@ import {
 import { cx, find, run, type Cell, type Cx, type Rec, type State } from "./reader.ts";
 import type { Who } from "./types.ts";
 
-type Asker = Pick<Who, "owner" | "roles">;
+export type Asker = Pick<Who, "owner" | "roles">;
 
 /** Parts follow the record they belong to, so access is always asked of the kind at the top. */
 export const topKind = (c: C, kind: string): string => {

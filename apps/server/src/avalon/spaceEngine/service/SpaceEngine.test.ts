@@ -45,6 +45,7 @@ import {
 import { newestIn } from "../store/newest.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { NewestAsk, SpaceStore, Who } from "../types.ts";
+import { reopenerOf } from "./reopening.ts";
 import { storeTogether } from "./together.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
@@ -530,6 +531,131 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         (yield* lately("rhea"))[0]?.rows.map((row) => row.title),
         ["First", "Second"],
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps when a job was finished in private out of what its list says", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const names = Array.from({ length: 12 }, (_, at) => `Job ${at}`);
+      const made = yield* act("rhea", [
+        ...names.map((what) => ({
+          do: "add" as const,
+          kind: "tasks",
+          as: what.replace("Job ", "job_"),
+          with: { what, asked_by: "dev" },
+        })),
+        {
+          do: "add",
+          kind: "tasks",
+          as: "quiet",
+          with: { what: "Quiet job", asked_by: "dev", private: "yes", marked_by: "rhea" },
+        },
+      ]);
+      const finish = (name: string) =>
+        act("rhea", [{ do: "move", id: idOf(made, name), by: "finish" }]);
+      for (const what of names.toReversed()) yield* finish(what.replace("Job ", "job_"));
+      yield* TestClock.adjust("2 hours");
+      yield* finish("quiet");
+      yield* act("rhea", [{ do: "edit", id: idOf(made, "quiet"), with: { private: "no" } }]);
+      const lately = (who: string, cursor?: string) =>
+        engine.list(as(who), {
+          orgId,
+          space: "tasks",
+          screen: "home",
+          block: "home.done",
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      const titles = (list: { readonly rows: ReadonlyArray<{ readonly title: string }> }) =>
+        list.rows.map((row) => row.title);
+      // The owner was there; to Dev it is a job like the others, with nothing said of when.
+      assert.strictEqual(titles(yield* lately("rhea"))[0], "Quiet job");
+      const first = yield* lately("dev");
+      assert.deepEqual(titles(first), names.slice(0, 10));
+      assert.notMatch(
+        Buffer.from(first.next!, "base64url").toString("utf8"),
+        /\d{4}-\d\d-\d\d|\d\d:\d\d/u,
+      );
+      assert.deepEqual(titles(yield* lately("dev", first.next)), ["Job 10", "Job 11", "Quiet job"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("offers to open a finished record again only where that would go through", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "projects", as: "site", with: { name: "Website", lead: "dev" } },
+        { do: "add", kind: "tasks", as: "copy", with: { what: "Copy", project: "$site" } },
+      ]);
+      const [site, copy] = [idOf(made, "site"), idOf(made, "copy")];
+      const opener = (space: string, id: string) =>
+        Effect.map(page("rhea", space, id), ({ about }) =>
+          about!.can.flatMap((one) => (one.reopens === true ? [one.id] : [])),
+        );
+      assert.deepEqual(yield* opener("tasks", copy), []);
+      yield* act("rhea", [{ do: "move", id: copy, by: "finish" }]);
+      assert.deepEqual(yield* opener("tasks", copy), ["reopen"]);
+      // Nothing may be open in a finished project, so its job can't be opened on its own.
+      yield* act("rhea", [{ do: "move", id: site, by: "finish" }]);
+      assert.deepEqual(yield* opener("tasks", copy), []);
+      const { about } = yield* page("rhea", "tasks", copy);
+      assert.include(
+        about!.can.map((one) => one.id),
+        "reopen",
+      );
+      assert.deepEqual(yield* opener("projects", site), ["reopen"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a list for a role that isn't shown the step, in the order it was added", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition, sources: live } = yield* store.company(orgId);
+      const body = `space: shop
+name: Shop
+kinds:
+  repairs:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { open: {}, fixed: {} }
+    moves: { fix: { from: [open], to: fixed } }
+    done: "over = 'yes'"
+    values: { over: "if(stage = 'fixed', 'yes', 'no')" }
+roles:
+  counter: { repairs: { see: all, show: [what, over] } }
+screens:
+  home:
+    past: { list: repairs, where: "over = 'yes'", show: [what] }
+`;
+      const done = yield* store.publish(orgId, {
+        sources: [...live, { space: "shop", version: 1, body }],
+        over: definition,
+        checkId: "shop",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+      yield* store.setRoles(orgId, {
+        space: "shop",
+        person: "dev",
+        roles: ["counter"],
+        by: "rhea",
+      });
+      const made = yield* act("rhea", [
+        { do: "add", kind: "repairs", as: "lamp", with: { what: "Lamp" } },
+        { do: "add", kind: "repairs", as: "chair", with: { what: "Chair" } },
+      ]);
+      for (const name of ["lamp", "chair"])
+        yield* act("rhea", [{ do: "move", id: idOf(made, name), by: "fix" }]);
+      const past = (who: string) =>
+        Effect.map(page(who, "shop"), ({ blocks }) =>
+          blocks.flatMap((block) =>
+            block._tag === "list" ? [block.rows.map((row) => row.title)] : [],
+          ),
+        );
+      assert.deepEqual(yield* past("dev"), [["Lamp", "Chair"]]);
+      assert.deepEqual(yield* past("rhea"), [["Chair", "Lamp"]]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1751,6 +1877,32 @@ it.effect(
       }
     }).pipe(Effect.provide(STORES.database)),
 );
+
+it("knows the move that opens each ready-made record again, and takes no other for it", () => {
+  const { c } = compileSources(sources);
+  const openers = Object.values(c.kinds).flatMap((kind) =>
+    kind.done === undefined ? [] : [[kind.name, reopenerOf(c, kind)] as const],
+  );
+  assert.deepEqual(Object.fromEntries(openers), {
+    clients: "reopen",
+    dates: "reopen",
+    deals: "reopen",
+    goals: "reopen",
+    milestones: "reopen",
+    numbers: "reopen",
+    projects: "reopen",
+    subscriptions: "not_cancelled",
+    tasks: "reopen",
+    // Paid by an amount, over by a day, or ended in several ways that each have their own way back.
+    budgets: undefined,
+    credit_notes: undefined,
+    expenses: undefined,
+    invoices: undefined,
+    quotes: undefined,
+    receipts: undefined,
+    statements: undefined,
+  });
+});
 
 it.effect("says who got to a record first, only to someone who may know it", () =>
   Effect.gen(function* () {

@@ -1004,6 +1004,7 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
+            held={item.tabs === null ? undefined : tabs.held[item.tabs.id]}
             onTab={tabs.pick}
             state={state}
             chosen={menuOf.get(item.list.id)?.chosen ?? []}

@@ -7,7 +7,6 @@ import type { CompanyDetails } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, type C, type CList, type T } from "../lang.ts";
 import { placesOf, whole } from "../reader.ts";
-import * as Sight from "../sight.ts";
 import {
   counted,
   Query,
@@ -84,13 +83,12 @@ export function buildViewListSql(
   if (ask.behind && !behind) return undefined;
 
   const ordered = def ?? ask.sortedAs;
-  const sortName = ask.sort?.name ?? (ordered && Sight.usualSort(c, who, ordered));
-  const sort = sortName === undefined ? undefined : column(sortName);
+  const sort = q.order(kind, ordered, ask.sort);
+  if (sort === "shut") return undefined;
   const groupName = typeof ask.group === "string" ? ask.group : undefined;
   const group = groupName === undefined ? undefined : column(groupName);
   const total = def?.total === undefined ? undefined : column(def.total);
   const filters = (ask.filters ?? []).map((filter) => ({ filter, col: column(filter.name) }));
-  if (sortName !== undefined && !sort) return undefined;
   if (groupName !== undefined && !group) return undefined;
   if (filters.some((f) => !f.col)) return undefined;
 
@@ -249,7 +247,7 @@ export function buildViewListSql(
   const needs = [
     ...(behind?.needs ?? []),
     ...(def?.where && listed ? [{ node: def.where, lens: listed.lens }] : []),
-    ...[sort, group, total, ...restFilters.map((f) => f.col)].flatMap((col) =>
+    ...[sort?.col, group, total, ...restFilters.map((f) => f.col)].flatMap((col) =>
       col ? [{ node: col.node, lens: col.lens }] : [],
     ),
   ];
@@ -295,21 +293,21 @@ export function buildViewListSql(
     return group.node.ty.t === "date" ? `substr(${raw}, 1, 10)` : raw;
   };
 
-  const down = (ask.sort ?? ordered)?.down === true;
+  const down = sort?.down === true;
   const ty = total?.node.ty;
   const path = ty?.t === "money" ? ty.cur : "home";
   const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
 
   const pageSource = (() => {
-    if (sort?.node.ty.t === "person") {
+    if (sort?.col.node.ty.t === "person") {
       const org = q.bind(ask.org);
-      const raw = q.given(sort, at);
+      const raw = sort.at(at);
       const p = q.alias();
       const sp = q.alias();
       const sa = q.alias();
       return `SELECT ${p}.rid AS rid, CASE WHEN ${p}.raw_s IS NULL THEN NULL ELSE COALESCE(${sp}.display_name, ${sa}.display_name, ${p}.raw_s) END AS s FROM (SELECT ${at.a}.rid AS rid, ${raw} AS raw_s ${src.from} AND ${conditions}) ${p} LEFT JOIN avalon_people ${sp} ON ${sp}.person_id = ${p}.raw_s AND ${sp}.org_id = ${org} LEFT JOIN avalon_agents ${sa} ON ${sa}.agent_id = ${p}.raw_s AND ${sa}.org_id = ${org}`;
     }
-    return `SELECT ${at.a}.rid AS rid, ${sort ? q.given(sort, at) : "NULL"} AS s ${src.from} AND ${conditions}`;
+    return `SELECT ${at.a}.rid AS rid, ${sort ? sort.at(at) : "NULL"} AS s ${src.from} AND ${conditions}`;
   })();
 
   const sumsSelect = `SELECT ${[

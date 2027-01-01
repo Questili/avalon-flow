@@ -20,6 +20,7 @@ import {
   type T,
 } from "./lang.ts";
 import { phoneTyped, ringsIn } from "./search/phones.ts";
+import { usualOrder } from "./listOrder.ts";
 import { matchedWordsForPerson, normalizeSearch } from "./search/typed.ts";
 import { titleFields } from "./service/titleFields.ts";
 import * as Sight from "./sight.ts";
@@ -138,6 +139,8 @@ export type Col = {
   readonly lens: Lens | undefined;
   readonly all: boolean;
 };
+/** What a list comes in order by, for this asker. */
+type Order = { readonly col: Col; readonly down: boolean; readonly at: (place: Place) => string };
 export type After = { readonly v: Bound; readonly rid: number };
 
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
@@ -2003,10 +2006,26 @@ export class Query {
     if (grants.length === 0) return undefined;
     return { node, grants, lens: SHOWN, all: this.showsAll(Sight.topKind(this.c, kind), grants) };
   }
-  /** When a record reached its step, to put records in order by: for whoever is shown the step. */
-  #reached(kind: string): Col | undefined {
-    const stage = this.column(kind, "stage");
-    return stage && { ...stage, node: this.node(kind, "stage_since") };
+  /** What these come in order by: what was asked for, or how the list itself comes. "shut" when that isn't theirs to ask for. */
+  order(kind: string, def: CList | undefined, asked: ListAsk["sort"]): Order | "shut" | undefined {
+    const usual = asked ?? (def && usualOrder(this.c, this.who, def));
+    if (usual === undefined) return undefined;
+    if (usual === "newest step") {
+      const col = this.column(kind, "stage");
+      return col && { col, down: true, at: (place: Place) => this.#lastStep(col, place) };
+    }
+    const col = this.column(kind, usual.name);
+    if (!col) return asked === undefined ? undefined : "shut";
+    return { col, down: usual.down === true, at: (place: Place) => this.given(col, place) };
+  }
+  /** The last step of a record its history shows this asker. */
+  #lastStep(stage: Col, at: Place): string {
+    const open = this.open(stage, at);
+    const theirs = this.who.owner
+      ? ""
+      : ` AND (step.owner_only = 0 OR step.by_id = ${this.bind(this.who.id)})`;
+    const last = `(SELECT step.seq FROM avalon_engine_changes step WHERE step.rid = ${at.a}.rid AND step.op IN ('add', 'move')${theirs} ORDER BY step.seq DESC LIMIT 1)`;
+    return open === undefined ? last : `(CASE WHEN ${open} THEN ${last} END)`;
   }
   #needs(cols: ReadonlyArray<Col | undefined>) {
     return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
@@ -2179,18 +2198,12 @@ export class Query {
     const listed = def && this.listed(def);
     if (def && !listed) return undefined;
     const col = (name: string) => this.column(kind, name);
-    const sortName = ask.sort?.name ?? (def && Sight.usualSort(this.c, this.who, def));
-    const sorted =
-      sortName === undefined
-        ? undefined
-        : sortName === "stage_since" && this.c.kinds[kind]!.facts.stage_since
-          ? this.#reached(kind)
-          : col(sortName);
-    const sort = size === 0 ? undefined : sorted;
+    const ordered = this.order(kind, def, ask.sort);
+    if (ordered === "shut") return undefined;
+    const sort = size === 0 ? undefined : ordered;
     const group = ask.group === undefined ? undefined : col(ask.group);
     const total = def?.total === undefined ? undefined : col(def.total);
     const filters = (ask.filters ?? []).map((filter) => ({ filter, col: col(filter.name) }));
-    if (sortName !== undefined && !sorted) return undefined;
     if (ask.group !== undefined && !group) return undefined;
     if (filters.some((f) => !f.col)) return undefined;
     const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
@@ -2210,7 +2223,7 @@ export class Query {
       !ask.search?.trim() &&
       (this.who.owner ||
         (!listed?.grants &&
-          [sort, group, total, ...filters.map((f) => f.col)].every((c) => !c || c.all)));
+          [sort?.col, group, total, ...filters.map((f) => f.col)].every((c) => !c || c.all)));
     // Values already worked out for this page are read as they are; else the condition is opened up.
     const isPassed = usePass && this.#passes?.has(`${kind}:${lensKey(this.#mine)}`) === true;
     const whereHow = { lens: listed?.lens };
@@ -2254,7 +2267,7 @@ export class Query {
       },
       [
         ...restWhere.map((node) => ({ node, lens: listed!.lens })),
-        ...this.#needs([sort, group, total, ...restFilters.map((f) => f.col)]),
+        ...this.#needs([sort?.col, group, total, ...restFilters.map((f) => f.col)]),
       ],
       {
         picked: ask.linked !== undefined,
@@ -2275,12 +2288,12 @@ export class Query {
     ]);
     const rows = (columns: ReadonlyArray<string>) =>
       `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
-    const down = (ask.sort ?? def)?.down === true;
+    const down = ordered?.down === true;
     const ty = total?.node.ty;
     const path = ty?.t === "money" ? ty.cur : "home";
     const found = rows([
       `${at.a}.rid AS rid`,
-      `${sort ? this.given(sort, at) : "NULL"} AS s`,
+      `${sort ? sort.at(at) : "NULL"} AS s`,
       `${group ? this.given(group, at) : "NULL"} AS g`,
       `${total ? this.given(total, at) : "0"} AS v`,
       `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,

@@ -879,22 +879,16 @@ function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
     (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
   );
   const put = open.filter((one) => buttons.includes(one));
-  const steps = page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? [];
-  const stages = steps.map((one) => one.id);
-  const ended = new Set(steps.filter((one) => one.done === true).map((one) => one.id));
+  const stages = (page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? []).map(
+    (one) => one.id,
+  );
   const urged = (put.length > 0 ? put : open).filter(
     (one) => about === undefined || avalonActLeads(one, stages, about.stage),
   );
   const back = (one: AvalonEngineDoable) =>
     one.to !== undefined && stages.indexOf(one.to) < stages.indexOf(about?.stage ?? "");
   const main = urged.find((one) => !back(one)) ?? urged[0] ?? null;
-  const reopens = (one: AvalonEngineDoable) =>
-    one.kind === about?.row.kind &&
-    // A step that says nowhere goes back to the stage it came from.
-    (one.to === undefined
-      ? !["add", "edit", "reverse"].includes(one.id)
-      : stages.includes(one.to) && !ended.has(one.to));
-  const opener = (done && main === null && all.find(reopens)) || null;
+  const opener = (done && main === null && all.find((one) => one.reopens === true)) || null;
   const rest = all.filter((one) => one !== main && one !== opener);
   // What ends the record is never in the middle of a menu, where a finger could slip onto it.
   return { main, back: opener, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
@@ -1254,14 +1248,15 @@ export function avalonTabRow(
   open: string,
   width: keyof typeof TABS_IN_LINE = "wide",
   limit?: number,
+  /** The lists that come first where few fit, settled as the page opens (`avalonTabsHeld`). */
+  held: ReadonlyArray<string> = [],
 ): {
   readonly all: ReadonlyArray<AvalonTabLook>;
   readonly shown: ReadonlyArray<AvalonTabLook>;
   readonly more: ReadonlyArray<AvalonTabLook>;
 } {
-  // Where few fit, an empty list gives its place to one that holds something. The first and the open one stay.
-  const keeps = (one: AvalonListLook) =>
-    one === lists[0] || one.id === open || avalonListHolds(one);
+  // Where few fit, the others wait behind these; the first stays.
+  const keeps = (one: AvalonListLook) => one === lists[0] || held.includes(one.id);
   const ordered =
     width === "wide" ? lists : [...lists.filter(keeps), ...lists.filter((one) => !keeps(one))];
   const all: ReadonlyArray<AvalonTabLook> = ordered.map(({ id, label, count }) => ({

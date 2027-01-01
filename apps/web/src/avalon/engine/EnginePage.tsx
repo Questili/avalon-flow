@@ -512,6 +512,7 @@ function useEngineScreen(
       case "tabs":
         return list(tabs.shown(block), narrow, block.id, {
           row: block,
+          held: tabs.held[block.id],
           pick: (id, { search }) => {
             tabs.pick(block.id, id);
             setWords(search === undefined ? undefined : { list: id, start: { search } });

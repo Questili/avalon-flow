@@ -213,6 +213,30 @@ const seed = Effect.gen(function* () {
 });
 
 describe("SpaceViews", () => {
+  it.effect("reads what was done lately newest first, as the page does", () =>
+    Effect.gen(function* () {
+      const ids = yield* seed;
+      for (const id of [ids.t3, ids.t1, ids.t2])
+        yield* act("rhea", [{ do: "move", id, by: "finish" }]);
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const views = yield* SpaceViews.SpaceViews;
+      const list = { orgId, space: "tasks", screen: "home", block: "home.done" };
+      const expected = [ids.t2, ids.t1, ids.t3];
+      const onPage = yield* engine.list(as("rhea"), list);
+      assert.deepEqual(
+        onPage.rows.map((row) => row.id),
+        expected,
+      );
+      const rhea = yield* engine.asker(as("rhea"), orgId);
+      const first = yield* views.query(rhea, { ...list, size: 2 });
+      const rest = yield* views.query(rhea, { ...list, size: 2, cursor: first.block.next! });
+      assert.deepEqual(
+        [...first.block.rows, ...rest.block.rows].map((row) => row.id),
+        expected,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "filters by choices, people, links, days, amounts, text and blank, with full-match counts and paging",
     () =>

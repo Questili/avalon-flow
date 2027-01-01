@@ -73,6 +73,8 @@ const GLANCE = { page: 5, record: 8 };
 /** The lists this one shares its place with. */
 export interface EngineTabs {
   readonly row: Pick<AvalonTabsLook, "lists">;
+  /** Those that come first where few fit, settled as the page opened. */
+  readonly held: ReadonlyArray<string> | undefined;
   readonly current: string;
   readonly pick: (id: string, ask: AvalonListQuery) => void;
 }
@@ -508,6 +510,7 @@ export function EngineList(props: {
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <EngineTabRow
             tabs={tabs.row}
+            held={tabs.held}
             current={tabs.current}
             narrow={props.narrow}
             count={count}

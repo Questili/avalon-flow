@@ -22,7 +22,6 @@ import {
   kindOfId,
   knows,
   listOpen,
-  usualSort,
   run,
   type Eyes,
   type Rec,
@@ -40,7 +39,8 @@ import { atOnce } from "../turns.ts";
 import { digitsOf, phoneTyped } from "../search/phones.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
-import { withKeyRole } from "../keyRole.ts";
+import { withKeyRole, writtenHidden } from "../keyRole.ts";
+import { usualOrder } from "../listOrder.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import { RepeatRefused } from "../types.ts";
 import type {
@@ -79,6 +79,8 @@ type Room = {
   /** By person, null being everyone, then by Space. */
   readonly roles: Map<string | null, Map<string, ReadonlyArray<string>>>;
   readonly log: Array<Change>;
+  /** Those of `log` its history keeps from everyone but the owners and who made them. */
+  readonly hidden: Set<Change>;
   readonly answered: Map<string, Outcome>;
   readonly moved: PubSub.PubSub<Moved>;
   /** Every version of each Space, newest first. */
@@ -254,16 +256,20 @@ const listRows = (
     return seen.length < others.length ? [] : [others.length ? rowTogether([row, ...seen]) : row];
   });
   const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
-  const usual = list && usualSort(c, who, list);
-  const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual, down: list?.down });
-  if (sort) {
-    const way = sort.down ? -1 : 1;
-    const reached = new Map(
-      sort.name === "stage_since" ? room.state.by[ask.kind]!.map((one) => [one.id, one.since]) : [],
-    );
-    const by = (row: RawRow) =>
-      row.cells[sort.name] ?? (row.stage === null ? undefined : reached.get(row.id));
-    rows = rows.toSorted((a, b) => compared(by(a), by(b), way));
+  const order = ask.sort ?? (list && usualOrder(c, who, list));
+  if (order === "newest step") {
+    const last = new Map<string, number>();
+    for (const [at, change] of room.log.entries())
+      if (
+        (change.op === "add" || change.op === "move") &&
+        (who.owner || change.by === who.id || !room.hidden.has(change))
+      )
+        last.set(change.id, at);
+    const by = (row: RawRow) => (row.stage === null ? undefined : last.get(row.id));
+    rows = rows.toSorted((a, b) => compared(by(a), by(b), -1));
+  } else if (order) {
+    const way = order.down ? -1 : 1;
+    rows = rows.toSorted((a, b) => compared(a.cells[order.name], b.cells[order.name], way));
   }
   const total = list?.total;
   const totals = (some: ReadonlyArray<RawRow>) =>
@@ -375,6 +381,7 @@ export const makeMemoryStore = (options: {
         paused,
         roles: new Map(),
         log: [],
+        hidden: new Set(),
         answered: new Map(),
         moved: Effect.runSync(PubSub.unbounded<Moved>()),
         versions: new Map(
@@ -423,10 +430,16 @@ export const makeMemoryStore = (options: {
     const before = room.state;
     room.state = after.state;
     room.seq += 1;
+    const hidden = writtenHidden(
+      room.company.c,
+      { state: before, rec: (id) => find(before, id) },
+      after,
+      who,
+    );
     for (const now of after.wrote) {
       const was = find(before, now.id);
       if (was?.rev === now.rev) continue;
-      room.log.push({
+      const change: Change = {
         seq: room.seq,
         id: now.id,
         at: options.now?.() ?? 0,
@@ -435,7 +448,9 @@ export const makeMemoryStore = (options: {
         op: opOf(was, now),
         rev: now.rev,
         ...diff(room.company.c, was, now),
-      });
+      };
+      room.log.push(change);
+      if (hidden.has(now.id)) room.hidden.add(change);
     }
     const kinds = [...new Set(after.wrote.map((one) => one.kind))];
     yield* PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false });

@@ -24,6 +24,7 @@ import type { EngineListState } from "./EngineLists";
 function EngineTabRow(props: {
   readonly tabs: AvalonTabsLook;
   readonly open: string;
+  readonly held: ReadonlyArray<string> | undefined;
   readonly onTab: (place: string, list: string) => void;
 }) {
   const gt = useGT();
@@ -31,12 +32,14 @@ function EngineTabRow(props: {
   return (
     <AvalonTabChips
       label={gt`Lists here`}
-      tabs={avalonTabRow(tabs, open, "narrow").all.map(({ id, label, count }) => ({
-        id,
-        label: count === 0 ? label : `${label} · ${count}`,
-        selected: id === open,
-        onPress: () => props.onTab(tabs.id, id),
-      }))}
+      tabs={avalonTabRow(tabs, open, "narrow", undefined, props.held).all.map(
+        ({ id, label, count }) => ({
+          id,
+          label: count === 0 ? label : `${label} · ${count}`,
+          selected: id === open,
+          onPress: () => props.onTab(tabs.id, id),
+        }),
+      )}
     />
   );
 }
@@ -46,6 +49,8 @@ export function EngineListHead(props: {
   readonly list: AvalonListLook;
   /** The other lists in this one's place, each a tap away. */
   readonly tabs: AvalonTabsLook | null;
+  /** Those of them that come first, settled as the page opened. */
+  readonly held: ReadonlyArray<string> | undefined;
   readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
   /** What is switched on, each a tap away from off. */
@@ -78,7 +83,9 @@ export function EngineListHead(props: {
   const titled = tabs === null || home !== null || total !== null;
   return (
     <View className="gap-3">
-      {tabs === null ? null : <EngineTabRow tabs={tabs} open={list.id} onTab={props.onTab} />}
+      {tabs === null ? null : (
+        <EngineTabRow tabs={tabs} open={list.id} held={props.held} onTab={props.onTab} />
+      )}
       {titled ? <GroupHeading title={title} {...(detail === null ? {} : { detail })} /> : null}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
