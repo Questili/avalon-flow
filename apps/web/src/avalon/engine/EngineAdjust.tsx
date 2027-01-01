@@ -295,17 +295,13 @@ export function EngineAdjustEditor(props: {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SpaceHeading title={gt`Ready to save`} />
-            {preview !== null ? (
-              <Badge
-                variant={
-                  preview.kind === "looks" && preview.words === undefined ? "secondary" : "warning"
-                }
-              >
-                {preview.words !== undefined
-                  ? m(AVALON_WORDS_ASK_COPY.badge)
-                  : preview.kind === "looks"
-                    ? gt`Display only: updates now`
-                    : gt`Changes how it works: read it first`}
+            {preview?.words !== undefined ? (
+              <Badge variant="warning">{m(AVALON_WORDS_ASK_COPY.badge)}</Badge>
+            ) : preview !== null ? (
+              <Badge variant={preview.kind === "looks" ? "secondary" : "warning"}>
+                {preview.kind === "looks"
+                  ? gt`Display only: updates now`
+                  : gt`Changes how it works: read it first`}
               </Badge>
             ) : null}
           </div>

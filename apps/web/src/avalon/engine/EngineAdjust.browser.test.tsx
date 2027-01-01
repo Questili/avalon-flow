@@ -301,85 +301,6 @@ describe("EngineAdjustEditor", () => {
   });
 });
 
-function WordsHarness(props: { readonly yes: Array<readonly [number, ReadonlyArray<string>]> }) {
-  const [version, setVersion] = useState(1);
-  return (
-    <>
-      <EngineAdjustEditor
-        view={{ ...SAMPLE_VIEW, version }}
-        online
-        may
-        busy={false}
-        problem={null}
-        lastUndo={null}
-        onClearUndo={() => {}}
-        onUndo={async () => {}}
-        onPreview={async () => ({
-          kind: "looks",
-          summary: [],
-          impact: [],
-          problems: [],
-          canApply: true,
-          words: {
-            renames: [
-              {
-                id: "deals.stages.proposal",
-                what: "stage",
-                from: "Proposal",
-                to: "Won",
-                records: 212,
-                things: "deals",
-              },
-              {
-                id: "deals.stages.won",
-                what: "stage",
-                from: "Won",
-                to: "Proposal",
-                records: 0,
-                things: "deals",
-              },
-            ],
-            moved: [{ name: "Proposal", other: "Won" }],
-          },
-        })}
-        onApply={async (at, _patch, renamed) => {
-          props.yes.push([at, renamed]);
-          return true;
-        }}
-      />
-      {/* Another owner's save arrives while the question covers the page. */}
-      <button data-testid="other" onClick={() => setVersion((was) => was + 1)} />
-    </>
-  );
-}
-
-describe("words in use", () => {
-  it("shows old and new first, and a yes counts only for the version it was asked about", async () => {
-    const yes: Array<readonly [number, ReadonlyArray<string>]> = [];
-    await page.viewport(390, 844);
-    await using _screen = await render(<WordsHarness yes={yes} />);
-    await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Sales");
-    const save = page.getByRole("button", { name: "Save", exact: true });
-    await userEvent.click(save);
-    const question = page.getByRole("alertdialog", { name: "Change these names?" });
-    await expect.element(question).toBeVisible();
-    await expect
-      .element(question.getByText("212 deals will say Won instead of Proposal."))
-      .toBeVisible();
-    await expect.element(question.getByText(/“Proposal” and “Won” change places/)).toBeVisible();
-    expect(yes).toEqual([]);
-
-    document.querySelector<HTMLButtonElement>("[data-testid=other]")!.click();
-    await expect.element(question).not.toBeInTheDocument();
-    expect(yes).toEqual([]);
-
-    await userEvent.click(save);
-    await userEvent.click(question.getByRole("button", { name: "Change for everyone" }));
-    expect(yes).toEqual([[2, ["deals.stages.proposal", "deals.stages.won"]]]);
-    await expect.element(question).not.toBeInTheDocument();
-  });
-});
-
 function Arrival(props: {
   readonly draft: Parameters<typeof useAvalonCheckOnArrival>[0]["draft"];
   readonly log: Array<string>;
@@ -475,5 +396,84 @@ describe("useAvalonAdjustForm", () => {
     expect(log.at(-1)).not.toBeNull();
     await userEvent.click(page.getByRole("button", { name: "Review" }));
     expect(log.at(-1)).toBeNull();
+  });
+});
+
+function WordsHarness(props: { readonly yes: Array<readonly [number, ReadonlyArray<string>]> }) {
+  const [version, setVersion] = useState(1);
+  return (
+    <>
+      <EngineAdjustEditor
+        view={{ ...SAMPLE_VIEW, version }}
+        online
+        may
+        busy={false}
+        problem={null}
+        lastUndo={null}
+        onClearUndo={() => {}}
+        onUndo={async () => {}}
+        onPreview={async () => ({
+          kind: "looks",
+          summary: [],
+          impact: [],
+          problems: [],
+          canApply: true,
+          words: {
+            renames: [
+              {
+                id: "deals.stages.proposal",
+                what: "stage",
+                from: "Proposal",
+                to: "Won",
+                records: 212,
+                things: "deals",
+              },
+              {
+                id: "deals.stages.won",
+                what: "stage",
+                from: "Won",
+                to: "Proposal",
+                records: 0,
+                things: "deals",
+              },
+            ],
+            moved: [{ name: "Proposal", other: "Won" }],
+          },
+        })}
+        onApply={async (at, _patch, renamed) => {
+          props.yes.push([at, renamed]);
+          return true;
+        }}
+      />
+      {/* Another owner's save arrives while the question covers the page. */}
+      <button data-testid="other" onClick={() => setVersion((was) => was + 1)} />
+    </>
+  );
+}
+
+describe("words in use", () => {
+  it("shows old and new first, and a yes counts only for the version it was asked about", async () => {
+    const yes: Array<readonly [number, ReadonlyArray<string>]> = [];
+    await page.viewport(390, 844);
+    await using _screen = await render(<WordsHarness yes={yes} />);
+    await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Sales");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await userEvent.click(save);
+    const question = page.getByRole("alertdialog", { name: "Change these names?" });
+    await expect.element(question).toBeVisible();
+    await expect
+      .element(question.getByText("212 deals will say Won instead of Proposal."))
+      .toBeVisible();
+    await expect.element(question.getByText(/“Proposal” and “Won” change places/)).toBeVisible();
+    expect(yes).toEqual([]);
+
+    document.querySelector<HTMLButtonElement>("[data-testid=other]")!.click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(yes).toEqual([]);
+
+    await userEvent.click(save);
+    await userEvent.click(question.getByRole("button", { name: "Change for everyone" }));
+    expect(yes).toEqual([[2, ["deals.stages.proposal", "deals.stages.won"]]]);
+    await expect.element(question).not.toBeInTheDocument();
   });
 });

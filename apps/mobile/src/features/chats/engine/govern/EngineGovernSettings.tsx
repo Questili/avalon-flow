@@ -126,22 +126,19 @@ function Settings(props: {
     }
     avalonHaptics.success();
     form.saved();
-    if (done._tag === "applied") {
-      props.onSaved({
+    if (done._tag === "applied")
+      return props.onSaved({
         version: done.version,
         backTo: done.undoFrom,
         summary: done.summary,
       });
-      return true;
-    }
     props.onSaved(null);
     setMade(done.draft.savedAt ?? 0);
-    return true;
   };
   const ask = useAvalonWordsAsk({
     version: view.version,
     preview,
-    send: save,
+    send: async (renamed) => (await save(renamed)) !== false,
     again: form.again,
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
