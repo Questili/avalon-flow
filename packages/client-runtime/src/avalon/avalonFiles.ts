@@ -199,11 +199,23 @@ export const AVALON_FILES = {
   whatWeSellUnwritten: msg("Not written yet"),
 } as const;
 
-/** A doc in Trash says where it went; `deleted` is who deleted it and when, when known. */
-export const avalonDocInTrash = (deleted: string | null, resolve: M = mSource) =>
-  deleted === null
+/**
+ * A deleted doc says where it is: in Trash, or `purged`, deleted for good from there. `deleted` is
+ * who deleted it and when, when known.
+ */
+export const avalonDocInTrash = (deleted: string | null, purged: boolean, resolve: M = mSource) => {
+  if (purged)
+    return deleted === null
+      ? resolve(
+          msg("This doc was deleted for good, so it can't be restored. You can still read it."),
+        )
+      : resolve(
+          msg`${{ deleted }}. This doc was deleted for good, so it can't be restored. You can still read it.`,
+        );
+  return deleted === null
     ? resolve(msg("This doc is in Trash. Restore it from Files › Trash."))
     : resolve(msg`${{ deleted }}. This doc is in Trash. Restore it from Files › Trash.`);
+};
 
 /** What the person reads for one action on one item; `files` says how this app opens a file. */
 export function avalonFileActionLabel(
@@ -689,6 +701,8 @@ export function avalonFilesChangedText(
   const count = changed.items.length;
   const name = changed.items[0]?.name ?? "";
   const one = count === 1;
+  const placeName = (folder: AvalonFileStep) =>
+    folder.name === "" ? resolve(AVALON_FILES.top) : folder.name;
   switch (kind) {
     case "ownersOnly":
       return changed.items[0]?.audience === "owners"
@@ -708,10 +722,24 @@ export function avalonFilesChangedText(
       return one
         ? resolve(msg`Copied ${{ name }} to ${{ folder: to ?? "" }}`)
         : resolve(msg`Copied ${{ count }} items to ${{ folder: to ?? "" }}`);
-    case "trash":
+    case "trash": {
+      const docs = changed.placed ?? [];
+      if (one && docs.length > 0) {
+        const { folder } = docs[0]!;
+        return resolve(
+          msg`${plural(
+            { docs: docs.length },
+            {
+              one: part`Moved ${{ name }} to Trash. Its doc is in ${{ folder: placeName(folder) }} now`,
+              other: part`Moved ${{ name }} to Trash. Its ${{ docs: docs.length }} docs are in ${{ folder: placeName(folder) }} now`,
+            },
+          )}`,
+        );
+      }
       return one
         ? resolve(msg`Moved ${{ name }} to Trash`)
         : resolve(msg`Moved ${{ count }} items to Trash`);
+    }
     case "restore": {
       const placed = changed.placed?.[0];
       if (!one || placed === undefined)
@@ -724,13 +752,30 @@ export function avalonFilesChangedText(
             },
           )}`,
         );
-      const folder = placed.folder.name === "" ? resolve(AVALON_FILES.top) : placed.folder.name;
+      const folder = placeName(placed.folder);
+      if (placed.renamed !== undefined)
+        return placed.elsewhere
+          ? resolve(
+              msg`Restored to ${{ folder }} as ${{ name }}, as its old folder is gone and its old name is taken there`,
+            )
+          : resolve(msg`Restored to ${{ folder }} as ${{ name }}, as its old name is taken`);
       if (placed.elsewhere)
         return resolve(msg`Restored ${{ name }} to ${{ folder }}, as its old folder is gone`);
       return resolve(msg`Restored ${{ name }} to ${{ folder }}`);
     }
-    case "undo":
-      return resolve(msg("Undone"));
+    case "undo": {
+      const renamed = changed.placed?.filter((each) => each.renamed !== undefined) ?? [];
+      if (renamed.length === 0) return resolve(msg("Undone"));
+      return resolve(
+        msg`${plural(
+          { renamed: renamed.length },
+          {
+            one: part`Undone. It's back as ${{ name: renamed[0]!.renamed! }}, as its old name is taken`,
+            other: part`Undone. ${{ renamed: renamed.length }} items are back under new names, as their old ones are taken`,
+          },
+        )}`,
+      );
+    }
     case "bringBack":
       return resolve(AVALON_FILES.broughtBack);
   }
@@ -811,7 +856,56 @@ export function avalonFilesEmptyTrashDetail(
     : resolve(msg`${{ shown }} will be deleted for good. This can't be undone.`);
 }
 
-export function avalonFilesEmptied(removed: number, resolve: M = mSource): string {
+/**
+ * Empty Trash's question for the rows on screen, naming only what will go. `title` is null when
+ * nothing here can be deleted yet: there is nothing to ask, and `detail` says so.
+ */
+export function avalonFilesEmptyTrashAsk(
+  items: ReadonlyArray<Pick<AvalonFileItem, "name" | "trashed">>,
+  resolve: M = mSource,
+): { readonly title: string | null; readonly detail: string } {
+  const going = items.filter((item) => item.trashed?.onRecord !== true);
+  const kept = items.length - going.length;
+  if (going.length === 0) return { title: null, detail: avalonFilesEmptied(0, kept, resolve) };
+  const detail = avalonFilesEmptyTrashDetail(
+    going.map((item) => item.name),
+    resolve,
+  );
+  return {
+    title: avalonFilesEmptyTrashTitle(going.length, resolve),
+    detail: kept === 0 ? detail : `${detail} ${avalonFilesTrashStays(kept, resolve)}`,
+  };
+}
+
+/** Why some stay: no record is named, as not everyone who empties Trash may know of it. */
+const avalonFilesTrashStays = (kept: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { kept },
+      {
+        one: part`${{ kept }} item is still in use, so it stays in Trash.`,
+        other: part`${{ kept }} items are still in use, so they stay in Trash.`,
+      },
+    )}`,
+  );
+
+/** What Empty Trash did; `kept` is how many the host left there, still in use. */
+export function avalonFilesEmptied(removed: number, kept: number, resolve: M = mSource): string {
+  if (kept > 0) {
+    const went =
+      removed === 0
+        ? resolve(msg("Nothing was deleted."))
+        : resolve(
+            msg`${plural(
+              { removed },
+              {
+                one: part`Deleted ${{ removed }} item for good.`,
+                other: part`Deleted ${{ removed }} items for good.`,
+              },
+            )}`,
+          );
+    return `${went} ${avalonFilesTrashStays(kept, resolve)}`;
+  }
   return resolve(
     msg`${plural(
       { removed },

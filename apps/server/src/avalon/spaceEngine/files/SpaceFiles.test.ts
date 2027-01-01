@@ -304,7 +304,7 @@ describe("files on records", () => {
       assert.deepInclude(trash.items[0]!.trashed!, { onRecord: true });
       assert.isUndefined(trash.items[0]!.trashed!.daysLeft);
       const emptied = yield* files.emptyTrash(orgId, owner, 1, trash.trashRevision);
-      assert.strictEqual(emptied.removed, 0);
+      assert.deepStrictEqual(emptied, { removed: 0, kept: 1 });
       assert.isTrue(yield* opens(member, file));
       // Off one record, it stays on the other; off both, it is the owners' in Files.
       yield* act(meera, [{ do: "edit", id, with: { scan: null } }]);

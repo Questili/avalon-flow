@@ -5,15 +5,12 @@ import { failure, filesTest, itemOf, member, orgId, owner, setup } from "./files
 
 const test = filesTest();
 
-test("making a folder, renaming, moving and restoring still refuse visible folded clashes", () =>
+test("making a folder, renaming and moving still refuse visible folded clashes", () =>
   Effect.gen(function* () {
     const { files, roleOf } = yield* setup;
     const company = yield* roleOf("company");
     const unfiled = yield* roleOf("unfiled");
-    const other = itemOf(yield* files.makeFolder(orgId, owner, unfiled, "STRASSE"));
-    yield* files.trash(orgId, owner, [other.id]);
     yield* files.makeFolder(orgId, owner, unfiled, "Straße");
-    assert.include((yield* failure(files.restore(orgId, owner, [other.id]))).message, "already in");
     yield* files.makeFolder(orgId, owner, company, "STRASSE");
     assert.include(
       (yield* failure(files.makeFolder(orgId, owner, company, "Straße"))).message,
@@ -30,6 +27,45 @@ test("making a folder, renaming, moving and restoring still refuse visible folde
       (yield* failure(files.move(orgId, owner, [source.id], company))).message,
       "already in",
     );
+  }));
+
+test("something in Trash comes back beside what took its name, under a new one it says", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload, textOf } = yield* setup;
+    const unfiled = yield* roleOf("unfiled");
+    const other = itemOf(yield* files.makeFolder(orgId, owner, unfiled, "STRASSE"));
+    yield* files.trash(orgId, owner, [other.id]);
+    yield* files.makeFolder(orgId, owner, unfiled, "Straße");
+    const back = yield* files.restore(orgId, owner, [other.id]);
+    if (back._tag !== "changed") return assert.fail("restored");
+    assert.strictEqual(back.items[0]!.name, "STRASSE (2)");
+    assert.deepStrictEqual(back.placed, [
+      {
+        id: other.id,
+        folder: { id: unfiled, name: "Unfiled" },
+        elsewhere: false,
+        renamed: "STRASSE (2)",
+      },
+    ]);
+    // Undo puts it back in Trash as it was there.
+    yield* files.undo(orgId, owner, back.batchId);
+    assert.strictEqual(
+      (yield* files.list(orgId, owner, { view: "trash" })).items[0]!.name,
+      "STRASSE",
+    );
+
+    const first = yield* upload(owner, unfiled, "Report.txt", "first");
+    const trashed = yield* files.trash(orgId, owner, [first.id]);
+    const second = yield* upload(owner, unfiled, "Report.txt", "second");
+    if (trashed._tag !== "changed") return assert.fail("trashed");
+    const undone = yield* files.undo(orgId, owner, trashed.batchId);
+    assert.strictEqual(
+      undone._tag === "changed" ? undone.placed?.[0]?.renamed : undefined,
+      "Report (2).txt",
+    );
+    assert.strictEqual(yield* textOf(first.id), "first");
+    assert.strictEqual(yield* textOf(second.id), "second");
+    assert.strictEqual((yield* files.get(orgId, owner, { id: second.id })).item.name, "Report.txt");
   }));
 
 test("copying beside the original skips a folded numbered name", () =>

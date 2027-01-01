@@ -253,7 +253,7 @@ export function makeAvalonFilesHooks<R, ER>(
         bump((n) => n + 1);
         return {
           _tag: "done",
-          text: avalonFilesEmptied(answer.value.removed, resolve),
+          text: avalonFilesEmptied(answer.value.removed, answer.value.kept ?? 0, resolve),
           batchId: null,
         };
       },

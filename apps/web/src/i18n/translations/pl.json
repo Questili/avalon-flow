@@ -14932,6 +14932,8 @@
   "e560fb21f831be9c": "Tego pliku nie można tu wyświetlić.",
   "b8253e1a83519ece": "Co sprzedajemy",
   "537ce5995300fe02": "Jeszcze nie napisane",
+  "e0ff39c43a8572a3": "Ten dokument został usunięty na zawsze, więc nie można go przywrócić. Nadal możesz go czytać.",
+  "ce673234ff7537d0": [["deleted"], ". Ten dokument został usunięty na zawsze, więc nie można go przywrócić. Nadal możesz go czytać."],
   "a86c846e6874c0de": "Ten dokument jest w koszu. Przywróć go z Pliki › Kosz.",
   "6b7fda1d2729e510": [["deleted"], ". Ten dokument jest w koszu. Przywróć go z Pliki › Kosz."],
   "fd27ce4855b8271d": "Wcześniejsze wersje pozostają prywatne.",
@@ -14968,12 +14970,38 @@
   "e955161b40cc4365": ["Przeniesiono elementy (", ["count"], ") do ", ["folder"]],
   "64abdea0d8f4a274": ["Skopiowano ", ["name"], " do ", ["folder"]],
   "4b67394f3211c938": ["Skopiowano elementy (", ["count"], ") do ", ["folder"]],
+  "9e7ffa5016b30c87": [
+    [
+      "docs",
+      "plural",
+      {
+        "few": ["Przeniesiono ", ["name"], " do kosza. ", ["docs"], " dokumenty z tego folderu są teraz w ", ["folder"]],
+        "many": ["Przeniesiono ", ["name"], " do kosza. ", ["docs"], " dokumentów z tego folderu jest teraz w ", ["folder"]],
+        "one": ["Przeniesiono ", ["name"], " do kosza. Dokument z tego folderu jest teraz w ", ["folder"]],
+        "other": ["Przeniesiono ", ["name"], " do kosza. ", ["docs"], " dokumentu z tego folderu jest teraz w ", ["folder"]]
+      }
+    ]
+  ],
   "7533ad3bccabda9f": ["Przeniesiono ", ["name"], " do kosza"],
   "83a3c98711e702bc": ["Przeniesiono elementy do kosza: ", ["count"]],
   "9f97e24d9c47cf5e": [["count", "plural", { "one": ["Przywrócono ", ["count"], " element"], "other": ["Przywrócono elementy: ", ["count"]] }]],
+  "6e374ac54f0f4ea5": ["Przywrócono do ", ["folder"], " jako ", ["name"], ", bo dawnego folderu już nie ma, a dawna nazwa jest tam zajęta"],
+  "b55d18876ea9c769": ["Przywrócono do ", ["folder"], " jako ", ["name"], ", bo dawna nazwa jest zajęta"],
   "3998b1cd08043040": ["Przywrócono ", ["name"], " do ", ["folder"], ", bo jego dawnego folderu już nie ma"],
   "62a3b8c85dfd993b": ["Przywrócono ", ["name"], " do ", ["folder"]],
   "c1e34dbee6fcc5d3": "Cofnięto",
+  "5d9732af18745991": [
+    [
+      "renamed",
+      "plural",
+      {
+        "few": ["Cofnięto. ", ["renamed"], " elementy wróciły pod nowymi nazwami, bo dawne są zajęte"],
+        "many": ["Cofnięto. ", ["renamed"], " elementów wróciło pod nowymi nazwami, bo dawne są zajęte"],
+        "one": ["Cofnięto. Wróciło jako ", ["name"], ", bo dawna nazwa jest zajęta"],
+        "other": ["Cofnięto. ", ["renamed"], " elementu wróciło pod nowymi nazwami, bo dawne są zajęte"]
+      }
+    ]
+  ],
   "5328ff42274c6f93": ["Plik ", ["name"], " jest już w tym folderze"],
   "b5de4f0f454cf2a7": ["Liczba tych plików, które są już w tym folderze: ", ["count"]],
   "7d438471afe435f1": "Zawiera ceny, więc mogą to otworzyć tylko osoby z dostępem do Money. Teraz nikt nowy nie mógłby tego zrobić.",
@@ -14985,6 +15013,15 @@
   "8a01fe8e32c4de8b": [["count", "plural", { "few": ["Usunąć na zawsze ", ["count"], " elementy z kosza?"], "many": ["Usunąć na zawsze ", ["count"], " elementów z kosza?"], "one": ["Usunąć na zawsze ", ["count"], " element z kosza?"], "other": ["Usunąć na zawsze ", ["count"], " elementu z kosza?"] }]],
   "bdd7856ce82c5d19": [["shown"], " i ", ["more", "plural", { "few": ["jeszcze ", ["more"], " elementy"], "many": ["jeszcze ", ["more"], " elementów"], "one": ["jeszcze ", ["more"], " element"], "other": ["jeszcze ", ["more"], " elementu"] }], " zostaną usunięte na zawsze. Tego nie da się cofnąć."],
   "f2075f481b7d7ad7": [["shown"], " zostanie usunięte na zawsze. Tego nie da się cofnąć."],
+  "33fcb609c73e7768": [
+    [
+      "kept",
+      "plural",
+      { "few": [["kept"], " elementy są nadal używane, więc zostają w koszu."], "many": [["kept"], " elementów jest nadal używanych, więc zostają w koszu."], "one": [["kept"], " element jest nadal używany, więc zostaje w koszu."], "other": [["kept"], " elementu jest nadal używane, więc zostaje w koszu."] }
+    ]
+  ],
+  "e75ebc3070b50d91": "Nic nie usunięto.",
+  "0c1cd8da87eb2d96": [["removed", "plural", { "few": ["Usunięto na zawsze ", ["removed"], " elementy."], "many": ["Usunięto na zawsze ", ["removed"], " elementów."], "one": ["Usunięto na zawsze ", ["removed"], " element."], "other": ["Usunięto na zawsze ", ["removed"], " elementu."] }]],
   "8615340422a1469f": [["removed", "plural", { "=0": "Kosz był już pusty", "few": ["Usunięto na zawsze ", ["removed"], " elementy"], "many": ["Usunięto na zawsze ", ["removed"], " elementów"], "one": ["Usunięto na zawsze ", ["removed"], " element"], "other": ["Usunięto na zawsze ", ["removed"], " elementu"] }]],
   "d7a0c4b7ff6c73d2": ["W tym folderze jest już coś o nazwie ", ["name"], "."],
   "19a46ea01ee394da": ["Przesyłanie ", ["name"], "…"],

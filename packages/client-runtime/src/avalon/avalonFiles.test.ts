@@ -16,6 +16,8 @@ import {
   avalonFileTilePath,
   avalonFilesChangedText,
   avalonFilesCrumbs,
+  avalonFilesEmptied,
+  avalonFilesEmptyTrashAsk,
   avalonFilesEmptyTrashDetail,
   avalonFilesNameTaken,
   avalonFilesOutcome,
@@ -410,6 +412,35 @@ describe("changes and refusals", () => {
       "Restored Brief.txt to Files, as its old folder is gone",
     );
     expect(avalonFilesChangedText("restore", { items: [item({})] }, null)).toBe("Restored 1 item");
+    const renamed = {
+      items: [item({ name: "Brief (2).txt" })],
+      placed: [
+        {
+          id: "F-2",
+          folder: { id: "F-1", name: "Company" },
+          elsewhere: false,
+          renamed: "Brief (2).txt",
+        },
+      ],
+    };
+    expect(avalonFilesChangedText("restore", renamed, null)).toBe(
+      "Restored to Company as Brief (2).txt, as its old name is taken",
+    );
+    expect(avalonFilesChangedText("undo", renamed, null)).toBe(
+      "Undone. It's back as Brief (2).txt, as its old name is taken",
+    );
+    const up = (id: string) => ({
+      id,
+      folder: { id: "F-1", name: "Company" },
+      elsewhere: true,
+    });
+    const folder = [item({ name: "Policies", kind: "folder" })];
+    expect(avalonFilesChangedText("trash", { items: folder, placed: [up("F-5")] }, null)).toBe(
+      "Moved Policies to Trash. Its doc is in Company now",
+    );
+    expect(
+      avalonFilesChangedText("trash", { items: folder, placed: [up("F-5"), up("F-6")] }, null),
+    ).toBe("Moved Policies to Trash. Its 2 docs are in Company now");
     expect(
       avalonFilesChangedText("restore", { items: [item({}), item({ id: "F-9" })] }, null),
     ).toBe("Restored 2 items");
@@ -484,6 +515,32 @@ describe("changes and refusals", () => {
     expect(avalonFilesEmptyTrashDetail(["a", "b", "c", "d", "e"])).toBe(
       "a, b, c and 2 more items will be deleted for good. This can't be undone.",
     );
+  });
+
+  it("promises to delete only what Empty Trash can, and says what stays", () => {
+    const by = { _tag: "system" } as const;
+    const loose = item({ name: "a.txt", trashed: { at: "2026-11-20T10:00:00Z", by } });
+    const used = item({
+      name: "b.txt",
+      trashed: { at: "2026-11-20T10:00:00Z", by, onRecord: true },
+    });
+    expect(avalonFilesEmptyTrashAsk([loose])).toEqual({
+      title: "Delete 1 item in Trash for good?",
+      detail: "a.txt will be deleted for good. This can't be undone.",
+    });
+    expect(avalonFilesEmptyTrashAsk([loose, used])).toEqual({
+      title: "Delete 1 item in Trash for good?",
+      detail:
+        "a.txt will be deleted for good. This can't be undone. 1 item is still in use, so it stays in Trash.",
+    });
+    expect(avalonFilesEmptyTrashAsk([used])).toEqual({
+      title: null,
+      detail: "Nothing was deleted. 1 item is still in use, so it stays in Trash.",
+    });
+    expect(avalonFilesEmptied(2, 1)).toBe(
+      "Deleted 2 items for good. 1 item is still in use, so it stays in Trash.",
+    );
+    expect(avalonFilesEmptied(0, 0)).toBe("Trash was already empty");
   });
 });
 

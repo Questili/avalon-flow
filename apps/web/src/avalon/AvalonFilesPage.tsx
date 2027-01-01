@@ -13,8 +13,7 @@ import {
   avalonFileTilePath,
   avalonFilesBrowse,
   avalonFilesCrumbs,
-  avalonFilesEmptyTrashDetail,
-  avalonFilesEmptyTrashTitle,
+  avalonFilesEmptyTrashAsk,
   avalonFilesNameTaken,
   avalonFilesNotUploaded,
   avalonFilesPickerProblem,
@@ -255,7 +254,9 @@ export function AvalonFilesPage(
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
   const canPost = useAtomValue(avalonClient.send.permissionAtom(environmentId));
   const [emptying, setEmptying] = useState<{
-    readonly names: ReadonlyArray<string>;
+    readonly title: string;
+    readonly detail: string;
+    readonly count: number;
     readonly revision: string;
   } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -590,9 +591,11 @@ export function AvalonFilesPage(
               <Button
                 size="sm"
                 variant="destructive-outline"
-                onClick={() =>
-                  setEmptying({ names: items.map((item) => item.name), revision: trashRevision })
-                }
+                onClick={() => {
+                  const { title, detail } = avalonFilesEmptyTrashAsk(items, m);
+                  if (title === null) shown(detail);
+                  else setEmptying({ title, detail, count: items.length, revision: trashRevision });
+                }}
               >
                 <Trash2Icon />
                 {m(AVALON_FILES.emptyTrash)}
@@ -1005,8 +1008,8 @@ export function AvalonFilesPage(
         ask={
           emptying
             ? {
-                title: avalonFilesEmptyTrashTitle(emptying.names.length, m),
-                detail: avalonFilesEmptyTrashDetail(emptying.names, m),
+                title: emptying.title,
+                detail: emptying.detail,
                 action: m(AVALON_FILES.emptyTrashConfirm),
                 destructive: true,
               }
@@ -1015,7 +1018,7 @@ export function AvalonFilesPage(
         onConfirm={() => {
           if (emptying !== null)
             void changes
-              .emptyTrash(emptying.names.length, emptying.revision)
+              .emptyTrash(emptying.count, emptying.revision)
               .then((outcome) => shown(settle(outcome)));
         }}
         onClose={() => setEmptying(null)}

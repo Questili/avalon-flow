@@ -565,11 +565,11 @@ describe("AvalonFiles", () => {
       itemOf(yield* files.trash(orgId, owner, [twin.id]));
       yield* upload(owner, company, "Notes.txt", "two");
       assert.strictEqual(
-        (yield* failure(files.restore(orgId, owner, [twin.id]))).reason,
-        "invalid_state",
+        itemOf(yield* files.restore(orgId, owner, [twin.id])).name,
+        "Notes (2).txt",
       );
       assert.strictEqual(yield* textAt("Company/Notes.txt"), "two");
-      assert.isDefined((yield* files.get(orgId, owner, { id: twin.id })).item.trashed);
+      assert.strictEqual(yield* textAt("Company/Notes (2).txt"), "one");
     }));
 
   test("no call reaches outside the files root: no .., no absolute path, no name that folds into another", () =>

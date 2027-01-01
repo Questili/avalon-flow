@@ -1,5 +1,6 @@
 import { assert, describe } from "@effect/vitest";
 import type { AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonFilesChangeResult } from "@t3tools/contracts/avalonFiles";
 import { AvalonRpcs } from "@t3tools/contracts/avalonRpcs";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import * as Effect from "effect/Effect";
@@ -488,6 +489,79 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
     }),
   );
 
+  flowTest(
+    "a folder on its way into Trash says where its docs went, and Restore puts them back",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        const [company] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+        WHERE org_id = ${orgId} AND role = 'company'`;
+        const made = yield* files.makeFolder(orgId, owner, company!.id, "Policies");
+        if (made._tag !== "changed") return assert.fail("made a folder");
+        const folder = made.items[0]!.id;
+        const doc = (yield* itemOf("D-1")).fileId;
+        yield* DocItems.move(orgId, owner, [doc], folder);
+        assert.strictEqual(yield* folderOf("D-1"), "Company › Policies");
+
+        const trashed: AvalonFilesChangeResult = yield* DocItems.trash(orgId, owner, [folder]);
+        assert.deepStrictEqual(trashed._tag === "changed" ? trashed.placed : undefined, [
+          { id: doc, folder: { id: company!.id, name: "Company" }, elsewhere: true },
+        ]);
+        assert.strictEqual(yield* folderOf("D-1"), "Company");
+        const restored = yield* DocItems.restore(orgId, owner, [folder]);
+        assert.strictEqual(yield* folderOf("D-1"), "Company › Policies");
+        // Undo of that restore takes the doc out again before its folder goes.
+        if (restored._tag !== "changed") return assert.fail("restored");
+        yield* DocItems.undo(orgId, owner, restored.batchId);
+        assert.strictEqual(yield* folderOf("D-1"), "Company");
+        assert.isNull((yield* itemOf("D-1")).trashedAt);
+
+        // Moved on by a person since, it stays where they put it.
+        const [unfiled] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
+        WHERE org_id = ${orgId} AND role = 'unfiled'`;
+        const moved = yield* DocItems.move(orgId, owner, [doc], unfiled!.id);
+        if (moved._tag === "wider")
+          yield* DocItems.move(orgId, owner, [doc], unfiled!.id, "widen", moved.planId);
+        yield* DocItems.restore(orgId, owner, [folder]);
+        assert.strictEqual(yield* folderOf("D-1"), "Unfiled");
+      }),
+  );
+  flowTest("a doc in Trash takes no change by hand, and says when it is gone from there", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      const people = asPerson(rhea);
+      const ref = { orgId, key: key("D-4") };
+      const open = yield* OwnerDocs.get(people, ref);
+      assert.isTrue(open.editable);
+      const edit = (text: string, id: string) =>
+        OwnerDocs.editSection(people, {
+          ...ref,
+          section: open.outline[0]!.id,
+          hash: open.outline[0]!.hash,
+          text,
+          clientRequestId: id as never,
+        });
+      yield* edit("# project doc\n\nMeasured twice.\n", "edit-1");
+      yield* DocItems.trash(orgId, owner, [(yield* itemOf("D-4")).fileId]);
+      const inTrash = yield* OwnerDocs.get(people, ref);
+      assert.deepStrictEqual([inTrash.editable, inTrash.purged], [undefined, undefined]);
+      // The save whose answer was lost still gets it; a new one changes nothing.
+      yield* edit("# project doc\n\nMeasured twice.\n", "edit-1");
+      for (const change of [
+        edit("# project doc\n\nMeasured again.\n", "edit-2"),
+        OwnerDocs.restore(people, { ...ref, version: 1 as never, latest: 2 as never }),
+      ])
+        assert.include((yield* failure(change)).message, "This doc is deleted");
+      assert.strictEqual((yield* OwnerDocs.get(people, ref)).latest.version, 2);
+
+      const trash = yield* files.list(orgId, owner, { view: "trash" });
+      yield* files.emptyTrash(orgId, owner, trash.items.length, trash.trashRevision);
+      assert.isTrue((yield* OwnerDocs.get(people, ref)).purged);
+    }),
+  );
   flowTest("only its maker or an owner undoes a rename, of a doc or a plain folder", () =>
     Effect.gen(function* () {
       const { files } = yield* seedFlow;

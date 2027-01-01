@@ -21,8 +21,7 @@ import {
   avalonFileTilePath,
   avalonFilesBrowse,
   avalonFilesCrumbs,
-  avalonFilesEmptyTrashDetail,
-  avalonFilesEmptyTrashTitle,
+  avalonFilesEmptyTrashAsk,
   avalonFilesRefusal,
   avalonFilesTrail,
   avalonFilesWhere,
@@ -446,18 +445,18 @@ export function AvalonFilesPage(
   };
 
   const trashRevision = listed?.trashRevision;
-  const emptyTrash = (revision: string) =>
+  const emptyTrash = (revision: string) => {
+    const { title, detail } = avalonFilesEmptyTrashAsk(items, m);
+    if (title === null) return setProblem(detail);
     Dialog.confirm({
-      title: avalonFilesEmptyTrashTitle(items.length, m),
-      message: avalonFilesEmptyTrashDetail(
-        items.map((item) => item.name),
-        m,
-      ),
+      title,
+      message: detail,
       cancelText: m(AVALON_FILES.cancel),
       confirmText: m(AVALON_FILES.emptyTrashConfirm),
       destructive: true,
       onConfirm: () => void changes.emptyTrash(items.length, revision).then(report),
     });
+  };
 
   type Entry = {
     readonly key: string;

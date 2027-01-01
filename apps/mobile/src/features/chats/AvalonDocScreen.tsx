@@ -894,6 +894,7 @@ function AvalonDocBody(
               <Notice
                 message={avalonDocInTrash(
                   doc.deleted === undefined ? null : avalonDocDeletedLine(doc.deleted, names, now),
+                  doc.purged === true,
                   m,
                 )}
               />

@@ -423,14 +423,21 @@ const avalonDocProjectRestorable = (
   doc.version?.file === undefined &&
   doc.latest?.file === undefined;
 
-/** Whether Restore may be offered for this doc; binary/generated files are never text-restorable. */
+/**
+ * Whether an older version may be offered back; binary/generated files are never text-restorable,
+ * and a deleted doc takes no change until it is out of Trash.
+ */
 export const avalonDocCanRestore = (
-  doc: Pick<AvalonDocDetail, "editable" | "kind" | "version" | "latest"> | null,
+  doc:
+    | (Pick<AvalonDocDetail, "editable" | "kind" | "version" | "latest"> &
+        Partial<Pick<AvalonDocDetail, "archived">>)
+    | null,
   ownerLevel: boolean,
   permitted: boolean,
 ): boolean =>
   permitted &&
   doc !== null &&
+  doc.archived !== true &&
   !avalonDocIsGeneratedFile(doc) &&
   (ownerLevel || avalonDocProjectRestorable(doc));
 export { avalonDocCopyText };

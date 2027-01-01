@@ -2979,7 +2979,7 @@ export function build(
           return yield* notFound;
         if (row.recordId !== null) return yield* invalid("Open this item in Files to change it.");
         yield* guardAgentFolder(orgId, agent, viewer, chain);
-        const placed = yield* planRestore(draft, actor, batch, chain);
+        const placed = yield* planRestore(draft, actor, batch, chain, "change");
         lines.push(`Restore “${row.name}” to ${placed.folder.name || "Files"}`);
         continue;
       }
@@ -3025,10 +3025,9 @@ export function build(
   });
 
   /**
-   * The one way into Trash, for a tap, an Undo and a doc's own file alike. A folder first leaves
-   * out, up to its parent, what the asker can't see and any Avalon document (Docs' own to delete):
-   * nobody puts in Trash what they can't see, and nothing says it was there. Each such move is
-   * the asker's change in the same batch, so Undo puts it back; moved up, none is any wider.
+   * The one way into Trash. What the asker can't see in a folder, and any doc (Docs' own to
+   * delete), first moves up to its parent, no wider than it was: the asker's change in the same
+   * batch, so Undo puts it back. Answers the docs the asker saw in it, where they are now.
    */
   const trashedSince = new Map<string, bigint>();
   const trashKey = (orgId: AvalonOrgId, fileId: string) => `${orgId}/${fileId}`;
@@ -3049,6 +3048,7 @@ export function build(
       }),
     );
     const parent = chain.slice(0, -1);
+    const movedUp: Array<string> = [];
     for (const at of below) {
       const row = at.at(-1)!;
       // Only the topmost: what is under a kept item moves along with it.
@@ -3069,6 +3069,7 @@ export function build(
         name: row.name,
         audience: narrow ? "owners" : row.audience,
       });
+      if (row.recordId !== null && shown.has(row.fileId)) movedUp.push(row.fileId);
     }
     const now = yield* chainNow(draft, chain.at(-1)!.fileId);
     const row = now.at(-1)!;
@@ -3104,7 +3105,28 @@ export function build(
         );
       }),
     );
+    if (movedUp.length === 0) return [];
+    const folder = parent.at(-1)!;
+    const still = yield* seenNow(
+      draft,
+      viewer,
+      yield* Effect.forEach(movedUp, (id) => chainNow(draft, id)),
+    );
+    return movedUp.flatMap((id) =>
+      still.has(id)
+        ? [{ id, folder: { id: folder.fileId, name: folder.name }, elsewhere: true }]
+        : [],
+    );
   });
+  const planTrashedName = (draft: Draft, fileId: string, name: string) => {
+    const row = draft.rows.get(fileId)!;
+    if (row.name === name) return;
+    draft.rows.set(fileId, { ...row, name });
+    draft.steps.push(
+      sql`UPDATE avalon_files SET name = ${name}, name_key = ${storedNameKey(name)}
+        WHERE org_id = ${draft.orgId} AND file_id = ${fileId}`.pipe(Effect.asVoid),
+    );
+  };
   /** Plans each item into Trash; one already there with a folder of the plan goes with it. */
   const planTrashAll = Effect.fn("AvalonFiles.planTrashAll")(function* (
     draft: Draft,
@@ -3113,11 +3135,13 @@ export function build(
     batchId: string,
     ids: ReadonlyArray<string>,
   ) {
+    const movedUp: Array<Effect.Success<ReturnType<typeof planTrash>>[number]> = [];
     for (const id of ids) {
       const chain = yield* chainNow(draft, id);
       if (chain.length > 0 && !trashedIn(chain))
-        yield* planTrash(draft, actor, viewer, batchId, chain);
+        movedUp.push(...(yield* planTrash(draft, actor, viewer, batchId, chain)));
     }
+    return movedUp;
   });
   const trashItems = Effect.fn("AvalonFiles.trashItems")(function* (
     orgId: AvalonOrgId,
@@ -3127,7 +3151,7 @@ export function build(
     chains: ReadonlyArray<ReadonlyArray<Row>>,
   ) {
     const draft = draftOf(orgId);
-    yield* planTrashAll(
+    const movedUp = yield* planTrashAll(
       draft,
       actor,
       viewer,
@@ -3135,6 +3159,7 @@ export function build(
       chains.map((chain) => chain.at(-1)!.fileId),
     );
     yield* run(draft.steps);
+    return movedUp;
   });
   const trash = Effect.fn("AvalonFiles.trash")(function* (
     orgId: AvalonOrgId,
@@ -3166,7 +3191,7 @@ export function build(
           chains.push(chain);
         }
         const batchId = newBatch();
-        yield* trashItems(orgId, actor, viewer, batchId, chains);
+        const movedUp = yield* trashItems(orgId, actor, viewer, batchId, chains);
         return changed(
           batchId,
           yield* itemsOf(
@@ -3174,6 +3199,7 @@ export function build(
             viewer,
             chains.map((chain) => chain.at(-1)!.fileId),
           ),
+          movedUp.length === 0 ? undefined : movedUp,
         );
       }),
     );
@@ -3181,13 +3207,15 @@ export function build(
 
   /**
    * Back where it was, or into the nearest folder above it that is still there, saying which.
-   * Never wider than when it was trashed, and kept to the owners when its folder is gone.
+   * Never wider than when it was trashed, and kept to the owners when its folder is gone. Beside
+   * something of its name it takes a numbered one; a plan already worded to a person refuses.
    */
   const planRestore = Effect.fn("AvalonFiles.planRestore")(function* (
     draft: Draft,
     actor: FilesActor,
     batchId: string,
     chain: ReadonlyArray<Row>,
+    named: "numbered" | "change" = "numbered",
   ) {
     const { orgId } = draft;
     const row = chain.at(-1)!;
@@ -3232,15 +3260,15 @@ export function build(
       row.audience !== "owners" &&
       (elsewhere || (verdict._tag === "go" && verdict.narrow.size > 0));
     const audience = narrow ? "owners" : row.audience;
-    const { diskName: name } = yield* freeNames(draft, homeChain, row.name, row.fileId);
-    draft.rows.set(row.fileId, { ...landed, diskName: name, audience });
+    const { name, diskName } = yield* freeNames(draft, homeChain, row.name, row.fileId, named);
+    draft.rows.set(row.fileId, { ...landed, name, diskName, audience });
     draft.steps.push(
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`UPDATE avalon_files SET trashed_at = NULL, trashed_by_kind = NULL,
             trashed_by_id = NULL, trashed_by_key = NULL, trashed_reach_json = NULL, parent_id = ${folder.fileId},
-            disk_name = ${name}, disk_key = ${storedNameKey(name)}, audience = ${audience},
-            role = ${role}
+            name = ${name}, name_key = ${storedNameKey(name)}, disk_name = ${diskName},
+            disk_key = ${storedNameKey(diskName)}, audience = ${audience}, role = ${role}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         yield* sql.afterCommit(
           Effect.sync(() => void trashedSince.delete(trashKey(orgId, row.fileId))),
@@ -3256,7 +3284,7 @@ export function build(
             fromParent: row.parentId,
             fromName: row.name,
             toParent: folder.fileId,
-            toName: row.name,
+            toName: name,
             afterSha: row.sha256,
           },
           at,
@@ -3282,6 +3310,7 @@ export function build(
       id: row.fileId,
       folder: { id: folder.fileId, name: folder.name },
       elsewhere,
+      ...(name === row.name ? {} : { renamed: name }),
     };
   });
   const restoreOne = Effect.fn("AvalonFiles.restoreOne")(function* (
@@ -3294,6 +3323,56 @@ export function build(
     const placed = yield* planRestore(draft, actor, batchId, chain);
     yield* run(draft.steps);
     return placed;
+  });
+  /**
+   * A folder back in its place takes back what its way into Trash moved out of it, docs above all,
+   * each still where that left it and under the label it has now. Only what the asker sees, and
+   * only where its home and who can open it stay the same; anything else stays where it is.
+   */
+  const planKeptBack = Effect.fn("AvalonFiles.planKeptBack")(function* (
+    draft: Draft,
+    actor: FilesActor,
+    viewer: Viewer,
+    batchId: string,
+    folderId: string,
+  ) {
+    const { orgId } = draft;
+    const [last] = yield* sql<{ batchId: string }>`SELECT batch_id AS "batchId"
+      FROM avalon_file_changes WHERE org_id = ${orgId} AND file_id = ${folderId} AND op = 'trash'
+      ORDER BY seq DESC LIMIT 1`;
+    if (last === undefined) return;
+    for (const step of (yield* changesOf(orgId, last.batchId)).toReversed()) {
+      if (step.op !== "move" || step.fromParent === null) continue;
+      const chain = yield* chainNow(draft, step.fileId);
+      const row = chain.at(-1);
+      if (
+        row === undefined ||
+        trashedIn(chain) ||
+        row.parentId !== step.toParent ||
+        row.name !== step.toName
+      )
+        continue;
+      const back = yield* chainNow(draft, step.fromParent);
+      if (trashedIn(back) || !back.some((node) => node.fileId === folderId)) continue;
+      if ((yield* seenNow(draft, viewer, [chain, back])).size !== 2) continue;
+      const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
+        top ? { ...one, parentId: step.fromParent } : one,
+      );
+      if (outcomes.some((one) => filedUnder(one.beforeChain!) !== filedUnder(one.after))) continue;
+      if (
+        outcomes.some(({ before, after }) => {
+          const reach = reachOf(after);
+          return exceeds(reach, before) || exceeds(before, reach);
+        })
+      )
+        continue;
+      // Planned for nobody: a name taken since only numbers its file on disk, never refuses.
+      yield* planMove({ ...draft, viewer: undefined }, actor, batchId, chain, back, {
+        op: "move",
+        name: row.name,
+        audience: row.audience,
+      });
+    }
   });
   const restore = Effect.fn("AvalonFiles.restore")(function* (
     orgId: AvalonOrgId,
@@ -3319,9 +3398,20 @@ export function build(
           chains.toSorted((a, b) => a.length - b.length),
           (chain) =>
             chainNow(draft, chain.at(-1)!.fileId).pipe(
-              Effect.flatMap((current) => planRestore(draft, actor, batchId, current)),
+              // An agent's tool can't say a new name back, so a taken one still refuses it.
+              Effect.flatMap((current) =>
+                planRestore(
+                  draft,
+                  actor,
+                  batchId,
+                  current,
+                  actor._tag === "agent" ? "change" : "numbered",
+                ),
+              ),
             ),
         );
+        for (const one of placed)
+          if (!one.elsewhere) yield* planKeptBack(draft, actor, viewer, batchId, one.id);
         yield* run(draft.steps);
         return changed(
           batchId,
@@ -3437,7 +3527,13 @@ export function build(
       }),
     ]);
     yield* dropUnusedCopies(orgId);
-    return rows.length;
+    // What a record keeps and the asker sees: it stays in Trash, and only how many is told.
+    const kept =
+      asked.length -
+      rows.length +
+      keptHidden.filter(({ row }) => onRecords.has(row.fileId) && shown?.has(row.fileId) !== false)
+        .length;
+    return { removed: rows.length, kept };
   });
   /** Owner level or Files holder's own tap, for the Trash page their confirm named. */
   const emptyTrash = Effect.fn("AvalonFiles.emptyTrash")(function* (
@@ -3461,7 +3557,8 @@ export function build(
           );
         if (trashRevision(rows) !== revision)
           return yield* invalid("Trash changed. Review the items before emptying it.");
-        return { removed: yield* purge(orgId, actor, rows, viewer) };
+        const { removed, kept } = yield* purge(orgId, actor, rows, viewer);
+        return kept === 0 ? { removed } : { removed, kept };
       }),
     );
   });
@@ -3490,7 +3587,7 @@ export function build(
                   TRASH_MIN_RUNNING,
               );
         // Purging drops the unused copies itself.
-        if (rows.length > 0) return yield* purge(orgId, { _tag: "system" }, rows);
+        if (rows.length > 0) return (yield* purge(orgId, { _tag: "system" }, rows)).removed;
         if (yield* copiesMayBeUnused(orgId)) yield* dropUnusedCopies(orgId);
         return 0;
       }),
@@ -3877,6 +3974,7 @@ export function build(
         const draft = draftOf(orgId, viewer);
         const undoId = newBatch();
         const gather: Gather = { outcomes: [], rows: new Map() };
+        const placed: Array<Effect.Success<ReturnType<typeof planRestore>>> = [];
         const destinations = new Map<string, ReadonlyArray<Row>>();
         for (let n = 0; n < steps.length; n += 1) {
           let step = steps[n]!;
@@ -3898,10 +3996,13 @@ export function build(
             case "restore":
               if (trashedIn(chain)) return yield* stale;
               yield* planTrash(draft, actor, viewer, undoId, chain);
+              // Back in Trash under the name it had there, unless it was renamed since.
+              if (step.op === "restore" && step.fromName !== null && row.name === step.toName)
+                planTrashedName(draft, row.fileId, step.fromName);
               break;
             case "trash":
               if (row.trashedAt === null) return yield* stale;
-              yield* planRestore(draft, actor, undoId, chain);
+              placed.push(yield* planRestore(draft, actor, undoId, chain));
               break;
             case "move":
             case "rename": {
@@ -4023,7 +4124,12 @@ export function build(
           if (again?._tag === "wider") return again satisfies AvalonFilesChangeResult;
           if (again !== undefined) return yield* replan;
         } else yield* run(draft.steps);
-        return changed(undoId, yield* itemsOf(orgId, viewer, asked));
+        const renamed = placed.filter((one) => one.renamed !== undefined);
+        return changed(
+          undoId,
+          yield* itemsOf(orgId, viewer, asked),
+          renamed.length === 0 ? undefined : renamed,
+        );
       }),
     );
   });
