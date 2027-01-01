@@ -188,6 +188,27 @@ and tasks, but not their private memory, and they connect their mailbox again. A
 which level they return at before the link is opened. A role in a Space that has changed since they
 left isn't given back by itself: owners get a notice naming it.
 
+### A team uses the company's own AI key
+
+On your own, your agents can run on your AI plan, such as Claude Max or ChatGPT Plus, or on a
+pay-per-use key. An AI plan is for the one person who uses it, and Avalon Flow treats team and business
+plans the same way. Once a second person is in the company, the agents need the company's own key.
+
+- **Where to add it:** **Settings → AI accounts**, on the account your agents use. You make the key on
+  the AI provider's own site: [Claude](https://platform.claude.com/keys/api-keys),
+  [OpenAI](https://platform.openai.com/api-keys), [Gemini](https://aistudio.google.com/apikey) or
+  [OpenCode](https://opencode.ai/console).
+- **What it costs:** the provider charges for what your agents use, at its own prices:
+  [Claude](https://claude.com/pricing#api), [OpenAI](https://openai.com/api/pricing/),
+  [Gemini](https://ai.google.dev/gemini-api/docs/pricing). You can set a spending limit there.
+- **Until there is a key:** chats and Spaces carry on. The agents' work waits, a notice tells the owner,
+  and it runs by itself once the key is added.
+- **If your team was already on a plan** when this arrived, nothing stops. The owner gets one notice
+  asking for a key.
+- **If it's only you again,** you can go back to your plan.
+
+Your own coding threads aren't part of this: they run on whichever account you choose.
+
 ## Talking to an agent
 
 Open an agent in Chats and write to it as you would to a colleague: "what's late this week?",
