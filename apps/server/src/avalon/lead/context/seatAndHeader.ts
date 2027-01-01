@@ -6,7 +6,7 @@ import { promptLine as connectionsLine } from "../../connections/ConnectionRows.
 import { companyAccounts } from "../../github/githubWatchStore.ts";
 import { triggerWords } from "../../reply/turnVoice.ts";
 import { encoded } from "../quote.ts";
-import { mailWishesInDirect, setInChat, pausedInDirect } from "../tracked.ts";
+import { hearsOwnMail, mailWishesInDirect, setInChat, pausedInDirect } from "../tracked.ts";
 import {
   FALLBACK_LEAD_NAME,
   GITHUB_ACCOUNTS_SHOWN,
@@ -165,6 +165,18 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
             )
           : [];
       const addresses = (ctx.ownRows ?? []).map((row) => encoded(row.accountLabel ?? row.label));
+      // Only in answer to what they wrote: a check-in or a job of theirs offers nothing.
+      const offersWatch =
+        addresses.length > 0 &&
+        ctx.laneChat?.kind === "direct" &&
+        ctx.directWith != null &&
+        ctx.input.events.some(
+          (event) => event._tag === "chat.message" && event.provenance._tag === "human",
+        ) &&
+        !(yield* hearsOwnMail(ctx.orgId, ctx.directWith.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, ctx.sql),
+          Effect.orElseSucceed(() => true),
+        ));
       const mailboxLine: ReadonlyArray<Part> =
         ctx.ownRows === null
           ? [
@@ -176,7 +188,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
           : [
               ...(addresses.length === 0
                 ? []
-                : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel))]),
+                : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel, offersWatch))]),
               ...(wishes.length === 0 ? [] : [sharedPart("header", mailWishesLine(wishes))]),
               ...(!ctx.ownElsewhere && ctx.ownLapsed.length === 0
                 ? []

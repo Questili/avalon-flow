@@ -1347,12 +1347,16 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replaceAll("{{MAIL_WISH_RUN}}", MAIL_WISH_RUN)
     .replaceAll("{{MAIL_WISH_SET}}", ON_MAIL_SET)
     .replaceAll("{{MAIL_WISH_NO_MODEL}}", ON_MAIL_NO_MODEL)
-    // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
-    .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>
-      ownMailboxLine(
-        list.split(", ").map((address) => JSON.stringify(address)),
-        who === "owner",
-      ),
+    // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`);
+    // `|offer` last where they wrote and have asked to hear of no new mail yet.
+    .replace(
+      /\{\{OWN_MAILBOXES:(owner|member)\|([^|}]+)(\|offer)?\}\}/g,
+      (_, who: string, list: string, offer: string | undefined) =>
+        ownMailboxLine(
+          list.split(", ").map((address) => JSON.stringify(address)),
+          who === "owner",
+          offer !== undefined,
+        ),
     );
 
 const decodeDraftTo = Schema.decodeUnknownSync(

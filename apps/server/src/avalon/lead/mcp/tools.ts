@@ -340,7 +340,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_schedule", {
     ...shared,
     description:
-      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 is Sunday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. To hear of new mail in their own mailbox (\"tell me when Nisha answers\", \"only bills\"): onMail, only when they ask, never offered. For edits use replaces. Pause or hold off: avalon_schedule_control. Remove: avalon_cancel. Once: avalon_defer. A number to watch: space_trigger. A check-in or brief: checkIn, around true; never a second: move the one they get (Your check-ins) with its id in replaces.",
+      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 is Sunday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. To hear of new mail in their own mailbox (\"tell me when Nisha answers\", \"anything important\"): onMail, once they ask or say yes. For edits use replaces. Pause or hold off: avalon_schedule_control. Remove: avalon_cancel. Once: avalon_defer. A number to watch: space_trigger. A check-in or brief: checkIn, around true; never a second: move the one they get (Your check-ins) with its id in replaces.",
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

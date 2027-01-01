@@ -62,7 +62,7 @@ node mcp-tool-use/avalon-mail-meaning.ts --config <model config> --out runs/mail
 
 The config is `avalon-first-reader-adapter.ts`'s: `{"modelSelection": {"instanceId": "claudeAgent", "model": "claude-haiku-5-5"}, "backend": {"type": "cli", "settings": {}}}` uses this machine's Claude sign-in. Three calls a case, about a minute in all.
 
-`avalon-own-mail.ts` does the same for the mail someone asked their agent to tell them of (`arrivals/ownMailWatch.ts`): their words and a few new mails go in, and the mails that fit come out. A case passes when exactly the right ones do. It covers a named person, a kind of mail, a matter already told, a mail that asks to be counted and words in another language. `--dry-run` prints how many calls and tokens a live run takes; that takes `--config` and `--out` as above.
+`avalon-own-mail.ts` does the same for the mail someone asked their agent to tell them of (`arrivals/ownMailWatch.ts`): their words and a few new mails go in, and the mails that fit come out. A case passes when exactly the right ones do. It covers a named person, a kind of mail, a matter already told, a broad ask such as "anything important", a mail that asks to be counted and words in another language. `--dry-run` prints how many calls and tokens a live run takes; that takes `--config` and `--out` as above.
 
 `avalon-statement-lines.ts` does the same for the lines of a person's own statement (`spaceEngine/feeds/readLines.ts`): who was paid, and which lines pay no shop. All its lines go in one call, so three samples are three calls.
 

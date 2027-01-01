@@ -189,6 +189,19 @@ export const mailWishesInDirect = Effect.fn("AvalonTracked.mailWishesInDirect")(
   return rows.map(({ id, words }) => encoded([id, words]));
 });
 
+/** Whether `personId` has asked any agent to tell them of their own new mail, paused or not. */
+export const hearsOwnMail = Effect.fn("AvalonTracked.hearsOwnMail")(function* (
+  orgId: AvalonOrgId,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM avalon_schedules WHERE org_id = ${orgId}
+    AND said_by = ${personId} AND own_mail_json IS NOT NULL AND deleted_at IS NULL LIMIT 1`.pipe(
+    NodeSqliteClient.readOnly,
+  );
+  return rows.length > 0;
+});
+
 // Direct chats have no shared card index. Read the same personal rows as Scheduled, even when off.
 export const pausedInDirect = Effect.fn("AvalonTracked.pausedInDirect")(function* (
   orgId: AvalonOrgId,

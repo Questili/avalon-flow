@@ -249,9 +249,17 @@ export const WORK_RULE =
 export const WORK_UNREADABLE =
   "Avalon Flow couldn't read your Work this turn, so don't say there is none.";
 
-export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
+const OWN_MAIL_OFFER =
+  "They have asked to hear of no new mail yet: when they ask something about their own mail, end your answer with one short sentence offering to keep an eye on it and tell them from then on. Offer it once, never again after that or once they passed. avalon_schedule with onMail sets it, only when they ask or say yes, as wide as they said it.";
+
+/** `offer`: they wrote this turn, and have asked to hear of no mail yet (`seatAndHeader.ts`). */
+export const ownMailboxLine = (
+  addresses: ReadonlyArray<string>,
+  ownLevel: boolean,
+  offer = false,
+) => {
   const one = addresses.length === 1;
-  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent. What they ask of ${one ? "it" : "them"}, now or in a job they set, do as they asked. Unasked, raise nothing from ${one ? "it" : "them"}, whatever it is about, at a check-in or in a morning page either.`;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent. What they ask of ${one ? "it" : "them"}, now or in a job they set, do as they asked. Unasked, raise nothing from ${one ? "it" : "them"}, whatever it is about, at a check-in or in a morning page either.${offer ? ` ${OWN_MAIL_OFFER}` : ""}`;
 };
 
 /** What they asked to hear about from their own mail, as set with this agent, by id. */
