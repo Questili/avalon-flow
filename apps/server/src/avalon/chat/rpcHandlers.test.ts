@@ -2065,7 +2065,18 @@ it.effect("managing agents opens no memory, no restricted chat and nobody else's
       VALUES ('owners-run', ${org.orgId}, ${finance.agentId}, ${finance.ownerChatId}, 'test', 0, 'running', '[]')`;
     yield* sql`INSERT INTO avalon_chat_levels (org_id, agent_id, chat_id, level, level_since)
       VALUES (${org.orgId}, ${finance.agentId}, ${finance.ownerChatId}, 'L0', 0)`;
+    // The month's figures: one reply in the owner's chat, one of hers once she has a chat.
+    yield* sql`INSERT INTO avalon_budget (org_id, day, lead_units) VALUES (${org.orgId}, '1970-01-28', 730)`;
+    const replied = Effect.fnUntraced(function* (wakeupId: string, chatId: string, units: number) {
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, reply_chat_id, model, kind, started_at, status, event_ids)
+        VALUES (${wakeupId}, ${org.orgId}, ${finance.agentId}, ${chatId}, 'test', 'turn', 0, 'completed', '[]')`;
+      yield* sql`INSERT INTO avalon_budget_charges (org_id, wakeup_id, day, units, tokens_json)
+        VALUES (${org.orgId}, ${wakeupId}, '1970-01-28', ${units}, '[]')`;
+    });
+    yield* replied("owners-reply", finance.ownerChatId, 700);
     const target = { ...org, agentId: finance.agentId };
+    const usedBy = (client: typeof owner) =>
+      Effect.map(client["avalon.lead.page"](target), (page) => page.usedThisMonth);
     const listedWorking = (list: {
       readonly leads: ReadonlyArray<{ readonly agentId: string; readonly working: boolean }>;
       readonly unopened?: typeof list.leads | undefined;
@@ -2109,8 +2120,12 @@ it.effect("managing agents opens no memory, no restricted chat and nobody else's
       "reason",
       "not_found",
     );
+    assert.deepStrictEqual(yield* usedBy(holder), { turns: 0, tokens: 0 });
     // With a chat of her own she is given that one, and still nothing of the owner's.
     const hers = yield* holder["avalon.chats.createDirect"](target);
+    yield* replied("her-reply", hers.chatId, 30);
+    assert.deepStrictEqual(yield* usedBy(holder), { turns: 1, tokens: 30 });
+    assert.deepStrictEqual(yield* usedBy(owner), { turns: 2, tokens: 730 });
     const after = yield* shows();
     assert.include(after, hers.chatId);
     assert.notInclude(after, finance.ownerChatId);
@@ -2134,6 +2149,10 @@ it.effect("managing agents opens no memory, no restricted chat and nobody else's
       body: "Are the bills in?",
       clientMessageId: "before",
     });
+    const unwritten = yield* holder["avalon.chats.createDirect"]({
+      ...org,
+      agentId: growth.agentId,
+    });
     for (const agentId of [finance.agentId, growth.agentId])
       yield* owner["avalon.reach.set"]({
         ...org,
@@ -2141,6 +2160,13 @@ it.effect("managing agents opens no memory, no restricted chat and nobody else's
         b: { kind: "person", personId: zoya },
         restricted: true,
       });
+    // A chat closed before a word was written is gone from the list as from the agent's page.
+    const listed = yield* holder["avalon.leads.list"](org);
+    assert.notInclude(JSON.stringify(listed), unwritten.chatId);
+    assert.include(
+      (listed.unopened ?? []).map((one) => one.agentId),
+      growth.agentId,
+    );
     assert.strictEqual(
       (yield* holder["avalon.lead.update"]({ ...target, charter: "Bills." })).charter,
       "Bills.",

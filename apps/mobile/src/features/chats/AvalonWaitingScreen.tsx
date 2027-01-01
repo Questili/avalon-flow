@@ -27,6 +27,7 @@ import {
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { avalonManagedAgents } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import {
@@ -266,7 +267,7 @@ function AvalonWaitingBody({
       : noLeadsAtom,
   );
   const leads = leadsResult === null ? null : Option.getOrNull(AsyncResult.value(leadsResult));
-  const paused = leads === null ? null : avalonPausedAgents(leads.leads);
+  const paused = leads === null ? null : avalonPausedAgents(avalonManagedAgents(leads));
   const dismissPermission = avalonClient.asksDismissAll.permissionAtom(environmentId);
   const canDismissAll = useAtomValue(dismissPermission);
   const dismissAllCommand = useAtomCommand(avalonClient.asksDismissAll, { reportFailure: false });

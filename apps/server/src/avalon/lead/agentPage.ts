@@ -12,7 +12,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { connectionAllowsTeammates, liveConnections } from "../connections/ConnectionRows.ts";
 import { playbookForSeat } from "../work/playbookSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { type LeadCreator, profileIn, retirable } from "./AvalonLeadProvision.ts";
+import { type LeadCreator, profileIn, retirable, runInTheirChat } from "./AvalonLeadProvision.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import { turnModel } from "./leadModels.ts";
 import { avalonPartFor, setCharacter, wholeCharacter } from "./characters.ts";
@@ -80,14 +80,15 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
   const zone = yield* ownerZone(orgId);
   const today = DateTime.makeZonedUnsafe(yield* Clock.currentTimeMillis, { timeZone: zone });
   const monthStart = `${DateTime.formatIsoDate(today).slice(0, 7)}-01`;
+  const isOwner = by === null || (yield* ownerLevel(orgId, by));
   const [used] = yield* sql<{ turns: number | null; tokens: number | null }>`
     SELECT COUNT(DISTINCT CASE WHEN w.kind = 'turn' THEN c.wakeup_id END) AS turns, SUM(c.units) AS tokens
     FROM avalon_budget_charges c
     JOIN avalon_wakeups w ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-    WHERE c.org_id = ${orgId} AND w.agent_id = ${agentId} AND c.day >= ${monthStart}`.pipe(
+    WHERE c.org_id = ${orgId} AND w.agent_id = ${agentId} AND c.day >= ${monthStart}
+      AND ${by === null || isOwner ? sql`1 = 1` : runInTheirChat(sql, by)}`.pipe(
     Effect.mapError(persistence),
   );
-  const isOwner = by === null || (yield* ownerLevel(orgId, by));
   const viewer = isOwner ? AVALON_OWNER_LEVEL : viewerOfPeople([by]);
   const seesConnections = isOwner || (yield* holds(orgId, by, "connections"));
   const playbooks = yield* sql<{ key: string; title: string; originKey: string | null }>`

@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { avalonManagedAgents } from "../avalonAgentRetire.ts";
 import type { AvalonClient } from "../avalonClient.ts";
 import {
   AVALON_CHIEF_OF_STAFF,
@@ -56,7 +57,7 @@ export function makeAvalonFirstAgentHook<R, ER>(
     const [problem, setProblem] = useState<string | null>(null);
     const making = useRef(false);
     const shown = useRef(false);
-    const wanted = canAdd && leads !== null && leads.leads.length === 0;
+    const wanted = canAdd && leads !== null && avalonManagedAgents(leads).length === 0;
     const model = avalonLeadFormModel(models.offered, null, models.withMediumEffort);
     const start = wanted && model !== null && problem === null;
 

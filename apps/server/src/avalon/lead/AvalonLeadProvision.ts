@@ -530,6 +530,12 @@ export const waitingFor = Effect.fn("AvalonLeadProvision.waitingFor")(function* 
     });
 });
 
+/** Whether the run `w` answers in a chat `personId` is in now: the runs a non-owner hears of. */
+export const runInTheirChat = (sql: SqlClient.SqlClient, personId: AvalonPersonId) =>
+  sql`EXISTS (SELECT 1 FROM avalon_chat_members m WHERE m.org_id = w.org_id
+    AND m.chat_id = w.reply_chat_id AND m.principal_kind = 'person'
+    AND m.person_id = ${personId} AND m.left_at IS NULL)`;
+
 /** The agents on a run `personId` may know of: the owner level's any, else one in a chat they are in. */
 const workingFor = Effect.fn("AvalonLeadProvision.workingFor")(function* (
   orgId: AvalonOrgId,
@@ -540,9 +546,7 @@ const workingFor = Effect.fn("AvalonLeadProvision.workingFor")(function* (
     FROM avalon_wakeups w
     JOIN avalon_people p ON p.org_id = w.org_id AND p.person_id = ${personId}
     WHERE w.org_id = ${orgId} AND w.status = 'running'
-      AND (${sql.literal(isOwnerLevelSql("p"))} OR EXISTS (SELECT 1 FROM avalon_chat_members m
-        WHERE m.org_id = w.org_id AND m.chat_id = w.reply_chat_id AND m.principal_kind = 'person'
-          AND m.person_id = p.person_id AND m.left_at IS NULL))
+      AND (${sql.literal(isOwnerLevelSql("p"))} OR ${runInTheirChat(sql, personId)})
     ORDER BY w.agent_id`.pipe(
     Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.workingFor")),
   );
@@ -616,7 +620,10 @@ export const managed = Effect.fn("AvalonLeadProvision.managed")(function* (
         (yield* sql<{ agentId: string; chatId: AvalonChatId }>`SELECT l.agent_id AS "agentId",
             c.chat_id AS "chatId" FROM avalon_leads l
           JOIN avalon_chats c ON c.org_id = l.org_id AND c.kind = 'direct'
-            AND c.direct_key = ${person.personId} || ':' || l.agent_id
+            AND c.direct_key = ${person.personId} || ':' || l.agent_id AND c.archived_at IS NULL
+          JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+            AND m.principal_kind = 'person' AND m.person_id = ${person.personId}
+            AND m.left_at IS NULL
           WHERE l.org_id = ${person.orgId} ORDER BY l.agent_id`.pipe(
           Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.managed")),
         )).map((row) => [row.agentId, row.chatId]),
