@@ -138,7 +138,6 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { engineLocale } from "../engine/enginePage";
-import { useAvalonWorkZone } from "../state/useAvalonWork";
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
@@ -774,6 +773,8 @@ const reviewState = Atom.family((key: string) =>
 
 type AvalonMembersRead = AsyncResult.AsyncResult<AvalonChatMembersResult, unknown> | null;
 const noMembersAtom: Atom.Atom<AvalonMembersRead> = Atom.make<AvalonMembersRead>(null);
+type AvalonZoneRead = Atom.Type<ReturnType<typeof avalonClient.workZone>> | null;
+const noZoneAtom = Atom.make<AvalonZoneRead>(null);
 
 /** What a screen reader says when a card's settled line changes: the new line, never on first sight. */
 export const avalonChoiceSettledSay = (heard: string | null | undefined, line: string | null) =>
@@ -821,13 +822,20 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
   const locale = engineLocale(useLocale());
-  const { zone, read } = useAvalonWorkZone(
-    { environmentId, orgId: choice.orgId },
-    choice.oddDays.length > 0,
-  );
-  const oddDays = read
-    ? avalonCardOddDays(choice.oddDays, { now: nowMs, zone, locale, m: messages })
-    : null;
+  const zoneAtom: Atom.Atom<AvalonZoneRead> =
+    choice.oddDays.length > 0
+      ? avalonClient.workZone({ environmentId, input: { orgId: choice.orgId } })
+      : noZoneAtom;
+  const zoneRead = useAtomValue(zoneAtom);
+  const oddDays =
+    zoneRead === null || AsyncResult.isInitial(zoneRead)
+      ? null
+      : avalonCardOddDays(choice.oddDays, {
+          now: nowMs,
+          zone: Option.getOrNull(AsyncResult.value(zoneRead))?.timeZone,
+          locale,
+          m: messages,
+        });
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);
