@@ -1,5 +1,9 @@
 import { avalonDeferralReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import {
+  AVALON_SCHEDULED,
+  avalonScheduledDeleteAsk,
+} from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -10,6 +14,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { cn } from "../../../lib/cn";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
@@ -78,6 +83,18 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
     if (outcome.status === "ignored") return;
     setPending(null);
     setLastStatus(avalonCardStatusAfter(outcome, actionId, revision, deferral.agent));
+  };
+
+  const askDelete = () => {
+    const ask = avalonScheduledDeleteAsk(m);
+    Dialog.confirm({
+      title: ask.title,
+      message: ask.detail,
+      cancelText: m(AVALON_SCHEDULED.cancel),
+      confirmText: ask.action,
+      destructive: true,
+      onConfirm: () => void press("delete"),
+    });
   };
 
   // A settled card shrinks to one receipt line instead of a leftover card box.
@@ -183,7 +200,9 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}
-          onPress={(id) => void press(id as AvalonDeferralActionId)}
+          onPress={(id) =>
+            id === "delete" ? askDelete() : void press(id as AvalonDeferralActionId)
+          }
         />
       )}
     </View>

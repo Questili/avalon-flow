@@ -6,6 +6,7 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
+  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
 } from "./avalonChat.ts";
@@ -33,6 +34,15 @@ export const AvalonScheduledRow = Schema.Struct({
   title: Schema.String,
   agentRuns: Schema.Boolean,
   completed: Schema.Boolean,
+  /**
+   * Its time came and a person has to say what happens. `card` is where the viewer answers; null
+   * when it is someone else's to answer. Absent from hosts that called such an item completed.
+   */
+  decision: Schema.optional(
+    Schema.Struct({
+      card: Schema.NullOr(Schema.Struct({ chatId: AvalonChatId, messageId: AvalonMessageId })),
+    }),
+  ),
   agent: Schema.NullOr(Schema.Struct({ agentId: AvalonAgentId, name: Schema.String })),
   destination: Schema.NullOr(Schema.Struct({ chatId: AvalonChatId, name: Schema.String })),
   createdAt: Instant,

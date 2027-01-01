@@ -6,7 +6,6 @@ import {
   avalonBriefHasDays,
   avalonBriefLine,
   avalonBriefTitle,
-  avalonBriefTurnsOff,
   avalonCoveredLine,
   avalonCheckInTimeHelp,
   avalonBriefProblem,
@@ -16,6 +15,7 @@ import {
   avalonFormTyped,
   avalonWorkReadState,
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { scheduledText } from "@t3tools/client-runtime/avalon/scheduledText";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonBrief } from "@t3tools/contracts/avalonPulse";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -113,31 +113,23 @@ export function AvalonBriefsSetting(props: {
           <AvalonSettingsRow
             key={brief.kind}
             title={avalonBriefTitle(brief)}
-            // The switch says on or off; the line says when.
-            detail={avalonBriefLine({ ...brief, on: true }, undefined, m)}
+            detail={avalonBriefLine(brief, undefined, m)}
             status={
               brief.on && avalonCoveredLine(brief) !== null ? (
                 <AvalonSettingsStatus tone="quiet">
                   {AVALON_CHECK_INS.coveredToday}
                 </AvalonSettingsStatus>
-              ) : avalonBriefTurnsOff(brief) ? null : (
-                // Yours to keep, but an owner can still switch it off in Check-ins: say so then.
-                <AvalonSettingsStatus tone="quiet">
-                  {brief.on ? AVALON_BRIEFS.alwaysOn : AVALON_BRIEFS.off}
-                </AvalonSettingsStatus>
-              )
+              ) : null
             }
             openLabel={`${AVALON_BRIEFS.edit}: ${avalonBriefTitle(brief)}`}
             onOpen={() => setEditing(brief)}
             control={
-              avalonBriefTurnsOff(brief) ? (
-                <Switch
-                  aria-label={`${avalonBriefTitle(brief)}: ${brief.on ? AVALON_BRIEFS.on : AVALON_BRIEFS.off}`}
-                  checked={brief.on}
-                  disabled={saving.busy !== null}
-                  onCheckedChange={(on) => void change(brief, { ...brief, on })}
-                />
-              ) : null
+              <Switch
+                aria-label={`${avalonBriefTitle(brief)}: ${brief.on ? AVALON_BRIEFS.on : scheduledText.paused}`}
+                checked={brief.on}
+                disabled={saving.busy !== null}
+                onCheckedChange={(on) => void change(brief, { ...brief, on })}
+              />
             }
           />
         ))}

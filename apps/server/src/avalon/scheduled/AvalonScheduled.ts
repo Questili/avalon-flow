@@ -5,6 +5,7 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
+  AvalonMessageId,
   AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
@@ -275,7 +276,20 @@ const make = Effect.gen(function* () {
       owner: { personId: AvalonPersonId.make(row.ownerId), name: row.ownerName },
       title: row.title,
       agentRuns: row.agentRuns === 1,
-      completed: row.completed === 1,
+      completed: row.completed === 1 && row.asks === 0,
+      ...(row.asks === 0
+        ? {}
+        : {
+            decision: {
+              card:
+                row.asksChatId === null || row.asksMessageId === null
+                  ? null
+                  : {
+                      chatId: AvalonChatId.make(row.asksChatId),
+                      messageId: AvalonMessageId.make(row.asksMessageId),
+                    },
+            },
+          }),
       agent:
         row.agentId === null || row.agentName === null
           ? null
@@ -298,8 +312,11 @@ const make = Effect.gen(function* () {
       ...(wish === undefined ? {} : { onMail: wish.when === undefined ? {} : { when: wish.when } }),
       ...(looseAt !== null ? { around: true } : {}),
       timeZone: own === undefined && wish === undefined ? row.zone : zone,
-      nextAt:
-        isPaused || row.completed || wish !== undefined
+      nextAt: row.asks
+        ? row.dueAt === null
+          ? null
+          : iso(row.dueAt)
+        : isPaused || row.completed || wish !== undefined
           ? null
           : row.waitingUntil !== null
             ? iso(row.waitingUntil)
@@ -359,9 +376,9 @@ const make = Effect.gen(function* () {
         : { finishedSince, reader: viewer.personId, includeCheckIns: true },
     );
     const rows = [
-      ...read.filter((row) => !row.completed),
+      ...read.filter((row) => !row.completed || row.asks),
       ...read
-        .filter((row) => row.completed)
+        .filter((row) => row.completed && !row.asks)
         .toSorted((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
         .slice(0, FINISHED_SHOWN),
     ];

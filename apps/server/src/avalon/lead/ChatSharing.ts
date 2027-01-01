@@ -29,6 +29,7 @@ import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { historyFloor } from "../chat/sharing.ts";
+import { decidersIn, trackDecision } from "../triggers/deferralDecision.ts";
 import { standingReminderBody } from "../triggers/standingReminder.ts";
 import { abortChatTurns } from "./Audience.ts";
 import { actedAlready, didVisibleWork } from "./AvalonEventQueue.ts";
@@ -491,7 +492,22 @@ export const settleCards = Effect.fn("AvalonChatSharing.settleCards")(function* 
         WHERE org_id = ${input.orgId} AND widget_id = ${widgetId}`;
       yield* sql`UPDATE avalon_waiting SET chat_id = ${to}
         WHERE org_id = ${input.orgId} AND widget_id = ${widgetId} AND resolved_at IS NULL`;
-      const found = yield* repo.getWidget({ orgId: input.orgId, widgetId });
+      const placed = yield* repo.getWidget({ orgId: input.orgId, widgetId });
+      // A decision goes with its card, to whoever may answer it there.
+      const found =
+        Option.isNone(placed) || placed.value.awaiting.length === 0 || row.type !== "deferral"
+          ? placed
+          : Option.some(
+              yield* repo.updateWidget({
+                ...placed.value,
+                audience,
+                awaiting: yield* decidersIn(input.orgId, to),
+                expectedRevision: placed.value.revision,
+                updatedAt: at,
+              }),
+            );
+      if (Option.isSome(found) && row.type === "deferral")
+        yield* trackDecision(found.value, at, hub.publish);
       // Its words and earlier results stay behind the floor they were written under.
       const moved =
         standing === undefined || Option.isNone(found)

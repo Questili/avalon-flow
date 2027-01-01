@@ -2138,21 +2138,21 @@ describe("reminder and scheduled task cards", () => {
 
   it("shows when a scheduled task runs, how the last run went, and its controls", () => {
     const active = avalonScheduledTaskCardView(scheduled({}), zone)!;
-    expect(active.lines).toEqual(["Weekdays at 8:00.", "Next run Tue, Nov 10, 8:00 AM."]);
+    expect(active.lines).toEqual(["Weekdays at 8:00 AM.", "Next run Tue, Nov 10, 8:00 AM."]);
     expect(active.startsAt).toBeNull();
     expect(active.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(avalonScheduledTaskCardView(scheduled({}), "UTC")!.lines[0]).toBe(
-      "Weekdays at 8:00 (India Standard Time).",
+      "Weekdays at 8:00 AM (India Standard Time).",
     );
     expect(avalonScheduledTaskCardView(scheduled({}), "Asia/Calcutta")!.lines[0]).toBe(
-      "Weekdays at 8:00.",
+      "Weekdays at 8:00 AM.",
     );
     // A loose one's stored next run is its window's start (7:55): never shown as a minute.
     const around = avalonScheduledTaskCardView(
       scheduled({ around: true, nextRunAt: "2026-11-10T02:25:00.000Z" }),
       zone,
     )!;
-    expect(around.lines).toEqual(["Weekdays around 8:00."]);
+    expect(around.lines).toEqual(["Around 8:00 AM · Weekdays."]);
     expect(around.startsAt).toBeNull();
 
     const posted = avalonScheduledTaskCardView(
@@ -2193,15 +2193,27 @@ describe("reminder and scheduled task cards", () => {
       scheduled({ status: "paused", nextRunAt: null }),
       zone,
     )!;
-    expect(paused.lines).toEqual(["Weekdays at 8:00.", "Paused."]);
+    expect(paused.lines).toEqual(["Weekdays at 8:00 AM.", "Paused."]);
     expect(
       avalonScheduledTaskCardView(
         scheduled({ status: "paused", nextRunAt: null, pauseNote: "Paused after 3 failed runs" }),
         zone,
       )!.lines,
-    ).toEqual(["Weekdays at 8:00.", "Paused after 3 failed runs"]);
+    ).toEqual(["Weekdays at 8:00 AM.", "Paused after 3 failed runs"]);
     expect(paused.startsAt).toBeNull();
     expect(paused.actions.map((action) => action.id)).toEqual(["resume", "delete"]);
+    expect(paused.actions[0]?.label).toBe("Resume");
+    // One that never ran says Start, as its own note does.
+    expect(
+      avalonScheduledTaskCardView(
+        scheduled({
+          status: "paused",
+          nextRunAt: null,
+          pauseNote: "Set after reading outside text, so it starts only when you tap Start.",
+        }),
+        zone,
+      )!.actions[0]?.label,
+    ).toBe("Start");
     const deleted = avalonScheduledTaskCardView(
       scheduled({ status: "deleted", nextRunAt: null }),
       zone,

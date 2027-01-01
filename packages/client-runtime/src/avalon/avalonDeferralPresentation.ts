@@ -23,6 +23,7 @@ import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { AVALON_SCHEDULED } from "./avalonScheduled.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 
 export const AVALON_STALE_CARD_TEXT = "This card changed. Check it again.";
@@ -84,7 +85,8 @@ export interface AvalonDeferralCardView {
 }
 
 const then: Record<AvalonDeferralCard["onDue"], string> = {
-  start: "I'll ask you to start it then.",
+  // Whether its agent may start work is settled when the time comes, so this promises both.
+  start: "I'll start it then, or ask you first if I can't.",
   remind: "I'll remind you then.",
   ask: "I'll ask you then.",
   chase: "I'll chase it then.",
@@ -163,8 +165,10 @@ export const AVALON_DEFERRAL_ACTIONS: Record<AvalonDeferralActionId, AvalonDefer
   },
   resume: {
     id: "resume",
-    label: "Start",
-    accessibilityLabel: "Start this scheduled task",
+    get label() {
+      return mSource(AVALON_SCHEDULED.resume);
+    },
+    accessibilityLabel: "Resume this scheduled task",
   },
   edit: {
     id: "edit",
@@ -463,7 +467,12 @@ export function avalonDeferralCardView(
     closed === "started" ? `${CLOSED_WORD.started} · ${title} · ${how}` : `${how} · ${title}`;
   const asked = avalonAskedByLine(card.askedBy, viewer);
   const lines = settled && asked !== null ? [...shown.lines, asked] : shown.lines;
-  const eyebrow = shown.phase === "asked" ? "Needs your decision" : kind;
+  const eyebrow =
+    shown.phase !== "asked"
+      ? kind
+      : mSource(
+          shown.actions.length === 0 ? AVALON_SCHEDULED.needsSomeone : AVALON_SCHEDULED.needsYou,
+        );
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -645,7 +654,7 @@ const SERVER_DONE: Partial<Record<AvalonDeferralActionId, string>> = {
     return mSource(msg("Started again."));
   },
   pause: "Paused.",
-  resume: "Started.",
+  resume: "Resumed.",
   delete: "Deleted.",
 };
 

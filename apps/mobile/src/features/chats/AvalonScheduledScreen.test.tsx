@@ -32,11 +32,17 @@ const { state } = vi.hoisted(() => ({
     refreshed: [] as Array<string>,
     /** Whether leaving the page now would ask first. */
     asksToLeave: false,
+    discard: () => {},
+    confirm: () => {},
+    toasts: [] as Array<string>,
   },
 }));
 
 vi.mock("./AvalonBriefs", () => ({ AvalonBriefsSection: () => null }));
-vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
+vi.mock("react-native", () => ({
+  RefreshControl: () => null,
+  View: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
   useNavigation: () => ({
@@ -79,7 +85,7 @@ vi.mock("./state/avalonScheduled", () => ({
   },
 }));
 vi.mock("./AvalonScheduledEdit", () => ({
-  AvalonScheduledEditView: ({ draft, onChange, onSave }: Props) => {
+  AvalonScheduledEditView: ({ draft, onChange, onSave, onCancel }: Props) => {
     const typed = draft as { readonly at: string; readonly days: ReadonlyArray<number> };
     return (
       <div>
@@ -94,6 +100,9 @@ vi.mock("./AvalonScheduledEdit", () => ({
         </button>
         <button type="button" onClick={onSave as () => void}>
           Save
+        </button>
+        <button type="button" onClick={onCancel as () => void}>
+          Cancel
         </button>
       </div>
     );
@@ -122,6 +131,9 @@ vi.mock("../../state/use-atom-command", () => ({
 vi.mock("./state/useAvalonHost", () => ({ useAvalonHostAt: () => state.host }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
+    get: () => null,
+    set: (_atom: unknown, said: { readonly text: string } | null) =>
+      void (said === null ? undefined : state.toasts.push(said.text)),
     refresh: (atom: { readonly read?: string; readonly scope?: string }) =>
       void state.refreshed.push(
         atom.scope === undefined ? String(atom.read) : `list:${atom.scope}`,
@@ -136,14 +148,17 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: ({ label, onPress }: Props) => (
-    <button type="button" onClick={onPress as () => void}>
+  Button: ({ label, onPress, disabled }: Props) => (
+    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
       {String(label)}
     </button>
   ),
 }));
 vi.mock("../../components/ui/Dialog", () => ({
-  confirm: () => state.asked.push("confirm"),
+  confirm: ({ onConfirm }: { readonly onConfirm: () => void }) => {
+    state.asked.push("confirm");
+    state.confirm = onConfirm;
+  },
   prompt: () => state.asked.push("prompt"),
 }));
 vi.mock("../../components/ui/EmptyState", () => ({
@@ -164,7 +179,6 @@ vi.mock("../../components/ui/ListSection", () => ({
 vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
 }));
-vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
 }));
@@ -180,9 +194,16 @@ vi.mock("./components/AvalonSegmentedControl", () => ({
 }));
 vi.mock("./components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => <p>failed</p> }));
 vi.mock("./components/AvalonWorkPieces", () => ({
+  askAvalonDiscard: (discard: () => void) => {
+    state.asked.push("discard");
+    state.discard = discard;
+  },
   AvalonWorkLoading: () => <p>loading</p>,
+  AvalonWorkStaleNotice: () => <p>stale</p>,
   useAvalonAskBeforeDiscard: (typed: boolean) => void (state.asksToLeave = typed),
 }));
+
+vi.mock("./engine/EngineDoneToast", () => ({ EngineDoneToast: () => null }));
 
 import { AvalonScheduledItemScreen, AvalonScheduledScreen } from "./AvalonScheduledScreen";
 
@@ -289,7 +310,7 @@ describe("Scheduled on the phone", () => {
     expect(screen.querySelector("[data-switch]")).toBeNull();
   });
 
-  it("says how items get made when there are none, and reconnecting instead of stale rows", async () => {
+  it("says how items get made when there are none, and keeps the rows it read while offline", async () => {
     state.list = listOf([], false);
     const empty = await listScreen();
     expect(empty.querySelector("[data-empty]")?.textContent).toContain("Nothing scheduled yet");
@@ -297,8 +318,23 @@ describe("Scheduled on the phone", () => {
     state.list = listOf([row("soon")]);
     state.host = { _tag: "host", connected: false, connecting: false };
     const offline = await listScreen();
-    expect(rows(offline)).toEqual([]);
-    expect(offline.querySelector("[data-empty]")?.textContent).toContain("Reconnecting");
+    expect(rows(offline)).toEqual(["soon"]);
+    expect(offline.textContent).toContain("stale");
+    await unmount?.();
+    state.list = null;
+    const unread = await listScreen();
+    expect(unread.querySelector("[data-empty]")?.textContent).toContain("You're offline");
+  });
+
+  it("keeps an item open offline with nothing to press", async () => {
+    state.host = { _tag: "host", connected: false, connecting: false };
+    const screen = await itemScreen(row("a"));
+    expect(screen.textContent).toContain("Read the list.");
+    const held = [...screen.querySelectorAll("button")];
+    expect(held.map((one) => [one.textContent, one.disabled])).toEqual([
+      ["Pause", true],
+      ["Delete", true],
+    ]);
   });
 
   it("offers only the controls the host allows each viewer", async () => {
@@ -307,7 +343,7 @@ describe("Scheduled on the phone", () => {
       [
         "co-owner on a company item the owner paused",
         row("b", { pause: paused, nextAt: null, can: { ...none, resume: true, delete: true } }),
-        ["Start", "Delete"],
+        ["Resume", "Delete"],
       ],
       [
         "co-owner on the owner's private item",
@@ -342,7 +378,7 @@ describe("Scheduled on the phone", () => {
     const screen = await itemScreen(
       row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
     );
-    expect(buttons(screen)).toEqual(["Start", "Change time", "Run now"]);
+    expect(buttons(screen)).toEqual(["Resume", "Change time", "Run now"]);
     await act(async () => screen.querySelectorAll("button")[1]?.click());
     expect(state.pushed.at(-1)).toMatchObject({
       name: "AvalonBriefForm",
@@ -386,6 +422,9 @@ describe("Scheduled on the phone", () => {
     await act(async () => tap("Delete"));
     expect(state.asked).toEqual(["confirm"]);
     expect(state.sent).toHaveLength(1);
+    await act(async () => state.confirm());
+    expect(state.sent.at(-1)).toEqual({ command: "delete", input: { orgId: "org-1", id: "a" } });
+    expect(state.toasts).toEqual(["Deleted"]);
   });
 
   it("runs and edits any other item when the host allows it, as the web does", async () => {
@@ -410,6 +449,18 @@ describe("Scheduled on the phone", () => {
     expect(screen.querySelector("[data-clock]")?.textContent).toBe("09:30");
     await act(async () => tap("Sun"));
     expect(state.asksToLeave).toBe(true);
+    // Cancel asks as Back does: what was typed stays until Discard.
+    state.asked = [];
+    await act(async () => tap("Cancel"));
+    expect(state.asked).toEqual(["discard"]);
+    expect(buttons(screen)).toContain("Save");
+    await act(async () => state.discard());
+    expect(buttons(screen)).toEqual(["Pause", "Edit", "Run now"]);
+    await act(async () => tap("Edit"));
+    await act(async () => tap("Cancel"));
+    expect(state.asked).toEqual(["discard"]);
+    await act(async () => tap("Edit"));
+    await act(async () => tap("Sun"));
     await act(async () => tap("Save"));
     expect(state.sent.at(-1)).toEqual({
       command: "edit",
@@ -456,7 +507,7 @@ describe("Scheduled on the phone", () => {
       row("g", { pause: paused, nextAt: null, can: { ...none, resume: true } }),
     );
     const resume = [...screen.querySelectorAll("button")].find(
-      (one) => one.textContent === "Start",
+      (one) => one.textContent === "Resume",
     );
     await act(async () => resume?.click());
     expect(screen.querySelector("[role=alert]")?.textContent).toBe(words);

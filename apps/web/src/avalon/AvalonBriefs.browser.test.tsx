@@ -103,13 +103,15 @@ describe("Settings → Briefs", () => {
     await expect.element(page.getByText("8:00 AM · Weekdays")).toBeVisible();
     await expect.element(page.getByText(/Times are in/)).toBeVisible();
 
-    // The switch says on or off; the line keeps saying when.
+    // Off reads Paused, as Scheduled calls it, and the line keeps saying when.
     await userEvent.click(page.getByRole("switch", { name: "Morning message: On" }));
     await expect
-      .element(page.getByRole("switch", { name: "Morning message: Off" }))
+      .element(page.getByRole("switch", { name: "Morning message: Paused" }))
       .not.toBeChecked();
-    await expect.element(page.getByText("8:00 AM · Weekdays", { exact: true })).toBeVisible();
-    await userEvent.click(page.getByRole("switch", { name: "Morning message: Off" }));
+    await expect
+      .element(page.getByText("Paused · 8:00 AM · Weekdays", { exact: true }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("switch", { name: "Morning message: Paused" }));
     await expect.element(page.getByRole("switch", { name: "Morning message: On" })).toBeChecked();
     expect(host.saves.map((save) => [save.on, save.changed])).toEqual([
       [false, ["on"]],
@@ -133,20 +135,16 @@ describe("Settings → Briefs", () => {
     });
   });
 
-  it("the owner's morning brief keeps coming: it has no switch", async () => {
-    setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: true }]);
+  it("the owner's morning brief paused in Scheduled says so, and turns back on here", async () => {
+    setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: false }]);
     await using _screen = await render(setting());
     await expect.element(page.getByText("Morning check-in")).toBeVisible();
-    await expect.element(page.getByText("Around 9:30 AM · Every day")).toBeVisible();
-    expect(page.getByRole("switch").elements()).toHaveLength(0);
-  });
-
-  it("the owner's morning brief switched off in Check-ins says Off, never Always on", async () => {
-    setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: false }]);
-    await using screen = await render(setting());
-    await expect.element(page.getByText("Morning check-in")).toBeVisible();
-    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("Always on");
+    await expect.element(page.getByText("Paused · Around 9:30 AM · Every day")).toBeVisible();
+    await userEvent.click(page.getByRole("switch", { name: "Morning check-in: Paused" }));
+    await expect.element(page.getByRole("switch", { name: "Morning check-in: On" })).toBeChecked();
+    expect(host.saves.map((save) => [save.kind, save.on, save.changed])).toEqual([
+      ["morning", true, ["on"]],
+    ]);
   });
 
   it("a read that failed says so with Try again, which reads them again", async () => {

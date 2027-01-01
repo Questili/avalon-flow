@@ -49,6 +49,18 @@ export const AvalonWorkAboveKeyboard = createContext<
   ((node: ComponentRef<typeof View>) => void) | null
 >(null);
 
+/** Asks once before typed, unsaved words go; `onDiscard` runs only on Discard. */
+export const askAvalonDiscard = (onDiscard: () => void) =>
+  Dialog.alert(
+    AVALON_FORM_DISCARD.title,
+    undefined,
+    [
+      { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+      { text: AVALON_FORM_DISCARD.discard, style: "destructive", onPress: onDiscard },
+    ],
+    { cancelable: true },
+  );
+
 /**
  * Closing a form sheet that holds typed, unsaved words asks once, whether by its ✕, a swipe down or
  * Android's Back; an untouched one closes at once. Call the returned `leave` before closing it
@@ -61,22 +73,10 @@ export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void
   useAvalonPreventRemove(typed || saving, ({ data }) => {
     if (left.current) return navigation.dispatch(data.action);
     if (saving) return;
-    Dialog.alert(
-      AVALON_FORM_DISCARD.title,
-      undefined,
-      [
-        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-        {
-          text: AVALON_FORM_DISCARD.discard,
-          style: "destructive",
-          onPress: () => {
-            onDiscard?.();
-            navigation.dispatch(data.action);
-          },
-        },
-      ],
-      { cancelable: true },
-    );
+    askAvalonDiscard(() => {
+      onDiscard?.();
+      navigation.dispatch(data.action);
+    });
   });
   return () => {
     left.current = true;

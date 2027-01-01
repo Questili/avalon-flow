@@ -21,6 +21,8 @@ export function AvalonScheduledEditView(props: {
   readonly zone: string;
   readonly around: boolean;
   readonly busy: boolean;
+  /** Typing stays open while there is no connection; only Save waits. */
+  readonly offline: boolean;
   readonly problem: string | null;
   readonly onChange: (draft: AvalonScheduledDraft) => void;
   readonly onDismissProblem: () => void;
@@ -84,7 +86,7 @@ export function AvalonScheduledEditView(props: {
         <Button
           tone="primary"
           label={m(AVALON_SCHEDULED.save)}
-          disabled={props.busy || notReady !== null}
+          disabled={props.busy || props.offline || notReady !== null}
           onPress={props.onSave}
         />
         <Button

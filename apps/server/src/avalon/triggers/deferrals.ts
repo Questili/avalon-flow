@@ -36,6 +36,7 @@ import * as Repository from "../chat/AvalonChatRepository.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonLevels from "../lead/AvalonLevels.ts";
 import { cardAudience } from "../lead/LeadDelivery.ts";
+import { decidersIn, trackDecision } from "./deferralDecision.ts";
 import { type DeferralSource, askerOf, firingOrigin } from "./deferralOrigin.ts";
 import { settleStandingReminder } from "./standingReminder.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
@@ -338,6 +339,10 @@ export const makeDeferralCards = Effect.gen(function* () {
   const hub = yield* Effect.serviceOption(AvalonChatHub);
   const publish = (event: Parameters<AvalonChatHub["Service"]["publish"]>[0]) =>
     Option.isSome(hub) ? sql.afterCommit(hub.value.publish(event)) : Effect.void;
+  const track = (widget: Parameters<typeof trackDecision>[0], at: string) =>
+    trackDecision(widget, at, publish).pipe(
+      Effect.provideService(Repository.AvalonChatRepository, repo),
+    );
 
   /** Updates the item's card in place, or posts it to `chatId`. */
   const write = Effect.fn("Deferrals.writeCard")(function* (input: {
@@ -372,15 +377,22 @@ export const makeDeferralCards = Effect.gen(function* () {
       }
     }
     const at = iso(input.now);
+    // Only a card that asks waits for anyone: Home and its notice follow this.
+    const awaiting =
+      state.phase === "asked"
+        ? yield* decidersIn(orgId, chatId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : [];
     if (Option.isSome(existing)) {
       const widget = yield* repo.updateWidget({
         ...existing.value,
         audience,
         expectedRevision: existing.value.revision,
         state,
+        awaiting,
         closedAt: null,
         updatedAt: at,
       });
+      yield* track(widget, at);
       yield* publish({ type: "widget.updated", orgId, widget });
       return true;
     }
@@ -413,12 +425,13 @@ export const makeDeferralCards = Effect.gen(function* () {
       state,
       source: null,
       feed: null,
-      awaiting: [],
+      awaiting,
       pinnedAt: null,
       closedAt: null,
       updatedAt: at,
     };
     yield* repo.insertWidget({ ...widget, audience });
+    yield* track({ ...widget, revision: 1 }, at);
     // The insert links the message to the card; clients only attach a card through that link.
     yield* publish({ type: "message.posted", orgId, message: { ...message, widgetId } });
     yield* publish({ type: "widget.updated", orgId, widget: { ...widget, revision: 1 } });
@@ -474,10 +487,12 @@ export const makeDeferralCards = Effect.gen(function* () {
       ...existing.value,
       audience: "chat",
       state,
+      awaiting: [],
       expectedRevision: existing.value.revision,
       closedAt: existing.value.closedAt ?? at,
       updatedAt: at,
     });
+    yield* track(widget, at);
     yield* publish({ type: "widget.updated", orgId, widget });
   });
   return { write, close, publish };

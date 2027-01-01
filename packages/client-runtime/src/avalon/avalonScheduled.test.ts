@@ -58,7 +58,7 @@ const row = (id: string, patch: Partial<AvalonScheduledRow> = {}): AvalonSchedul
 const now = Date.parse("2026-12-07T07:00:00.000Z");
 
 describe("Scheduled rows", () => {
-  it("lists upcoming soonest first, undated after, and settled one-offs apart, newest first", () => {
+  it("lists what needs a decision, then upcoming soonest first, undated after, and settled one-offs apart, newest first", () => {
     const sorted = avalonScheduledSorted([
       row("undated", { nextAt: null }),
       row("later", { nextAt: "2026-12-09T09:30:00.000Z" }),
@@ -67,12 +67,18 @@ describe("Scheduled rows", () => {
         lastRun: { at: "2026-12-02T10:00:00.000Z", outcome: "posted" },
       }),
       row("soon"),
+      row("decides", { nextAt: "2026-12-10T09:30:00.000Z", decision: { card: null } }),
       row("new one-off", {
         completed: true,
         lastRun: { at: "2026-12-04T10:00:00.000Z", outcome: "posted" },
       }),
     ]);
-    expect(sorted.upcoming.map((one) => one.title)).toEqual(["soon", "later", "undated"]);
+    expect(sorted.upcoming.map((one) => one.title)).toEqual([
+      "decides",
+      "soon",
+      "later",
+      "undated",
+    ]);
     expect(sorted.finished.map((one) => one.title)).toEqual(["new one-off", "old one-off"]);
   });
 
@@ -227,10 +233,10 @@ describe("Scheduled rows", () => {
         } as unknown as AvalonWidget,
         reader,
       )!.lines[0];
-    expect(card("Asia/Kolkata")).toBe("Weekdays at 23:00 (Eastern Time).");
-    expect(card("America/Toronto")).toBe("Weekdays at 23:00.");
+    expect(card("Asia/Kolkata")).toBe("Weekdays at 11:00 PM (Eastern Time).");
+    expect(card("America/Toronto")).toBe("Weekdays at 11:00 PM.");
     // One clock in January and in July, an hour apart in April.
-    expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 23:00 \(.+\)\.$/);
+    expect(card("Asia/Beirut", "Africa/Cairo")).toMatch(/^Weekdays at 11:00 PM \(.+\)\.$/);
     const india = row("india", { timeZone: "Asia/Kolkata" });
     expect(avalonScheduledWhen(india, now, undefined, "en-US").full).toMatch(/3:00 PM, GMT\+5:30$/);
     expect(avalonScheduledListZone([india], undefined, "en-US").note).toBe(

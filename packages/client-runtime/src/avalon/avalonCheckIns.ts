@@ -9,6 +9,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonNow } from "./avalonNow.ts";
 import { avalonClockText, avalonZoneLabel } from "./avalonTimeZone.ts";
+import { scheduledText } from "./scheduledText.ts";
 
 export const AVALON_CHECK_INS = {
   title: "Check-ins",
@@ -24,7 +25,7 @@ export const AVALON_CHECK_INS = {
   editMenu: "Edit…",
   changeTime: "Change time",
   pause: "Pause",
-  resume: "Start",
+  resume: "Resume",
   removeMenu: "Remove…",
   runNowPending: "Starting…",
   turnOff: "Turn off",
@@ -180,8 +181,6 @@ export function avalonCheckInProblem(draft: AvalonCheckInDraft): string | null {
 export const AVALON_BRIEFS = {
   title: "Your check-ins",
   detail: "When Avalon Flow checks in with you.",
-  /** A brief that can't be turned off, where the others have their switch. */
-  alwaysOn: "Always on",
   titles: {
     morning: "Morning check-in",
     afternoon: "Afternoon check-in",
@@ -215,10 +214,10 @@ export function avalonCheckInName(checkIn: {
   return seeded !== undefined && checkIn.title === seeded[0] ? seeded[1] : checkIn.title;
 }
 
-/** "Around 9:30 AM · Every day", or "Off · Around 6:30 PM · Weekdays". */
+/** "Around 9:30 AM · Every day", or "Paused · Around 6:30 PM · Weekdays". */
 export function avalonBriefLine(brief: AvalonBrief, locale?: string, resolve: M = mSource): string {
   const line = `${avalonCheckInTime(brief.at, brief.around, resolve, locale)} · ${avalonCheckInDays(brief.days)}`;
-  return brief.on ? line : `${AVALON_BRIEFS.off} · ${line}`;
+  return brief.on ? line : `${scheduledText.paused} · ${line}`;
 }
 
 const WEEKLY_BRIEF = "checkin-weekly";
@@ -249,20 +248,12 @@ export function avalonBriefSheetFields(
     | { readonly checkIn: AvalonCheckIn },
 ): ReadonlyArray<AvalonBriefSheetField> {
   if ("brief" in sheet)
-    return [
-      ...(avalonBriefTurnsOff(sheet.brief) ? (["on"] as const) : []),
-      "time",
-      ...(avalonBriefHasDays(sheet.brief.kind) ? (["days"] as const) : []),
-    ];
+    return ["on", "time", ...(avalonBriefHasDays(sheet.brief.kind) ? (["days"] as const) : [])];
   return ["on", "time", "days"];
 }
 
 /** The morning brief comes on the days its person picks; the other two are on or off. */
 export const avalonBriefHasDays = (kind: AvalonBrief["kind"]) => kind === "morning";
-
-/** Avalon's own morning page has days and can be off too; the owner's morning brief always comes. */
-export const avalonBriefTurnsOff = (brief: Pick<AvalonBrief, "kind" | "page">) =>
-  brief.page === true || !avalonBriefHasDays(brief.kind);
 
 export const avalonBriefTitle = (brief: Pick<AvalonBrief, "kind" | "page">) =>
   brief.page === true ? AVALON_BRIEFS.titles.page : AVALON_BRIEFS.titles[brief.kind];

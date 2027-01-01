@@ -364,6 +364,10 @@ const avalonCheckInKind = (messageId: AvalonMessageId, checkIn: string | null) =
           ? "Check-in"
           : undefined;
 
+/** Whether a follow-up's card asks what to do, as it says itself. */
+const asksDecision = (state: unknown) =>
+  typeof state === "object" && state !== null && "phase" in state && state.phase === "asked";
+
 /** What a card is called on its banner: what it asks of the reader. */
 const avalonCardKind = (
   card: { readonly type: string; readonly client_message_id: string | null },
@@ -374,7 +378,9 @@ const avalonCardKind = (
     : typeof state === "object" && state !== null && "send" in state
       ? "Ready to send"
       : card.type === "deferral"
-        ? "Deferred task"
+        ? asksDecision(state)
+          ? "Needs your decision"
+          : "Deferred task"
         : card.type === "task"
           ? "Task"
           : card.type === "reminder"
@@ -1125,7 +1131,13 @@ const make = Effect.gen(function* () {
                   category: "kin.deferral.heads_up",
                   body: "A deferred task is due soon.",
                 } as const)
-              : undefined;
+              : row.phase === "asked"
+                ? // By its title: its message still says when it was first set for.
+                  ({
+                    category: "kin.message",
+                    body: avalonCardWords("", state) ?? "A card is waiting on you",
+                  } as const)
+                : undefined;
     if (kind === undefined) return undefined;
     const awaiting = new Set<string>(yield* decodeIds(row.awaiting_json));
     // A delivery counts only for the person and exact card revision its tap represented.

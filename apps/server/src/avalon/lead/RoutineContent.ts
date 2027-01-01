@@ -302,6 +302,8 @@ const make = Effect.gen(function* () {
     const waitingRows = yield* sql<{ reason: string; createdAt: string; body: string }>`
       SELECT w.reason, w.created_at AS "createdAt",
         COALESCE(NULLIF(trim(json_extract(g.state_json, '$.question')), ''),
+          -- A follow-up's message still says when it was first set for.
+          CASE WHEN g.type = 'deferral' THEN NULLIF(trim(json_extract(g.state_json, '$.title')), '') END,
           NULLIF(trim(m.body), ''), NULLIF(trim(json_extract(g.state_json, '$.title')), ''),
           w.reason) AS body
       FROM avalon_waiting w

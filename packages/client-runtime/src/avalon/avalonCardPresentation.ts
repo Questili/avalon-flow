@@ -45,6 +45,7 @@ import {
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
 import { avalonMailRuleCardView } from "./avalonMailRules.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
+import { avalonScheduledResume, avalonScheduledTimes } from "./avalonScheduled.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { avalonZoneLabel } from "./avalonTimeZone.ts";
 import {
@@ -403,8 +404,6 @@ function reminderActions(
   return card.theirs === false ? finish : [];
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 // Asia/Kolkata and Asia/Calcutta are one zone. So are two whose clocks agree all through the
 // coming year. Two fixed dates miss Cairo and Beirut (apart in April) and Vancouver and Los Angeles.
 const sameZone = (a: string, b: string) => {
@@ -423,27 +422,17 @@ const sameZone = (a: string, b: string) => {
   }
 };
 
-/** "Weekdays at 8:00", read in the owner's zone, which is named when this device is elsewhere. */
+/** "Weekdays at 8:00 AM", read in the owner's zone, which is named when this device is elsewhere. */
 function scheduleLine(
   every: AvalonScheduledTaskCard["every"],
   ownerZone: string,
-  timeZone?: string,
-  around = false,
+  timeZone: string | undefined,
+  around: boolean | undefined,
+  resolve: M,
 ) {
-  const days = [...new Set(every.days)].sort((a, b) => a - b);
-  const key = days.join("");
-  const when =
-    key === "0123456"
-      ? "Every day"
-      : key === "12345"
-        ? "Weekdays"
-        : key === "06"
-          ? "Weekends"
-          : days.map((day) => WEEKDAYS[day]).join(", ");
-  const [hour, minute] = every.at.split(":");
   const deviceZone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const zone = sameZone(deviceZone, ownerZone) ? "" : ` (${avalonZoneLabel(ownerZone)})`;
-  return `${when} ${around ? "around" : "at"} ${Number(hour)}:${minute}${zone}.`;
+  return `${avalonScheduledTimes(every, around, resolve)}${zone}.`;
 }
 
 function lastRunLine(
@@ -488,7 +477,7 @@ export function avalonScheduledTaskCardView(
   const lines = !open
     ? ["Deleted."]
     : [
-        scheduleLine(card.every, card.timeZone, timeZone, card.around),
+        scheduleLine(card.every, card.timeZone, timeZone, card.around, resolve),
         ...(card.status === "paused" ? [card.pauseNote ?? "Paused."] : []),
         ...(card.status === "active" && nextMs !== null
           ? [`Next run ${formatAvalonDeferralTime(nextMs, timeZone)}.`]
@@ -515,7 +504,10 @@ export function avalonScheduledTaskCardView(
     actions: canAct
       ? // Scheduled has the rest: a run now, and Delete for one that runs.
         card.status === "paused"
-        ? [actions.resume, actions.delete]
+        ? [
+            { ...actions.resume, label: resolve(avalonScheduledResume(card.pauseNote).action) },
+            actions.delete,
+          ]
         : [actions.pause, actions.edit]
       : [],
     accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines, askedBy]),
