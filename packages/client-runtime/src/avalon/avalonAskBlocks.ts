@@ -336,12 +336,19 @@ export function avalonAskView(
   if (blocks === null || blocks.v > AVALON_ASK_BLOCKS_VERSION) return { ...asked, kind: "legacy" };
   const indexOf = (does: AvalonAskButtonView["does"]) =>
     blocks.buttons.findIndex((button) => doesOf(button) === does);
-  const marked = blocks.buttons.findIndex((button) => button.main === true);
-  // Several answers stand level: the first is no better than the rest unless the ask says so.
-  const isChoice = blocks.buttons.filter((button) => doesOf(button) === "answer").length > 1;
+  const answers = blocks.buttons.filter((button) => doesOf(button) === "answer");
+  const isChoice = answers.length > 1;
   const yes = state.options.find((option) => option.kind === "yes")?.optionId;
-  const main =
-    marked !== -1
+  const marked = blocks.buttons.findIndex((button) => button.main === true);
+  // Several answers stand level: a host marks the first of them, which recommends nothing.
+  const refusals = state.options.filter((option) => option.kind === "no").length;
+  const level =
+    yes === undefined &&
+    answers.length - refusals > 1 &&
+    (marked === -1 || doesOf(blocks.buttons[marked]!) === "answer");
+  const main = level
+    ? -1
+    : marked !== -1
       ? marked
       : indexOf("submit") !== -1
         ? indexOf("submit")
