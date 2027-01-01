@@ -127,12 +127,10 @@ export interface AvalonMoneyFormat {
 /** The thousands and decimal marks of a locale; none where it writes them as English does. */
 const marksOf = (locale: string | undefined) => {
   if (locale === undefined) return undefined;
-  const parts = new Intl.NumberFormat(locale).formatToParts(12345.5);
-  const mark = (type: string) => parts.find((one) => one.type === type)?.value;
-  return {
-    group: (mark("group") ?? ",").replace("\u202f", "\u00a0"),
-    decimal: mark("decimal") ?? ".",
-  };
+  // Hermes on iOS has no NumberFormat.formatToParts, so the marks are read from the written number.
+  const written = new Intl.NumberFormat(locale).format(12345.5);
+  const [, group = ",", decimal = "."] = /^..(.+)...(.+).$/u.exec(written) ?? [];
+  return { group: group.replace("\u202f", "\u00a0"), decimal };
 };
 
 /** An exact amount as people read it: `₹4,20,000.00`, `$1,200.50`, `¥1,200`, `-PKR 1,500`. */

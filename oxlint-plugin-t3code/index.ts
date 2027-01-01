@@ -7,6 +7,7 @@ import avalonMockCeiling from "./rules/avalon-mock-ceiling.ts";
 import avalonNoRawAlert from "./rules/avalon-no-raw-alert.ts";
 import avalonOneFormat from "./rules/avalon-one-format.ts";
 import avalonOwnerLevel from "./rules/avalon-owner-level.ts";
+import avalonPhoneIntl from "./rules/avalon-phone-intl.ts";
 import avalonViewerScopedReads from "./rules/avalon-viewer-scoped-reads.ts";
 import avalonUntranslatedCopy from "./rules/avalon-untranslated-copy.ts";
 import avalonZonedTime from "./rules/avalon-zoned-time.ts";
@@ -64,6 +65,7 @@ export default definePlugin({
     "avalon-owner-level": avalonOwnerLevel,
     "avalon-viewer-scoped-reads": avalonViewerScopedReads,
     "avalon-untranslated-copy": avalonUntranslatedCopy,
+    "avalon-phone-intl": avalonPhoneIntl,
     "avalon-zoned-time": avalonZonedTime,
     "avalon-one-format": avalonOneFormat,
     "max-settings-description-length": maxSettingsDescriptionLength,
