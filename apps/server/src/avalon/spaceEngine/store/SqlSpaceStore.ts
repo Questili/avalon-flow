@@ -52,7 +52,7 @@ import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { unseenOf } from "../service/told.ts";
 import { fedRefusal, keptThere, unfed, unitRefusal, withFed } from "../sync/fed.ts";
-import { fedKinds } from "../sync/fedKinds.ts";
+import { fedsFrom, fedSql } from "../sync/fedKinds.ts";
 import { comeBack, leave } from "../sync/leave.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
@@ -279,15 +279,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const session = yield* CurrentReadSession;
     const cached = session?.cache.get(`live:${org}`) as Live | undefined;
     if (cached !== undefined) return cached;
-    const [row] = yield* sql<{ definition: number }>`SELECT definition
+    const [row] = yield* sql<{ definition: number; fed: string }>`SELECT definition,
+        ${fedSql(sql, org)} AS fed
       FROM avalon_engine_companies WHERE org_id = ${org}`;
     const definition = row?.definition ?? 0;
+    const fed = row?.fed ?? "[]";
     const had = kept.get(org);
     const details = yield* detailsOf(org);
-    const fed = yield* provide(fedKinds(org));
-    const oursOf = (c: C) => `${oursKey(c, details)}${fed.key}`;
+    const oursOf = (c: C) => `${oursKey(c, details)}\n${fed}`;
     const met = (c: C, asleep: ReadonlySet<string>) =>
-      withFed(withKeyRole(asMet(c, asleep, details)), fed.feds);
+      withFed(withKeyRole(asMet(c, asleep, details)), fedsFrom(fed));
     if (had?.definition === definition) {
       const ours = oursOf(had.written);
       const live: Live =
