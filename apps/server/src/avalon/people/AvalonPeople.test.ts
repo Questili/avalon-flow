@@ -2617,17 +2617,17 @@ it.effect(
       // Refused in every state: signed in, signed out, and removed.
       assert.strictEqual(
         (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
-        "Ask an owner to make a sign-in link for a teammate.",
+        "Ask an owner to make a link for a teammate.",
       );
       yield* sql`UPDATE auth_sessions SET revoked_at = ${at} WHERE session_id = ${quill.sessionId}`;
       assert.strictEqual(
         (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
-        "Ask an owner to make a sign-in link for a teammate.",
+        "Ask an owner to make a link for a teammate.",
       );
       yield* service.removeAccess(robinSession, { orgId, personId });
       assert.strictEqual(
         (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
-        "Ask an owner to make a sign-in link for a teammate.",
+        "Ask an owner to make a link for a teammate.",
       );
       // A link made while owner-level dies once its maker is demoted (even if they still manage
       // people), and also dies if made by a non-owner before this rule or promoted to co-owner.

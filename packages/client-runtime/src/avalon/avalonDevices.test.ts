@@ -140,14 +140,14 @@ describe("avalonRemoveDeviceCopy", () => {
   it.each([
     ["no count", undefined, null],
     ["none open", 0, null],
-    ["one open", 1, "1 join link it made that nobody has used will stop working."],
-    ["two open", 2, "2 join links it made that nobody has used will stop working."],
+    ["one open", 1, "1 invite link it made that nobody has used will stop working."],
+    ["two open", 2, "2 invite links it made that nobody has used will stop working."],
   ] as const)(
     "says the join links it sent that nobody used: %s",
     (_name, invitesMade, sentence) => {
       const phone = device("phone", invitesMade === undefined ? {} : { invitesMade });
       const detail = avalonRemoveDeviceCopy(phone, true).detail;
-      expect(detail.match(/\d+ join links? .*?\./)?.[0] ?? null).toBe(sentence);
+      expect(detail.match(/\d+ invite links? .*?\./)?.[0] ?? null).toBe(sentence);
     },
   );
 });
@@ -187,7 +187,7 @@ describe("avalonOwnerSignOutDetail", () => {
     ).toMatch(/^This is the last device signed in as you\. To come back, use your recovery code/);
     for (const recoveryCode of [null, { usedAt: "2026-11-12T09:00:00.000Z" }])
       expect(avalonOwnerSignOutDetail({ devices: [here], recoveryCode, nowMs: now })).toMatch(
-        /you'll need a new sign-in link .* or a recovery code made first\.$/,
+        /you'll need a new device link .* or a recovery code made first\.$/,
       );
   });
 
@@ -197,10 +197,10 @@ describe("avalonOwnerSignOutDetail", () => {
       "You stay signed in on 1 other device. You can link this phone again from one of them.",
     );
     expect(avalonOwnerSignOutDetail({ ...phone, devices: [here] })).toBe(
-      "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
+      "This is the last device signed in as you. To come back, use your recovery code, or a new device link from Avalon Flow's computer.",
     );
     expect(avalonOwnerSignOutDetail({ ...phone, devices: [here], recoveryCode: null })).toMatch(
-      /you'll need a new sign-in link from the computer your Avalon Flow runs on/,
+      /you'll need a new device link from Avalon Flow's computer/,
     );
   });
 
@@ -213,7 +213,7 @@ describe("avalonOwnerSignOutDetail", () => {
         nowMs: now,
       }),
     ).toBe(
-      "2 join links it made that nobody has used will stop working. You stay signed in on 1 other device.",
+      "2 invite links it made that nobody has used will stop working. You stay signed in on 1 other device.",
     );
     expect(
       avalonOwnerSignOutDetail({
@@ -222,7 +222,7 @@ describe("avalonOwnerSignOutDetail", () => {
         nowMs: now,
         device: "phone",
       }),
-    ).toMatch(/^2 join links it made .* working\. This is the last device signed in as you\./);
+    ).toMatch(/^2 invite links it made .* working\. This is the last device signed in as you\./);
   });
 
   it("says the careful thing before the list has loaded", () => {

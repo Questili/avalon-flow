@@ -547,7 +547,7 @@ export const AVALON_INVITE_PHONE_NOTE =
 export const AVALON_INVITE_QR_COPY = {
   scan: msg("Scan this code with their phone, or send them the link below."),
   waiting: msg("Waiting for them to join…"),
-  qrTitle: (name: string, resolve: M = mSource) => resolve(msg`Join code for ${{ name }}`),
+  qrTitle: (name: string, resolve: M = mSource) => resolve(msg`Invite link for ${{ name }}`),
   joinedTitle: (name: string, resolve: M = mSource) => resolve(msg`${{ name }} has joined`),
   joinedDetail: (name: string, resolve: M = mSource) =>
     resolve(

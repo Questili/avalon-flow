@@ -359,7 +359,7 @@ describe("avalonAccessEndedCopy", () => {
         const detail = mSource(avalonAccessEndedCopy(device, left).detail);
         expect(detail.toLowerCase()).toContain(`this ${device}`);
         expect(detail).toContain(
-          "new join link: opening it brings you back with your chats and tasks.",
+          "new invite link: opening it brings you back with your chats and tasks.",
         );
         expect(detail).not.toContain("Settings");
         expect(detail).not.toContain("back in");
