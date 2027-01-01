@@ -820,6 +820,46 @@ const submitCard = {
   buttons: [{ id: "use", label: "Use this", does: "submit", main: true }],
 };
 
+it("an answer with a needed box empty puts the cursor there and says so; an optional one may stay empty", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const boxes = {
+    v: 1,
+    show: [],
+    ask: [
+      { type: "value", id: "amount", label: "Amount", value: "1,18,000", fallback: "Amount" },
+      { type: "value", id: "terms", label: "Payment terms", fallback: "Terms" },
+      { type: "value", id: "notes", label: "Notes (optional)", fallback: "Notes" },
+    ],
+    buttons: [{ id: "use", label: "Answer", does: "submit", main: true }],
+  };
+  screen.render(card(oneAsk(boxes, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea"));
+  const terms = screen.container.querySelector<HTMLInputElement>(
+    'input[aria-label="Payment terms"]',
+  )!;
+  const fill = (value: string) =>
+    act(() => {
+      typed.call(terms, value);
+      terms.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  for (const blank of ["", "  "]) {
+    if (blank !== "") fill(blank);
+    await act(async () => {
+      terms.blur();
+      screen.button("Answer").click();
+    });
+    expect(document.activeElement).toBe(terms);
+    expect(screen.container.textContent).toContain("Fill this in.");
+  }
+  expect(harness.posted).toEqual([]);
+  fill("30 days");
+  expect(screen.container.textContent).not.toContain("Fill this in.");
+  await act(async () => screen.button("Answer").click());
+  expect(harness.posted).toMatchObject([
+    { value: { button: "use", values: { amount: "1,18,000", terms: "30 days" } } },
+  ]);
+});
+
 it("two presses of an answer in one frame send it once, and it stays on its way until the host answers", async () => {
   using screen = setup();
   const asked = oneAsk(submitCard, { addressedTo: { kind: "person", personId: "rhea" } });

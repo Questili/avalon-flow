@@ -3,6 +3,7 @@ import type { AvalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "../components/AvalonFold";
 import {
   AVALON_ASK_FOR_COPY,
+  AVALON_ASK_NEEDS_COPY,
   AVALON_ASK_WORDS_COPY,
   type AvalonAskAddressee,
   type AvalonAskFilled,
@@ -14,8 +15,8 @@ import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat"
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useGT } from "gt-react-native";
-import { use, useRef, type ComponentRef } from "react";
+import { useGT, useMessages } from "gt-react-native";
+import { use, useEffect, useRef, type ComponentRef } from "react";
 import { Platform, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -191,11 +192,19 @@ const TABULAR = { fontVariant: ["tabular-nums" as const] };
 export function AvalonAskInputs(props: {
   readonly ask: ReadonlyArray<AvalonAskInputView>;
   readonly filled: AvalonAskFilled;
+  /** The box a press found empty: it takes the cursor, and says so until it is filled. */
+  readonly needed: { readonly box: string } | null;
   readonly onFill: (id: string, value: string) => void;
   readonly disabled: boolean;
 }) {
   const gt = useGT();
-  const { filled } = props;
+  const m = useMessages();
+  const { filled, needed } = props;
+  const box = useRef<ComponentRef<typeof TextInput>>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the box the answer's press found empty, each time
+  useEffect(() => {
+    if (needed !== null) box.current?.focus();
+  }, [needed]);
   if (props.ask.length === 0) return null;
   return (
     <View className="gap-2">
@@ -212,11 +221,14 @@ export function AvalonAskInputs(props: {
           );
         const format = input.kind === "value" ? avalonAskKeyboard(input, Platform.OS) : null;
         const dateFormat = format?.yearFirst === true ? gt`Year first (YYYY-MM-DD)` : null;
+        const value = filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "");
+        const pointed = needed?.box === input.id;
         const tooLong =
           input.kind === "words" ? avalonAskWordsTooLong(filled[input.id] ?? "") : null;
         return (
           <AvalonCardField
             key={input.id}
+            ref={pointed ? box : undefined}
             label={input.label}
             className="gap-1 rounded-xl bg-subtle px-3 py-2"
             inputClassName={
@@ -225,7 +237,7 @@ export function AvalonAskInputs(props: {
                 : "min-h-8 font-sans text-base text-foreground"
             }
             accessibilityHint={dateFormat ?? undefined}
-            value={filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "")}
+            value={value}
             editable={!props.disabled}
             multiline={input.kind === "words"}
             textAlignVertical={input.kind === "words" ? "top" : undefined}
@@ -239,6 +251,16 @@ export function AvalonAskInputs(props: {
                 {dateFormat}
               </Text>
             )}
+            {pointed && value.trim() === "" ? (
+              <Text
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                textRole="footnote"
+                className="font-t3-medium text-danger-foreground"
+              >
+                {m(AVALON_ASK_NEEDS_COPY)}
+              </Text>
+            ) : null}
             {tooLong === null ? null : (
               <Text
                 accessibilityRole="alert"

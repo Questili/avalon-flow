@@ -101,6 +101,7 @@ import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
+import { CodingAgentTap } from "../work/keyCall.ts";
 import { tappedBuilds } from "../work/ownRequest.ts";
 import { runChange } from "../people/handoverTool.ts";
 
@@ -2086,12 +2087,108 @@ it.effect("a two-field card names its fields even when the optional one is left 
     const { answer } = yield* fieldCards();
     const { line, tap } = yield* answer(
       "optional",
-      [field("value-1", "Account"), field("value-2", "Notes")],
+      [field("value-1", "Account"), field("value-2", "Notes (optional)")],
       { "value-1": "NW-2231", "value-2": "" },
     );
     assert.strictEqual(line, "Account: NW-2231");
     assert.strictEqual(tap.answer, "Account: NW-2231");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a card with a needed field left blank is refused and stays open for the whole answer",
+  () =>
+    Effect.gen(function* () {
+      const { chat, open, asks } = yield* seed();
+      const opened = yield* open({
+        clientId: "half-filled",
+        question: "Confirm the details?",
+        options: [{ label: "Send" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: [
+            field("value-1", "Account"),
+            { ...field("value-2", "Payment terms"), value: "30 days" },
+            field("value-3", "Notes (optional)"),
+          ],
+          buttons: [{ id: "submit", label: "Send", does: "submit" }],
+        },
+      });
+      const submit = Effect.fnUntraced(function* (values: Record<string, string> | undefined) {
+        const { widget } = yield* asks.read(opened.askId, [zoya]);
+        return yield* chat.act([zoya], {
+          ...tap(widget),
+          actionId: AVALON_ASK_SUBMIT_ACTION,
+          value: { button: "submit", ...(values === undefined ? {} : { values }) },
+        });
+      });
+      for (const values of [
+        undefined,
+        { "value-1": "  ", "value-2": "30 days" },
+        { "value-2": "30 days", "value-3": "Gate 4" },
+        { "value-1": "NW-2231", "value-2": "" },
+        { "value-1": "NW-2231" },
+      ]) {
+        const refused = yield* Effect.flip(submit(values));
+        // In words every released phone shows as they are, beside what was typed.
+        assert.propertyVal(refused, "reason", "invalid_state");
+        assert.propertyVal(refused, "message", "Fill in the fields, or reply in this chat.");
+        assert.isNull((yield* asks.read(opened.askId, [zoya])).widget.closedAt);
+      }
+      yield* submit({ "value-1": "NW-2231", "value-2": "45 days" });
+      assert.strictEqual(
+        decode((yield* asks.read(opened.askId, [zoya])).widget.state).answerWords,
+        "Account: NW-2231 · Payment terms: 45 days",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a bare press never answers a card with boxes, except by a key that read their suggestions",
+  () =>
+    Effect.gen(function* () {
+      const { chat, open, asks } = yield* seed();
+      const suggested = { ...field("value-1", "Payment terms"), value: "30 days" };
+      const press = Effect.fnUntraced(function* (
+        clientId: string,
+        ask: ReadonlyArray<ReturnType<typeof field>>,
+        key?: { readonly sessionId: string; readonly label: string },
+      ) {
+        const opened = yield* open({
+          clientId,
+          question: `Confirm the details? (${clientId})`,
+          options: [{ label: "Send" }],
+          blocks: {
+            v: 1,
+            show: [],
+            ask,
+            buttons: [{ id: "submit", label: "Send", does: "submit" }],
+          },
+        });
+        const { widget } = yield* asks.read(opened.askId, [zoya]);
+        const refused = yield* chat.act([zoya], { ...tap(widget), value: "submit" }).pipe(
+          Effect.provideService(CodingAgentTap, key),
+          Effect.as(null),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+        return { refused, state: decode((yield* asks.read(opened.askId, [zoya])).widget.state) };
+      });
+      const beside = [suggested, field("value-2", "Notes (optional)")];
+      const key = { sessionId: "zoya-key", label: "laptop" };
+      for (const unseen of [
+        yield* press("bare-optional", beside),
+        yield* press("bare-suggested", [suggested]),
+        yield* press("key-optional", beside, key),
+      ]) {
+        assert.strictEqual(unseen.refused, "Fill in the fields, or reply in this chat.");
+        assert.isNull(unseen.state.answer);
+      }
+      // A key sends no form, and was given every suggestion in the card's text.
+      const read = yield* press("key-suggested", [suggested], key);
+      assert.isNull(read.refused);
+      assert.strictEqual(read.state.answerWords, "30 days");
+    }).pipe(Effect.provide(layer)),
 );
 
 it("a filled card whose fields can't be named reads as its button, then as what was typed", () => {
@@ -2112,12 +2209,12 @@ it("a filled card whose fields can't be named reads as its button, then as what 
   assert.strictEqual(answerLine({ values, button: "Send" }, blocks), "NW-2231");
 });
 
-it.effect("a card submitted with every field blank reads as its button, not a stray comma", () =>
+it.effect("a card whose optional fields are all left blank reads as its button", () =>
   Effect.gen(function* () {
     const { answer } = yield* fieldCards();
     const { line, tap } = yield* answer(
       "blank",
-      [field("value-1", "Account"), field("value-2", "Notes")],
+      [field("value-1", "Account (optional)"), field("value-2", "Notes, if any")],
       { "value-1": " ", "value-2": "" },
     );
     assert.isUndefined(line);

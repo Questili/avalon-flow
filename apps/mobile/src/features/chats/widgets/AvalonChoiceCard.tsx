@@ -29,6 +29,7 @@ import {
   avalonAskSend,
 } from "@t3tools/client-runtime/avalon/avalonAskAnswer";
 import {
+  avalonAskEmptyBox,
   avalonAskEnded,
   avalonAskForShown,
   AVALON_ASK_SHARED_COPY,
@@ -834,6 +835,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
   const yes = choice.options.find((option) => option.kind === "yes");
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
+  // The box the last press found empty; each press is a new one, so it takes the cursor again.
+  const [needed, setNeeded] = useState<{ readonly box: string } | null>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
   const [ticked, setTicked] = useState<AvalonSendTry | null>(null);
@@ -975,6 +978,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         return;
       }
       if (pending !== null) return;
+      const empty = avalonAskEmptyBox(view.ask, filled);
+      if (empty !== null) return setNeeded({ box: empty });
       const revision = choice.revision;
       setPending(button.id);
       setLastStatus(null);
@@ -1275,6 +1280,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                     <AvalonAskInputs
                       ask={wordsOnTap === null ? blocks.ask : []}
                       filled={filled}
+                      needed={needed}
                       disabled={pending !== null || !blocks.mayTap}
                       onFill={fill}
                     />

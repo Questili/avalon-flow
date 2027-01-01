@@ -1518,6 +1518,41 @@ describe("an ask card", () => {
     await expect.element(page.getByLabelText("Amount received")).not.toBeInTheDocument();
   });
 
+  it("an answer with a needed box empty puts the cursor there; an optional one may stay empty", async () => {
+    setup();
+    const boxes = {
+      v: 1,
+      show: [],
+      ask: [
+        { type: "value", id: "amount", label: "Amount", value: "1,18,000", fallback: "Amount" },
+        { type: "value", id: "terms", label: "Payment terms", fallback: "Terms" },
+        { type: "value", id: "notes", label: "Notes (optional)", fallback: "Notes" },
+      ],
+      buttons: [{ id: "use", label: "Answer", does: "submit", main: true }],
+    };
+    await using _screen = await render(
+      view(oneAsk(boxes, { addressedTo: { kind: "person", personId: "rhea" } })),
+    );
+    const answer = page.getByRole("button", { name: "Answer" });
+    const terms = page.getByRole("textbox", { name: "Payment terms" });
+    await userEvent.click(answer);
+    await expect.element(terms).toHaveFocus();
+    await expect.element(terms).toHaveAccessibleDescription("Fill this in.");
+    // Spaces are still empty, and a second press brings the cursor back.
+    await userEvent.type(terms, "  ");
+    await userEvent.click(answer);
+    await expect.element(terms).toHaveFocus();
+    expect(state.acted).toEqual([]);
+    await terms.fill("30 days");
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(answer);
+    await expect
+      .poll(() => state.acted)
+      .toMatchObject([
+        { value: { button: "use", values: { amount: "1,18,000", terms: "30 days" } } },
+      ]);
+  });
+
   it("a Something else ask opens its box under the buttons on a tap, and a direct chat drops For", async () => {
     setup();
     const other = {

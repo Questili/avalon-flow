@@ -3,6 +3,7 @@ import { capText } from "../text.ts";
 import {
   AVALON_ASK_BLOCKS_VERSION,
   AvalonAskBlocks,
+  avalonAskNeeds,
   decodeAvalonAskBlocks,
   type AvalonAskButton,
   type AvalonAskSubmit,
@@ -33,7 +34,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { tapper } from "../work/keyCall.ts";
+import { CodingAgentTap, tapper } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -179,6 +180,8 @@ type Answer = AvalonAskSubmit & {
         readonly revision: number;
         readonly clientActionId: string;
         readonly dismiss?: true;
+        /** The card's boxes came with it. Without it, a bare press. */
+        readonly form?: true;
         /** The one value the client checked before the tap (the sent-mail tick): its action's alone. */
         readonly checkedSent?: AvalonSendTry;
         readonly run: (
@@ -1829,8 +1832,15 @@ const make = Effect.gen(function* () {
       const fields = blocks.ask.flatMap((block) =>
         block.type === "value" && "id" in block ? [block] : [],
       );
-      if (fields.length > 0 && values === undefined) {
-        if (fields.some((field) => field.value === undefined))
+      if (input.form === true) {
+        // What the person sent is all they saw: a suggestion missing from it counts as empty.
+        if (avalonAskNeeds(fields, ({ id }) => values?.[id]) !== undefined)
+          return yield* invalid("Fill in the fields, or reply in this chat.");
+      } else if (fields.length > 0) {
+        // A coding agent's key sends no form, and its card text holds every suggestion. Anyone else
+        // who presses bare may not have been shown them.
+        const key = yield* CodingAgentTap;
+        if (key === undefined || fields.some((field) => field.value === undefined))
           return yield* invalid("Fill in the fields, or reply in this chat.");
         values = Object.fromEntries(fields.map(({ id, value }) => [id, value!]));
       }
