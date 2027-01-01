@@ -8,6 +8,8 @@ import { avalonListSend } from "../avalonLists.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import type { AvalonHookApp } from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
+import type { AvalonUndoUnanswered } from "../avalonUndo.ts";
+import { avalonUndoUnanswered } from "./added.ts";
 import { avalonUndoLeft } from "./copy.ts";
 import type { makeAvalonEngineHooks } from "./hooks.ts";
 import { makeAvalonEngineSearchClient } from "./search.ts";
@@ -27,7 +29,9 @@ export type AvalonWaitPressed =
       readonly did: string;
       readonly to: string;
       /** Takes it back: null once it is, what stays otherwise, or why it couldn't be, as text. */
-      readonly undo: (m: M) => Promise<string | null | { readonly detail: string }>;
+      readonly undo: (
+        m: M,
+      ) => Promise<string | null | { readonly detail: string } | AvalonUndoUnanswered>;
     }
   | {
       readonly _tag: "form";
@@ -116,7 +120,8 @@ export function makeAvalonWaitSteps(input: {
           undefined,
           answer.seq,
         );
-        if (undone._tag !== "done") return undone._tag === "same" ? null : undone.say;
+        if (undone._tag !== "done")
+          return undone._tag === "same" ? null : (avalonUndoUnanswered(undone) ?? undone.say);
         set(key);
         const detail = avalonUndoLeft(undone, m);
         return detail === null ? null : { detail };

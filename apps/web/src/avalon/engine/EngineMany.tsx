@@ -10,7 +10,7 @@ import {
   avalonManyLetsGo,
   avalonManyNames,
   avalonManySays,
-  avalonManyUndoSaid,
+  avalonManyUndoHow,
   useAvalonHeld,
   useAvalonMany,
   useAvalonManyForm,
@@ -65,7 +65,7 @@ export function useSaid(after: () => void, space?: string) {
         undo === null
           ? null
           : async () => {
-              const said = avalonManyUndoSaid(await undo(), m);
+              const said = avalonManyUndoHow(await undo(), m);
               after();
               return said;
             },

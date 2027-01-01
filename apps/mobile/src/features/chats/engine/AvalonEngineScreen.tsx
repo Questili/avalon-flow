@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { useAtomValue } from "@effect/atom-react";
 import {
   StackActions,
@@ -270,7 +271,7 @@ export function AvalonLivePage({
             m(COPY.automatic(one.name)),
             async () => {
               const back = await restore(one.space, one.previous, one.version);
-              if (!back.ok) return back.problem;
+              if (!back.ok) return avalonUndoFailed(back);
               if (back.value._tag === "asks") return null;
               const says = avalonWentBackSays(m, back.value.says);
               return `${m(COPY.asItWas(one.name))}\n${says}`.trim();

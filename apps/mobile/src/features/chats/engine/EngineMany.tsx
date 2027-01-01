@@ -8,7 +8,7 @@ import {
   avalonManyLetsGo,
   avalonManyNames,
   avalonManySays,
-  avalonManyUndoSaid,
+  avalonManyUndoHow,
   makeAvalonEngineMany,
   useAvalonHeld,
   useAvalonMany,
@@ -19,6 +19,7 @@ import {
   type AvalonManyWay,
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
+import { avalonUndoIsUnanswered } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonEngineManyPick } from "@t3tools/contracts/avalonEngineMany";
 import { useGT, useLocale, useMessages } from "gt-react-native";
@@ -74,7 +75,7 @@ export function useSaid(target: AvalonWorkTarget, space: string | undefined, aft
       text,
       undo &&
         (async () => {
-          const said = avalonManyUndoSaid(await undo(), m);
+          const said = avalonManyUndoHow(await undo(), m);
           after();
           return said ?? m(AVALON_MANY_COPY.putBack);
         }),
@@ -341,9 +342,13 @@ export function EngineHeldSection(props: {
   const { held, reread } = useAvalonHeld(manyCalls(target.environmentId), target.orgId, person);
   const back = async (undo: NonNullable<AvalonManySaved["undo"]>) => {
     setBusy(true);
-    const said = avalonManyUndoSaid(await undo(), m);
+    const said = avalonManyUndoHow(await undo(), m);
     setBusy(false);
-    setDone({ text: said ?? m(AVALON_MANY_COPY.putBack), undo: null });
+    setDone(
+      avalonUndoIsUnanswered(said)
+        ? { text: said.again, undo }
+        : { text: said ?? m(AVALON_MANY_COPY.putBack), undo: null },
+    );
     reread();
   };
   const line = held === null ? null : avalonHeldLine(held, name, m);

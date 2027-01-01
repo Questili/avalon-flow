@@ -1,4 +1,10 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  avalonUndoIsUnanswered,
+  type AvalonUndoUnanswered,
+} from "@t3tools/client-runtime/avalon/avalonUndo";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import { getMessages } from "gt-react";
 import { createElement, useLayoutEffect } from "react";
 
 import { toastManager } from "../components/ui/toast";
@@ -6,11 +12,14 @@ import { registerCommands } from "../shortcuts/dispatcher";
 
 /** What was last done has one place: the next one is said there, so nothing piles up or moves. */
 const NOTICE = "avalon-notice";
+type ToastId = ReturnType<typeof toastManager.add>;
 interface Notice {
   readonly space?: string | undefined;
   undo: (() => void) | null;
 }
 let notice: Notice | undefined;
+/** Undos nobody answered, each in a toast of its own until it goes through or its place is left. */
+const unanswered = new Map<ToastId, string | undefined>();
 let visit: { readonly space: string } | undefined;
 
 /** A company, and who the person is in it: undefined until the host has answered. */
@@ -84,6 +93,11 @@ export const avalonUndoIn = (now: AvalonUndoPlace) => {
   if (!left) return;
   switches += 1;
   invalidateNotice();
+  closeUnanswered(() => true);
+};
+
+const closeUnanswered = (left: (space: string | undefined) => boolean) => {
+  for (const [id, space] of unanswered) if (left(space)) toastManager.close(id);
 };
 
 const invalidateNotice = () => {
@@ -102,6 +116,7 @@ const avalonUndoSpace = (space: string) => {
     if (visit !== here) return;
     visit = undefined;
     if (notice?.space === space) invalidateNotice();
+    closeUnanswered((one) => one === space);
   };
 };
 
@@ -112,13 +127,18 @@ export function useAvalonUndoSpace(space: string) {
 
 /**
  * Says what was done, with Undo for `timeout` ms where there is a way back. Undo runs `undo`, and
- * says how that went in the same place: `undone` with what it did. Why not is said as an error.
+ * says how that went in the same place: `undone` with what it did. Why not is said as an error,
+ * which stays with Try again when nobody answered.
  */
 export const toastAvalonUndo = (input: {
   readonly title: string;
   readonly detail?: string;
   readonly timeout: number;
-  readonly undo: (() => Promise<string | null | { readonly detail: string } | undefined>) | null;
+  readonly undo:
+    | (() => Promise<
+        string | null | { readonly detail: string } | AvalonUndoUnanswered | undefined
+      >)
+    | null;
   readonly undone: string;
   /** Where and as whom it was done, when a save may land after that has left the screen. */
   readonly place?: AvalonUndoPlace;
@@ -137,18 +157,51 @@ export const toastAvalonUndo = (input: {
     if (document.activeElement?.matches("[data-slot=toast-action]:focus-visible") === true)
       toastManager.close(NOTICE);
     else say(mine, { ...what, action: { disabled: true } });
-    void undo().then((how) => {
-      const newer = notice !== undefined && notice !== mine;
-      const detail = typeof how === "object" ? how?.detail : undefined;
-      if (how === undefined || typeof how === "string") {
-        if (!newer) toastManager.close(NOTICE);
-        if (how !== undefined) toastAvalonDone("", how);
-      } else if (at !== switches || (space !== undefined && visit !== here)) return;
-      else if (!newer) say({ undo: null, space }, { title: undone, detail });
-      // The notice is about a later change by now, and keeps its Undo.
-      else if (detail !== undefined)
-        toastManager.add({ type: "success", title: undone, description: detail });
-    });
+    void attempt();
+  };
+  const attempt = async (toast?: ToastId) => {
+    const how = await undo();
+    const newer = notice !== undefined && notice !== mine;
+    const isGone = () => at !== switches || (space !== undefined && visit !== here);
+    if (avalonUndoIsUnanswered(how)) {
+      const label = (await getMessages())(AVALON_RETRY);
+      if (toast === undefined && notice === mine) toastManager.close(NOTICE);
+      // It can't be taken back from here any more, so it only says so.
+      if (isGone()) return toastAvalonDone("", how.again);
+      return offerAgain(how.again, label, toast);
+    }
+    if (toast !== undefined) toastManager.close(toast);
+    const detail = typeof how === "object" ? how?.detail : undefined;
+    if (how === undefined || typeof how === "string") {
+      if (!newer) toastManager.close(NOTICE);
+      if (how !== undefined) toastAvalonDone("", how);
+    } else if (isGone()) return;
+    else if (!newer) say({ undo: null, space }, { title: undone, detail });
+    // The notice is about a later change by now, and keeps its Undo.
+    else if (detail !== undefined)
+      toastManager.add({ type: "success", title: undone, description: detail });
+  };
+  /** Stays until it is pressed or closed: it holds the only way back. */
+  const offerAgain = (why: string, label: string, before?: ToastId) => {
+    let busy = false;
+    const show = (id?: ToastId): ToastId =>
+      toastManager.add({
+        ...(id === undefined ? {} : { id }),
+        type: "error",
+        title: why,
+        timeout: 0,
+        actionProps: { children: label, disabled: busy, onClick: again },
+        data: { actionVariant: "outline" },
+        onClose: () => unanswered.delete(toast),
+      });
+    const again = () => {
+      if (busy) return;
+      busy = true;
+      show(toast);
+      void attempt(toast);
+    };
+    const toast = show(before);
+    unanswered.set(toast, space);
   };
   mine.undo = run;
   say(mine, { ...what, action: { onClick: run } });

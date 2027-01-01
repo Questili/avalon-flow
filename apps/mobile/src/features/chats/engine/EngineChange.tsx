@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
@@ -175,7 +176,7 @@ function EngineChangeCard(
         ? null
         : async () => {
             const back = await restore(space.space, over, version);
-            if (!back.ok) return back.problem;
+            if (!back.ok) return avalonUndoFailed(back);
             if (back.value._tag === "asks") return null;
             const says = avalonWentBackSays(m, back.value.says);
             return `${m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name))}\n${says}`.trim();

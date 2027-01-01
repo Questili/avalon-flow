@@ -125,10 +125,7 @@ export function EngineQuickAddForm(props: {
           title: gt`Added`,
           timeout: ENGINE_UNDO_FOR,
           undone: gt`Removed`,
-          undo: async () => {
-            const { why, also } = await engineTakeBack(host, added, m);
-            return engineUndoHow(why, also);
-          },
+          undo: async () => engineUndoHow(await engineTakeBack(host, added, m)),
           place,
         });
       }}

@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonPlaceOf,
@@ -110,7 +111,7 @@ function usePlacing(target: AvalonWorkTarget, space: string | undefined) {
       undone: gt`${{ name: part.name }} is back where it was`,
       undo: async () => {
         const back = await place(part.space, was?.space ?? null, was?.at);
-        return back.ok ? null : back.problem;
+        return back.ok ? null : avalonUndoFailed(back);
       },
     });
   };

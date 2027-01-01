@@ -1,6 +1,7 @@
 import type { AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
 
 import type { AvalonEngineAnswer } from "./act.ts";
+import type { AvalonUndoUnanswered } from "../avalonUndo.ts";
 import { avalonUndoLeft } from "./copy.ts";
 import { avalonAddUndo } from "./forms.ts";
 
@@ -29,6 +30,10 @@ export const avalonUndoSays = (
   m: Parameters<typeof avalonUndoLeft>[1],
 ): string | null =>
   said._tag === "done" ? avalonUndoLeft(said, m) : said._tag === "same" ? null : said.say;
+
+/** Set where an Undo got no answer, so the same one may be run again. */
+export const avalonUndoUnanswered = (said: AvalonEngineAnswer): AvalonUndoUnanswered | null =>
+  said._tag === "unsent" && said.retry ? { again: said.say } : null;
 
 /** What went along with a save, in the host's words. Null when only what was asked was done. */
 export const avalonAlso = (

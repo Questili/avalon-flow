@@ -41,6 +41,8 @@ export type AvalonTransferAnswer<T> =
       readonly problem: string;
       /** The host never answered, so the same question can be asked again. */
       readonly unanswered?: boolean;
+      /** It wasn't refused: no answer came, or the host was busy. */
+      readonly retry?: boolean;
     };
 export type AvalonCall<Input, T> = (input: Input) => Promise<AvalonTransferAnswer<T>>;
 
@@ -65,7 +67,12 @@ export const avalonCaller =
     const result = await runAvalonCommand(app.registry, command, { environmentId, input });
     if (result._tag === "Success") return { ok: true, value: result.value };
     const failure = avalonFailure(squashAtomCommandFailure(result), what);
-    return { ok: false, problem: failure.text, unanswered: failure.kind === "offline" };
+    return {
+      ok: false,
+      problem: failure.text,
+      unanswered: failure.kind === "offline",
+      retry: failure.retry,
+    };
   };
 
 /** The calls of one app's client runtime, and whether this device may make them. */

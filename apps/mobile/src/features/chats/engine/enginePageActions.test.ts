@@ -14,6 +14,7 @@ import {
   engineNoticeSpace,
   sayAvalonEngineDone,
   startEngineHistoryUndo,
+  watchAvalonEngineDone,
 } from "./engineDone";
 import { enginePageActions, engineOpenForm } from "./enginePageActions";
 
@@ -128,6 +129,65 @@ it("keeps Tasks Undo off Projects and protects the next notice from a late swipe
     expect(read("projects")?.text).toBe("Projects updated");
     vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
     expect(appAtomRegistry.get(avalonEngineDoneAtom)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps an Undo nobody answered, past a later notice, until it goes through", async () => {
+  vi.useFakeTimers();
+  try {
+    const read = () => appAtomRegistry.get(avalonEngineDoneAtom);
+    const tasks = { ...target, space: "tasks" };
+    const undo = vi
+      .fn<Parameters<typeof sayAvalonEngineDone>[2] & {}>()
+      .mockResolvedValueOnce({ again: "No connection" })
+      .mockResolvedValueOnce({ again: "Still no connection" })
+      .mockResolvedValueOnce("Put back");
+    sayAvalonEngineDone(tasks, "Moved", undo);
+    await read()!.back!();
+    vi.advanceTimersByTime(10 * AVALON_UNDO_MS);
+    expect(read()).toMatchObject({ text: "No connection", again: true });
+
+    sayAvalonEngineDone(tasks, "Renamed", null);
+    expect(read()).toMatchObject({ text: "Renamed", again: false });
+    vi.advanceTimersByTime(AVALON_UNDO_MS);
+    expect(read()).toMatchObject({ text: "No connection", again: true });
+
+    const again = read()!.back!;
+    await Promise.all([again(), again()]);
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(read()?.text).toBe("Still no connection");
+    await read()!.back!();
+    expect(read()).toMatchObject({ text: "Put back", back: null });
+    dismissAvalonEngineDone(read()!.at);
+    expect(read()).toBeNull();
+
+    sayAvalonEngineDone(tasks, "Moved", async () => "It was changed since");
+    await read()!.back!();
+    expect(read()).toMatchObject({ text: "It was changed since", back: null });
+    dismissAvalonEngineDone(read()!.at);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps Undo's time behind a sheet, and lets it run on once the tab is left", () => {
+  vi.useFakeTimers();
+  try {
+    const read = () => appAtomRegistry.get(avalonEngineDoneAtom);
+    sayAvalonEngineDone({ ...target, space: "tasks" }, "Moved", async () => null);
+    let leave = watchAvalonEngineDone(true);
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
+    leave();
+    leave = watchAvalonEngineDone(false);
+    vi.advanceTimersByTime(10 * AVALON_UNDO_MS);
+    expect(read()?.text).toBe("Moved");
+    leave();
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2 - 1);
+    expect(read()?.text).toBe("Moved");
+    vi.advanceTimersByTime(1);
+    expect(read()).toBeNull();
   } finally {
     vi.useRealTimers();
   }

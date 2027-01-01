@@ -1,8 +1,10 @@
 import {
   avalonAlso,
   avalonUndoSays,
+  avalonUndoUnanswered,
   type AvalonAdded,
 } from "@t3tools/client-runtime/avalon/engine/added";
+import type { AvalonUndoUnanswered } from "@t3tools/client-runtime/avalon/avalonUndo";
 import type { useMessages } from "gt-react";
 
 import type { AvalonUndoPlace } from "../avalonUndoToast";
@@ -29,9 +31,17 @@ export const engineTakeBack = async (
   const said = await host.act(back, undefined, seq);
   const why = avalonUndoSays(said, m);
   if (why === null) host.leave?.(made.id);
-  return { gone: said._tag === "done", why, also: avalonAlso(said, m) };
+  return {
+    gone: said._tag === "done",
+    why,
+    also: avalonAlso(said, m),
+    again: avalonUndoUnanswered(said),
+  };
 };
 
-/** How an Undo went, for its toast: why something is left, or what went along with it. */
-export const engineUndoHow = (why: string | null, also: string | null) =>
-  why ?? (also === null ? null : { detail: also });
+/** How an Undo went, for its toast: what to try again, why something is left, or what went along. */
+export const engineUndoHow = (how: {
+  readonly why: string | null;
+  readonly also: string | null;
+  readonly again: AvalonUndoUnanswered | null;
+}) => how.again ?? how.why ?? (how.also === null ? null : { detail: how.also });
