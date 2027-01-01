@@ -25,6 +25,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
@@ -37,6 +38,7 @@ const ON_PHONE: ReadonlySet<AvalonTroubleAction> = new Set([
   "open_agent",
   "open_connection",
   "sign_in",
+  "open_billing",
 ]);
 
 /** One cause's notice in the owner's chat, on the phone: the same words and taps as on web. */
@@ -98,6 +100,8 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         agentId: view.agentId,
       });
     else if (action === "sign_in" && canSignIn) navigation.navigate("SettingsProviderAccounts");
+    else if (action === "open_billing" && view.billingUrl !== null)
+      void tryOpenExternalUrl(view.billingUrl);
     else if (action === "open_connection") {
       const params = { environmentId, orgId: widget.orgId };
       // The list sits under the connection, so Back (or a removed one) leaves the person on it.

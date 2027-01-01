@@ -10,6 +10,7 @@ export const AVALON_WHY_ENGLISH = {
   access: ["Access refused", "The provider did not allow the request."],
   model: ["Model unavailable", "The provider could not run the selected model."],
   program: ["Program unavailable", "The host could not start the provider's program."],
+  no_credit: ["Out of credit", "The AI account had no credit left, or reached its spending limit."],
   usage_limit: ["Provider limit", "The provider reported that its usage limit was reached."],
   daily_limit: ["Daily limit", "Avalon Flow reached its daily allowance."],
   unreachable: ["Provider unreachable", "The host could not reach the provider."],

@@ -25,8 +25,10 @@ import {
   type AvalonTroubleCause,
 } from "@t3tools/contracts/avalonHostCare";
 import { AvalonEventId, AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
+import { AVALON_PROVIDER_URL, avalonProviderFacts } from "@t3tools/contracts/avalonProviders";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -46,6 +48,8 @@ import * as NodeOS from "node:os";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import { ServerConfig } from "../../config.ts";
+import { deriveProviderInstanceConfigMap } from "../../provider/ProviderInstanceRegistryHydration.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
@@ -70,6 +74,7 @@ export const HOLD_MS: Readonly<Partial<Record<AvalonTroubleCause, number>>> = {
   space: 5 * 60_000,
   signin: 15 * 60_000,
   company_key: 15 * 60_000,
+  no_credit: 15 * 60_000,
   access: 15 * 60_000,
   model: 15 * 60_000,
   program: 15 * 60_000,
@@ -92,6 +97,7 @@ const troubleActions: Partial<Record<AvalonTroubleCause, string>> = {
   space: spaceAction,
   signin: "Sign in again in Settings → AI accounts.",
   company_key: "Add the company's own AI key in Settings → AI accounts.",
+  no_credit: "Add credit with the AI provider.",
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
   program: hostAction,
@@ -104,6 +110,7 @@ const troubleSentences: Record<AvalonTroubleCause, string> = {
   backup: "Avalon Flow's computer has no recent good backup.",
   signin: "An AI account needs to be signed in again.",
   company_key: "The team's agents need the company's own AI key.",
+  no_credit: "An AI account is out of credit.",
   access: "An AI account cannot use its agent's model.",
   model: "An agent's model is unavailable on its AI account.",
   program: "An agent's AI program could not start.",
@@ -225,6 +232,8 @@ export interface TroubleInput {
   readonly eventIds: ReadonlyArray<AvalonEventId>;
   readonly detail?: string | undefined;
   readonly resetAt?: string | undefined;
+  /** The AI account the turn ran on, where that wasn't the agent's own. */
+  readonly account?: string | undefined;
 }
 
 /** The dev stand-in's full disk, shaped as Node reports ENOSPC. */
@@ -371,6 +380,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig;
   const serviceScope = yield* Effect.scope;
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
   const checkout = Option.getOrUndefined(yield* Config.option(Config.String("AVALON_CHECKOUT")));
   // Dev only: a checkout whose clean script runs on this server's own temp folder, nothing else.
   const devCheckout =
@@ -618,6 +628,22 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Avalon run card not noted", { cause })),
   );
 
+  /** Where credit is added to an account; none for one sent to an address of the company's own. */
+  const billingPage = Effect.fn("AvalonHostCare.billingPage")(function* (
+    instanceId: string | null | undefined,
+  ) {
+    if (instanceId == null || Option.isNone(settings)) return undefined;
+    const found = yield* settings.value.getSettings.pipe(
+      Effect.map(
+        (host) => deriveProviderInstanceConfigMap(host)[ProviderInstanceId.make(instanceId)],
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+    return found?.environment?.some(({ name, value }) => name === AVALON_PROVIDER_URL && value)
+      ? undefined
+      : avalonProviderFacts(found?.driver)?.billingUrl;
+  });
+
   /** The notice's facts, read from the trouble and its turns' own rows. */
   const cardOf = Effect.fn("AvalonHostCare.cardOf")(function* (
     orgId: AvalonOrgId,
@@ -661,6 +687,8 @@ const make = Effect.gen(function* () {
     const connection = mailbox
       ? Option.getOrUndefined(decodeMailboxDetail(trouble.detail))?.connection
       : undefined;
+    const billingUrl =
+      trouble.cause === "no_credit" ? yield* billingPage(agents[0]?.instanceId) : undefined;
     return {
       cause: trouble.cause,
       agents: agents.slice(0, 50).map((agent) => ({
@@ -672,6 +700,7 @@ const make = Effect.gen(function* () {
       openedAt: iso(trouble.openedAt),
       ...(trouble.resetAt === null ? {} : { resetAt: trouble.resetAt }),
       ...(using === undefined ? {} : { using }),
+      ...(billingUrl === undefined ? {} : { billingUrl }),
       ...(trouble.backupConfigured === null
         ? {}
         : { backupConfigured: trouble.backupConfigured === 1 }),
@@ -946,10 +975,15 @@ const make = Effect.gen(function* () {
   });
 
   /** `agentId` is stopped by the trouble (again, if it had worked since). */
-  const stopped = (orgId: AvalonOrgId, troubleId: string, agentId: AvalonAgentId) =>
+  const stopped = (
+    orgId: AvalonOrgId,
+    troubleId: string,
+    agentId: AvalonAgentId,
+    account?: string,
+  ) =>
     sql`INSERT INTO avalon_trouble_agents (trouble_id, org_id, agent_id, name, instance_id)
       SELECT ${troubleId}, l.org_id, l.agent_id, l.name,
-        COALESCE(json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider'))
+        COALESCE(${account ?? null}, json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider'))
       FROM avalon_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
       ON CONFLICT (trouble_id, agent_id) DO UPDATE SET worked_at = NULL,
         name = excluded.name, instance_id = excluded.instance_id`;
@@ -1037,7 +1071,7 @@ const make = Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
             if (!(yield* agentActive(orgId, input.agentId))) return undefined;
             const troubleId = yield* openOrGet(orgId, input.cause, now);
-            yield* stopped(orgId, troubleId, input.agentId);
+            yield* stopped(orgId, troubleId, input.agentId, input.account);
             yield* sql`UPDATE avalon_troubles SET
                 detail = COALESCE(${input.detail === undefined ? null : capText(input.detail, 600)}, detail),
                 reset_at = COALESCE(${input.resetAt ?? null}, reset_at)

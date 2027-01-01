@@ -15,6 +15,20 @@ import {
  * exited before the turn began, such as a binary path to nothing (`program`). The codes and the
  * last message are the adapters'.
  */
+/**
+ * An account paid by use that is out of money or at the spending limit its company set: each
+ * provider's own words (Claude, OpenAI and Codex, Gemini, OpenCode), or HTTP 402. Waiting a minute
+ * doesn't help, unlike a rate limit, which Gemini words almost the same and always puts a time on.
+ */
+const NO_CREDIT_CODE =
+  /^(?:api_error_)?402$|^(?:billing_error|insufficient_quota|credit_balance_exhausted|(?:organization|project|api_key)_(?:spend|usage)_limit_exceeded)$/i;
+const NO_CREDIT_TEXT =
+  /\bcredit balance (?:is )?too low\b|\bcredit balance exhausted\b|\binsufficient[ _](?:quota|balance|credits?|funds)\b|\bprepayment credits are depleted\b|\b(?:credit_balance_exhausted|billing_error)\b|\bquota exceeded\. check your plan and billing\b|\bexceeded your current quota, please check your plan and billing\b|\breached your specified (?:workspace )?api usage limits\b|\b402 payment required\b/i;
+const PASSES_SOON = /\bquota exceeded for metric\b|\bretry in \d/i;
+export const outOfCredit = (failure: { readonly code: string | null; readonly message: string }) =>
+  NO_CREDIT_CODE.test(failure.code?.trim() ?? "") ||
+  (NO_CREDIT_TEXT.test(failure.message) && !PASSES_SOON.test(failure.message));
+
 export type SetupFailure = "signin" | "access" | "model" | "program";
 export function setupFailure(failure: OrchestrationV2ProviderFailure): SetupFailure | null {
   if (failure.code === ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE) return "program";
@@ -64,6 +78,8 @@ export function isProviderErrorText(text: string, failure: OrchestrationV2Provid
     line !== "" &&
     (line === normalized(failure.message) ||
       line.startsWith("API Error:") ||
+      // Claude's own line, which the failure quotes with its name in front.
+      (outOfCredit(failure) && !text.trim().includes("\n") && NO_CREDIT_TEXT.test(line)) ||
       // Claude's sign-in lines, such as "Your apiKeyHelper script is failing · … · Run /status …".
       (setupFailure(failure) === "signin" &&
         !text.trim().includes("\n") &&

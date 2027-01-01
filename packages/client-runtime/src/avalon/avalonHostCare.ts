@@ -69,6 +69,7 @@ const AVALON_TROUBLE_TITLES: Readonly<Record<AvalonTroubleCause, string>> = {
   space: "Out of space",
   signin: "AI account signed out",
   company_key: "Your team needs its own AI key",
+  no_credit: "AI account out of credit",
   access: "Model not allowed",
   model: "Model not offered",
   program: "AI program won't start",
@@ -131,6 +132,8 @@ export interface AvalonHostTroubleCardView {
   readonly agentId: AvalonAgentId | null;
   /** Its AI account, for Sign in again to open that account's settings. */
   readonly instanceId: string | null;
+  /** The provider's page for Add credit. */
+  readonly billingUrl: string | null;
   /** Where to sign in, for a client that can't open the account's settings itself. */
   readonly signInElsewhere: string | null;
   readonly closed: boolean;
@@ -173,6 +176,7 @@ export function avalonHostTroubleCardView(
     connectionId: card.connection?.connectionId ?? null,
     agentId: card.agents[0]?.agentId ?? null,
     instanceId: card.agents.find((agent) => agent.instanceId !== undefined)?.instanceId ?? null,
+    billingUrl: card.billingUrl ?? null,
     signInElsewhere:
       closed || !words.actions.includes("sign_in")
         ? null

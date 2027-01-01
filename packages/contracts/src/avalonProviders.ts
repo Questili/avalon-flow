@@ -63,6 +63,8 @@ export interface AvalonProviderFacts {
    * only a key saved in AI accounts counts. Absent: it has no account at all.
    */
   readonly paidByUse?: ReadonlyArray<string>;
+  /** The provider's page where credit is added to such an account. */
+  readonly billingUrl?: string;
   /** When its ready model list says all it offers (`hasFinalModelList`); absent: whenever ready. */
   readonly modelList?: {
     /** Only after its full check: before that a ready snapshot lists a placeholder. */
@@ -83,6 +85,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     limits: [],
     heavyModels: ["opus", "mythos", "fable"],
     paidByUse: ["apiKey", "customEndpoint", "bedrock", "cloudProvider"],
+    billingUrl: "https://platform.claude.com/settings/billing",
     // Every first-party list says it may be incomplete; only an endpoint's own models are missing.
     modelList: { incompleteOn: ["customEndpoint", "bedrock"] },
   },
@@ -97,6 +100,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     limits: [],
     heavyModels: ["-sol"],
     paidByUse: ["apiKey", "amazonBedrock", "gcp"],
+    billingUrl: "https://platform.openai.com/settings/organization/billing",
   },
   {
     driver: "acpRegistry",
@@ -120,6 +124,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     limits: ["ownToolsStay"],
     heavyModels: [],
     paidByUse: ["gemini-api-key", "agent-platform"],
+    billingUrl: "https://aistudio.google.com/billing",
   },
   {
     driver: "opencode",
@@ -131,6 +136,7 @@ export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
     limits: [],
     heavyModels: [],
     paidByUse: [],
+    billingUrl: "https://opencode.ai/console",
   },
 ];
 
