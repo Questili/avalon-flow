@@ -13823,7 +13823,7 @@
   "95ad0cd3f797f35c": "Suas configurações continuam como estão.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Suas configurações e 1 regra continuam como estão.", "other": ["Suas configurações e ", ["count"], " regras continuam como estão."] }]],
   "aadab1f6c517e860": "Iniciar novamente",
-  "f606e3a93630db16": "Iniciar esta tarefa agendada novamente",
+  "e4c3a98e12690a1f": "Iniciar isto novamente",
   "1db4f1c8d002873c": "Pedido por alguém que já saiu.",
   "818f113febe0d504": ["Pedido por ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "A pessoa que criou isto saiu, então ninguém pode iniciar de novo.",

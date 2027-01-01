@@ -8566,7 +8566,7 @@
   "95ad0cd3f797f35c": "Ses paramètres restent inchangés.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Ses paramètres et 1 règle restent inchangés.", "other": ["Ses paramètres et ", ["count"], " règles restent inchangés."] }]],
   "aadab1f6c517e860": "Redémarrer",
-  "f606e3a93630db16": "Redémarrer cette tâche planifiée",
+  "e4c3a98e12690a1f": "Redémarrer ceci",
   "1db4f1c8d002873c": "Demandé par une personne qui est partie.",
   "818f113febe0d504": ["Demandé par ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "La personne qui l’a créé est partie, donc personne ne peut le relancer.",

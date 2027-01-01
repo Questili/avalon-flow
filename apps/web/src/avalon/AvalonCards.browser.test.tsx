@@ -1876,17 +1876,13 @@ describe("a closed follow-up card", () => {
     setup();
     {
       await using screen = await render(view(followUp(["start_again"])));
-      await userEvent.click(
-        screen.getByRole("button", { name: "Start this scheduled task again" }),
-      );
+      await userEvent.click(screen.getByRole("button", { name: "Start this again" }));
       await vi.waitFor(() => expect(state.acted).toHaveLength(1));
       expect(state.acted[0]).toMatchObject({ actionId: "start_again", value: "d-1" });
     }
     await using screen = await render(view(followUp([])));
     await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Start this scheduled task again" }).query(),
-    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Start this again" }).query()).toBeNull();
     // Cancelled is turned down: its mark is a cross, never the done tick.
     expect(screen.container.querySelector("svg[data-tone]")?.getAttribute("data-tone")).toBe(
       "declined",
@@ -1910,15 +1906,13 @@ describe("a closed follow-up card", () => {
     {
       await using screen = await render(view(shared("zoya")));
       await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
-      expect(
-        screen.getByRole("button", { name: "Start this scheduled task again" }).query(),
-      ).toBeNull();
+      expect(screen.getByRole("button", { name: "Start this again" }).query()).toBeNull();
     }
     // Rhea set it here; the host refuses anyway (say, she left the chat): its words show.
     state.actRefusal =
       "Only the person who set it or stopped it, or an owner in its chat, can start it again.";
     await using screen = await render(view(shared("rhea")));
-    await userEvent.click(screen.getByRole("button", { name: "Start this scheduled task again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start this again" }));
     await expect
       .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();

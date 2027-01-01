@@ -8544,7 +8544,7 @@
   "95ad0cd3f797f35c": "Su configuración se mantiene igual.",
   "21e1568ae3b3fb35": [["count", "plural", { "one": "Su configuración y 1 regla se mantienen igual.", "other": ["Su configuración y ", ["count"], " reglas se mantienen igual."] }]],
   "aadab1f6c517e860": "Volver a iniciar",
-  "f606e3a93630db16": "Volver a iniciar esta tarea programada",
+  "e4c3a98e12690a1f": "Volver a iniciar esto",
   "1db4f1c8d002873c": "Lo pidió alguien que ya no está.",
   "818f113febe0d504": ["Lo pidió ", ["name"], "."],
   "f34b6aa4b1e1d2fc": "La persona que lo creó ya no está, así que nadie puede volver a iniciarlo.",
