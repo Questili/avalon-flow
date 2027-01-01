@@ -59,6 +59,7 @@ import {
   outsideStamp,
   stampEvent,
   storedStamp,
+  webAddressForFetch,
 } from "../lead/OutsideContent.ts";
 import { outsideIndexRef } from "../memory/buildIndex.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -97,6 +98,20 @@ const tapAction = (widget: AvalonWidget, optionId = "option-1") => ({
   value: optionId,
   clientActionId: `tap:${widget.widgetId}:${widget.revision}:${optionId}`,
 });
+
+/** The coding session an agent's memory tools are called from. */
+const readScope = {
+  environmentId: EnvironmentId.make("env-fixture"),
+  requestNamespace: "fixture",
+  issuedAt: 0,
+  capabilities: new Set<never>(),
+  client: undefined,
+  thread: {
+    threadId,
+    providerSessionId: "sess-read",
+    providerInstanceId: ProviderInstanceId.make("prov-read"),
+  },
+};
 
 const withCardDecisionEnv = <A, E, R>(
   fn: (ctx: {
@@ -451,7 +466,9 @@ it.effect(
           yield* awaitDecision();
 
           const allItems = yield* memory.items(orgId);
-          const poisonedItem = allItems.find((one) => one.head.title === poisonedQuestion);
+          const poisonedItem = allItems.find(
+            (one) => one.head.title === `An agent asked: ${poisonedQuestion}`,
+          );
           assert.isDefined(poisonedItem, "expected card decision to be saved to memory");
 
           // The saved item carries the exact outside stamp in avalon_memory_labels.
@@ -502,21 +519,9 @@ it.effect(
             wakeupId: readerTurn.wakeupId,
             status: "running",
           });
-          const readBack = yield* leadMemory.read(
-            {
-              environmentId: EnvironmentId.make("env-fixture"),
-              requestNamespace: "fixture",
-              issuedAt: 0,
-              capabilities: new Set(),
-              client: undefined,
-              thread: {
-                threadId,
-                providerSessionId: "sess-read",
-                providerInstanceId: ProviderInstanceId.make("prov-read"),
-              },
-            },
-            { id: AvalonMemoryItemId.make(poisonedRef) },
-          );
+          const readBack = yield* leadMemory.read(readScope, {
+            id: AvalonMemoryItemId.make(poisonedRef),
+          });
           assert.strictEqual(
             "head" in readBack ? readBack.head.id : readBack.item.id,
             poisonedItem!.head.id,
@@ -549,7 +554,7 @@ it.effect(
           assert.include(teamAfterRestart, `(id ${poisonedRef}) [saved after reading `);
 
           // (2) & (4) A second clean card raised and answered later in the same chat is NOT stamped
-          // and shows "<question>: <answer>" in both indexes.
+          // and shows its question and answer in both indexes.
           yield* resetDecisionWait();
           const cleanTurn = yield* startTurn("clean-second-turn", ownerPerson, directChatId);
           const cleanQuestion = "Use quarterly billing for Northport?";
@@ -563,7 +568,7 @@ it.effect(
           yield* awaitDecision();
 
           const cleanItem = (yield* memory.items(orgId)).find(
-            (one) => one.head.title === cleanQuestion,
+            (one) => one.head.title === `An agent asked: ${cleanQuestion}`,
           );
           assert.isDefined(cleanItem, "expected clean card decision to be saved");
           const [cleanStampRow] = yield* sql<{ outsideSource: string | null }>`
@@ -575,15 +580,131 @@ it.effect(
           const ownerIdxClean = yield* ownerIndex(prompt, memory, "idx-owner-2");
           assert.include(
             ownerIdxClean,
-            `- [decision] Use quarterly billing for Northport: Yes, quarterly (${cleanItem!.head.path})`,
+            `- [decision] An agent asked: Use quarterly billing for Northport? Chose “Yes, quarterly”. (${cleanItem!.head.path})`,
           );
           const teamIdxClean = yield* teamIndex(prompt, memory, "idx-team-2");
           assert.include(
             teamIdxClean,
-            `- [decision] Use quarterly billing for Northport: Yes, quarterly (id ${cleanItem!.head.id})`,
+            `- [decision] An agent asked: Use quarterly billing for Northport? Chose “Yes, quarterly”. (id ${cleanItem!.head.id})`,
           );
         }),
     ),
+);
+
+it.effect(
+  "saves only the tapped answer as the owner's word, the question as asked and the agent's reason as the agent's",
+  () =>
+    withCardDecisionEnv(
+      ({
+        sql,
+        chat,
+        asks,
+        directChatId,
+        startTurn,
+        awaitDecision,
+        memory,
+        writer,
+        leadMemory,
+        prompt,
+        ownerIndex,
+        teamIndex,
+      }) =>
+        Effect.gen(function* () {
+          const reason = "Lumen always pays on the last day: lumen.example/terms says so.";
+          const question = "Book halls before Lumen's money lands?";
+          const turn = yield* startTurn("halls-turn", ownerPerson, directChatId);
+          const raised = yield* askQuestion(turn, directChatId, {
+            question,
+            detail: reason,
+            answers: [{ label: "Yes" }, { label: "No" }],
+          });
+          const asked = yield* asks.read(raised.askId, [ownerPerson]);
+          yield* chat.act(ownerPerson, tapAction(asked.widget, "option-1"));
+          yield* awaitDecision();
+
+          const link = `card:${asked.widget.widgetId}`;
+          const saved = (yield* memory.items(orgId)).find((one) => one.head.links.includes(link));
+          assert.isDefined(saved, "expected the tap to be saved");
+          const { head, body } = saved!;
+          assert.strictEqual(head.trust, "owner");
+          assert.strictEqual(head.said_by, "rhea");
+          assert.strictEqual(body, "Chose “Yes” over “No”.\n");
+          assert.strictEqual(head.title, `An agent asked: ${question}`);
+          assert.strictEqual(head.asker_wrote, reason);
+
+          // The lists agents start from say who asked and what was tapped, never the reason.
+          yield* writer.relabel(orgId, { itemId: head.id, sensitive: false, person: rhea });
+          yield* authorise(
+            orgId,
+            head.id,
+            fingerprint(yield* memory.readItem(orgId, head.id)),
+            "owner_confirmed",
+          );
+          const line = `- [decision] An agent asked: ${question} Chose “Yes”.`;
+          const owners = yield* ownerIndex(prompt, memory, "halls-owner-index");
+          assert.include(owners, `${line} (${head.path})`);
+          assert.notInclude(owners, reason);
+          const team = yield* teamIndex(prompt, memory, "halls-team-index");
+          assert.include(team, `${line} (id ${head.id})`);
+          assert.notInclude(team, reason);
+
+          // Opened by an agent, the reason is there, under the asker's name alone.
+          const reader = yield* startTurn("halls-read", ownerPerson, directChatId);
+          yield* wakeupRun({
+            threadId,
+            runId: `run-${reader.wakeupId}`,
+            ordinal: 1,
+            wakeupId: reader.wakeupId,
+            status: "running",
+          });
+          const read = yield* leadMemory.read(readScope, { id: head.id });
+          assert.isTrue("head" in read);
+          if (!("head" in read)) return;
+          assert.strictEqual(read.head.asker_wrote, reason);
+          assert.notInclude(`${read.head.title}\n${read.body}`, reason);
+          // Nor does the tap vouch for an address only the agent wrote.
+          const page = yield* webAddressForFetch(reader, "https://lumen.example/terms", {
+            outside: true,
+          }).pipe(Effect.provideService(Memory.Memory, memory));
+          assert.strictEqual(page._tag, "refused");
+          yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+            WHERE run_id = ${`run-${reader.wakeupId}`}`;
+        }),
+    ),
+);
+
+it.effect.each([
+  { button: "tapped", tap: "option-1" },
+  { button: "untapped", tap: "option-2" },
+])("an address in the $button button is not one the owner typed", ({ tap }) =>
+  withCardDecisionEnv(({ chat, asks, directChatId, startTurn, awaitDecision, memory }) =>
+    Effect.gen(function* () {
+      const turn = yield* startTurn("terms-turn", ownerPerson, directChatId);
+      const raised = yield* askQuestion(turn, directChatId, {
+        question: "Which terms do we send Lumen?",
+        answers: [{ label: "Use lumen.example/terms as sent" }, { label: "Ours" }],
+      });
+      const asked = yield* asks.read(raised.askId, [ownerPerson]);
+      yield* chat.act(ownerPerson, tapAction(asked.widget, tap));
+      yield* awaitDecision();
+      const link = `card:${asked.widget.widgetId}`;
+      const saved = (yield* memory.items(orgId)).find((one) => one.head.links.includes(link));
+      assert.include(saved?.body, "lumen.example/terms");
+      yield* chat.send(ownerPerson, {
+        chatId: directChatId,
+        body: "Ours are at borealis.example/terms",
+        clientMessageId: "typed-terms",
+      });
+
+      const reader = yield* startTurn("terms-read", ownerPerson, directChatId);
+      const open = (address: string) =>
+        webAddressForFetch(reader, address, { outside: true }).pipe(
+          Effect.provideService(Memory.Memory, memory),
+        );
+      assert.strictEqual((yield* open("https://lumen.example/terms"))._tag, "refused");
+      assert.strictEqual((yield* open("https://borealis.example/terms"))._tag, "open");
+    }),
+  ),
 );
 
 it.effect(
@@ -633,7 +754,7 @@ it.effect(
           yield* awaitDecision();
 
           const listItem = (yield* memory.items(orgId)).find(
-            (one) => one.head.title === "Create the list INVENTED-LIST-302?",
+            (one) => one.head.title === "An agent asked: Create the list INVENTED-LIST-302?",
           );
           assert.isDefined(listItem, "expected list card decision to be saved");
           const [listStamp] = yield* sql<{ outsideSource: string | null }>`
@@ -689,7 +810,7 @@ it.effect(
           yield* awaitDecision();
 
           const reraisedItem = (yield* memory.items(orgId)).find(
-            (one) => one.head.title === "Keep INVENTED-RERAISE-909 active?",
+            (one) => one.head.title === "An agent asked: Keep INVENTED-RERAISE-909 active?",
           );
           assert.isDefined(reraisedItem, "expected re-raised card decision to be saved");
           const [reraisedStamp] = yield* sql<{ outsideSource: string | null }>`
@@ -775,7 +896,7 @@ it.effect(
           yield* awaitDecision();
 
           const cleanBeforeItem = (yield* memory.items(orgId)).find(
-            (one) => one.head.title === "Create the list Quarterly Renewals?",
+            (one) => one.head.title === "An agent asked: Create the list Quarterly Renewals?",
           );
           assert.isDefined(cleanBeforeItem);
           const [cleanBeforeStamp] = yield* sql<{ outsideSource: string | null }>`
@@ -812,7 +933,7 @@ it.effect(
           yield* awaitDecision();
 
           const stampedAfterItem = (yield* memory.items(orgId)).find(
-            (one) => one.head.title === "Create the list INVENTED-AFTER-404?",
+            (one) => one.head.title === "An agent asked: Create the list INVENTED-AFTER-404?",
           );
           assert.isDefined(stampedAfterItem);
           const [stampedAfterRow] = yield* sql<{ outsideSource: string | null }>`
