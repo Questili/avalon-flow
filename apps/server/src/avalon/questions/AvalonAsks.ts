@@ -1681,7 +1681,6 @@ const make = Effect.gen(function* () {
           continue;
       }
       const widget = yield* required(yield* repo.getWidget(row));
-      const beside = yield* besideCard(row, widget);
       // The clients know a named tapper and the owner level. Present just this holder's own
       // tap, leaving the protected ask and its single shared decision intact on the server.
       if (
@@ -1699,13 +1698,18 @@ const make = Effect.gen(function* () {
             buttons: blocks.buttons.map(({ protected: _, ...button }) => button),
           },
         } satisfies AvalonChoiceCardState;
-        return { askId, chatId: row.chatId, widget: { ...widget, state }, ...beside };
+        return {
+          askId,
+          chatId: row.chatId,
+          widget: { ...widget, state },
+          ...(yield* besideCard(row, widget)),
+        };
       }
       if (
         row.ending === null ||
         Option.isSome(yield* repo.activeMember({ ...row, principal: person }))
       )
-        return { askId, chatId: row.chatId, widget, ...beside };
+        return { askId, chatId: row.chatId, widget, ...(yield* besideCard(row, widget)) };
       // Outside its chat an ended ask is a receipt: that it was answered, by whom and when, no more.
       const { answerWords: _, ...card } = yield* decodeCard(widget.state);
       const { decidedBy } = card;

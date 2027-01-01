@@ -6000,14 +6000,17 @@ it.effect(
       apns.sent.length = 0;
       yield* notify({ _tag: "widget", orgId, widgetId: logo });
       unanswerable();
-      // A question that is answered here keeps every mark it was asked with.
+      // A question that is answered here keeps every sign and address it was asked with.
       yield* insertAsk({
         askId: "ASK-2M1NS",
         serial: 13,
-        state: plain("ASK-2M1NS", { question: "-400 is the balance. Close it?" }),
+        state: plain("ASK-2M1NS", {
+          question: "-400 is the **balance** on [the list](https://orbit.example). Close it?",
+        }),
       });
       assert.deepNestedInclude(apns.sent[0]?.payload, {
-        "aps.alert.body": "-400 is the balance. Close it?\n1 · Go ahead\n2 · Wait",
+        "aps.alert.body":
+          "-400 is the balance on [the list](https://orbit.example). Close it?\n1 · Go ahead\n2 · Wait",
       });
 
       // Protected or fill-form avalon_asks cards stay plain kin.message without quick buttons.

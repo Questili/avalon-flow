@@ -1108,8 +1108,8 @@ const make = Effect.gen(function* () {
         ? ({
             category: "kin.choice",
             body: [
-              // As written: a banner that is answered loses no mark of its question.
-              choices.question.replace(/\s+/g, " "),
+              // A banner that is answered keeps every sign and address of its question; only bold goes.
+              choices.question.replace(/\*\*(\S|\S.*?\S)\*\*/gs, "$1").replace(/\s+/g, " "),
               ...choices.options.map(
                 (option, index) => `${index + 1} · ${option.label.replace(/\s+/g, " ")}`,
               ),
