@@ -2,7 +2,7 @@
 // explorer reached and on made-up records: amounts at the edge of exact, blank links, hidden and undone records.
 import * as NodeSqlite from "node:sqlite";
 
-import { GO_ON, goesOn } from "@t3tools/shared/nodeSqliteClient";
+import { addSqlFunctions } from "@t3tools/shared/avalonSqlFunctions";
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import * as Result from "effect/Result";
 
@@ -177,7 +177,7 @@ const numbersFor = (c: C): Names => {
 function throwaway(c: C, names: Names) {
   const db = new NodeSqlite.DatabaseSync(":memory:");
   db.exec("PRAGMA temp_store = MEMORY");
-  db.function(GO_ON, { deterministic: true }, goesOn);
+  addSqlFunctions(db);
   db.exec(`CREATE TABLE avalon_engine_ids (rid INTEGER PRIMARY KEY, kind INTEGER NOT NULL, id TEXT NOT NULL UNIQUE) STRICT;
     CREATE TABLE avalon_engine_links (from_rid INTEGER NOT NULL, field INTEGER NOT NULL, to_rid INTEGER NOT NULL) STRICT;`);
   const facts = ["stage", "cur", "added_by", "added_at", "changed_at", "stage_since", "gone_at"];
