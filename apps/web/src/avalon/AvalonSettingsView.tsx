@@ -1,10 +1,10 @@
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink, type AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_SETTINGS_PAGE_TITLES,
   avalonSettingsAddressed,
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { Navigate, useLocation, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -120,6 +120,7 @@ export function AvalonSettingsModalBody({ section }: { readonly section: string 
 
 function AvalonSettingsHostUnavailable({ host }: { readonly host: AvalonHost }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const link = avalonHostLink(host);
   const waiting =
     link === "connecting" ||
@@ -132,8 +133,8 @@ function AvalonSettingsHostUnavailable({ host }: { readonly host: AvalonHost }) 
           <AvalonSettingsLoading />
         </AvalonSettingsSection>
       ) : offline ? (
-        <AvalonSettingsSection title={m(AVALON_OFFLINE_PAGE.title)}>
-          <AvalonSettingsEmpty>{m(AVALON_OFFLINE_PAGE.detail)}</AvalonSettingsEmpty>
+        <AvalonSettingsSection title={m(offlinePage.title)}>
+          <AvalonSettingsEmpty>{m(offlinePage.detail)}</AvalonSettingsEmpty>
         </AvalonSettingsSection>
       ) : (
         <AvalonConnectServer />

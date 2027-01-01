@@ -65,7 +65,9 @@ describe("AvalonReadProblem", () => {
     await using _screen = await render(screen());
     await expect
       .element(
-        page.getByText("Couldn't load your briefs. Check your internet connection and try again."),
+        page.getByText(
+          "Couldn't load your briefs. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+        ),
       )
       .toBeVisible();
     // One live sentence; Try again isn't inside it, so it isn't announced twice.
@@ -104,7 +106,7 @@ describe("AvalonReadProblem", () => {
   it("says offline while this device has no connection, not that it failed", async () => {
     setup("fail", false);
     await using _screen = await render(screen());
-    await expect.element(page.getByText("You're offline")).toBeVisible();
+    await expect.element(page.getByText("Avalon Flow is offline")).toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });

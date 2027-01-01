@@ -2,11 +2,9 @@ import { useGT, useMessages } from "gt-react-native";
 import { AVALON_VISUAL_HOSTS } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAvalonVisualMoved } from "@t3tools/client-runtime/avalon/react/avalonSettled";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useAtomValue } from "@effect/atom-react";
 import { AssetAttachmentNotFoundError } from "@t3tools/contracts/assets";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
@@ -339,6 +337,7 @@ function AvalonVisualUnavailable(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   return (
     <View className="flex-1 items-center justify-center gap-2 px-4">
       <Text
@@ -349,7 +348,7 @@ function AvalonVisualUnavailable(props: {
         {props.problem === "gone"
           ? gt`This visual is no longer available.`
           : props.problem === "offline"
-            ? m(AVALON_CHECK_CONNECTION)
+            ? m(help)
             : gt`Couldn't load this visual.`}
       </Text>
       {props.problem === "gone" ? null : (

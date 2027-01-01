@@ -159,7 +159,7 @@ describe("Settings → Briefs", () => {
     await expect
       .element(
         page.getByText(
-          "Couldn't load your check-ins. Check your internet connection and try again.",
+          "Couldn't load your check-ins. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
         ),
       )
       .toBeVisible();

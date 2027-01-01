@@ -155,10 +155,6 @@ export const AVALON_FILES = {
   you: msg("You"),
   loading: msg("Loading Files"),
   searching: msg("Searching Files"),
-  offline: {
-    title: msg("You're offline"),
-    detail: msg("Files come back when the connection does."),
-  },
   add: msg("Add"),
   addFile: msg("Add a file"),
   addPhoto: msg("Add photos or videos"),

@@ -1,7 +1,7 @@
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { useMessages } from "gt-react-native";
 import { AVALON_GATE_FAILED, type AvalonGate } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { AVALON_OFFLINE_PAGE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_WORK_PRIVATE,
@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
@@ -489,14 +490,15 @@ export function AvalonGateView(props: {
   readonly label: string;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   if (props.gate === "refused") return <EmptyState variant="plain" {...props.refused} />;
   if (props.gate === "offline")
     return (
       <EmptyState
         variant="plain"
         {...(props.offline ?? {
-          title: m(AVALON_OFFLINE_PAGE.title),
-          detail: m(AVALON_OFFLINE_PAGE.detail),
+          title: m(offlinePage.title),
+          detail: m(offlinePage.detail),
         })}
       />
     );

@@ -21,7 +21,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { SupervisorConnectionState } from "../connection/model.ts";
 import { avalonRetiredAgentIds } from "./avalonAgentRetire.ts";
 import {
-  AVALON_CHECK_CONNECTION,
+  avalonConnectionHelp,
   AVALON_RETRY,
   avalonFailure,
   avalonPersonWords,
@@ -133,7 +133,7 @@ function causeMessage(cause: Cause.Cause<unknown>): string {
   const failure = avalonFailure(cause, "Couldn't load your chats.");
   return plainScreenError(
     failure.text,
-    `Couldn't load your chats. ${mSource(AVALON_CHECK_CONNECTION)}`,
+    `Couldn't load your chats. ${mSource(avalonConnectionHelp())}`,
   );
 }
 
@@ -152,7 +152,7 @@ export function avalonInboxScreenState(
       _tag: "error",
       message: plainScreenError(
         host.probe.message,
-        `Couldn't reach Avalon Flow. ${mSource(AVALON_CHECK_CONNECTION)}`,
+        `Couldn't reach Avalon Flow. ${mSource(avalonConnectionHelp())}`,
       ),
       retry: "orgs",
     };

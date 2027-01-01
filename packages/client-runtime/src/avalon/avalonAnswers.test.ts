@@ -7,11 +7,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  avalonConnectionHelp,
   avalonFailure,
+  avalonNotSent,
   avalonReadView,
   type AvalonReadPhase,
   type AvalonReadState,
 } from "./avalonAnswers.ts";
+import { setAvalonDeviceNetwork } from "./avalonDeviceNetwork.ts";
 import { avalonWorkReadState } from "./avalonWorkForms.ts";
 
 const refusal = (reason: AvalonChatError["reason"], message: string) =>
@@ -58,7 +61,7 @@ describe("avalonFailure", () => {
     for (const [error, kind, retry] of cases) {
       const failure = avalonFailure(Cause.fail(error), what);
       expect([failure.kind, failure.retry], String(error)).toEqual([kind, retry]);
-      expect(/connection/i.test(failure.text), String(error)).toBe(kind === "offline");
+      expect(/computer didn't answer/.test(failure.text), String(error)).toBe(kind === "offline");
     }
     expect(
       avalonFailure(refusal("invalid_state", "A milestone is open, done or dropped."), what).text,
@@ -107,6 +110,35 @@ describe("avalonFailure", () => {
       avalonFailure(refusal("not_allowed", said), "Couldn't save.").text;
     for (const said of shown) expect(text(said), said).toBe(said);
     for (const said of hidden) expect(text(said), said).toBe("You can't do that here.");
+  });
+});
+
+describe("which side didn't answer", () => {
+  const unanswered = () => avalonFailure(new Error("socket closed"), "Couldn't load Files.").text;
+  const page = () =>
+    avalonReadView(
+      { _tag: "loading" },
+      { words: { what: "Couldn't load Files." }, phase: "quiet", offline: true },
+    );
+
+  it("blames the person's internet only while the device says it is offline", () => {
+    // Avalon Flow's computer is off and this device's own network is fine.
+    expect(unanswered()).toBe(
+      "Couldn't load Files. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+    );
+    expect(page()).toMatchObject({ kind: "offline", title: "Avalon Flow is offline" });
+    expect(avalonNotSent()).toBe(avalonConnectionHelp(false));
+
+    const restore = setAvalonDeviceNetwork({ offline: () => true, subscribe: () => () => {} });
+    try {
+      expect(unanswered()).toBe(
+        "Couldn't load Files. Check your internet connection and try again.",
+      );
+      expect(page()).toMatchObject({ kind: "offline", title: "You're offline" });
+      expect(avalonNotSent()).toBe("You're offline. Try again when you're back.");
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -160,7 +192,7 @@ describe("avalonReadView", () => {
       expect([shown?.kind, shown?.retry], String(error)).toEqual([kind, retry]);
     }
     expect(failed(new Error("socket closed"))?.text).toBe(
-      "Couldn't load what needs attention. Check your internet connection and try again.",
+      "Couldn't load what needs attention. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
     );
     expect(failed(refusal("unavailable", "Down."))?.text).toBe(
       "Couldn't load what needs attention. Avalon Flow isn't answering right now. Try again in a moment.",

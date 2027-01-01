@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
-import { AVALON_BUSY, AVALON_CHECK_CONNECTION } from "./avalonAnswers.ts";
+import { AVALON_BUSY, avalonConnectionHelp } from "./avalonAnswers.ts";
 import {
   AvalonChatError,
   AvalonChatId,
@@ -334,7 +334,7 @@ describe("what the owner's leads remember", () => {
     host.release(true);
     await tapped;
     expect(states(list, host.edits())).toEqual({ a: "only_owner" });
-    expect(host.edits().problem).toBe(`Couldn't change that. ${AVALON_CHECK_CONNECTION}`);
+    expect(host.edits().problem).toBe(`Couldn't change that. ${avalonConnectionHelp()}`);
     expect(host.refreshes()).toBe(1);
   });
 

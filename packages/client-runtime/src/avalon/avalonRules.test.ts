@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AVALON_CHECK_CONNECTION } from "./avalonAnswers.ts";
+import { avalonConnectionHelp } from "./avalonAnswers.ts";
 import {
   AVALON_RULES_COPY,
   AVALON_RULES_EXAMPLES,
@@ -290,7 +290,7 @@ describe("createAvalonRulesEditor", () => {
     [
       "the connection",
       new Error("socket closed"),
-      `${AVALON_RULES_COPY.saveFailed} ${AVALON_CHECK_CONNECTION}`,
+      `${AVALON_RULES_COPY.saveFailed} ${avalonConnectionHelp()}`,
     ],
     [
       "memory being away",

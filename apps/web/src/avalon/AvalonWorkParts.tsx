@@ -16,7 +16,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { AVALON_GATE_FAILED, type AvalonGate } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { retryAvalonAccess } from "./avalonClient";
 import { useAvalonHost } from "./useAvalonHost";
 
@@ -84,15 +84,13 @@ export function AvalonGateView(props: {
   readonly label: string;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   if (props.gate === "refused") return <AvalonWorkNotice {...props.refused} />;
   if (props.gate === "offline")
     return props.offline ? (
       <AvalonWorkNotice {...props.offline} />
     ) : (
-      <AvalonWorkNotice
-        title={m(AVALON_OFFLINE_PAGE.title)}
-        detail={m(AVALON_OFFLINE_PAGE.detail)}
-      />
+      <AvalonWorkNotice title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
     );
   if (props.gate === "failed") return <AvalonGateFailed />;
   return (

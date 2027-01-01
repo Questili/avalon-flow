@@ -7,7 +7,8 @@ describe("avalonAttachmentFailure", () => {
     const stalled = new Error("All fibers interrupted without error");
     expect(avalonAttachmentFailure(stalled, ["image"])).toEqual({
       title: "Couldn't send the photo",
-      message: "Check your internet connection and try again. It's still in the message box.",
+      message:
+        "Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on. It's still in the message box.",
     });
     expect(
       avalonAttachmentFailure(new Error("Upload failed for 'a.pdf' (500)."), ["file", "image"]),

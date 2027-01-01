@@ -176,7 +176,7 @@ describe("Your own connections", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "Couldn't remove this connection. Check your internet connection and try again.",
+        "Couldn't remove this connection. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
       );
     host.lost = false;
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();

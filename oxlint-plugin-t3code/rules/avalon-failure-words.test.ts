@@ -28,6 +28,11 @@ describe("t3code/avalon-failure-words", () => {
   );
 
   rule.invalid(
+    "reports the computer that didn't answer",
+    `const text = "Couldn't save. Avalon Flow's computer didn't answer.";`,
+  );
+
+  rule.invalid(
     "reports the internet connection",
     `const node = <p>{AVALON_LISTS.entriesFailed}. Check your internet connection.</p>;`,
   );

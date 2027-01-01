@@ -210,7 +210,7 @@ it("a retry with no connection keeps the picture's place and offers another", as
   answer = asset;
   await using screen = await draw(attachment());
   await screen.press("Try again: photo.png");
-  expect(screen.container.textContent).toContain("Check your internet connection");
+  expect(screen.container.textContent).toContain("Avalon Flow's computer didn't answer");
   expect(screen.button("Try again: photo.png")!.disabled).toBe(false);
 });
 

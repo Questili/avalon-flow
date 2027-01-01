@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 import { AVALON_SCOPE_ALL, type AvalonViewerScope } from "./avalonViewerScope.ts";
-import { AVALON_CHECK_CONNECTION, avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
+import { avalonConnectionHelp, avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import { avalonFileSize } from "./avalonFiles.ts";
 import type {
   AvalonChatId,
@@ -71,7 +71,7 @@ export const AVALON_DOCS = {
   openLatest: "Open the latest",
   changesFailed: "Couldn't load the changes",
   historyFailed: "Couldn't load the history",
-  restoreOffline: "You're offline. Restore it when the connection is back.",
+  restoreOffline: "You're not connected to Avalon Flow. Restore it when the connection is back.",
   restored: (version: number) => `Restored. This is now version ${version}, and nothing was lost.`,
   restoreDetail: (version: number | undefined) =>
     `The doc will read as it did at version ${version ?? ""}. Nothing is lost: the restore is saved as a new version, and you can undo it.`,
@@ -99,7 +99,8 @@ export const AVALON_DOCS = {
   editMoved:
     "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
   editFailed: "Couldn't save your change.",
-  editOffline: "You're offline. Save it when the connection is back; your text stays here.",
+  editOffline:
+    "You're not connected to Avalon Flow. Save it when the connection is back; your text stays here.",
   discard: { title: "Discard your change?", keep: "Keep changing", confirm: "Discard" },
   exportMenu: "Export",
   export: "Export as Markdown",
@@ -130,7 +131,9 @@ export const AVALON_DOCS = {
   }),
   failed: {
     title: "Couldn't load this doc",
-    detail: AVALON_CHECK_CONNECTION,
+    get detail() {
+      return avalonConnectionHelp();
+    },
   },
   noChanges: {
     title: "Nothing changed",
@@ -162,7 +165,7 @@ export const AVALON_DOCS = {
   copying: "Copying…",
   copyFailed: "Couldn't copy the text.",
   sendFailed: "Couldn't send it.",
-  sendOffline: "You're offline. Send it when the connection is back.",
+  sendOffline: "You're not connected to Avalon Flow. Send it when the connection is back.",
   noAccount: (service: string, by: string | null) =>
     `No ${service} account is connected. ${by === null ? "You can connect one in Settings on your computer." : `${by} can connect one on their computer.`}`,
 } as const;

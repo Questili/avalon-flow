@@ -13,7 +13,7 @@ expect_in "$(kv as zoya web snapshot --full)" "47,200" "Zoya's role shows no amo
 role zoya invoices bookkeeper false
 kv as zoya web wait "$CLOSED" >/dev/null || fail "Zoya's open page keeps its figures after the owner took the role away"
 closed="$(kv as zoya web snapshot --full)"
-for left in "INV/26-27/001" "47,200" "Couldn't load" "Check your connection"; do
+for left in "INV/26-27/001" "47,200" "Couldn't load" "internet connection" "didn't answer"; do
   expect_not_in "$closed" "$left" "Zoya's closed page still reads \"$left\""
 done
 pass "Zoya's open Invoices follows the owner giving and taking the role, without navigating"

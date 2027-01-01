@@ -6,10 +6,12 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { avalonDeviceOffline } from "./avalonDeviceNetwork.ts";
+
 /**
  * The one mapping from a host's answer to what a person reads on any Avalon screen, web and phone
  * (`t3code/avalon-failure-words` keeps the words here). Only a request that never reached the host
- * says to check the connection and offers Retry; a refusal says so plainly, and something no
+ * says to check the connection, or that the computer is down, and offers Retry; a refusal says so plainly, and something no
  * longer there is the screen's empty or already-handled state, not an error.
  */
 export type AvalonFailure =
@@ -30,19 +32,41 @@ export type AvalonFailure =
 export const AVALON_RETRY = msg("Try again");
 /** The heading while the Avalon host can't be reached. */
 export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
-/** Under a heading that already says what failed, for a request that got no answer. */
-export const AVALON_CHECK_CONNECTION = msg("Check your internet connection and try again.");
+/**
+ * What to do about a request that got no answer, under words that already say what failed. With the
+ * device's own network up it's Avalon Flow's computer that didn't answer, and a person's internet
+ * isn't to blame. A component uses `useAvalonConnectionHelp`, so the words follow the network.
+ */
+export const avalonConnectionHelp = (offline = avalonDeviceOffline()) =>
+  offline
+    ? msg("Check your internet connection and try again.")
+    : msg(
+        "Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+      );
+/** The same after `what`, whole, so it translates as one. */
+const unanswered = (what: string) =>
+  avalonDeviceOffline()
+    ? msg`${{ what }} Check your internet connection and try again.`
+    : msg`${{ what }} Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.`;
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
 const AVALON_CHANGED = msg(
   "This changed while you were looking at it. Here is the latest, so check it and try again.",
 );
-/** A page with nothing held, once a connection failed or was lost. */
-export const AVALON_OFFLINE_PAGE = {
-  title: msg("You're offline"),
-  detail: msg("This comes back when the connection does."),
-};
-/** Said before sending at all while the device is offline. */
-export const AVALON_OFFLINE_NOT_SENT = msg("You're offline. Try again when you're back.");
+/** A page with nothing held, once a connection failed or was lost: which side it is, as above. */
+export const avalonOfflinePage = (offline = avalonDeviceOffline()) =>
+  offline
+    ? { title: msg("You're offline"), detail: msg("This comes back when the connection does.") }
+    : {
+        title: AVALON_HOST_OFFLINE,
+        detail: msg(
+          "Avalon Flow's computer isn't answering. This comes back when it does. If it doesn't, ask whoever runs it to check it's on.",
+        ),
+      };
+/** Said instead of sending at all while there is no connection. */
+export const avalonNotSent = () =>
+  avalonDeviceOffline()
+    ? msg("You're offline. Try again when you're back.")
+    : avalonConnectionHelp(false);
 
 const AVALON_REFUSED_PLAIN = msg("You can't do that here.");
 
@@ -110,7 +134,7 @@ export function avalonFailure(
   if (!isChatError(error))
     return {
       kind: "offline",
-      text: resolve(msg`${{ what }} Check your internet connection and try again.`),
+      text: resolve(unanswered(what)),
       retry: true,
     };
   const said = error.message.trim();
@@ -205,7 +229,7 @@ export const AVALON_READ_COPY = {
   loading: msg("Loading…"),
   slow: msg("This is taking longer than usual."),
   /** No answer came: `what` is the screen's sentence, "Couldn't load your briefs." */
-  unanswered: (what: string) => msg`${{ what }} Check your internet connection and try again.`,
+  unanswered,
   busy: (what: string) =>
     msg`${{ what }} Avalon Flow isn't answering right now. Try again in a moment.`,
   again: (what: string) => msg`${{ what }} Try again.`,
@@ -214,8 +238,6 @@ export const AVALON_READ_COPY = {
   /** This device's sign-in may not read it, whoever uses it; the person's access isn't the reason. */
   device: msg("This device isn't allowed to see this."),
   gone: msg("This isn't here any more."),
-  offlineTitle: msg("You're offline"),
-  offlineDetail: msg("This comes back when the connection does."),
 };
 
 /** A read as a screen holds it; `failed` carries the cause where the screen has one. */
@@ -251,7 +273,7 @@ export type AvalonReadView =
     }
   /** Nothing there: the screen's own empty words. */
   | { readonly kind: "gone"; readonly text: string; readonly retry: false }
-  /** This device is offline: it comes back with the connection, nothing to press. */
+  /** No connection to Avalon Flow: it comes back with the connection, nothing to press. */
   | {
       readonly kind: "offline";
       readonly title: string;
@@ -285,6 +307,8 @@ export function avalonReadView(
     readonly phase: AvalonReadPhase;
     /** This device has no connection to the host. */
     readonly offline: boolean;
+    /** Its own network is what's down (`useAvalonDeviceOffline`). */
+    readonly deviceOffline?: boolean;
   },
   resolve: M = mSource,
 ): AvalonReadView | null {
@@ -295,10 +319,11 @@ export function avalonReadView(
     help: words.help === undefined ? resolve(AVALON_READ_COPY.refusedHelp) : words.help,
     retry: false,
   });
+  const page = avalonOfflinePage(input.deviceOffline);
   const offline: AvalonReadView = {
     kind: "offline",
-    title: resolve(AVALON_READ_COPY.offlineTitle),
-    text: resolve(AVALON_READ_COPY.offlineDetail),
+    title: resolve(page.title),
+    text: resolve(page.detail),
     retry: false,
   };
   const device: AvalonReadView = {

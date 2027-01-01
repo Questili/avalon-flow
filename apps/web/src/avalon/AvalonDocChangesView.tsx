@@ -1,8 +1,5 @@
 import { useMessages } from "gt-react";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonDocMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -14,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
@@ -225,6 +223,7 @@ export function AvalonDocChangesView(
   },
 ) {
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const { environmentId, orgId, docKey } = props;
   const fromAtom = avalonClient.doc({
     environmentId,
@@ -251,7 +250,7 @@ export function AvalonDocChangesView(
     return (
       <AvalonWorkNotice
         title={AVALON_DOCS.changesFailed}
-        detail={m(AVALON_CHECK_CONNECTION)}
+        detail={m(help)}
         action={
           <Button
             size="sm"

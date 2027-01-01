@@ -4,6 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type AvalonPlacesRefused } from "./avalonNavigation.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
+import { avalonDeviceOffline } from "./avalonDeviceNetwork.ts";
 import {
   inspectAvalonJoinLink,
   inspectAvalonPairingAppLink,
@@ -152,8 +153,13 @@ export function avalonJoinPressed(
   return avalonPairingPressed({ link: read.url, address: new URL(read.url).host }, standingOf);
 }
 
-export const AVALON_JOIN_UNREACHABLE =
-  "Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it still won't open, ask your team for a new link.";
+/** A join that got no answer: the phone's own internet, or the team's computer (`avalonConnectionHelp`). */
+export const AVALON_JOIN_UNREACHABLE = {
+  device:
+    "Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it still won't open, ask your team for a new link.",
+  computer:
+    "Your team's Avalon Flow didn't answer. Try again in a minute. If it still won't open, ask your team whether it's on, or for a new link.",
+};
 /**
  * What a teammate's browser or phone says once their access ended, wherever Avalon finds it out;
  * `left` when they left the team themselves from this device.
@@ -196,7 +202,8 @@ export const avalonJoinNeedsNewLink = (problem: string | null) =>
   problem !== AVALON_JOIN_NO_LINK &&
   problem !== AVALON_JOIN_AMBIGUOUS &&
   problem !== AVALON_JOIN_INSECURE &&
-  problem !== AVALON_JOIN_UNREACHABLE &&
+  problem !== AVALON_JOIN_UNREACHABLE.device &&
+  problem !== AVALON_JOIN_UNREACHABLE.computer &&
   problem !== AVALON_JOIN_UPDATE_APP &&
   problem !== AVALON_JOIN_FAILED;
 
@@ -221,7 +228,10 @@ export const AVALON_JOIN_FAILED =
  */
 export function avalonJoinFailureMessage(error: unknown): string {
   if (typeof error !== "object" || error === null || !("_tag" in error)) return AVALON_JOIN_FAILED;
-  if (error._tag === "ConnectionTransientError") return AVALON_JOIN_UNREACHABLE;
+  if (error._tag === "ConnectionTransientError")
+    return avalonDeviceOffline()
+      ? AVALON_JOIN_UNREACHABLE.device
+      : AVALON_JOIN_UNREACHABLE.computer;
   if (error._tag !== "ConnectionBlockedError" || !("reason" in error)) return AVALON_JOIN_FAILED;
   if (error.reason === "unsupported") return AVALON_JOIN_UPDATE_APP;
   return error.reason === "authentication" && "detail" in error && typeof error.detail === "string"

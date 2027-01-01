@@ -13,6 +13,7 @@ import {
   avalonJoinReadProblem,
   type AvalonBrowserJoinStanding,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AuthEnvironmentScopes } from "@t3tools/contracts/auth";
 import type { AvalonInviteAppResult } from "@t3tools/contracts/avalonPeople";
 import {
@@ -94,12 +95,19 @@ async function checkStandingAndJoin(
 
 // The web's own copies of `AVALON_JOIN_UNREACHABLE` and `AVALON_JOIN_FAILED`: those are plain strings
 // that the phone app also shows, and wrapping them would change the phone app's catalogs too.
-const avalonJoinUnreachable = (
-  <T>
-    Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it
-    still won't open, ask your team for a new link.
-  </T>
-);
+function AvalonJoinUnreachable() {
+  return useAvalonDeviceOffline() ? (
+    <T>
+      Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it
+      still won't open, ask your team for a new link.
+    </T>
+  ) : (
+    <T>
+      Your team's Avalon Flow didn't answer. Try again in a minute. If it still won't open, ask your
+      team whether it's on, or for a new link.
+    </T>
+  );
+}
 const avalonJoinFailed = (
   <T>Couldn't join. Try again, or ask your team for a new link if it keeps happening.</T>
 );
@@ -283,13 +291,15 @@ function AvalonInviteView() {
           <StandalonePageHeader
             title={<T>Can't open this join link</T>}
             description={
-              step === "insecure"
-                ? m(avalonJoinReadProblem("Insecure"))
-                : step === "broken"
-                  ? m(AVALON_JOIN_LINK_BROKEN)
-                  : step === "unreachable"
-                    ? avalonJoinUnreachable
-                    : avalonJoinFailed
+              step === "insecure" ? (
+                m(avalonJoinReadProblem("Insecure"))
+              ) : step === "broken" ? (
+                m(AVALON_JOIN_LINK_BROKEN)
+              ) : step === "unreachable" ? (
+                <AvalonJoinUnreachable />
+              ) : (
+                avalonJoinFailed
+              )
             }
           />
           {avalonInviteMayRetry(step) ? (

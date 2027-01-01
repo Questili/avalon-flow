@@ -335,7 +335,7 @@ describe("an unsent message on the phone", () => {
     expect(step(failed.heard, [refused(), sending("b")]).say).toBeNull();
     const stopped = refused({ clientMessageId: "b", state: "waiting", stopped: true });
     expect(step(queued.heard, [stopped]).say).toBe(
-      "Not sent after 3 tries. Check your internet connection and try again.",
+      "Not sent after 3 tries. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
     );
     const refusedTry = refused({ clientMessageId: "b", state: "waiting", refusal: "too long" });
     expect(step(queued.heard, [refusedTry]).say).toBe("Not sent: too long. Try again.");

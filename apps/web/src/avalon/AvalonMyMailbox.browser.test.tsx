@@ -221,7 +221,7 @@ describe("Your mailbox", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "Couldn't start the sign-in. Check your internet connection and try again.",
+        "Couldn't start the sign-in. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
       );
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
     await userEvent.click(
@@ -230,7 +230,7 @@ describe("Your mailbox", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "Couldn't disconnect this mailbox. Check your internet connection and try again.",
+        "Couldn't disconnect this mailbox. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
       );
   });
 });
@@ -282,7 +282,7 @@ describe("Teammates' mailboxes", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "Couldn't disconnect this mailbox. Check your internet connection and try again.",
+        "Couldn't disconnect this mailbox. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
       );
 
     host.lost = false;

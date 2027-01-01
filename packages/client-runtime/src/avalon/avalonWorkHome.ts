@@ -23,7 +23,7 @@ export const AVALON_DISMISS_ALL = {
   cancel: msg("Cancel"),
   refused: msg("You can't dismiss these questions."),
   device: msg("This device isn't allowed to dismiss questions."),
-  offline: msg("You're offline. You can dismiss them once you're back online."),
+  offline: msg("You're not connected to Avalon Flow. You can dismiss them once you are."),
   failed: msg("Couldn't dismiss the questions."),
 };
 

@@ -179,7 +179,8 @@ describe("avalonInboxScreenState", () => {
     );
     expect(rawProbe).toEqual({
       _tag: "error",
-      message: "Couldn't reach Avalon Flow. Check your internet connection and try again.",
+      message:
+        "Couldn't reach Avalon Flow. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
       retry: "orgs",
     });
   });

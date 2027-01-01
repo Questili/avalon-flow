@@ -610,10 +610,10 @@ it("a visual with no connection is not called gone, and comes back with the conn
   host.offline = true;
   await screen.again();
   await screen.fails();
-  expect(screen.modal()!.textContent).toContain("Check your internet connection");
+  expect(screen.modal()!.textContent).toContain("Avalon Flow's computer didn't answer");
   expect(screen.modal()!.textContent).not.toContain("no longer available");
   await screen.press("Try again");
-  expect(screen.modal()!.textContent).toContain("Check your internet connection");
+  expect(screen.modal()!.textContent).toContain("Avalon Flow's computer didn't answer");
   host.offline = false;
   await screen.again();
   expect(screen.modal()!.querySelector("[data-frame]")).not.toBeNull();

@@ -28,6 +28,7 @@ import {
   avalonFilesWhere,
   type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AvalonFileId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
@@ -195,6 +196,7 @@ export function AvalonFilesPage(
   const { environmentId, orgId, trash } = props;
   const navigation = useNavigation();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const view = trash ? "trash" : props.recent ? "recent" : undefined;
@@ -525,11 +527,7 @@ export function AvalonFilesPage(
     failed && !trash && ["gone", "refused"].includes(avalonFailure(result.cause, "").kind);
   const empty =
     listed === null && !connected ? (
-      <EmptyState
-        variant="plain"
-        title={m(AVALON_FILES.offline.title)}
-        detail={m(AVALON_FILES.offline.detail)}
-      />
+      <EmptyState variant="plain" title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
     ) : closed ? (
       <EmptyState variant="plain" {...closedWords(AVALON_FILES.folderGone)} />
     ) : failed ? (
