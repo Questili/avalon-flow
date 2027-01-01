@@ -177,7 +177,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 });
 
 import "~/index.css";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { closeAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonConnectionsSettings } from "./AvalonConnections";
@@ -346,6 +346,19 @@ describe("adding a connection with a key", () => {
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(host.adds).toHaveLength(0);
+  });
+
+  it("opens each connection's page with nothing typed", async () => {
+    const second = { ...made("Second"), connectionId: AvalonConnectionId.make("conn-2") };
+    setup(null, { connections: [made("First"), second] });
+    await using view = await render(screen(), {
+      router: "/avalon?settings=connections&open=conn-1",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Replace the key" }));
+    await userEvent.fill(page.getByRole("dialog").getByLabelText("Key"), KEY);
+    await act(() => view.router!.history.push("/avalon?settings=connections&open=conn-2"));
+    await expect.element(page.getByText("Second").first()).toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

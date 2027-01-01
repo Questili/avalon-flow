@@ -1,3 +1,7 @@
+import {
+  avalonGeneratorChange,
+  avalonGeneratorView,
+} from "@t3tools/client-runtime/avalon/avalonGeneratorForm";
 import { settleFormSave, startFormSave } from "@t3tools/client-runtime/environment-form";
 import type { ProvidersEnvironment } from "@t3tools/client-runtime/providers-matrix";
 import {
@@ -12,7 +16,6 @@ import {
   textGeneratorLock,
   textGeneratorLogo,
   type TextGeneratorRow,
-  textGeneratorView,
   toggleTextGeneratorEnvironment,
 } from "@t3tools/client-runtime/text-generators";
 import type { TextGeneratorConfig } from "@t3tools/contracts/settings";
@@ -126,13 +129,13 @@ export function TextGeneratorSheet(props: {
   const [closed, setClosed] = useState(false);
   const scroll = useRef<SheetFormHandle | null>(null);
   const { targets, secretSources, problems, asksBaseUrl, needsKey, storedKey, keyNote, generator } =
-    textGeneratorView(form, environments, m);
+    avalonGeneratorView(form, environments, m);
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
   // A save whose reply was lost completes when its environment reconnects and reports it.
   const done = closed || (targets.complete && targets.landed);
   const change = (patch: Partial<TextGeneratorForm>) =>
-    setForm((current) => ({ ...current, ...patch }));
+    setForm((current) => avalonGeneratorChange(current, patch));
   const save = async () => {
     Keyboard.dismiss();
     if (saving) return;
@@ -229,6 +232,7 @@ export function TextGeneratorSheet(props: {
               value={form.baseUrl}
               disabled={fixed}
               onChangeText={(baseUrl) => change({ baseUrl })}
+              onEndEditing={() => change({})}
             />
           ) : null}
           <ListInputRow
