@@ -1433,7 +1433,10 @@ it("an ended ask is one line that says who chose; words keep the person's own", 
       }),
     ),
   );
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).toBeNull();
+  // The answer alone doesn't say to what, so the question follows it on the same line.
+  expect(screen.container.textContent).toContain(
+    "cover.” · Correct the Juniper Cold Chain payment?",
+  );
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
 
