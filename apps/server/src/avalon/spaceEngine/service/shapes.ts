@@ -31,7 +31,14 @@ import { isKeptIn } from "../promises/builtIn.ts";
 import { printsOf } from "../prints/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
-import { countsOnceOut, drawnFrom, goesAfter, goesOutAt, isHappened } from "./happened.ts";
+import {
+  countsOnceOut,
+  drawnFrom,
+  goesAfter,
+  goesOutAt,
+  isHappened,
+  numberYear,
+} from "./happened.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
@@ -1110,7 +1117,7 @@ const moveDoable = (
   asking: Asking,
   kind: CKind,
   id: string,
-  row?: RawRow,
+  { row, numbered }: { readonly row?: RawRow; readonly numbered?: boolean } = {},
 ): AvalonEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
@@ -1159,7 +1166,16 @@ const moveDoable = (
       const start = startsWith(begin(field), asking);
       const asked = formField(asking, kind.name, name, isNeeded, start, null);
       if (name !== goesOutAt(kind, id)) return asked;
-      return { ...asked, happened: countsOnceOut(asking.c, kind) ? { counts: true as const } : {} };
+      const number = numbered
+        ? undefined
+        : numberYear(kind, id, asking.today, asking.details, row?.cells);
+      return {
+        ...asked,
+        happened: {
+          ...(countsOnceOut(asking.c, kind) ? { counts: true as const } : {}),
+          ...(number === undefined ? {} : { number }),
+        },
+      };
     }),
     confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),
@@ -1183,6 +1199,8 @@ export const recordDoables = (
     readonly first?: ReadonlyArray<string>;
     readonly edits: ReadonlyArray<string>;
     readonly row?: RawRow;
+    /** For several at once: none of them gets a number any more. */
+    readonly numbered?: boolean;
     /** For the record's own page: removing one is offered there, and in a list only for an entry in a ledger. */
     readonly own?: boolean;
   },
@@ -1202,7 +1220,7 @@ export const recordDoables = (
       ...written.filter(goesBack),
     ]),
   ];
-  const can = moves.flatMap((move) => moveDoable(asking, kind, move, options.row) ?? []);
+  const can = moves.flatMap((move) => moveDoable(asking, kind, move, options) ?? []);
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) =>

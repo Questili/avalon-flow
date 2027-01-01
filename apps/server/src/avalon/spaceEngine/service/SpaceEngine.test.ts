@@ -12,6 +12,7 @@ import {
   AvalonEngineListBlock,
   AvalonEnginePageView,
 } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineManyPick } from "@t3tools/contracts/avalonEngineMany";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -24,7 +25,11 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../../work/companyProfile.ts";
+import * as SpaceMany from "../many/SpaceMany.ts";
+import * as SpaceSearch from "../search/SpaceSearch.ts";
+import * as SpaceViews from "../views/SpaceViews.ts";
 import { factsOfProfile } from "./companyFacts.ts";
+import { numberYear } from "./happened.ts";
 import budget from "../../avalonWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -1183,7 +1188,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         drawn: ["advance"],
         after: { day: TODAY, title: about!.row.title },
       });
-      assert.deepEqual(happened(issue(draft), "issued"), { counts: true });
+      assert.include(happened(issue(draft), "issued"), { counts: true });
       // On a draft it counts for nothing yet, so its own form says nothing of it.
       const edit = draft.about!.can.find((one) => one.id === "edit");
       assert.include(
@@ -3515,4 +3520,126 @@ it.effect(
       assert.include(after?.cells, { net: 100_000, total: 100_000, owed: 100_000 });
       assert.isUndefined(yield* store.record(orgId, keyWho, secret));
     }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect("says which year an invoice's number will carry, and numbers it as before", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const writer = { _tag: "person" as const, personId: AvalonPersonId.make("rhea") };
+    yield* setProfile(orgId, writer, { country: "IN", homeCurrency: "INR" }, undefined);
+    const invoice = { what: "Site", client, typed_total: { minor: 100_000, currency: "INR" } };
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "old", with: invoice },
+      { do: "add", kind: "invoices", as: "new", with: invoice },
+    ]);
+    const old = idOf(made, "old");
+    const asks = (view: Effect.Success<ReturnType<typeof page>>) =>
+      view.about!.can.find((one) => one.id === "issue")?.asks.map((one) => one.happened?.number);
+    const its = { year: "26-27", starts: 4 };
+    // Several issued at once are asked the same.
+    const many = yield* SpaceMany.SpaceMany;
+    const pick = { _tag: "some" as const, ids: [old, idOf(made, "new")] };
+    const { can } = yield* many.options(as("rhea"), { orgId, pick });
+    assert.deepEqual(
+      can.find((one) => one.id === "issue")?.asks.map((one) => one.happened?.number),
+      [its],
+    );
+    assert.deepEqual(asks(yield* page("rhea", "invoices", old)), [its]);
+
+    // Two taps are one request: one number, of the year it is now and not of the day on it.
+    const issue = (id: string, issued: string, request: string) =>
+      act("rhea", [{ do: "move", id, by: "issue", with: { issued } }], request);
+    yield* issue(old, "2026-03-31", "one-tap");
+    yield* issue(old, "2026-03-31", "one-tap");
+    yield* issue(idOf(made, "new"), TODAY, "another");
+    const title = (id: string) =>
+      Effect.map(page("rhea", "invoices", id), (view) => view.about!.row.title);
+    assert.strictEqual(yield* title(old), "INV/26-27/001");
+    assert.strictEqual(yield* title(idOf(made, "new")), "INV/26-27/002");
+
+    const note = idOf(
+      yield* act("rhea", [
+        {
+          do: "add",
+          kind: "credit_notes",
+          as: "note",
+          with: { invoice: old, amount: { minor: 1000, currency: "INR" }, reason: "Less work" },
+        },
+      ]),
+      "note",
+    );
+    assert.deepEqual(asks(yield* page("rhea", "invoices", note)), [its]);
+
+    // Voided and put back, a quote keeps its number, so its list and a group say nothing of a year.
+    const quotes = yield* act("rhea", [
+      { do: "add", kind: "quotes", as: "back", with: invoice },
+      { do: "add", kind: "quotes", as: "first", with: invoice },
+      { do: "add", kind: "quotes", as: "out", with: invoice },
+      { do: "move", id: "$out", by: "send", with: { dated: TODAY, valid_until: TODAY } },
+      { do: "move", id: "$back", by: "send", with: { dated: TODAY, valid_until: TODAY } },
+      { do: "move", id: "$back", by: "void" },
+      { do: "move", id: "$back", by: "restore" },
+    ]);
+    const back = idOf(quotes, "back");
+    const first = idOf(quotes, "first");
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const place = { space: "invoices", screen: "home" };
+    const { blocks } = yield* engine.page(as("rhea"), { orgId, ...place });
+    const list = blocks.find(
+      (one) => one._tag === "list" && one.rows.some(({ id }) => id === back),
+    )!;
+    assert.strictEqual(list._tag, "list");
+    if (list._tag !== "list") return;
+    const sends = (can: typeof list.can) =>
+      can
+        .find((one) => one.id === "send")
+        ?.asks.flatMap((one) => (one.name === "dated" ? [one.happened?.number] : []));
+    assert.deepEqual(sends(list.can), [its]);
+    const numberedRow = (id: string) => list.rows.find((one) => one.id === id)!.numbered;
+    assert.strictEqual(numberedRow(back), true);
+    assert.isUndefined(numberedRow(first));
+    const group = (chosen: AvalonEngineManyPick) =>
+      Effect.map(many.options(as("rhea"), { orgId, pick: chosen }), (one) => sends(one.can));
+    const all = { _tag: "list" as const, ...place, block: list.id };
+    assert.deepEqual(yield* group({ _tag: "some", ids: [back, idOf(quotes, "out")] }), [undefined]);
+    assert.deepEqual(yield* group({ ...all, without: [first] }), [undefined]);
+    assert.deepEqual(yield* group({ _tag: "some", ids: [back, first] }), [its]);
+    // Opened from search it says the same as on its page.
+    const search = yield* SpaceSearch.SpaceSearch;
+    const found = (record: string) =>
+      Effect.map(search.quickAdd(as("rhea"), { orgId, record, step: "send" }), ({ options }) =>
+        sends(options.map((one) => one.doable)),
+      );
+    assert.deepEqual(yield* found(first), [its]);
+    assert.deepEqual(yield* found(back), [undefined]);
+    const number = yield* title(back);
+    yield* act("rhea", [
+      { do: "move", id: back, by: "send", with: { dated: "2026-03-31", valid_until: TODAY } },
+    ]);
+    assert.strictEqual(yield* title(back), number);
+
+    // The year said is the one `nextNumber` writes, and a number without one says nothing.
+    const numbered = (pattern: string, year_start_month: number) => {
+      const { c } = compileSources(
+        sources.map((one) =>
+          one.space === "invoices"
+            ? { ...one, body: one.body.replace("INV/{company_year}/{000}", pattern) }
+            : one,
+        ),
+      );
+      const kind = c.kinds.invoices!;
+      return numberYear(kind, "issue", "2027-02-01", { year_start_month }, undefined);
+    };
+    assert.deepEqual(numbered("INV/{company_year}/{000}", 4), its);
+    assert.deepEqual(numbered("INV/{company_year}/{000}", 1), { year: "2027", starts: 1 });
+    assert.deepEqual(numbered("INV-{year}-{000}", 4), { year: "2027", starts: 1 });
+    assert.isUndefined(numbered("INV-{000}", 4));
+  }).pipe(
+    Effect.provide(
+      Layer.merge(SpaceMany.layer, SpaceSearch.layer).pipe(
+        Layer.provideMerge(SpaceViews.layer),
+        Layer.provideMerge(STORES.database),
+      ),
+    ),
+  ),
 );

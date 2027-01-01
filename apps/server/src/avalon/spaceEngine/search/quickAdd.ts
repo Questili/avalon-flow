@@ -54,7 +54,8 @@ const drawStep = Effect.fn("SpaceSearch.drawStep")(function* (
   const home = drawing.home ?? AVALON_NO_CURRENCY;
   const lookup: Lookup = { titles, people, files: new Map(), home, locale: viewer.locale };
   const { who, today, now } = drawing;
-  const asking = { c, rights: rightsOf(c, who), me: who.id, today, now, lookup };
+  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
+  const asking = { c, rights: rightsOf(c, who), me: who.id, today, now, details, lookup };
   const doable = recordDoables(asking, about.kind, { edits: [], row: about }).find(
     (one) => one.id === step,
   );

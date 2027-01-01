@@ -1,6 +1,13 @@
-import { avalonOddDay, type AvalonOddDay } from "@t3tools/contracts/avalonOddDay";
+import {
+  avalonOddDay,
+  avalonYearOf,
+  type AvalonNumberYear,
+  type AvalonOddDay,
+} from "@t3tools/contracts/avalonOddDay";
 
+import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
 import type { C, CKind } from "../lang.ts";
+import { isYearly, numberFields, patternOf } from "../serials.ts";
 import type { Raw, RawRow } from "../types.ts";
 
 /** The step that gives a record its number, and the day that step asks for: when it goes out. */
@@ -30,6 +37,50 @@ export const isHappened = (kind: CKind, name: string): boolean =>
 export const goesOutAt = (kind: CKind, step: string): string | undefined => {
   const out = goesOut(kind);
   return out?.step === step && startsToday(kind, out.day) ? out.day : undefined;
+};
+
+/** The numbers with a year in them that this step gives a record, besides any it has already. */
+const yearlyAt = (
+  kind: CKind,
+  step: string,
+  cells: Readonly<Record<string, Raw>> | undefined,
+): ReadonlyArray<string> =>
+  numberFields(kind).flatMap(({ name, d }) => {
+    const pattern = patternOf(d);
+    const hasYear = isYearly(pattern) || pattern.includes("{year}");
+    return hasYear && d.at === step && (cells?.[name] ?? null) === null ? [pattern] : [];
+  });
+
+/** Whether the step that gives the number can be taken from here. */
+export const isBeforeNumber = (kind: CKind, stage: unknown): boolean =>
+  typeof stage === "string" &&
+  kind.d.moves?.[goesOut(kind)?.step ?? ""]?.from.includes(stage) === true;
+
+/** Back where its number is given, it keeps the one it has: a quote sent, voided and put back. */
+export const isNumbered = (kind: CKind, { stage, cells }: Pick<RawRow, "stage" | "cells">) => {
+  const step = goesOut(kind)?.step;
+  return (
+    step !== undefined &&
+    isBeforeNumber(kind, stage) &&
+    yearlyAt(kind, step, undefined).length > 0 &&
+    yearlyAt(kind, step, cells).length === 0
+  );
+};
+
+/** The year in the number this step gives the record, as `nextNumber` writes it. None when it has one already. */
+export const numberYear = (
+  kind: CKind,
+  step: string,
+  today: string,
+  details: CompanyDetails | undefined,
+  cells: Readonly<Record<string, Raw>> | undefined,
+): AvalonNumberYear | undefined => {
+  const [pattern] = yearlyAt(kind, step, cells);
+  if (pattern === undefined) return undefined;
+  // A plain {year} is the calendar's.
+  const from = isYearly(pattern) && companyDetailValue(details, today, "", "year_start");
+  const starts = typeof from === "string" ? Number(from.slice(5, 7)) : 1;
+  return { year: avalonYearOf(today, starts), starts };
 };
 
 /** What an entry in a ledger is for, where that went out first: a payment's invoice, and its day. */
@@ -66,9 +117,11 @@ export const oddDaysIn = (
   {
     first,
     out,
+    number,
   }: {
     readonly first?: { readonly row: Pick<RawRow, "cells">; readonly title: string } | undefined;
     readonly out?: string | undefined;
+    readonly number?: AvalonNumberYear | undefined;
   },
 ): ReadonlyArray<AvalonOddDay> => {
   const kind = c.kinds[kindName];
@@ -81,6 +134,6 @@ export const oddDaysIn = (
     const day = cells[field];
     if (typeof day !== "string" || (field !== out && !isHappened(kind, field))) return [];
     const counts = field !== out || countsOnceOut(c, kind);
-    return avalonOddDay(day, today, after, counts) ?? [];
+    return avalonOddDay(day, today, after, counts, field === out ? number : undefined) ?? [];
   });
 };
