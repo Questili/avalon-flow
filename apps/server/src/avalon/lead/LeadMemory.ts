@@ -262,7 +262,7 @@ export const ScheduleInput = Schema.Struct({
   days: Schema.optional(MemoryItemEvery.fields.days),
   onMail: Schema.optional(Schema.Boolean).annotate({
     description:
-      "New mail in their own mailbox starts it, no at, until they change or stop it. what: their own words, as wide as they said them; only mail that fits wakes you.",
+      "New mail in their own mailbox starts it, no at. what: their words, as wide as said; what fits wakes you.",
   }),
   hours: Schema.optional(
     Schema.Struct({ from: MemoryItemEvery.fields.at, to: MemoryItemEvery.fields.at }),
