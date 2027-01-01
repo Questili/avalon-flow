@@ -1,7 +1,9 @@
 import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineCard, AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
 import type * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -50,11 +52,6 @@ vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
   };
 });
 
-vi.mock(import("./AvalonNewLeadButton"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  avalonNewLeadTarget: () => ({ ...target, lead: null }),
-}));
-
 vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonPaletteAgents: () =>
@@ -68,8 +65,31 @@ vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
     ] as never,
 }));
 
-/** How the host's search answers. */
-const searching = vi.hoisted(() => ({ files: "answers" as "answers" | "hangs" | "fails" }));
+/** How the host answers its search of files and messages, and its search of Spaces. */
+const searching = vi.hoisted(() => ({
+  files: "answers" as "answers" | "hangs" | "fails",
+  spaces: "answers" as "answers" | "fails",
+}));
+class SearchLost extends Schema.TaggedError<SearchLost>()("SearchLost", {}) {}
+vi.mock(import("@t3tools/client-runtime/avalon/engine/search"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    makeAvalonEngineSearchClient: ((runtime: never) => {
+      const client = actual.makeAvalonEngineSearchClient(runtime);
+      return {
+        ...client,
+        engineSearch: {
+          ...client.engineSearch,
+          run: () =>
+            searching.spaces === "fails"
+              ? Effect.fail(new SearchLost())
+              : Effect.succeed({ hits: [], more: false }),
+        },
+      };
+    }) as never,
+  };
+});
 const grants = vi.hoisted(() => ({ atom: null as unknown }));
 const fixture = vi.hoisted(() => {
   const chat = (chatId: string, kind: "direct" | "group", title: string | null) => ({
@@ -128,7 +148,6 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("./avalonClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
-  const Effect = await import("effect/Effect");
   const inbox = Atom.make(AsyncResult.success({ value: { chats: fixture.chats, waiting: [] } }));
   const granted = Atom.make(false).pipe(Atom.keepAlive);
   const canListRules = Atom.make(true);
@@ -155,7 +174,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
           searching.files === "hangs"
             ? Effect.never
             : searching.files === "fails"
-              ? Effect.fail(new Error("connection lost"))
+              ? Effect.fail(new SearchLost())
               : Effect.succeed({
                   hits: [],
                   messages:
@@ -301,17 +320,20 @@ describe("Avalon Flow's rows in the command palette", () => {
     await expect.element(nothing).not.toBeInTheDocument();
 
     searching.files = "fails";
+    searching.spaces = "fails";
     await userEvent.type(page.getByRole("combobox"), "x");
     const again = page.getByRole("option", { name: /^Couldn't search.*Try again/ });
     await expect.element(again).toBeVisible();
     await expect.element(nothing).not.toBeInTheDocument();
 
-    // No host is connected here, so the search of Spaces can't be answered.
     searching.files = "answers";
     await userEvent.click(again);
-    await expect
-      .element(page.getByRole("option", { name: /^Couldn't search Spaces/ }))
-      .toBeVisible();
+    const spaces = page.getByRole("option", { name: /^Couldn't search Spaces/ });
+    await expect.element(spaces).toBeVisible();
     await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.spaces = "answers";
+    await userEvent.click(spaces);
+    await expect.element(nothing).toBeVisible();
   });
 });
