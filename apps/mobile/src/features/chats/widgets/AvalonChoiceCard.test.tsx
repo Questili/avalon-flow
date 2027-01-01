@@ -1274,7 +1274,7 @@ it("a choice shows every answer as written, then Dismiss", () => {
     "Something else",
     "Dismiss",
   ]);
-  expect(screen.button("Dismiss").dataset.tone).toBe("text");
+  expect(screen.button("Dismiss").dataset.tone).toBe("quiet");
   expect(screen.rows()).toEqual([]);
 });
 
