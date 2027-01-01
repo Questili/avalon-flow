@@ -223,7 +223,6 @@ function LeadForm(props: {
     readonly field: keyof AvalonLeadDraft | null;
     readonly text: string;
   } | null>(null);
-  // Set once the save lands, so the removal guard lets the form close.
   const create = useAtomCommand(avalonClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(avalonClient.leadUpdate, { reportFailure: false });
   const allowed = useAtomValue(

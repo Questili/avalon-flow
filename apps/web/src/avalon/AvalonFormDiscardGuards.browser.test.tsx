@@ -1,5 +1,6 @@
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import type { AvalonSpaceField, AvalonSpaceList } from "@t3tools/contracts/avalonSpace";
 import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -45,6 +46,8 @@ import { useState } from "react";
 import { AvalonAwayRow } from "./AvalonAway";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { ownTestRouter } from "./avalonTestRouter.testkit";
+import type { FieldKit } from "./space/kit";
+import { RecordProperties } from "./space/RecordProperties";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 
 const environmentId = EnvironmentId.make("env-1");
@@ -220,5 +223,57 @@ describe("Web dialog discard guards", () => {
     await userEvent.click(page.getByRole("button", { name: "Save and open" }));
     await expect.poll(at).toBe("/avalon/made");
     await expect.element(question).not.toBeInTheDocument();
+  });
+
+  it("lets a click elsewhere save a record's field and move on without a question", async () => {
+    let finish: (saved: boolean) => void = () => {};
+    const edit = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    const field = { name: "city", label: "City", kind: "text", writes: true };
+    const Page = () => (
+      <>
+        <RecordProperties
+          kit={
+            {
+              edit,
+              mayChange: true,
+              m: (text: string) => text,
+              now: 0,
+              view: { zone: "UTC", people: [] },
+            } as unknown as FieldKit
+          }
+          list={{ fields: [field] } as unknown as AvalonSpaceList}
+          row={{ key: "r1", rev: 1, values: { city: "Pune" }, can: { edit: true, remove: false } }}
+          fields={[field] as unknown as ReadonlyArray<AvalonSpaceField>}
+        />
+        <button type="button" onClick={() => history.push("/avalon/second")}>
+          Another page
+        </button>
+      </>
+    );
+    using stack = new DisposableStack();
+    const before = window.location.href;
+    stack.defer(() => window.history.replaceState(null, "", before));
+    const history = createBrowserHistory();
+    stack.defer(() => history.destroy());
+    history.push("/avalon/first");
+    history.flush();
+    const owned = ownTestRouter("/avalon", () =>
+      createRouter({ routeTree: createRootRoute({ component: Page }), history }),
+    )!;
+    stack.defer(owned.dispose);
+    await using _screen = await render(<RouterProvider router={owned.router} />, {
+      router: false,
+    });
+    await userEvent.fill(page.getByLabelText("City"), "Mumbai");
+    await userEvent.click(page.getByRole("button", { name: "Another page" }));
+    // The save is still on its way, and nothing was asked.
+    await expect.poll(() => window.location.pathname).toBe("/avalon/second");
+    expect(edit).toHaveBeenCalledOnce();
+    await expect.element(page.getByText(AVALON_FORM_DISCARD.title)).not.toBeInTheDocument();
+    // Refused: the words are still there, and leaving asks again.
+    finish(false);
+    await expect.element(page.getByLabelText("City")).toBeEnabled();
+    history.push("/avalon/third");
+    await expect.element(page.getByText(AVALON_FORM_DISCARD.title)).toBeVisible();
   });
 });

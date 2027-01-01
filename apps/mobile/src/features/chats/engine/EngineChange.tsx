@@ -97,7 +97,7 @@ function EngineChangeCard(
     readonly made: number;
     readonly update: ReturnType<typeof useAvalonEngineNewer>;
     readonly why: string | null;
-    readonly onWhy: (why: string) => void;
+    readonly onWhy: (why: string | null) => void;
     /** Close, asking first when the note isn't sent. */
     readonly onAskClose: () => void;
   },
@@ -182,6 +182,7 @@ function EngineChangeCard(
       return read.refresh();
     }
     avalonHaptics.success();
+    props.onWhy(null);
     const { version } = done;
     sayAvalonEngineDone(
       { ...target, space: space.space },
