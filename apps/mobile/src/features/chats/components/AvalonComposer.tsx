@@ -17,6 +17,7 @@ import {
 } from "../state/avalonUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Text as SystemText, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -266,6 +267,7 @@ export function AvalonComposer({
   // Beside its buttons a box of large words is a few letters wide, so they go under it.
   const stacks = useAvalonTextStacks();
   const grows = useAvalonTextGrows();
+  const keyboardUp = useKeyboardState((state) => state.isVisible);
   // The thread composer's sizing: larger controls on iPad and with the sidebar's tab picker.
   const deviceType = useDeviceType();
   const largeControls = useSidebarWorkspaceTabs() === "picker" || deviceType === "pad";
@@ -928,15 +930,6 @@ export function AvalonComposer({
   );
   return (
     <View className="gap-1 px-3 pt-1.5" style={{ paddingBottom: props.bottomInset }}>
-      {/* A large box has room for one word, so what it asks for is said whole above it. */}
-      {stacks &&
-      draft.text === "" &&
-      (pending !== null || props.onlyWhenNamed) &&
-      !showsDictation ? (
-        <Text textRole="caption" className="px-1 text-foreground-muted">
-          {placeholder}
-        </Text>
-      ) : null}
       {hint === null ? null : (
         <Text
           textRole="caption"
@@ -1051,6 +1044,16 @@ export function AvalonComposer({
         ) : null}
         {stacks ? (
           <>
+            {/* Large words have room for one in the box, so what it asks for is said whole over
+            them. With the keyboard up too it would leave nothing of the chat. */}
+            {draft.text === "" &&
+            (pending !== null || props.onlyWhenNamed) &&
+            !showsDictation &&
+            !keyboardUp ? (
+              <Text textRole="caption" className="px-4 pt-2 text-foreground-muted">
+                {placeholder}
+              </Text>
+            ) : null}
             <View className="flex-row">{box}</View>
             <View className="flex-row items-end justify-between">
               <View>{lead}</View>
