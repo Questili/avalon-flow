@@ -1,6 +1,7 @@
 import {
   AVALON_SHOWN_ONCE_COPY,
   avalonShownOnceAsk,
+  avalonShownOnceNotice,
   type AvalonShownOnce,
 } from "@t3tools/client-runtime/avalon/avalonShownOnce";
 import {
@@ -28,14 +29,15 @@ export function useAvalonShownOnce(input: {
   /** Which one is on screen; null while there is none. */
   readonly id: string | null;
   readonly receipt: AvalonReceipt | null;
-  /** Nothing is left to lose: the link was used, or has run out. */
+  /** Nothing is on screen, or nothing is left to lose: the link was used, or has run out. */
   readonly over?: boolean;
   readonly onClose: () => void;
 }) {
   const m = useMessages();
-  const arrival = useAvalonArrival(input.receipt);
-  const [taken, setTaken] = useState<string | null>(null);
   const over = input.id === null || input.over === true;
+  const arrival = useAvalonArrival(over ? null : input.receipt);
+  const notice = avalonShownOnceNotice(arrival);
+  const [taken, setTaken] = useState<string | null>(null);
   const ask = over
     ? null
     : avalonShownOnceAsk({ what: input.what, unsaved: taken !== input.id, arrival });
@@ -57,9 +59,9 @@ export function useAvalonShownOnce(input: {
     take: () => setTaken(input.id),
     ask: guard.ask,
     notice:
-      over || arrival === "works" ? null : (
+      over || notice === null ? null : (
         <Alert variant={arrival === "gone" ? "error" : "warning"}>
-          <AlertDescription>{m(AVALON_SHOWN_ONCE_COPY[arrival])}</AlertDescription>
+          <AlertDescription>{m(notice)}</AlertDescription>
         </Alert>
       ),
   };

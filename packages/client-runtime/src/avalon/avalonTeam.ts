@@ -555,7 +555,9 @@ export const AVALON_INVITE_QR_COPY = {
     ),
   expiredTitle: msg("This invite link no longer works"),
   expiredDetail: msg("It has expired or was cancelled. Make a new link from Team to invite them."),
-  usedDetail: msg("It was used or cancelled. Make a new link from Team if they still need one."),
+  usedDetail: msg(
+    "It was used or cancelled, or it ran out. Make a new link from Team if they still need one.",
+  ),
 } as const;
 
 /** Workspace and inviter names for contextual invite sharing, from the host probe and team list. */
@@ -656,7 +658,7 @@ export function avalonInvitePerson(
  * Live status of an open invite view. "joined" needs the person to go from not signed in to
  * signed in; a brand-new person exists only once they have opened their link. A link for another
  * device of someone already signed in has no such signal. Gone from the list with no such sign, a
- * link was used or someone else cancelled it: "used", never "joined" or "expired".
+ * link was used, cancelled by someone else, or ran out unseen: "used", never "joined" or "expired".
  */
 export function avalonInviteLiveState(input: {
   readonly invite: Pick<AvalonMadeInvite, "inviteId" | "handle" | "expiresAt"> & {

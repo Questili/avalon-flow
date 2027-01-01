@@ -1,3 +1,4 @@
+import { AVALON_TEAM_ADD_COPY } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +16,8 @@ const host = vi.hoisted(() => ({
   cancels: [] as Array<string>,
   /** The host's answer to a cancel: null takes it, else a refusal reason. */
   refuse: null as null | "not_allowed",
+  /** Each thing the page said arrived. */
+  received: [] as Array<unknown>,
 }));
 
 const environmentId = EnvironmentId.make("env-team");
@@ -91,6 +94,19 @@ vi.mock("../state/use-atom-command", async () => {
     useAtomCommand:
       (command: { readonly label: string }) =>
       async ({ input }: { readonly input: { readonly inviteId?: string } }) => {
+        if (command.label === "avalon:received") {
+          host.received.push(input);
+          return AsyncResult.success({ works: true });
+        }
+        if (command.label === "avalon:invite:create")
+          return AsyncResult.success({
+            inviteId: "invite-new",
+            displayName: "Kabir Shah",
+            handle: "kabir",
+            secret: "sekret-123",
+            expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+            unseenUntil: new Date(Date.now() + 600_000).toISOString(),
+          });
         if (command.label !== "avalon:invite:cancel") return AsyncResult.success({});
         host.cancels.push(input.inviteId ?? "");
         if (host.refuse !== null)
@@ -117,6 +133,7 @@ vi.mock("./avalonClient", async () => {
   const invites = Atom.make(() => answer(host.invites));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [] }));
+  const defaults = Atom.make(R.initial(true));
   const allowed = Atom.make(true);
   const granted = Atom.make("granted" as const);
   const cmd = (label: string) => ({
@@ -125,6 +142,7 @@ vi.mock("./avalonClient", async () => {
     permissionStateAtom: () => granted,
   });
   return {
+    refreshAvalonAccessMe: () => {},
     avalonClient: {
       people: () => people,
       invites: () => invites,
@@ -132,6 +150,8 @@ vi.mock("./avalonClient", async () => {
       reach: () => reach,
       inviteCreate: cmd("avalon:invite:create"),
       inviteCancel: cmd("avalon:invite:cancel"),
+      received: cmd("avalon:received"),
+      agentDefaults: () => defaults,
       personRemoveAccess: cmd("avalon:person:remove-access"),
       personSetAccess: cmd("avalon:person:set-access"),
       workProjectPeople: cmd("avalon:work:project-people"),
@@ -159,6 +179,7 @@ function setup(input: {
   host.invites = input.invites ?? { invites: [] };
   host.cancels = [];
   host.refuse = input.refuse ?? null;
+  host.received = [];
 }
 
 const owner = { people: [person("rhea", "Rhea Kapoor", "owner")], joined: ["rhea"] };
@@ -198,6 +219,22 @@ describe("Settings → Team: adding and invites", () => {
 
     await expect.element(page.getByRole("status", { name: /Loading/ })).toBeVisible();
     expect(page.getByRole("button", { name: "Add teammate" }).query()).toBeNull();
+  });
+
+  it("closes at once, and tells the host nothing, when the connection dropped before a new link could show", async () => {
+    setup({ people: owner });
+    await using _screen = await renderTeam();
+    await page.getByRole("button", { name: "Add teammate" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox").fill("Kabir Shah");
+    await dialog.getByRole("button", { name: AVALON_TEAM_ADD_COPY.submit }).click();
+    await expect
+      .element(dialog.getByText(AVALON_TEAM_ADD_COPY.linkDropped("Kabir Shah")))
+      .toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(page.getByRole("alertdialog").query()).toBeNull();
+    expect(host.received).toEqual([]);
   });
 
   it("cancels a pending invite after saying what happens, and the row goes", async () => {

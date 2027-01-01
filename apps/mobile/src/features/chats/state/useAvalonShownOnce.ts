@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_SHOWN_ONCE_COPY,
   avalonShownOnceAsk,
+  avalonShownOnceNotice,
   type AvalonShownOnce,
 } from "@t3tools/client-runtime/avalon/avalonShownOnce";
 import {
@@ -47,12 +48,13 @@ export function useAvalonShownOnce(input: {
 }) {
   const m = useMessages();
   const askFirst = useAvalonAskShownOnce();
-  const arrival = useAvalonArrival(input.receipt);
+  const arrival = useAvalonArrival(input.over ? null : input.receipt);
+  const notice = avalonShownOnceNotice(arrival);
   const ask = input.over ? null : avalonShownOnceAsk({ ...input, arrival });
   return {
     asks: ask !== null,
     close: (onClose: () => void) => (ask === null ? onClose() : askFirst(ask, onClose)),
-    notice: input.over || arrival === "works" ? null : m(AVALON_SHOWN_ONCE_COPY[arrival]),
+    notice: input.over || notice === null ? null : m(notice),
   };
 }
 

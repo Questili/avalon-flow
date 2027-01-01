@@ -3,23 +3,22 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { avalonNowMs } from "../avalonNow.ts";
 import type { AvalonArrival } from "../avalonShownOnce.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 import { avalonSchedule } from "./avalonPeopleHooks.ts";
 
 const SAY_AGAIN_MS = 2_000;
 
-/** Something the host just made and is waiting to hear about; `until` is when it stops waiting. */
+/** Something the host just made and is waiting to hear about. */
 export interface AvalonReceipt {
   readonly environmentId: EnvironmentId;
   readonly input: AvalonPeopleReceivedInput;
-  readonly until: string;
 }
 
 export function makeAvalonShownOnceHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   /**
-   * Tells the host that what this window shows arrived, again until it answers or stops waiting.
+   * Tells the host that what this window shows arrived, again until it answers. Only its answer
+   * says `gone`: when just the answer was lost, the thing works however long that takes to hear.
    * Null while nothing is shown, and for an older host, which waits for nothing.
    */
   function useAvalonArrival(receipt: AvalonReceipt | null): AvalonArrival {
@@ -30,7 +29,7 @@ export function makeAvalonShownOnceHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       if (receipt === null) return null;
       const answer = await say({ environmentId: receipt.environmentId, input: receipt.input });
       if (AsyncResult.isSuccess(answer)) return answer.value.works ? "works" : "gone";
-      return avalonNowMs() < Date.parse(receipt.until) ? "waiting" : "gone";
+      return "waiting";
     });
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what reached this screen, and tries again while the connection is down
     useEffect(() => {
@@ -53,7 +52,8 @@ export function makeAvalonShownOnceHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         again();
       };
     }, [key]);
-    return held === null || held.key !== key ? "works" : held.arrival;
+    if (key === null) return "works";
+    return held?.key === key ? held.arrival : "telling";
   }
 
   return { useAvalonArrival };

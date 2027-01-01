@@ -205,7 +205,6 @@ function AvalonRecoveryCodeDialog(
         : {
             environmentId: props.environmentId,
             input: { orgId: props.orgId, what: { _tag: "recoveryCode", madeAt } },
-            until: unseenUntil,
           },
     onClose: props.onClose,
   });
