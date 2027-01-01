@@ -321,7 +321,10 @@ const make = () => {
         ({ part: { orgId, agentId, seat } }) =>
           orgId === part.orgId && agentId === part.agentId && seat === part.seat,
       );
-      const current = own.find((one) => one.part.fingerprint === part.fingerprint) ?? own[0];
+      const current =
+        own.find((one) => one.part.fingerprint === part.fingerprint) ??
+        own.find((one) => one.block.cache_control.ttl === "1h") ??
+        own[0];
       return current?.modelsJson === modelsJson && current.configHash === configHash(settings)
         ? current
         : undefined;
