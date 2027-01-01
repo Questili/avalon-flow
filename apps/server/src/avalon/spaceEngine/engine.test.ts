@@ -2544,6 +2544,25 @@ ${more}`);
     "isn't shown screens.home.open",
   );
   expect(roleGaps(jobs("what, due, stage"))).toEqual({ problems: [], notices: [] });
+  // When a job reached its step goes with the step; nothing else a list goes by does.
+  const since = (show: string, test: string) =>
+    jobs(show, `    lately: { list: jobs, show: [what], where: "${test}" }\n`);
+  const lately = "stage = 'done' and stage_since >= today - 14";
+  const some = since("what, due, stage", lately);
+  const ended: Cmd = { do: "move", id: "jobs:1", by: "finish" };
+  const held = world(some, [
+    add("jobs", { what: "Ended" }),
+    add("jobs", { what: "Not yet" }),
+    ended,
+  ]);
+  expect(view(some, held, person("hand")).lists["jobs__home.lately"]!.count).toBe(1);
+  expect(parity(some, [held]).differ).toBeUndefined();
+  const lists = (one: C) => Object.keys(view(one, world(one, []), person("hand")).lists).join();
+  expect(lists(some)).toContain("home.lately");
+  expect(roleGaps(some).notices).toEqual([]);
+  expect(lists(since("what, due", "stage_since >= today - 14"))).not.toContain("home.lately");
+  expect(lists(since("what, stage", `${lately} and due > today`))).not.toContain("home.lately");
+  expect(lists(since("what, due, stage", "changed_at >= today - 14"))).not.toContain("lately");
   const c = jobs("what, stage");
   expect(roleGaps(c).problems).toEqual([]);
   expect(roleGaps(c).notices.join()).toContain(

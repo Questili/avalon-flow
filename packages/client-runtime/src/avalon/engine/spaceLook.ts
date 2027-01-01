@@ -879,18 +879,25 @@ function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
     (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
   );
   const put = open.filter((one) => buttons.includes(one));
-  const stages = (page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? []).map(
-    (one) => one.id,
-  );
+  const steps = page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? [];
+  const stages = steps.map((one) => one.id);
+  const ended = new Set(steps.filter((one) => one.done === true).map((one) => one.id));
   const urged = (put.length > 0 ? put : open).filter(
     (one) => about === undefined || avalonActLeads(one, stages, about.stage),
   );
   const back = (one: AvalonEngineDoable) =>
     one.to !== undefined && stages.indexOf(one.to) < stages.indexOf(about?.stage ?? "");
   const main = urged.find((one) => !back(one)) ?? urged[0] ?? null;
-  const rest = all.filter((one) => one !== main);
+  const reopens = (one: AvalonEngineDoable) =>
+    one.kind === about?.row.kind &&
+    // A step that says nowhere goes back to the stage it came from.
+    (one.to === undefined
+      ? !["add", "edit", "reverse"].includes(one.id)
+      : stages.includes(one.to) && !ended.has(one.to));
+  const opener = (done && main === null && all.find(reopens)) || null;
+  const rest = all.filter((one) => one !== main && one !== opener);
   // What ends the record is never in the middle of a menu, where a finger could slip onto it.
-  return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
+  return { main, back: opener, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
 }
 
 /** The main button adds what the open tab shows; what it stood for waits behind it. */
@@ -900,7 +907,7 @@ export function avalonTabActs(
 ): AvalonActionsLook {
   const all = can.main === null ? can.more : [can.main, ...can.more];
   const main = all.find((one) => one.id === "add" && one.kind === block.kind);
-  return main === undefined ? can : { main, more: all.filter((one) => one !== main) };
+  return main === undefined ? can : { ...can, main, more: all.filter((one) => one !== main) };
 }
 
 /** Fewer lines than this aren't worth a tap to see. */
@@ -1123,7 +1130,7 @@ function place(block: AvalonBlockLook, record: boolean): number {
  */
 export function avalonOneAdd(look: AvalonPageLook): AvalonPageLook {
   if (!isRecordPage(look)) return look;
-  const { main, more } = look.can;
+  const { back, main, more } = look.can;
   const offered = new Set(main?.id === "add" ? [main.kind] : []);
   const blocks = look.blocks.map((block) => {
     if (block._tag !== "list" || block.add === null) return block;
@@ -1134,7 +1141,7 @@ export function avalonOneAdd(look: AvalonPageLook): AvalonPageLook {
   return {
     ...look,
     blocks,
-    can: { main, more: more.filter((one) => one.id !== "add" || !offered.has(one.kind)) },
+    can: { main, back, more: more.filter((one) => one.id !== "add" || !offered.has(one.kind)) },
   };
 }
 
@@ -1157,13 +1164,13 @@ function needsFirst(
 }
 
 /** In an unused Space, no button for a record that needs another one there first: it can't be saved. */
-function startable({ main, more }: AvalonActionsLook): AvalonActionsLook {
+function startable({ back, main, more }: AvalonActionsLook): AvalonActionsLook {
   const all = main === null ? more : [main, ...more];
   const adds = all.filter((one) => one.id === "add");
   // Two that ask for each other are both kept, so there is one to start with.
   const starts = new Set(adds.map((one) => needsFirst(one.kind, adds)));
   const [first = null, ...rest] = all.filter((one) => one.id !== "add" || starts.has(one.kind));
-  return { main: first, more: rest };
+  return { main: first, back, more: rest };
 }
 
 /**
@@ -1252,7 +1259,12 @@ export function avalonTabRow(
   readonly shown: ReadonlyArray<AvalonTabLook>;
   readonly more: ReadonlyArray<AvalonTabLook>;
 } {
-  const all: ReadonlyArray<AvalonTabLook> = lists.map(({ id, label, count }) => ({
+  // Where few fit, an empty list gives its place to one that holds something. The first and the open one stay.
+  const keeps = (one: AvalonListLook) =>
+    one === lists[0] || one.id === open || avalonListHolds(one);
+  const ordered =
+    width === "wide" ? lists : [...lists.filter(keeps), ...lists.filter((one) => !keeps(one))];
+  const all: ReadonlyArray<AvalonTabLook> = ordered.map(({ id, label, count }) => ({
     id,
     label,
     count,

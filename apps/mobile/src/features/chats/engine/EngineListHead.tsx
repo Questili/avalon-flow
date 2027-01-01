@@ -31,7 +31,7 @@ function EngineTabRow(props: {
   return (
     <AvalonTabChips
       label={gt`Lists here`}
-      tabs={avalonTabRow(tabs, open).all.map(({ id, label, count }) => ({
+      tabs={avalonTabRow(tabs, open, "narrow").all.map(({ id, label, count }) => ({
         id,
         label: count === 0 ? label : `${label} · ${count}`,
         selected: id === open,

@@ -152,7 +152,7 @@ export function view(
   };
   for (const l of c.lists) {
     if (!listOpen(c, who, l)) continue;
-    const mine = l.where ? e.mine(l.where, l.kind) : undefined;
+    const mine = l.where ? e.listed(l) : undefined;
     const inList = (r: Rec) => {
       if (r.undone || (e.see && !e.see(r))) return false;
       if (!l.where) return true;

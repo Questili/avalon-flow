@@ -205,7 +205,7 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
     `screens.${screen}`,
     listsOf(look).map((one) => [one.from, one.label].filter(Boolean).join(" ")),
   );
-  const acts = [look.can.main, ...look.can.more].filter((one) => one !== null);
+  const acts = [look.can.main, look.can.back, ...look.can.more].filter((one) => one !== null);
   twins(
     "buttons",
     `screens.${screen}`,

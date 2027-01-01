@@ -203,7 +203,7 @@ const matching = (room: Room, who: Who, ask: ListAsk): ReadonlyArray<RawRow> | u
   if (list !== undefined && !listOpen(c, who, list)) return;
   if (!who.owner && grantsOf(c, who, ask.kind).length === 0) return;
   const where = list?.where;
-  const mine = where && at.mine(where, ask.kind);
+  const mine = list && where && at.listed(list);
   const kept = (record: Rec) => {
     if (!opens(at, record)) return false;
     if (ask.linked && !linksTo(record.f[ask.linked.field] ?? null, ask.linked.to)) return false;
@@ -258,7 +258,12 @@ const listRows = (
   const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual, down: list?.down });
   if (sort) {
     const way = sort.down ? -1 : 1;
-    rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
+    const reached = new Map(
+      sort.name === "stage_since" ? room.state.by[ask.kind]!.map((one) => [one.id, one.since]) : [],
+    );
+    const by = (row: RawRow) =>
+      row.cells[sort.name] ?? (row.stage === null ? undefined : reached.get(row.id));
+    rows = rows.toSorted((a, b) => compared(by(a), by(b), way));
   }
   const total = list?.total;
   const totals = (some: ReadonlyArray<RawRow>) =>

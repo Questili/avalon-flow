@@ -665,7 +665,7 @@ function Page(
   const about = page.about ?? null;
   const live = about !== null && draft === undefined && props.place !== null;
   const stream = useEngineStream(props.target, live ? about.row.id : null, page.seq, now);
-  const { main } = look.can;
+  const { back, main } = look.can;
   const pageRow = (doable: AvalonEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: AvalonEngineDoable) => doable.id === "add";
@@ -933,6 +933,7 @@ function Page(
             title={about === null ? null : look.title}
             head={look.head}
             next={about === null || main === null || fixed ? null : headButton(main)}
+            back={back === null || fixed ? null : headButton(back)}
             send={
               sending === null
                 ? null

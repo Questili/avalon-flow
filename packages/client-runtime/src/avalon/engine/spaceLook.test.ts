@@ -333,7 +333,49 @@ describe("spaceLook", () => {
     const make = { ...move("bill", "accepted"), makes: "bills" };
     const row = { ...about.row, done: true };
     const made = { ...page, blocks: [], about: { ...page.about, row, can: [...can, make] } };
-    expect(spaceLook(made, context).can.main).toBe(make);
+    expect(spaceLook(made, context).can).toMatchObject({ main: make, back: null });
+  });
+
+  it("keeps the step that opens a finished record again in sight, and out of the menu", () => {
+    const { invoiceRecord } = AVALON_ENGINE_SAMPLES;
+    const about = invoiceRecord.about!;
+    const move = (id: string, to?: string) => ({
+      id,
+      kind: about.row.kind,
+      label: id,
+      asks: [],
+      confirm: false,
+      ...(to === undefined ? {} : { to }),
+    });
+    const stages = [
+      { id: "open", label: "Open" },
+      { id: "done", label: "Done", done: true },
+      { id: "dropped", label: "Dropped", done: true },
+    ];
+    const canOf = (done: boolean, can: ReadonlyArray<ReturnType<typeof move>>) =>
+      spaceLook(
+        {
+          ...invoiceRecord,
+          space: {
+            ...invoiceRecord.space,
+            kinds: invoiceRecord.space.kinds.map((kind) =>
+              kind.kind === about.row.kind ? { ...kind, stages } : kind,
+            ),
+          },
+          about: { ...about, stage: done ? "done" : "open", can, row: { ...about.row, done } },
+          blocks: [],
+        },
+        context,
+      ).can;
+    const [edit, drop, reopen] = [move("edit"), move("drop", "dropped"), move("reopen", "open")];
+    const ended = canOf(true, [edit, drop, reopen]);
+    expect([ended.main, ended.back]).toEqual([null, reopen]);
+    expect(ended.more).toEqual([edit, drop]);
+    // One that goes back to whichever step it came from says none.
+    const before = move("reopen");
+    expect(canOf(true, [edit, before]).back).toBe(before);
+    expect(canOf(true, [edit, drop]).back).toBeNull();
+    expect(canOf(false, [edit, before, reopen]).back).toBeNull();
   });
 
   it("says who has a record once, keeps to what was filled in, and offers each add once", () => {
@@ -972,11 +1014,14 @@ it("keeps the tabs that fit a line, the open one always among them, and the rest
   const lists = Array.from({ length: 9 }, (_, at) => ({
     id: `t${at}`,
     label: `T${at}`,
-    count: at,
+    count: at === 0 ? 0 : 9,
+    block: {},
   }));
   const row = (open: string, width: "wide" | "narrow", some = lists, limit?: number) => {
     const { all, more, shown } = avalonTabRow({ lists: some as never }, open, width, limit);
-    expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(all.map((one) => one.id));
+    expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(
+      all.map((one) => one.id).toSorted(),
+    );
     return shown.map((one) => one.id).join(" ");
   };
   expect(row("t0", "wide")).toBe("t0 t1 t2 t3 t4 t5");
@@ -987,4 +1032,11 @@ it("keeps the tabs that fit a line, the open one always among them, and the rest
   expect(row("t0", "narrow", lists, 2)).toBe("t0 t1");
   expect(row("t8", "narrow", lists, 2)).toBe("t0 t8");
   expect(row("t8", "narrow", lists, 1)).toBe("t8");
+  // Where few fit, empty ones wait behind those that hold something, but for the first and the open one.
+  const some = lists
+    .slice(0, 6)
+    .map((one, at) => ({ ...one, count: at === 1 || at === 4 ? 2 : 0 }));
+  expect(row("t0", "narrow", some)).toBe("t0 t1 t4");
+  expect(row("t3", "narrow", some)).toBe("t0 t1 t3");
+  expect(row("t0", "wide", some)).toBe("t0 t1 t2 t3 t4 t5");
 });

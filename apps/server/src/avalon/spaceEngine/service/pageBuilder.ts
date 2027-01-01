@@ -129,6 +129,15 @@ const readList = Effect.fnUntraced(function* (
     const open = yield* room.store.titles(room.org, room.who, wanted);
     if (wanted.some((id) => !open.has(id))) return;
   }
+  // What is finished comes newest first, where the Space gives it no order of its own.
+  const sort =
+    changes.sort ??
+    (spec.list !== undefined &&
+    spec.list.sort === undefined &&
+    kind.facts.stage_since &&
+    isPast(room.c, spec.list)
+      ? { name: "stage_since", down: true }
+      : undefined);
   const group = changes.group ?? (views.includes("board") && !spec.later ? by : undefined);
   let stopped = false;
   const read = room.store.list(room.org, room.who, {
@@ -137,7 +146,7 @@ const readList = Effect.fnUntraced(function* (
     ...(spec.linked === undefined ? {} : { linked: spec.linked }),
     ...(changes.search === undefined ? {} : { search: changes.search }),
     ...(changes.filters === undefined ? {} : { filters: changes.filters as never }),
-    ...(changes.sort === undefined ? {} : { sort: changes.sort }),
+    ...(sort === undefined ? {} : { sort }),
     ...(group === undefined ? {} : { group }),
     ...(changes.cursor === undefined ? {} : { cursor: changes.cursor }),
     size: spec.later ? 0 : spec.size,

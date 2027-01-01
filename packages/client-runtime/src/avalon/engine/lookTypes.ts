@@ -134,6 +134,8 @@ export interface AvalonLaneLook {
 export interface AvalonActionsLook {
   /** The one button that stands out; null when nothing should. */
   readonly main: AvalonEngineDoable | null;
+  /** On a finished record that asks for nothing more, the step that opens it again: in sight, not urged. */
+  readonly back: AvalonEngineDoable | null;
   readonly more: ReadonlyArray<AvalonEngineDoable>;
 }
 export interface AvalonListLook {

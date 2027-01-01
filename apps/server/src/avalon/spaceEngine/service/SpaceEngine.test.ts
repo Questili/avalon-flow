@@ -497,6 +497,42 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("shows whoever finished a task what was done lately, newest first", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const made = yield* act("dev", [
+        { do: "add", kind: "tasks", as: "first", with: { what: "First", owner: "dev" } },
+        { do: "add", kind: "tasks", as: "second", with: { what: "Second", owner: "dev" } },
+      ]);
+      const finish = (name: string) =>
+        act("dev", [{ do: "move", id: idOf(made, name), by: "finish" }]);
+      const lately = (who: string) =>
+        Effect.map(page(who, "tasks"), ({ blocks }) =>
+          blocks.flatMap((block) =>
+            block._tag === "list" && block.label === "Done lately" ? [block] : [],
+          ),
+        );
+      yield* finish("second");
+      yield* TestClock.adjust("1 hour");
+      yield* finish("first");
+      const [list] = yield* lately("dev");
+      assert.deepEqual(
+        list?.rows.map((row) => row.title),
+        ["First", "Second"],
+      );
+      // It goes by when each was finished, and that is no field anyone is given by it.
+      assert.notInclude(JSON.stringify(list), "stage_since");
+      assert.include(
+        list!.can.map((one) => one.id),
+        "reopen",
+      );
+      assert.deepEqual(
+        (yield* lately("rhea"))[0]?.rows.map((row) => row.title),
+        ["First", "Second"],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   /** The add form for a kind on a page, wherever it is offered. */
   const addOn = (view: AvalonEnginePageView, kind: string) =>
     [

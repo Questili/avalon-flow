@@ -2003,6 +2003,11 @@ export class Query {
     if (grants.length === 0) return undefined;
     return { node, grants, lens: SHOWN, all: this.showsAll(Sight.topKind(this.c, kind), grants) };
   }
+  /** When a record reached its step, to put records in order by: for whoever is shown the step. */
+  #reached(kind: string): Col | undefined {
+    const stage = this.column(kind, "stage");
+    return stage && { ...stage, node: this.node(kind, "stage_since") };
+  }
   #needs(cols: ReadonlyArray<Col | undefined>) {
     return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
   }
@@ -2175,7 +2180,12 @@ export class Query {
     if (def && !listed) return undefined;
     const col = (name: string) => this.column(kind, name);
     const sortName = ask.sort?.name ?? (def && Sight.usualSort(this.c, this.who, def));
-    const sorted = sortName === undefined ? undefined : col(sortName);
+    const sorted =
+      sortName === undefined
+        ? undefined
+        : sortName === "stage_since" && this.c.kinds[kind]!.facts.stage_since
+          ? this.#reached(kind)
+          : col(sortName);
     const sort = size === 0 ? undefined : sorted;
     const group = ask.group === undefined ? undefined : col(ask.group);
     const total = def?.total === undefined ? undefined : col(def.total);
@@ -2314,7 +2324,8 @@ export class Query {
   /** What a list's test stands on for this asker, and the grants that open its records to it. */
   listed(def: CList): Way | undefined {
     if (!Sight.listOpen(this.c, this.who, def)) return undefined;
-    const have = def.where && this.lensFor(def.where, def.kind);
+    const have =
+      def.where && this.#lensOf(this.who.owner ? undefined : Sight.listLens(this.c, this.who, def));
     const top = Sight.topKind(this.c, def.kind);
     return { grants: have?.lens?.only.get(top), lens: have?.lens };
   }

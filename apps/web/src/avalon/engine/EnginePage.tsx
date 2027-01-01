@@ -792,7 +792,7 @@ function EngineRecordPage(props: {
   const [pinning, setPinning] = useState(false);
   const stream = useEngineStream(host, previewOnly ? null : (row?.id ?? null), page.seq);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const { main, more } = look.can;
+  const { back, main, more } = look.can;
   const sending = useAvalonSendPage(host.target, {
     space: page.space.space,
     record: row?.id,
@@ -802,7 +802,7 @@ function EngineRecordPage(props: {
   // Sending holds the page too, so its own button gives way to that and waits in the menu.
   const toPrint = sending === null ? placed.button : null;
   const inMenu = sending === null ? placed.menu : prints;
-  const hasRow = main !== null || placed.button !== null;
+  const hasRow = main !== null || back !== null || placed.button !== null;
   const isSaving = acts.busy !== null || (row !== undefined && acts.ahead(row) !== null);
   const disabled = !host.online || !host.may || isSaving || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
@@ -901,6 +901,11 @@ function EngineRecordPage(props: {
                 onClick={() => run(main)}
               >
                 {avalonActLabel(main, m)}
+              </Button>
+            )}
+            {back === null ? null : (
+              <Button size="sm" variant="outline" disabled={disabled} onClick={() => run(back)}>
+                {avalonActLabel(back, m)}
               </Button>
             )}
             {toPrint === null ? null : (

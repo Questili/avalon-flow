@@ -82,6 +82,10 @@ export function wayOf(c: C, who: Asker, g: CGrant, kind: string, name: string): 
   const own = lens.get(topKind(c, kind));
   return !own || own.includes(g) ? "worked" : undefined;
 }
+const givesRead = (c: C, who: Asker, g: CGrant, r: Read): boolean =>
+  c.kinds[r.kind]!.values[r.name]
+    ? !!wayOf(c, who, g, r.kind, r.name)
+    : shows(c, g, r.kind, r.name);
 /** For each kind a formula names, the grants that give everything it names of that kind. */
 export type Lens = ReadonlyMap<string, ReadonlyArray<CGrant>>;
 const lenses = new WeakMap<C, WeakMap<Node, Map<string, Lens | undefined>>>();
@@ -96,14 +100,28 @@ export function lensOf(c: C, who: Asker, node: Node, kind: string): Lens | undef
   let known = byNode.get(node);
   if (!known) byNode.set(node, (known = new Map()));
   if (known.has(roles)) return known.get(roles);
-  const lens = narrowed(c, who, directReads(c, node, kind), (g, r) =>
-    c.kinds[r.kind]!.values[r.name]
-      ? !!wayOf(c, who, g, r.kind, r.name)
-      : shows(c, g, r.kind, r.name),
-  );
+  const lens = narrowed(c, who, directReads(c, node, kind), (g, r) => givesRead(c, who, g, r));
   known.set(roles, lens);
   return lens;
 }
+/**
+ * What a list's own test may stand on. When a record reached its step goes with the step: its
+ * history tells whoever is shown one the other. Only a list goes by it, and no field shows it.
+ */
+export const listLens = (c: C, who: Asker, { kind, where }: CList): Lens | undefined =>
+  where &&
+  narrowed(
+    c,
+    who,
+    directReads(c, where, kind),
+    (g, r) =>
+      givesRead(c, who, g, r) ||
+      (c.kinds[kind]!.facts[r.name] !== undefined &&
+        r.name === "stage_since" &&
+        r.kind === kind &&
+        r.steps.length === 0 &&
+        shows(c, g, kind, "stage")),
+  );
 function narrowed(
   c: C,
   who: Asker,
@@ -208,6 +226,8 @@ export type Eyes = {
   through: (r: Rec) => ReadonlyArray<CGrant>;
   /** Works a formula out as this person may have it. Undefined when they may not. */
   mine: (node: Node, kind: string) => Cx | undefined;
+  /** Works a list's own test out as this person may have it. Undefined when they may not. */
+  listed: (list: CList) => Cx | undefined;
   /** Works a figure split by `field` out as this person may have it. Undefined when they may not. */
   mineSplit: (node: Node, field: string) => Cx | undefined;
   /** The same over plain fields and links, for a comparison that is no formula. */
@@ -226,6 +246,7 @@ export function eyes(c: C, s: State, who: Who): Eyes {
       see: undefined,
       through: () => [],
       mine: () => open,
+      listed: () => open,
       mineSplit: () => open,
       over: () => open,
     };
@@ -282,6 +303,10 @@ export function eyes(c: C, s: State, who: Who): Eyes {
     const lens = lensOf(c, who, node, kind);
     return lens && viewOf(lens);
   };
+  const listed = (list: CList) => {
+    const lens = listLens(c, who, list);
+    return lens && viewOf(lens);
+  };
   const mineSplit = (node: Node, field: string) => {
     const lens = splitLens(c, who, node, field);
     return lens && viewOf(lens);
@@ -290,7 +315,7 @@ export function eyes(c: C, s: State, who: Who): Eyes {
     const lens = narrowed(c, who, rs, (g, r) => shows(c, g, r.kind, r.name));
     return lens && viewOf(lens);
   };
-  return { c, who, open, see, through, mine, mineSplit, over, shown: viewOf(new Map()) };
+  return { c, who, open, see, through, mine, listed, mineSplit, over, shown: viewOf(new Map()) };
 }
 export const seer = (c: C, s: State, who: Who) => eyes(c, s, who).see;
 
@@ -334,8 +359,7 @@ export const showsLink = (e: Eyes, r: Rec, to: string): boolean =>
 export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
   isListed(c, kind, name) && (who.owner || givers(c, who, kind, name).length > 0);
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
-  who.owner ||
-  (grantsOf(c, who, l.kind).length > 0 && (!l.where || mayRead(c, who, l.where, l.kind)));
+  who.owner || (grantsOf(c, who, l.kind).length > 0 && (!l.where || !!listLens(c, who, l)));
 
 const outerAggs = (n: Node, out: Array<Extract<Node, { op: "agg" }>> = []) => {
   if (n.op === "agg") out.push(n);
