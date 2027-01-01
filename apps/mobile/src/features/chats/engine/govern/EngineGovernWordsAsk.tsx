@@ -27,8 +27,16 @@ export function EngineGovernWordsAsk(props: {
   const says = avalonWordsAskSays(m, props.words);
   // Two long words beside each other leave neither any width at the largest text.
   const stacked = useWindowDimensions().fontScale >= 1.5;
+  // Half a sheet holds one name and the button; more would push the button out of view.
+  const tall = stacked || says.rows.length + says.moved.length > 1;
   return (
-    <Sheet title={says.title} open onClose={props.onCancel} dismissDisabled={props.busy}>
+    <Sheet
+      title={says.title}
+      open
+      fullHeight={tall}
+      onClose={props.onCancel}
+      dismissDisabled={props.busy}
+    >
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
         {says.moved.map((line) => (
           <Notice key={line} tone="warning" icon="exclamationmark.triangle" message={line} />
