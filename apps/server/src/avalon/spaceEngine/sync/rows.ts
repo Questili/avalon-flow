@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { MINUTE_MS } from "../../durations.ts";
 import { readCatalog, tableOf } from "../store/catalog.ts";
 import { decodePlan, encodePlan } from "./fedKinds.ts";
 
@@ -61,6 +62,37 @@ export const syncsIn = Effect.fn("SpaceSync.in")(function* (org: string, space: 
     WHERE org_id = ${org} AND space = ${space} AND state <> 'removed' ORDER BY kind, made_at`;
   return rows.map(toSync);
 });
+/** The one that speaks for each of these kinds: what keeps it now, else the last that did. */
+export const syncsOf = Effect.fn("SpaceSync.of")(function* (
+  org: string,
+  kinds: ReadonlySet<string>,
+) {
+  if (kinds.size === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<Stored>`SELECT ${columns(sql)} FROM avalon_engine_syncs
+    WHERE org_id = ${org} AND state <> 'removed' AND kind IN ${sql.in([...kinds])}
+    ORDER BY kind, made_at`;
+  return [...new Map(rows.map((row) => [row.kind, row])).values()].map(toSync);
+});
+
+export type Stand = "first" | "current" | "late" | "paused" | "ended";
+/** How what was read stands now: never current when it is older than two of its own rounds. */
+export const standOf = (
+  sync: Sync,
+  now: number,
+): { readonly state: Stand; readonly readAt: number | undefined } => {
+  const readAt = sync.readAt === null ? undefined : Math.min(sync.readAt, sync.asOf ?? sync.readAt);
+  const isOld = readAt !== undefined && now - readAt > (2 * sync.plan.every + 5) * MINUTE_MS;
+  const state =
+    sync.state !== "on"
+      ? (sync.state as "paused" | "ended")
+      : readAt === undefined && sync.why !== "partial"
+        ? "first"
+        : sync.why !== null || isOld
+          ? "late"
+          : "current";
+  return { state, readAt };
+};
 export const syncById = Effect.fn("SpaceSync.byId")(function* (org: string, syncId: string) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<Stored>`SELECT ${columns(sql)} FROM avalon_engine_syncs

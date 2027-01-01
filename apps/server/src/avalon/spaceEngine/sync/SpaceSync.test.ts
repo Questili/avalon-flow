@@ -18,10 +18,14 @@ import { readBell } from "../../bell/bell.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { fromOutside } from "../build/outside.ts";
+import * as Tools from "../build/tools.ts";
+import { rightsOf } from "../service/rights.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceTriggers from "../triggers/SpaceTriggers.ts";
 import type { Cmd } from "../types.ts";
+import { timeIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { makeRowsService } from "./rowsService.testkit.ts";
 import * as SpaceSync from "./SpaceSync.ts";
 
@@ -539,6 +543,63 @@ describe("SpaceSync", () => {
       yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'meera'`;
       yield* later(15);
       assert.deepInclude((yield* lineFor("dev")).line, { state: "paused", why: "owner_left" });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an agent finds them like any others, and is told when they are not today's", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const syncId = yield* began();
+      const store = yield* SpaceRecords.SpaceRecords;
+      const turnOf = (personId: string) => ({
+        build: { store } as unknown as Tools.SpaceTurn["build"],
+        orgId,
+        asker: { orgId, personId: AvalonPersonId.make(personId), owner: false, home: "USD" },
+        own: false,
+        wakeupId: null,
+        woken: false,
+      });
+      const find = (input: Parameters<typeof Tools.findRecords>[1], who = "dev") =>
+        Tools.findRecords(turnOf(who), input);
+      yard.state.rows = [crate(1, { status: "Waiting" }), crate(2)];
+      yield* later(15);
+      const at = timeIn(NOW + 15 * 60_000, yield* ownerZone(orgId))
+        .slice(0, 16)
+        .replace("T", " ");
+      const stuck = yield* find({ kind: "crates", is: { step: "waiting" } });
+      assert.deepStrictEqual("rows" in stuck && stuck.rows.map((row) => row.title), ["Crate 1"]);
+      assert.deepStrictEqual(stuck.from, [`crates: from Harbour yard, as of ${at}.`]);
+      assert.strictEqual(
+        (yield* Effect.flip(find({ kind: "crates" }, "tara")))._tag,
+        "AvalonChatError",
+      );
+
+      yard.state.instead = { from: 0, answer: { _tag: "none", why: "unreachable" } };
+      yield* later(15);
+      const said = `from Harbour yard, NOT current (it can't be reached). Last read ${at}: say how old this is.`;
+      const none = yield* find({ kind: "crates", is: { step: "done" } });
+      assert.deepStrictEqual(none.from, [`crates: ${said}`]);
+      const figure = yield* Tools.findRecords(
+        { ...turnOf("rhea"), asker: { ...turnOf("rhea").asker, owner: true } },
+        { figure: "yard.waiting" },
+      );
+      assert.deepStrictEqual(figure.from, [`yard.waiting: ${said}`]);
+
+      const company = yield* store.company(orgId);
+      const who = yield* store.who(orgId, { id: "dev", owner: false });
+      const [kept] = Tools.mapOf(company, rightsOf(company.c, who)).spaces[0]!.kinds;
+      assert.notInclude(kept!.youMay, "add");
+      assert.strictEqual(
+        kept!.from,
+        "Harbour yard fills name, step, count, worth, since: changed there, not here",
+      );
+
+      // Disconnected, they are people's own, so their age is no longer the service's.
+      const sync = yield* SpaceSync.SpaceSync;
+      yield* sync.turn(as("rhea"), { orgId, syncId, to: "ended" });
+      assert.deepStrictEqual((yield* find({ kind: "crates" })).from, [
+        `crates: from Harbour yard until ${at}; people keep them here now.`,
+      ]);
     }).pipe(Effect.provide(testLayer)),
   );
 

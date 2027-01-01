@@ -49,6 +49,8 @@ import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { allReads, isWholeFigure, opensAll } from "../sight.ts";
+import { fedIn } from "../sync/fed.ts";
+import { saysFrom } from "../sync/saysFrom.ts";
 import { rightsTogether, storeTogether } from "../service/together.ts";
 import { toldOf } from "../service/told.ts";
 import { givenTo } from "../service/unseen.ts";
@@ -135,6 +137,8 @@ const MapKind = Schema.Struct({
   /** Permitted moves with from -> to, required asks and tap status. */
   moves: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   youMay: Schema.Array(Schema.String),
+  /** The connected service that fills some of these fields, and which. */
+  from: Schema.optional(Schema.String),
 });
 const MapSpace = Schema.Struct({
   space: Schema.String,
@@ -431,6 +435,8 @@ export const SpaceFindResult = Schema.Union([
     notes: Schema.optional(FoundNotes),
     /** What this answer leaves out, and how to read it. */
     leftOut: Schema.optional(Schema.Array(Schema.String)),
+    /** Which connected service the records come from, and as of when. */
+    from: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     figure: Schema.String,
@@ -439,6 +445,7 @@ export const SpaceFindResult = Schema.Union([
       Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
     ),
     leftOut: Schema.optional(Schema.Array(Schema.String)),
+    from: Schema.optional(Schema.Array(Schema.String)),
   }),
 ]);
 
@@ -659,6 +666,8 @@ export const mapOf = (
         ? ["add", "reverse"]
         : ["add", "edit", ...Object.keys(held.d.moves ?? {}), "reverse"];
       const allowedActs = acts.filter((act) => rights.may(kind, act));
+      const fed = fedIn(c, kind);
+      const filled = [...(fed?.fields ?? [])].filter((name) => rights.reads(kind, name));
       const moveNotes = Object.fromEntries(
         Object.entries(held.d.moves ?? {})
           .filter(([move]) => allowedActs.includes(move))
@@ -692,6 +701,9 @@ export const mapOf = (
           ...(held.d.currency && held.d.currency !== "home" ? { currency: held.d.currency } : {}),
           ...(Object.keys(moveNotes).length ? { moves: moveNotes } : {}),
           youMay: allowedActs,
+          ...(fed === undefined || filled.length === 0
+            ? {}
+            : { from: `${fed.label} fills ${filled.join(", ")}: changed there, not here` }),
         },
       ];
     });
@@ -1436,7 +1448,7 @@ const readerOf = (
       ? build.store.who(orgId, { id: asker.personId, owner: asker.owner })
       : Effect.succeed(who);
 
-export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
+const findIn = Effect.fn("SpaceEngineTools.findIn")(function* (
   turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
   size = 20,
@@ -1682,6 +1694,31 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     ...(found.next === undefined ? {} : { next: found.next }),
     ...partly,
   };
+});
+/** As the asker sees them, and where what a connected service keeps comes from. */
+export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
+  turn: SpaceTurn,
+  input: typeof SpaceFindInput.Type,
+  size = 20,
+) {
+  const found: typeof SpaceFindResult.Type = yield* findIn(turn, input, size);
+  let kinds: ReadonlyArray<string>;
+  if ("figure" in found) {
+    const { c } = yield* turn.build.store.company(turn.orgId);
+    kinds = allReads(c, c.figures[found.figure.replace(".", "__")]!.node, "").map(
+      (one) => one.kind,
+    );
+  } else
+    kinds = [
+      ...(input.kind === undefined ? [] : [input.kind]),
+      ...[...found.rows, ...(found.parts ?? [])].map((row) => row.kind),
+    ];
+  const from = yield* saysFrom(
+    turn.orgId,
+    new Set(kinds),
+    "figure" in found ? found.figure : undefined,
+  );
+  return from.length === 0 ? found : { ...found, from };
 });
 
 // Starts run as the writer, whose links and aggregate inputs may be private to the chat.

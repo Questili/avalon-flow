@@ -53,6 +53,7 @@ import {
   keptBy,
   othersHere,
   standing,
+  standOf,
   stillStands,
   type Sync,
   syncById,
@@ -531,18 +532,7 @@ const make = Effect.gen(function* () {
   const lineOf = Effect.fn("SpaceSync.lineOf")(function* (asker: SpaceAsker, c: C, sync: Sync) {
     const rights = rightsOf(c, asker.who);
     const kind = c.kinds[sync.kind]!;
-    const now = yield* Clock.currentTimeMillis;
-    const readAt =
-      sync.readAt === null ? undefined : Math.min(sync.readAt, sync.asOf ?? sync.readAt);
-    const isOld = readAt !== undefined && now - readAt > (2 * sync.plan.every + 5) * MINUTE_MS;
-    const state =
-      sync.state !== "on"
-        ? (sync.state as "paused" | "ended")
-        : readAt === undefined && sync.why !== "partial"
-          ? "first"
-          : sync.why !== null || isOld
-            ? "late"
-            : "current";
+    const { state, readAt } = standOf(sync, yield* Clock.currentTimeMillis);
     const { leftCount } = yield* standing(sync);
     return {
       syncId: sync.syncId,
