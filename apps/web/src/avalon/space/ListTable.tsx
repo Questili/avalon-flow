@@ -170,7 +170,7 @@ export function ListTable(
                           className={cn(
                             "h-11 px-4",
                             "@max-2xl/table:h-auto @max-2xl/table:max-w-none @max-2xl/table:min-w-0 @max-2xl/table:p-0",
-                            index === 0 ? (isNamed ? "min-w-72" : "min-w-48") : "max-w-72",
+                            index === 0 ? (isNamed ? "min-w-64" : "min-w-48") : "max-w-72",
                             empty && "@max-2xl/table:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
@@ -195,7 +195,7 @@ export function ListTable(
                                 <button
                                   type="button"
                                   className={cn(
-                                    "flex min-w-0 items-baseline gap-x-2 text-start font-medium outline-none focus-visible:underline @max-2xl/table:flex-wrap",
+                                    "flex min-w-0 flex-wrap items-baseline gap-x-2 text-start font-medium outline-none focus-visible:underline",
                                     isQuiet && "text-muted-foreground",
                                   )}
                                   onClick={(event) => {
@@ -212,7 +212,7 @@ export function ListTable(
                                   {said === null ? null : (
                                     <span
                                       className={cn(
-                                        "max-w-2/3 shrink-0 truncate text-xs font-medium @max-2xl/table:max-w-full",
+                                        "max-w-full shrink-0 truncate text-xs font-medium",
                                         AVALON_TASK_LEAD_TONE[said.tone],
                                       )}
                                     >
