@@ -8,6 +8,7 @@ import { useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
+import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
 import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
@@ -42,20 +43,19 @@ export function EngineGovernWordsAsk(props: {
           <Notice key={line} tone="warning" icon="exclamationmark.triangle" message={line} />
         ))}
         {says.rows.map((row) => (
-          <View key={row.id} className="gap-2">
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {row.what}
-            </Text>
-            <View className={cn("gap-2", !stacked && "flex-row")}>
-              <Word label={m(AVALON_WORDS_ASK_COPY.now)} word={row.from} stacked={stacked} />
-              <Word label={m(AVALON_WORDS_ASK_COPY.next)} word={row.to} stacked={stacked} />
+          <ListSection key={row.id} title={row.what}>
+            <View className="gap-3 px-4 py-3">
+              <View className={cn("gap-3", !stacked && "flex-row")}>
+                <Word label={m(AVALON_WORDS_ASK_COPY.now)} word={row.from} stacked={stacked} />
+                <Word label={m(AVALON_WORDS_ASK_COPY.next)} word={row.to} stacked={stacked} />
+              </View>
+              {row.says === null ? null : (
+                <Text textRole="body" className="text-foreground">
+                  {row.says}
+                </Text>
+              )}
             </View>
-            {row.says === null ? null : (
-              <Text textRole="body" className="px-2 text-foreground">
-                {row.says}
-              </Text>
-            )}
-          </View>
+          </ListSection>
         ))}
         <Button
           fullWidth
@@ -72,10 +72,7 @@ export function EngineGovernWordsAsk(props: {
 
 function Word(props: { readonly label: string; readonly word: string; readonly stacked: boolean }) {
   return (
-    <View
-      accessible
-      className={cn("rounded-2xl bg-card px-4 py-3", !props.stacked && "min-w-0 flex-1")}
-    >
+    <View accessible className={cn(!props.stacked && "min-w-0 flex-1")}>
       <Text textRole="footnote" className="text-foreground-muted">
         {props.label}
       </Text>

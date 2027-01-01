@@ -301,7 +301,7 @@ it.effect("a word people read on their records changes only once an owner was sh
     assert.deepStrictEqual(shown.words, {
       renames: [
         {
-          id: "deals.stages.proposal",
+          id: "deals.stages.proposal: Won",
           what: "stage",
           from: "Proposal",
           to: "Won",
@@ -309,7 +309,7 @@ it.effect("a word people read on their records changes only once an owner was sh
           things: "deals",
         },
         {
-          id: "deals.stages.won",
+          id: "deals.stages.won: Proposal",
           what: "stage",
           from: "Won",
           to: "Proposal",
@@ -322,8 +322,12 @@ it.effect("a word people read on their records changes only once an owner was sh
     const refused = yield* Effect.flip(build.adjustApply(OWNER, swap));
     assert.include(refused.message, "2 deals will say “Won” instead of “Proposal”.");
     const renamed = shown.words!.renames.map((one) => one.id);
+    // Neither half of the swap nor a yes to another new name is enough.
     const part = yield* Effect.flip(
-      build.adjustApply(OWNER, { ...swap, renamed: ["deals.stages.won"] }),
+      build.adjustApply(OWNER, {
+        ...swap,
+        renamed: ["deals.stages.won: Proposal", "deals.stages.proposal: Closed"],
+      }),
     );
     assert.include(part.message, "“Proposal”");
     assert.strictEqual(yield* versionNow, 2);
@@ -361,8 +365,8 @@ it.effect("a word people read on their records changes only once an owner was sh
     assert.deepStrictEqual(
       others.words?.renames.map(({ id, records, things }) => [id, records, things]),
       [
-        ["deals.moves.win", 2, "deals"],
-        ["deals.fields.seats", 1, "deal"],
+        ["deals.moves.win: Sign", 2, "deals"],
+        ["deals.fields.seats: People", 1, "deal"],
       ],
     );
   }),

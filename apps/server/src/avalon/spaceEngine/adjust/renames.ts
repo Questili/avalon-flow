@@ -148,7 +148,8 @@ export const wordsInUse = Effect.fn("SpaceAdjust.wordsInUse")(function* (deps: {
             ? all - ((yield* count(kind, [{ name: id, is: [null] }])) ?? 0)
             : ((yield* count(kind, on)) ?? all);
       renames.push({
-        id: `${kind}.${at}.${id}`,
+        // With the new word in it, a yes to one name is never a yes to another.
+        id: `${kind}.${at}.${id}: ${now.get(id)!}`,
         what,
         from,
         to: now.get(id)!,
