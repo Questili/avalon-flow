@@ -50,7 +50,7 @@ import { avalonClient } from "../state/avalonClient";
 import { fromVisualPage } from "./avalonVisualMessage";
 import { AvalonVisualHostAsk } from "./AvalonVisualHostAsk";
 import { AvalonVisualOutsideWaits } from "./AvalonVisualOutsideWaits";
-import { avalonOpenLink } from "../avalonTaps";
+import { avalonOpenLink } from "../state/avalonTaps";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;

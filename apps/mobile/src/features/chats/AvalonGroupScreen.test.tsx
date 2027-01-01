@@ -98,7 +98,7 @@ vi.mock("./components/AvalonWorkStateSymbol", () => ({
   AvalonTaskChatMark: () => null,
 }));
 vi.mock("./state/avalonChatOnly", () => ({ useAvalonIsOwnerLevel: () => state.ownerLevel }));
-vi.mock("./avalonTaps", () => ({ sayAvalonProblem: () => {} }));
+vi.mock("./state/avalonTaps", () => ({ sayAvalonProblem: () => {} }));
 vi.mock("./state/avalonHome", () => ({ avalonListRoute: () => null }));
 vi.mock("./state/avalonChatStack", () => ({ avalonStackWithoutChat: () => null }));
 vi.mock("../../lib/root-stack-reset", () => ({ resetRootStack: () => {} }));
@@ -147,7 +147,6 @@ vi.mock("../../components/ui/Menu", () => ({
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
 vi.mock("./components/AvalonScrollView", () => ({ AvalonScrollView: box }));
-vi.mock("../settings/components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("./components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
 vi.mock("./components/AvalonScreenState", () => ({ AvalonLoading: () => null }));
 vi.mock("./components/AvalonWorkPieces", () => ({ AvalonWorkToggleRow: () => null }));

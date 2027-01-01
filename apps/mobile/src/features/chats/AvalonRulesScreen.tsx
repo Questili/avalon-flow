@@ -64,7 +64,7 @@ import { avalonClient } from "./state/avalonClient";
 import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
-import { avalonCopy } from "./avalonTaps";
+import { avalonCopy } from "./state/avalonTaps";
 
 export type AvalonRulesParams = { readonly environmentId: string; readonly orgId: string };
 

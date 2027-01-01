@@ -124,7 +124,7 @@ import {
   exportAvalonDocMarkdown,
   isAvalonDocEditDirty,
 } from "./avalonDocEditGuard";
-import { avalonCopy } from "./avalonTaps";
+import { avalonCopy } from "./state/avalonTaps";
 
 export type AvalonDocParams = {
   readonly environmentId: string;

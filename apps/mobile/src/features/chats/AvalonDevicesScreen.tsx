@@ -59,7 +59,7 @@ import {
 } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
 import { AVALON_RECOVERY_UNSAVED_COPY, AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
-import { avalonCopy, avalonShare } from "./avalonTaps";
+import { avalonCopy, avalonShare } from "./state/avalonTaps";
 
 export type AvalonDevicesParams = {
   readonly environmentId: string;

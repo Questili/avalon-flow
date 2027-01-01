@@ -42,7 +42,7 @@ import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";
-import { avalonCopy } from "../avalonTaps";
+import { avalonCopy } from "../state/avalonTaps";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;

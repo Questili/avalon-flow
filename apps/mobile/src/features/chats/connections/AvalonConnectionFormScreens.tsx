@@ -61,7 +61,7 @@ import {
   type AvalonConnectionsParams,
   type AvalonConnectionsTarget,
 } from "./avalonConnectionTarget";
-import { avalonCopy } from "../avalonTaps";
+import { avalonCopy } from "../state/avalonTaps";
 
 const makeKey = Schema.decodeSync(AvalonConnectionKey);
 /** A list longer than about a screen gets a search. */

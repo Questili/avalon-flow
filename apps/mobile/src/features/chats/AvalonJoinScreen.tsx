@@ -60,7 +60,7 @@ import { avalonLeavingAtom } from "./state/avalonLeaving";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonSignedInAs } from "./state/useAvalonReconnect";
 import { useAvalonHostChooser } from "./state/useAvalonHost";
-import { avalonOpenSettings } from "./avalonTaps";
+import { avalonOpenSettings } from "./state/avalonTaps";
 
 export type AvalonJoinParams = { readonly link?: string };
 

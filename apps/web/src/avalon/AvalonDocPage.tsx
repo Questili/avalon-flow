@@ -9,7 +9,7 @@ import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
-import { toastAvalonUndo } from "./avalonUndoToast";
+import { toastAvalonDone, toastAvalonUndo } from "./avalonUndoToast";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AVALON_RETRY,
@@ -301,19 +301,22 @@ export function AvalonDocPage(
       return;
     }
     const { batchId, text } = outcome;
-    toastAvalonUndo({
-      title: text,
-      timeout: AVALON_UNDO_MS,
-      undone: m(msg("Undone")),
-      undo:
-        batchId === null
-          ? null
-          : async () => {
-              const answer = await undoFiles({ environmentId, input: { orgId, batchId } });
-              const undone = avalonFilesOutcome("undo", answer, null, m);
-              return undone._tag === "done" ? null : undone.text;
-            },
-    });
+    if (batchId === null) toastAvalonDone(text, null);
+    else
+      toastAvalonUndo({
+        title: text,
+        timeout: AVALON_UNDO_MS,
+        undone: m(msg("Undone")),
+        undo: async () => {
+          const undone = avalonFilesOutcome(
+            "undo",
+            await undoFiles({ environmentId, input: { orgId, batchId } }),
+            null,
+            m,
+          );
+          return undone._tag === "done" ? null : undone.text;
+        },
+      });
     onGo(null);
   };
 

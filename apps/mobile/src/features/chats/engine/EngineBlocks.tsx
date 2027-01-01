@@ -24,7 +24,7 @@ import { AvalonStatusChip } from "../components/AvalonStatusChip";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileRow";
 import { engineFieldOpenPlan } from "./enginePage";
-import { avalonOpenLink } from "../avalonTaps";
+import { avalonOpenLink } from "../state/avalonTaps";
 
 const mapUrl = (query: string) =>
   `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;

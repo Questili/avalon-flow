@@ -1,3 +1,4 @@
+import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import { useMessages } from "gt-react";
 
@@ -9,6 +10,6 @@ export function useAvalonCopy(what?: string) {
   const m = useMessages();
   return useCopyToClipboard({
     ...(what === undefined ? {} : { target: namedClipboardTarget(what) }),
-    onError: () => toastAvalonProblem(m(AVALON_TAP_FAILED.copy)),
+    onError: () => toastAvalonProblem(avalonRetryText(m(AVALON_TAP_FAILED.copy), m)),
   });
 }

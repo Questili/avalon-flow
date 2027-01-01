@@ -33,7 +33,7 @@ import {
 import { avalonHaptics } from "../avalonHaptics";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
-import { avalonCopy } from "../avalonTaps";
+import { avalonCopy } from "../state/avalonTaps";
 
 const PER_ROW = 6;
 // Six across: 52 pt where there is room, and at 320 pt still 44 with a gap between.

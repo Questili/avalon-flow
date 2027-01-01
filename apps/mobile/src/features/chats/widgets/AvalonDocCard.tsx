@@ -38,7 +38,7 @@ import { avalonDocFilePreview, avalonDocFileResource } from "../avalonDocFileLoo
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonWorkLink } from "../state/avalonWorkLink";
 import { avalonHostConnected } from "../state/useAvalonHost";
-import { avalonCopy } from "../avalonTaps";
+import { avalonCopy } from "../state/avalonTaps";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 

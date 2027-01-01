@@ -9,13 +9,16 @@ import {
 import { avalonFailureText } from "../avalonAnswers.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 
-/** What a press on this device says when the device itself couldn't do it. */
+/**
+ * What a press on this device says when the device itself couldn't do it. `copy` and `link` name no
+ * other way, so they are said with `avalonRetryText`.
+ */
 export const AVALON_TAP_FAILED = {
-  copy: msg("Couldn't copy it. Try again."),
+  copy: msg("Couldn't copy it."),
   shareLink: msg("Couldn't share the link. Copy it instead."),
   shareCode: msg("Couldn't share the code. Copy it instead."),
   settings: msg("Couldn't open Settings. Open the Settings app yourself."),
-  link: msg("Couldn't open that link. Try again."),
+  link: msg("Couldn't open that link."),
   mail: (address: string) => msg`Couldn't open a mail app. Write to ${{ address }} yourself.`,
 } as const;
 

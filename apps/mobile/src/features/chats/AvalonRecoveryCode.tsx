@@ -27,7 +27,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { avalonClient } from "./state/avalonClient";
-import { avalonCopy, avalonShare } from "./avalonTaps";
+import { avalonCopy, avalonShare } from "./state/avalonTaps";
 
 export const AVALON_RECOVERY_UNSAVED_COPY = {
   title: msg("Have you saved this code?"),

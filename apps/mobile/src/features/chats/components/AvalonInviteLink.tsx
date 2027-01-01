@@ -38,7 +38,7 @@ import { avalonInviteLinkUnsaved } from "../avalonLeaveGuards";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
 import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
-import { avalonCopy, avalonShare } from "../avalonTaps";
+import { avalonCopy, avalonShare } from "../state/avalonTaps";
 
 /**
  * A teammate's link, shown once with QR code, copy, share sheet, and live join status. The caller

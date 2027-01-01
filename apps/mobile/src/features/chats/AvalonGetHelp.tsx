@@ -20,7 +20,7 @@ import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { avalonClient } from "./state/avalonClient";
-import { avalonOpenLink } from "./avalonTaps";
+import { avalonOpenLink } from "./state/avalonTaps";
 
 const noStatus: ReturnType<typeof avalonClient.hostStatusList> = Atom.make(AsyncResult.initial());
 const noHelp: ReturnType<typeof avalonClient.appHelp> = Atom.make(AsyncResult.initial());

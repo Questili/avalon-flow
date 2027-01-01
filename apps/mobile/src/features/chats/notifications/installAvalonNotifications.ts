@@ -36,7 +36,7 @@ import {
   avalonPushToken,
   type AvalonPushLeave,
 } from "./avalonPushRegistration";
-import { avalonOpenSettings } from "../avalonTaps";
+import { avalonOpenSettings } from "../state/avalonTaps";
 
 // Android shows a push only in a channel the app made; the server names one per kind.
 async function createChannels(m: M): Promise<boolean> {

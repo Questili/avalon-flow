@@ -117,7 +117,7 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
 import { AvalonLinkedText, AvalonMessagePieces, useAvalonOpenTarget } from "./AvalonMessageText";
-import { avalonCopy } from "../avalonTaps";
+import { avalonCopy } from "../state/avalonTaps";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<AvalonFeedRow, { readonly type: "system" }>;
