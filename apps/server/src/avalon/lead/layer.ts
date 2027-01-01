@@ -17,6 +17,7 @@ import * as CacheDaily from "../host/cacheDaily.ts";
 import * as RunningSpend from "../host/runningSpend.ts";
 import * as SessionUpkeep from "../host/sessionUpkeep.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
+import * as WentBack from "../wentBack/tell.ts";
 import * as GithubReaders from "../triggers/githubReaders.ts";
 import { AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import * as TriggerScheduler from "../triggers/AvalonTriggerScheduler.ts";
@@ -410,6 +411,7 @@ const production = withServices(
     HelperBatch.sweepLayer,
     DelegatedTasks.layer,
     earlierProjects,
+    WentBack.layer,
   ).pipe(
     Layer.provide(ReplyBridge.layer),
     Layer.provideMerge(documents),

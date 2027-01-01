@@ -20,7 +20,6 @@ import { whoFor } from "../service/chatRefs.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { buildHistoryEntry, collectHistoryRefs, parseVia } from "./describe.ts";
-import { removedRows } from "./removed.ts";
 import { resolveKeys, resolveWakeups } from "./service.ts";
 
 const PAGE = 200;
@@ -53,8 +52,6 @@ export type RecentAsk = {
   readonly kinds?: ReadonlyArray<string> | undefined;
   /** Gives up after so many looks at the log, where nothing they may read has come by. */
   readonly looks?: number | undefined;
-  /** Who did what to a money record removed since, which otherwise only an owner hears of, and by no name. */
-  readonly withRemoved?: boolean | undefined;
   /** Nothing these agent turns did. */
   readonly except?: ReadonlyArray<string> | undefined;
   readonly limit: number;
@@ -120,7 +117,6 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
   const kindOf = new Map([...viewer.catalog.values()].map((table) => [table.kind, table]));
   const spaces = new Map(outlinesFor(company).map((one) => [one.space, one.name]));
   const held = new Map<number, Held["row"]>();
-  const gone = new Set<number>();
   const among = ask.kinds?.flatMap((kind) => viewer.catalog.get(kind)?.kind ?? []);
   if (among?.length === 0) return { items, more: false };
   let before = ask.upTo === undefined ? Number.MAX_SAFE_INTEGER : ask.upTo + 1;
@@ -148,22 +144,11 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       if (table === undefined || rids.length === 0) continue;
       for (const one of yield* viewer.rows(table.name, { rids })) held.set(one.rid, one.row);
     }
-    if (ask.withRemoved === true) {
-      const rest = new Map(
-        log.flatMap(({ rid, id }) => (held.has(rid) ? [] : [[rid, id] as const])),
-      );
-      const removed = [...rest].map(([rid, id]) => ({ rid, id }));
-      for (const one of yield* removedRows(viewer, orgId, removed)) {
-        held.set(one.rid, one.row);
-        gone.add(one.rid);
-      }
-    }
     const seen = log.flatMap(({ kind, rid, was, became, ...change }) => {
       const row = held.get(rid);
       const table = kindOf.get(kind);
       if (row === undefined || table === undefined) return [];
-      const reader = gone.has(rid) ? { ...who, owner: false } : who;
-      const readable = (text: string) => readLogged(table, reader, row.cells, text);
+      const readable = (text: string) => readLogged(table, who, row.cells, text);
       return [
         { row, own: false, change: { ...change, was: readable(was), became: readable(became) } },
       ];
@@ -283,7 +268,6 @@ export const lastChange = Effect.fn("SpaceHistory.last")(function* (
     upTo: seq,
     after: Math.max(0, seq - LOOKED_BACK.changes),
     looks: LOOKED_BACK.looks,
-    withRemoved: true,
     limit: 1,
   });
   const [entry] = items.map((one) => one.entry);

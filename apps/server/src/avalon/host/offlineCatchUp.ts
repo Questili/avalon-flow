@@ -13,6 +13,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { AvalonHostCare } from "./AvalonHostCare.ts";
+import { dataDir, writeAlive } from "../wentBack/mark.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
 import * as Status from "./statusRows.ts";
 
@@ -91,6 +92,13 @@ const writeHeartbeat = Effect.fn("AvalonOfflineCatchUp.writeHeartbeat")(function
     SELECT org_id, ${now}, 0 FROM avalon_orgs WHERE 1
     ON CONFLICT (org_id) DO UPDATE SET last_alive_at = excluded.last_alive_at
     WHERE last_alive_at IS NULL OR last_alive_at < excluded.last_alive_at`;
+});
+
+// Beside the database, and only once it has the same time: a later one here means that an older
+// database was put back.
+const noteAlive = Effect.fn("AvalonOfflineCatchUp.noteAlive")(function* (now: number) {
+  const dir = yield* dataDir;
+  if (dir !== undefined) yield* Effect.sync(() => writeAlive(dir, now)).pipe(Effect.ignoreCause);
 });
 
 // The chat recovery window survives failed scans while last_alive_at keeps measuring process liveness.
@@ -257,6 +265,7 @@ export const layer = Layer.effect(
           ),
         )
         .pipe(
+          Effect.andThen(noteAlive(now)),
           Effect.as(true),
           Effect.catch((cause) =>
             Effect.logWarning("Avalon liveness write failed", { cause }).pipe(Effect.as(false)),
@@ -264,7 +273,7 @@ export const layer = Layer.effect(
         );
       if (tracking)
         yield* Clock.currentTimeMillis.pipe(
-          Effect.flatMap(writeHeartbeat),
+          Effect.flatMap((at) => writeHeartbeat(at).pipe(Effect.andThen(noteAlive(at)))),
           Effect.catch((cause) => Effect.logWarning("Avalon liveness write failed", { cause })),
           Effect.schedule(Schedule.spaced(MINUTE_MS)),
           Effect.delay(MINUTE_MS),

@@ -307,6 +307,7 @@ import PrivateScheduleWords from "./migrations/K341_PrivateScheduleWords.ts";
 import ServiceOpenToPerson from "./migrations/K342_ServiceOpenToPerson.ts";
 import MailWishes from "./migrations/K343_MailWishes.ts";
 import SpaceSyncs from "./migrations/K344_SpaceSyncs.ts";
+import WentBack from "./migrations/K347_WentBack.ts";
 
 const table = "avalon_sql_migrations";
 const run = Migrator.make({});
@@ -613,6 +614,7 @@ const migrations = {
   "342_ServiceOpenToPerson": ServiceOpenToPerson,
   "343_MailWishes": MailWishes,
   "344_SpaceSyncs": SpaceSyncs,
+  "347_WentBack": WentBack,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -307,7 +307,7 @@ function ChangeRow(props: {
           </span>
         </p>
 
-        {!entry.record.own && entry.record.gone !== true ? (
+        {!entry.record.own ? (
           <div className="flex items-center">
             <Button
               type="button"
