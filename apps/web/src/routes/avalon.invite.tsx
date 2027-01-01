@@ -1,6 +1,7 @@
 import {
   avalonJoinStandingCopy,
   avalonJoinSwitchCopy,
+  avalonSwitchEndsCopy,
 } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
   AVALON_INVITE_LOOK_COPY,
@@ -14,7 +15,10 @@ import {
   type AvalonBrowserJoinStanding,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
 import { AuthEnvironmentScopes } from "@t3tools/contracts/auth";
-import type { AvalonInviteAppResult } from "@t3tools/contracts/avalonPeople";
+import type {
+  AvalonInviteAppResult,
+  AvalonInviteLookResult,
+} from "@t3tools/contracts/avalonPeople";
 import {
   avalonJoinOpenInAppLink,
   inspectAvalonJoinLink,
@@ -44,6 +48,7 @@ import {
   avalonJoinUnanswered,
 } from "../avalon/avalonInviteAccept";
 import { inviteApp } from "../avalon/avalonInviteApp";
+import { announceAvalonSwitch } from "../avalon/avalonSignedOutHere";
 import { AvalonLegalLinks } from "../avalon/AvalonLegalLinks";
 import { avalonInviteLocale } from "../avalon/avalonInviteLanguage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -91,7 +96,11 @@ async function joinHere(
   if (target === null) return "broken";
   const outcome = await acceptAvalonInvite(target.credential, options);
   if (outcome !== "joined") return outcome;
-  if (options?.replace === true) await forgetPreviousPerson();
+  if (options?.replace === true) {
+    // First: another tab is on the new session already, still showing the last person.
+    announceAvalonSwitch();
+    await forgetPreviousPerson();
+  }
   // A full load, so the connection starts with the new session and the link leaves history.
   window.location.replace("/avalon");
   return "accepted";
@@ -149,7 +158,7 @@ interface InviteStart {
   readonly company: string | null;
   readonly inviter: string | null;
   /** Who is signed in here now and whom the link is for; null where the host didn't say. */
-  readonly switching: { readonly from: string; readonly to: string; readonly same: boolean } | null;
+  readonly switching: AvalonInviteLookResult["switching"] | null;
 }
 
 export const Route = createFileRoute("/avalon/invite")({
@@ -232,6 +241,7 @@ function AvalonInviteView() {
   const m = useMessages();
   const { app, company, inviter, switching } = start;
   const switchCopy = avalonJoinSwitchCopy(switching?.from ?? null, "browser", switching?.to);
+  const switchEnds = avalonSwitchEndsCopy(switching ?? null);
   const [step, setStep] = useState(start.step);
   const [joining, setJoining] = useState(false);
   const [triedApp, setTriedApp] = useState(false);
@@ -273,7 +283,10 @@ function AvalonInviteView() {
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>{m(switchCopy.title)}</AlertDialogTitle>
-                <AlertDialogDescription>{m(switchCopy.detail)}</AlertDialogDescription>
+                <AlertDialogDescription>
+                  {m(switchCopy.detail)}
+                  {switchEnds === null ? null : ` ${m(switchEnds)}`}
+                </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogClose render={<Button variant="outline" />}>

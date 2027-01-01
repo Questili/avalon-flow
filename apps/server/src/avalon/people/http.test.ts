@@ -399,7 +399,13 @@ it.effect(
       assert.equal(teammateWithoutReplace.status, 409);
       assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
 
-      // Only a browser signed in as a teammate hears whom the link would switch it to.
+      // Only a browser signed in as a teammate hears whom the link would switch it to, and what
+      // made in it ends with the switch.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, display_name, handle,
+          secret_hash, created_at, expires_at, made_by_session_id)
+        VALUES ('sent-here', ${identity.owner.orgId}, 'Sent', 'sent', 'x', 0, 9e15,
+          ${activeTeammate.sessionId})`;
       const switching = (cookie?: string) =>
         Effect.promise(async () => {
           const seen = await handler(
@@ -424,6 +430,8 @@ it.effect(
         from: "Active Teammate",
         to: "Incoming Teammate",
         same: false,
+        keysMade: 0,
+        invitesMade: 1,
       });
 
       // Active teammate cookie succeeds once replace: true is confirmed.

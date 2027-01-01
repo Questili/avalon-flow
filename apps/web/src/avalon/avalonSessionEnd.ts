@@ -13,7 +13,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { clearAvalonDraftsEnvironment } from "./avalonDraft";
 import { forgetAvalonListBehindModal } from "./avalonListSwitch";
 import { avalonLocalPreviews, avalonOutbox } from "./avalonOutbox";
-import { avalonEndedEnvironmentsAtom } from "./avalonPrimaryAccessEnded";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import {
+  avalonEndedEnvironmentsAtom,
+  avalonPrimaryPersonChangedAtom,
+} from "./avalonPrimaryAccessEnded";
 import { avalonWaiting } from "./avalonWaiting";
 
 /** Who each host last said this browser's session is, so a change of person is noticed. */
@@ -22,14 +26,18 @@ const People = Schema.fromJsonString(Schema.Record(EnvironmentId, Schema.NullOr(
 const decodePeople = Schema.decodeUnknownOption(People);
 const encodePeople = Schema.encodeSync(People);
 
+/** What is not kept per person, so it must go before the next person's page opens. */
+export function forgetAvalonUnsent(environmentId: EnvironmentId) {
+  avalonLocalPreviews.clear();
+  clearAvalonDraftsEnvironment(environmentId);
+}
+
 const previewsAndDrafts: AvalonSessionAdapter = {
   // Blob copies of sent images and the composer's unsent words are not kept per person: an
   // identity switch takes them too.
   name: "previews and drafts",
   evict: ({ orgId, reason }) => {
-    if (reason === "session_lapsed") return;
-    avalonLocalPreviews.clear();
-    clearAvalonDraftsEnvironment(orgId);
+    if (reason !== "session_lapsed") forgetAvalonUnsent(orgId);
   },
 };
 const browserNotes: AvalonSessionAdapter = {
@@ -120,6 +128,13 @@ export async function syncAvalonOutboxIdentity(
     // Every orgs read lands here; one switch's sweep is enough, or each would end the new session.
     const held = switching.get(environmentId);
     if (held?.identity === identity) return held.done;
+    // This page already showed the last person: it opens again as the next one.
+    if (
+      shownHere.get(environmentId) != null &&
+      identity !== null &&
+      appAtomRegistry.get(primaryEnvironmentIdAtom) === environmentId
+    )
+      appAtomRegistry.set(avalonPrimaryPersonChangedAtom, true);
     const done: Promise<void> = endAvalonSession(environmentId, "sign_out", identity)
       .then((swept) => {
         if (swept) notePerson(environmentId, identity);

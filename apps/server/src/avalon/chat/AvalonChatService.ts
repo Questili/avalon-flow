@@ -905,6 +905,10 @@ const notFound = new AvalonChatError({
   reason: "not_found",
   message: "Avalon Flow record not found.",
 });
+const notItsAuthor = new AvalonChatError({
+  reason: "not_allowed",
+  message: "This wasn't sent: someone else is signed in here now.",
+});
 const retryUnavailable = new AvalonChatError({
   reason: "invalid_state",
   message: "This reply can no longer be retried.",
@@ -3325,6 +3329,12 @@ const make = Effect.gen(function* () {
     const request = yield* (
       identity._tag === "agent" ? decodeAgentSend(input) : decodeSend(input)
     ).pipe(Effect.mapError(() => invalidState));
+    // A browser that changed hands can still hold the last person's words as it reconnects.
+    if (
+      input.author !== undefined &&
+      (identity._tag !== "person" || input.author !== identity.personId)
+    )
+      return yield* notItsAuthor;
     const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);

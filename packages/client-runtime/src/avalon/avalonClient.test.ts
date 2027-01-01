@@ -323,6 +323,45 @@ describe("makeAvalonClient", () => {
     ),
   );
 
+  it.effect(
+    "asks who is signed in again when a reconnect is someone else's, at equal numbers",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // Each person's run has its own name; what moved counts from 0 in both.
+          const numbers = { people: 0, leads: 0, timeZone: 0, stop: 0 };
+          let person = "zoya";
+          const { avalonClient, registry, count, reconnect } = yield* setup({
+            "avalon.orgs.list": () =>
+              Effect.sync(() => ({ ...directory, me: [{ orgId: org, personId: person }] })),
+            "avalon.refreshes.subscribe": () =>
+              Stream.concat(
+                Stream.sync(() => ({ ...numbers, boot: `run-${person}` })),
+                Stream.never,
+              ) as never,
+          });
+          const orgs = avalonClient.orgs({ environmentId: env, input: {} });
+          const me = () =>
+            AsyncResult.getOrElse(registry.get(orgs), () => null)?.me[0]?.personId as string;
+          yield* settled(registry, orgs);
+          const heard = (times: number) =>
+            Effect.promise(() =>
+              vi.waitFor(() => expect(count("avalon.refreshes.subscribe")).toBe(times)),
+            );
+          yield* heard(1);
+          const before = count("avalon.orgs.list");
+          // The same person's reconnect, which reads nothing again.
+          yield* reconnect;
+          yield* heard(2);
+
+          person = "nina";
+          yield* reconnect;
+          yield* Effect.promise(() => vi.waitFor(() => expect(me()).toBe("nina")));
+          expect(count("avalon.orgs.list")).toBe(before + 1);
+        }),
+      ),
+  );
+
   it.effect("reads a private ask once for its line; one the host won't give stays a line", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -51,6 +52,8 @@ export function createAvalonOutboxDelivery<R, ER>(platform: {
           ...(record.attachments === undefined ? {} : { attachments: record.attachments }),
           ...(record.refs === undefined ? {} : { refs: record.refs.map(avalonDocRefInput) }),
           ...(record.replyTo === undefined ? {} : { replyTo: record.replyTo }),
+          // The session may have become someone else's since the directory last answered.
+          ...(record.author == null ? {} : { author: AvalonPersonId.make(record.author) }),
         },
       });
       return result._tag === "Success"

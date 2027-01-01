@@ -509,6 +509,9 @@ export const AvalonInviteLookResult = Schema.Struct({
       from: AvalonTrimmedText,
       to: AvalonTrimmedText,
       same: Schema.Boolean,
+      /** Live coding agent keys and unused join links made in this browser, which the switch ends. */
+      keysMade: Schema.optional(NonNegativeInt),
+      invitesMade: Schema.optional(NonNegativeInt),
     }),
   ),
 });

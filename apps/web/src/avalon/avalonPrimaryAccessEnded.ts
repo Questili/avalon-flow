@@ -24,6 +24,12 @@ export const avalonPrimaryAccessEndedAtom = Atom.make((get) => {
 });
 
 /**
+ * Set once the host names someone else than this page opened as: another tab switched who uses this
+ * browser, so nothing on the page is the signed-in person's.
+ */
+export const avalonPrimaryPersonChangedAtom = Atom.make(false).pipe(Atom.keepAlive);
+
+/**
  * This browser's host while its connection is down after having been up, else null. A dropped
  * socket can mean the host ended this browser's session, which only asking it can tell.
  */

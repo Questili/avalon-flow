@@ -112,7 +112,8 @@ describe("AvalonRefreshHub", () => {
         yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
             updated_by_kind, updated_by_id)
           VALUES (${me.orgId}, ${yield* newCompanyProfileJson}, 1, 0, 'person', ${me.personId})`;
-        const { boot } = yield* RefreshHub.AvalonRefreshHub;
+        const hub = yield* RefreshHub.AvalonRefreshHub;
+        const boot = hub.bootFor(priya.personId);
         const ownerSees = yield* Stream.toQueue(subscribeRefreshes([me], { orgId: me.orgId }), {
           capacity: "unbounded",
         });
@@ -135,6 +136,20 @@ describe("AvalonRefreshHub", () => {
           boot,
           streams: AVALON_STREAMS,
         });
+
+        // A browser that becomes someone else's reconnects to the same numbers, counted for them: the
+        // run names the person, so it reads again who is signed in.
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('nina', ${me.orgId}, 'nina', 'Nina', '2026-11-09T00:00:00.000Z')`;
+        const nina = { ...me, personId: AvalonPersonId.make("nina") };
+        const ninaHears = yield* Stream.runHead(subscribeRefreshes([nina], { orgId: me.orgId }));
+        const { boot: ninaRun, ...ninaNumbers } = Option.getOrThrow(ninaHears);
+        const { boot: priyaRun, ...priyaNumbers } = Option.getOrThrow(
+          yield* Stream.runHead(subscribeRefreshes([priya], { orgId: me.orgId })),
+        );
+        assert.deepStrictEqual(ninaNumbers, priyaNumbers);
+        assert.strictEqual(priyaRun, boot);
+        assert.notStrictEqual(ninaRun, boot);
 
         // Things only the owner reads: the company, and a lead's charter.
         yield* setProfile(
