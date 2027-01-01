@@ -1,9 +1,11 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
+import { runningCompanyKey } from "../people/companyKey.ts";
 
 export class SmallModelUnavailable extends Schema.TaggedError<SmallModelUnavailable>()(
   "SmallModelUnavailable",
@@ -34,6 +36,7 @@ export type SmallModelAsk<S extends Schema.Decoder<unknown>> = {
 export const makeSmallModel = Effect.gen(function* () {
   const generation = yield* TextGeneration.TextGeneration;
   const fs = yield* FileSystem.FileSystem;
+  const key = yield* runningCompanyKey;
 
   return Effect.fn("AvalonSmallModel.ask")(function* <S extends Schema.Decoder<unknown>, E>(
     input: SmallModelAsk<S> & { readonly modelSelection: Effect.Effect<ModelSelection, E> },
@@ -42,6 +45,11 @@ export const makeSmallModel = Effect.gen(function* () {
     const modelSelection = yield* input.modelSelection.pipe(
       Effect.mapError((cause) => new SmallModelUnavailable({ cause })),
     );
+    const onPlan = Option.isNone(key)
+      ? undefined
+      : (yield* key.value.rule)(modelSelection.instanceId);
+    if (onPlan !== undefined)
+      return yield* new SmallModelUnavailable({ generationDetail: onPlan, isMissing: true });
     const cwd = yield* fs
       .makeTempDirectoryScoped({ prefix: input.directoryPrefix })
       .pipe(Effect.mapError((cause) => new SmallModelUnavailable({ cause })));

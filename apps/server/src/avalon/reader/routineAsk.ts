@@ -4,13 +4,23 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
-import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
+import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import {
+  chooseLeadModel,
+  companyDefaultModel,
+  driverOf,
+  isDevServer,
+  leadModelProblem,
+} from "../lead/leadModels.ts";
+import { AvalonCompanyKey } from "../people/companyKey.ts";
 import {
   makeSmallModel,
   type SmallModelAsk,
@@ -48,19 +58,32 @@ export class RoutineModel extends Context.Service<
 const make = Effect.gen(function* () {
   let models: HostModels | undefined;
   const devServer = yield* isDevServer;
+  const key = yield* Effect.serviceOption(AvalonCompanyKey);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const identity = yield* Effect.serviceOption(AvalonIdentity);
+  /** What new agents run on, for when the host's own small model is on an account a team can't use. */
+  const companyDefault =
+    Option.isNone(sql) || Option.isNone(identity)
+      ? Effect.succeed(null)
+      : companyDefaultModel(identity.value.owner.orgId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql.value),
+          Effect.orElseSucceed(() => null),
+        );
   const routeFrom = Effect.fnUntraced(function* ({ registry, settings }: HostModels) {
     const host = yield* settings.getSettings;
     const providers = yield* registry.getProviders;
+    const onPlan = Option.isNone(key) ? undefined : yield* key.value.rule;
     const problemOf = (candidate: ModelSelection) => {
       const listed = providers.find(({ instanceId }) => instanceId === candidate.instanceId);
       return (
         leadModelProblem(host, providers, candidate, devServer) ??
         (listed?.auth.status === "unauthenticated"
           ? `${listed.displayName ?? listed.instanceId} is signed out.`
-          : undefined)
+          : undefined) ??
+        onPlan?.(candidate.instanceId)
       );
     };
-    const { model } = avalonRouteModel({
+    const routed = avalonRouteModel({
       lane: "triage",
       flagship: host.textGenerationModelSelection,
       routineSetting: host.avalonBackgroundModelSelection,
@@ -68,7 +91,11 @@ const make = Effect.gen(function* () {
       otherProviders: host.avalonNonClaudeAgents,
       devServer,
       problemOf,
-    });
+    }).model;
+    const model =
+      onPlan?.(routed.instanceId) === undefined
+        ? routed
+        : chooseLeadModel({ own: routed, companyDefault: yield* companyDefault, problemOf }).model;
     return { model, problem: problemOf(model) };
   });
   return RoutineModel.of({
@@ -81,6 +108,8 @@ const make = Effect.gen(function* () {
       const ask = yield* makeSmallModel.pipe(
         Effect.provideService(TextGeneration.TextGeneration, models.generation),
         Effect.provideService(FileSystem.FileSystem, models.fs),
+        (made) =>
+          Option.isNone(key) ? made : Effect.provideService(made, AvalonCompanyKey, key.value),
       );
       return yield* ask({
         ...input,

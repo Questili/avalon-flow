@@ -57,6 +57,7 @@ export const AVALON_HOST_COPY = {
   version: "Version",
   restarted: "Last restarted",
   signInOnComputer: "Sign in again from Avalon Flow on a computer: Settings → AI accounts.",
+  addKeyOnComputer: "Add it from Avalon Flow on a computer: Settings → AI accounts.",
   avalonData: "Avalon Flow's data",
   temporary: "Temporary files",
   everythingElse: "Everything else on this computer",
@@ -67,6 +68,7 @@ export const AVALON_HOST_COPY = {
 const AVALON_TROUBLE_TITLES: Readonly<Record<AvalonTroubleCause, string>> = {
   space: "Out of space",
   signin: "AI account signed out",
+  company_key: "Your team needs its own AI key",
   access: "Model not allowed",
   model: "Model not offered",
   program: "AI program won't start",
@@ -172,7 +174,11 @@ export function avalonHostTroubleCardView(
     agentId: card.agents[0]?.agentId ?? null,
     instanceId: card.agents.find((agent) => agent.instanceId !== undefined)?.instanceId ?? null,
     signInElsewhere:
-      !closed && words.actions.includes("sign_in") ? AVALON_HOST_COPY.signInOnComputer : null,
+      closed || !words.actions.includes("sign_in")
+        ? null
+        : card.cause === "company_key"
+          ? AVALON_HOST_COPY.addKeyOnComputer
+          : AVALON_HOST_COPY.signInOnComputer,
     closed,
     accessibilityLabel: avalonSentences([title, words.what, line]),
   };

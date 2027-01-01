@@ -3,6 +3,10 @@ import type { AvalonWhyCode } from "./schema.ts";
 export const AVALON_WHY_ENGLISH = {
   space: ["Disk full", "The host ran out of disk space."],
   signin: ["Sign-in needed", "The provider needs someone to sign in again."],
+  company_key: [
+    "Company key needed",
+    "A team's agents need the company's own AI key, and this one was on a plan.",
+  ],
   access: ["Access refused", "The provider did not allow the request."],
   model: ["Model unavailable", "The provider could not run the selected model."],
   program: ["Program unavailable", "The host could not start the provider's program."],

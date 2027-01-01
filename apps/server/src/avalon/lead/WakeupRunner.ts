@@ -128,6 +128,7 @@ import {
   modelNotOffered,
 } from "./leadModels.ts";
 import { AvalonRefusedModels } from "./refusedModels.ts";
+import { AvalonCompanyKey, AvalonCompanyKeyNeeded } from "../people/companyKey.ts";
 import { leadThreadInstructions } from "./turn/session.ts";
 import { isEngineeringDomain } from "./t3Tools.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
@@ -354,6 +355,7 @@ const make = Effect.gen(function* () {
   const refresh = yield* AvalonRefreshObserver;
   const care = yield* Effect.serviceOption(AvalonHostCare);
   const refusals = yield* Effect.serviceOption(AvalonRefusedModels);
+  const companyKey = yield* Effect.serviceOption(AvalonCompanyKey);
   const claimedEvents = Effect.fn("WakeupRunner.claimedEvents")(function* (
     row: typeof RunningRow.Type,
   ) {
@@ -2748,8 +2750,10 @@ const make = Effect.gen(function* () {
               : null;
             const providerOf = (candidate: ModelSelection) =>
               providers?.find(({ instanceId }) => instanceId === candidate.instanceId);
+            const onPlan = Option.isNone(companyKey) ? undefined : yield* companyKey.value.rule;
             const problemOf = (candidate: ModelSelection) =>
-              leadModelProblem(hostSettings, providers, candidate, devServer);
+              leadModelProblem(hostSettings, providers, candidate, devServer) ??
+              onPlan?.(candidate.instanceId);
             const missingFromProvider = (candidate: ModelSelection) =>
               providerModelProblem(hostSettings, providerOf(candidate), candidate.model) !==
               undefined;
@@ -2788,6 +2792,16 @@ const make = Effect.gen(function* () {
             const wrongProvider = leadProviderProblem(hostSettings, modelSelection, devServer);
             if (wrongProvider !== undefined)
               return yield* new AvalonWakeupError({ orgId, agentId, cause: wrongProvider });
+            const needsKey = onPlan?.(modelSelection.instanceId);
+            if (needsKey !== undefined) {
+              yield* finishWakeup(
+                row,
+                "failed",
+                null,
+                new AvalonCompanyKeyNeeded({ message: needsKey }),
+              );
+              return;
+            }
             if (missingFromProvider(own) && Option.isSome(refusals))
               yield* refusals.value.refused({ orgId, selection: own, kind: "list" });
             if (missingFromProvider(modelSelection)) {

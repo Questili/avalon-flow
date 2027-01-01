@@ -63,6 +63,7 @@ import { AvalonStop } from "./AvalonStop.ts";
 import * as Retirement from "./Retirement.ts";
 import { tracked } from "./tracked.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
+import { accountRefused } from "../people/companyKey.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { timeIn } from "../work/money.ts";
@@ -433,6 +434,8 @@ const checkModel = Effect.fn("AvalonLeadProvision.checkModel")(function* (model:
   const settings = yield* (yield* ServerSettingsService).getSettings;
   const problem = leadProviderProblem(settings, model, yield* isDevServer);
   if (problem !== undefined) return yield* refuse("unsupported_model", problem);
+  const onPlan = yield* accountRefused(model.instanceId);
+  if (onPlan !== undefined) return yield* refuse("unsupported_model", onPlan);
   const provider = yield* providerFor(model, settings);
   if (
     provider?.enabled === true &&
