@@ -15,6 +15,8 @@ export const AVALON_HOME = {
   filter: msg("Show"),
   failed: msg("Couldn't load updates"),
   failedNeeds: msg("Couldn't load what needs you"),
+  /** On a row that isn't answered where it stands. */
+  open: msg({ context: "verb, opens a question or card to read it whole and answer it" })`Open`,
   /** Over the ready-made Spaces, until there is one. */
   start: msg("Choose your first Space"),
   startSays: msg(

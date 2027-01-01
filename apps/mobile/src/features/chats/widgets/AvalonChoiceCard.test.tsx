@@ -473,11 +473,8 @@ vi.mock("../../../components/ui/SliderRow", () => ({
 import { AVALON_CARD_REREAD_COPY } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 
 import { AvalonFeedReveal } from "../components/avalonFeedReveal";
-import {
-  AvalonAttachments,
-  AvalonMessageBubble,
-  AvalonSystemLine,
-} from "../components/AvalonMessageBubble";
+import { AvalonAttachments } from "../components/AvalonAttachments";
+import { AvalonMessageBubble, AvalonSystemLine } from "../components/AvalonMessageBubble";
 import { AvalonWidgetView } from "./AvalonWidgetView";
 import { avalonChoiceSettledSay } from "./AvalonChoiceCard";
 import { AvalonAskWordsBox } from "./AvalonAskBlocks";

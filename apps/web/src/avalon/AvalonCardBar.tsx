@@ -23,7 +23,7 @@ export function AvalonCardBar(props: {
   readonly askedBy?: string | null;
   /** The button whose box is open. */
   readonly open?: string | null;
-  readonly size?: "compact" | "sm-multiline";
+  readonly size?: "xs-multiline" | "sm-multiline";
   readonly onPress: (id: string) => void;
   /** A link beside the buttons. */
   readonly children?: ReactNode;
@@ -46,6 +46,8 @@ export function AvalonCardBar(props: {
             key={button.id}
             variant={TONES[button.tone]}
             size={size}
+            // An answer is read whole before it is given, however long or narrow.
+            className="max-w-full wrap-anywhere"
             aria-label={button.name}
             title={button.hint}
             aria-busy={pending === button.id}
@@ -63,7 +65,7 @@ export function AvalonCardBar(props: {
               render={
                 <Button
                   variant="ghost-muted"
-                  size={size === "compact" ? "icon-xs" : "icon-sm"}
+                  size={size === "xs-multiline" ? "icon-xs" : "icon-sm"}
                   aria-label={m(AVALON_CARD_BAR_COPY.more)}
                 />
               }

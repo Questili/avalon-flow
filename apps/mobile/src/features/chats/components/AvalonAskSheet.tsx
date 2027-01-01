@@ -28,6 +28,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonClient } from "../state/avalonClient";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonWidgetView } from "../widgets/AvalonWidgetView";
+import { AvalonAskFiles } from "./AvalonAskFiles";
 import { AvalonFeedReveal } from "./avalonFeedReveal";
 import { avalonLiftAboveKeyboard } from "./avalonKeyboardLift";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
@@ -36,8 +37,9 @@ import { useAvalonTextGrows } from "./avalonTextGrows";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
- * An ask's whole card in a sheet, read by id from the host when the sheet opens and never kept
- * with the chat. A tap on it reads it again, since no chat's stream carries it here.
+ * An ask's whole card in a sheet, under the files of its message, read by id from the host when the
+ * sheet opens and never kept with the chat. A tap on it reads it again, since no chat's stream
+ * carries it here.
  */
 export function AvalonAskSheet(props: {
   readonly askId: AvalonAskId;
@@ -66,6 +68,7 @@ export function AvalonAskSheet(props: {
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
   const reread = () => appAtomRegistry.refresh(read);
+  const files = card?.kind === "card" ? (card.ask.files ?? []) : [];
   // Set larger, a long ask's answers and Dismiss scroll far below its question, so the question
   // stays pinned over them here (only here: a chat shows the card at its own length).
   const grows = useAvalonTextGrows();
@@ -123,6 +126,9 @@ export function AvalonAskSheet(props: {
         >
           {question === null ? null : (
             <AvalonPinnedQuestion question={question} onPlaced={measureOverlap} />
+          )}
+          {files.length === 0 ? null : (
+            <AvalonAskFiles attachments={files} environmentId={props.environmentId} />
           )}
           {card?.kind === "card" ? (
             <AvalonFeedReveal value={reveal}>

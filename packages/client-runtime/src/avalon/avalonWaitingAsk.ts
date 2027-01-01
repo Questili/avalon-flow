@@ -1,41 +1,28 @@
 import {
   AVALON_CHOICE_DISMISS_ACTION,
+  type AvalonAskId,
   type AvalonWaitingItem,
   type AvalonWidgetId,
 } from "@t3tools/contracts/avalonChat";
 
 import { avalonChoiceActInput, avalonChoiceDismissInput } from "./avalonChoicePresentation.ts";
 
-export interface AvalonWaitingAskView {
-  /** What a tap names: the card it answers, as `avalonChoiceActInput` takes it. */
-  readonly target: { readonly widgetId: AvalonWidgetId; readonly revision: number };
-  /** "Finance won't act on this without you." */
-  readonly line: string;
-  readonly options: ReadonlyArray<{
-    readonly optionId: string;
-    readonly label: string;
-  }>;
-  /** The host's one status line for the ask, as sent. */
-  readonly status: string | null;
+/** What a tap names: the card it answers, as `avalonChoiceActInput` takes it. */
+export interface AvalonWaitingAskTarget {
+  readonly widgetId: AvalonWidgetId;
+  readonly revision: number;
 }
 
 /**
- * An agent's open question on Home: that it waits for this person, and its answers to tap in place. Null for any other waiting item, or one from a host without it.
+ * The ask a row on Home can read whole, by its id. Null for a card only its chat holds, such as a
+ * draft sent up: the row's few words aren't enough to answer it, so it opens the chat.
  */
-export function avalonWaitingAskView(item: AvalonWaitingItem): AvalonWaitingAskView | null {
-  const ask = item.ask;
-  if (ask === undefined || item.widgetId === null) return null;
-  return {
-    target: { widgetId: item.widgetId, revision: ask.revision },
-    line: `${ask.agent} won't act on this without you.`,
-    options: ask.options,
-    status: item.status ?? null,
-  };
-}
+export const avalonWaitingAskId = (item: AvalonWaitingItem): AvalonAskId | null =>
+  item.widgetId === null ? null : (item.askId ?? null);
 
 /** A tap on Home: one of the question's answers, or its Dismiss. */
 export const avalonWaitingAskInput = (
-  target: AvalonWaitingAskView["target"],
+  target: AvalonWaitingAskTarget,
   optionId: string,
   clientActionId: string,
 ) =>

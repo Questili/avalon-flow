@@ -17,6 +17,7 @@ import {
   type AvalonMessage,
   type AvalonPersonAccess,
   type AvalonPersonId,
+  type AvalonWaitingItem,
   type AvalonWidget,
   type AvalonWidgetsActInput,
 } from "@t3tools/contracts/avalonChat";
@@ -31,6 +32,8 @@ import {
   avalonChoiceCardView,
   avalonChoiceDismissible,
 } from "./avalonChoicePresentation.ts";
+
+import type { AvalonAsksGetResult } from "./avalonAskRead.ts";
 
 export type { AvalonAskInPlaceCard, AvalonAsksGetResult } from "./avalonAskRead.ts";
 
@@ -466,33 +469,24 @@ export function avalonAskWidgetView(
       });
 }
 
-/** Actions that give someone access. */
-const GIVES_ACCESS: ReadonlySet<string> = new Set(["space.open"]);
 /**
- * Whether a button gives access that only the card says whole. A row on Home cuts its words, and what
- * a tap gives is never cut beside the button that gives it.
- */
-const saysItOnCard = (widget: AvalonWidget, view: Extract<AvalonAskView, { kind: "blocks" }>) =>
-  decodeAvalonAskBlocks(avalonChoiceCardState(widget)?.blocks)?.buttons.some(
-    ({ does }) => typeof does === "object" && GIVES_ACCESS.has(does.action),
-  ) === true && view.buttons.some((one) => one.kind !== "no" && one.line === null);
-
-/**
- * An open ask's bar on Home: the answers one tap gives beside the row's own words. Null for one that
- * is answered on its whole card: a mail to read, something to fill in, or access too long to say here.
+ * An open ask's bar on Home: the answers one tap gives beside its question. Null for a card that is
+ * more than its question, as the host judges (`standsAlone`; an older host doesn't say), and for a
+ * row that asks something else than the card does now: both are answered on the whole card.
  */
 export function avalonHomeAskBar(
-  widget: AvalonWidget,
+  ask: Pick<AvalonAsksGetResult, "widget" | "standsAlone">,
   view: AvalonAskView,
   viewerPersonId: AvalonPersonId | null,
+  row: Pick<AvalonWaitingItem, "question">,
   resolve: M = mSource,
 ): AvalonCardBar | null {
-  const choice = avalonChoiceCardView(widget);
-  if (choice === null || choice.send !== null || view.kind !== "blocks") return null;
-  if (saysItOnCard(widget, view)) return null;
+  const choice = avalonChoiceCardView(ask.widget);
+  if (ask.standsAlone !== true || choice === null || view.kind !== "blocks") return null;
+  if (oneLine(row.question ?? "") !== view.question) return null;
   const words = avalonAskWordsOnTap(view);
   const buttons = view.buttons.filter((one) => one.id !== words?.button.id);
-  if (buttons.length === 0 || buttons.some((one) => one.does === "submit")) return null;
+  if (buttons.length === 0 || buttons.some((one) => one.does !== "answer")) return null;
   return avalonAskBar(
     { ...view, ask: [], buttons },
     avalonChoiceDismissible(choice, "open", viewerPersonId),

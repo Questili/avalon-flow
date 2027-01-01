@@ -1,8 +1,7 @@
-// oxlint-disable effecttsgo/global-date -- Days are read on the device clock, so fixtures use local dates.
 import type { AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonWaitingAskInput, avalonWaitingAskView } from "./avalonWaitingAsk.ts";
+import { avalonWaitingAskId, avalonWaitingAskInput } from "./avalonWaitingAsk.ts";
 
 const item = (ask: AvalonWaitingItem["ask"]) =>
   ({
@@ -26,33 +25,22 @@ const options = [
 ];
 
 describe("an open question on Home", () => {
-  it("says plainly when nothing happens without them, and is absent for other items", () => {
-    const view = avalonWaitingAskView(
-      item({
-        agent: "Finance",
-        default: null,
-        by: new Date(2026, 10, 17, 19, 30).toISOString(),
-        revision: 2,
-        options,
-      }),
+  it("is read by its ask; a card only its chat holds is answered there", () => {
+    const ask = {
+      agent: "Finance",
+      default: null,
+      by: "2026-11-16T08:00:00.000Z",
+      revision: 1,
+      options,
+    };
+    expect(avalonWaitingAskId(item(ask))).toBeNull();
+    expect(avalonWaitingAskId({ ...item(ask), askId: "ask-14" } as AvalonWaitingItem)).toBe(
+      "ask-14",
     );
-    expect(view?.line).toBe("Finance won't act on this without you.");
-    expect(avalonWaitingAskView(item(undefined))).toBeNull();
-  });
-
-  it("a waiting row carries the host's status line", () => {
-    const by = new Date(2026, 10, 16, 8, 0).toISOString();
-    const row = {
-      ...item({ agent: "Finance", default: null, by, revision: 1, options }),
-      askId: "ask-14",
-      status: "Owners",
-    } as AvalonWaitingItem;
-    expect(avalonWaitingAskView(row)?.status).toBe("Owners");
-    expect(avalonWaitingAskView(item(undefined))).toBeNull();
-    const plain = avalonWaitingAskView(
-      item({ agent: "Finance", default: null, by, revision: 1, options }),
+    // Past eight answers the host leaves their summary out; the whole card still opens by its id.
+    expect(avalonWaitingAskId({ ...item(undefined), askId: "ask-14" } as AvalonWaitingItem)).toBe(
+      "ask-14",
     );
-    expect(plain?.status).toBeNull();
   });
 
   it("posts an answer as the card's own tap, and Dismiss as the card's Dismiss", () => {

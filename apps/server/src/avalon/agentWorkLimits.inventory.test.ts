@@ -135,6 +135,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "push/retryPush.ts": "PUSH_RETRY_AFTER_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/openQuestions.ts": "TELL_PER_PASS",
+  // How long a question a row and a lock screen show whole with its answers: a display rule.
+  "questions/standsAlone.ts": "QUESTION_MAX",
   "reply/AvalonReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
   // Per-call batch size safety bounds; not discretionary agent work caps.

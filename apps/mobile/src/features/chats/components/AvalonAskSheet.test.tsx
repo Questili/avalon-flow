@@ -71,7 +71,6 @@ vi.mock("../../../components/ui/Button", () => ({
     </button>
   ),
 }));
-vi.mock("../../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../../components/ui/ListActionRow", () => ({ ListActionRow: () => null }));
 vi.mock("../../../components/ui/Sheet", () => ({
   Sheet: ({ children }: Props) => <main>{children}</main>,
@@ -114,6 +113,11 @@ vi.mock("../widgets/AvalonWidgetView", () => ({
       </article>
     );
   },
+}));
+vi.mock("./AvalonAskFiles", () => ({
+  AvalonAskFiles: ({ attachments }: Props) => (
+    <p>{(attachments as ReadonlyArray<{ name: string }>).map(({ name }) => name).join(", ")}</p>
+  ),
 }));
 vi.mock("./avalonTextGrows", () => ({ useAvalonTextGrows: () => phone.grows }));
 
@@ -219,6 +223,18 @@ it("set larger, pins the ask's question over its answers and Dismiss as they scr
   const pinned = html.indexOf("Correct the Juniper Cold Chain payment?");
   expect(pinned).toBeGreaterThan(-1);
   expect(pinned).toBeLessThan(html.indexOf("the card, its answers and Dismiss"));
+});
+
+it("shows the files sent with the question above the card that answers it", async () => {
+  phone.grows = false;
+  phone.result = AsyncResult.success({
+    kind: "card",
+    ask: { widget: ask, files: [{ type: "image", id: "logo", name: "logo.png" }] },
+  });
+  await using screen = await sheet();
+  const file = screen.html().indexOf("logo.png");
+  expect(file).toBeGreaterThan(-1);
+  expect(file).toBeLessThan(screen.html().indexOf("the card, its answers and Dismiss"));
 });
 
 it("the pinned question of a long ask shows whole on a tap, and a screen reader hears it all", async () => {

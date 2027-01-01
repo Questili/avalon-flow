@@ -1,10 +1,8 @@
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
-import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
 import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
 import {
   AVALON_REACTION_EMOJI,
-  type AvalonAttachment,
   type AvalonMessage,
   type AvalonPersonId,
   type AvalonReactionEmoji,
@@ -28,7 +26,6 @@ import {
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal";
-import { FilePreviewGallery } from "../../../components/ui/FilePreviewGallery";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
@@ -94,10 +91,7 @@ import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMess
 import { avalonMessagePieces } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
-import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
-import { attachmentImageGallery } from "../../threads/messageImageGallery";
-import { sentImageHandoff } from "../../../lib/sentImageHandoff";
-import { Image as ExpoImage } from "expo-image";
+import { AgentMessageFoldHeader } from "../../threads/ThreadFeed";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
@@ -110,6 +104,7 @@ import { AvalonVisualInView } from "../widgets/AvalonVisual";
 import { AvalonWidgetView } from "../widgets/AvalonWidgetView";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonAskSheet } from "./AvalonAskSheet";
+import { AvalonAttachments } from "./AvalonAttachments";
 import { AvalonCardGroup } from "../widgets/AvalonCardGroup";
 import { AvalonSettledRun } from "./AvalonReviewStatusLine";
 import { AvalonHold } from "./AvalonHold";
@@ -190,83 +185,8 @@ export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly
   );
 }
 
-const NO_PLAYBACK = () => undefined;
 // For words whose links open nothing: a reply still being written, a message being edited.
 const NO_TARGET = () => undefined;
-
-/** A message's files, drawn by the thread feed's own attachment views at a bubble's width. */
-export function AvalonAttachments(props: {
-  readonly attachments: ReadonlyArray<AvalonAttachment>;
-  readonly environmentId: EnvironmentId;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-  readonly unposted?: boolean;
-}) {
-  if (props.unposted === true) return <AvalonUnpostedAttachments attachments={props.attachments} />;
-  return (
-    <View className="w-[280px] max-w-full">
-      <FilePreviewGallery value={attachmentImageGallery(props.attachments, props.environmentId)}>
-        <MessageAttachmentList
-          ImageComponent={AvalonAttachmentImage}
-          attachments={props.attachments}
-          environmentId={props.environmentId}
-          onPressPreview={props.onPressPreview}
-          onPlaybackStart={NO_PLAYBACK}
-        />
-      </FilePreviewGallery>
-    </View>
-  );
-}
-
-/**
- * Files of a message the host doesn't have yet. It can't serve their bytes, so each shows the
- * picture this phone still holds or, failing that, its name: never a blank box with a spinner.
- */
-function AvalonUnpostedAttachments(props: {
-  readonly attachments: ReadonlyArray<AvalonAttachment>;
-}) {
-  return (
-    <View className="w-[280px] max-w-full gap-1.5">
-      {props.attachments.map((attachment) => (
-        <AvalonUnpostedFile key={attachment.id} attachment={attachment} />
-      ))}
-    </View>
-  );
-}
-
-/** One unsent file: its local picture, or its name once that picture is gone or can't load. */
-function AvalonUnpostedFile(props: { readonly attachment: AvalonAttachment }) {
-  const { attachment } = props;
-  const grows = useAvalonTextGrows();
-  const [broken, setBroken] = useState(false);
-  const local =
-    attachment.type === "image" && !broken ? sentImageHandoff("", 0, attachment.id) : undefined;
-  if (local !== undefined)
-    return (
-      <ExpoImage
-        source={{ uri: local.uri }}
-        accessibilityLabel={attachment.name}
-        contentFit="cover"
-        onError={() => setBroken(true)}
-        style={{ width: "100%", aspectRatio: local.aspectRatio, borderRadius: 18 }}
-      />
-    );
-  return (
-    <View className="min-h-11 flex-row items-center gap-2 rounded-[14px] bg-subtle-strong px-3 py-2">
-      <SymbolView
-        name={attachment.type === "image" ? "photo" : "doc"}
-        size={16}
-        tintColorClassName="accent-icon-muted"
-      />
-      <Text
-        textRole="footnote"
-        numberOfLines={avalonLines(2, grows)}
-        className="min-w-0 flex-1 text-foreground"
-      >
-        {attachment.name}
-      </Text>
-    </View>
-  );
-}
 
 /** Who wrote the messages under it, in a chat with more than one other author. */
 function AvalonAuthorLine(props: {

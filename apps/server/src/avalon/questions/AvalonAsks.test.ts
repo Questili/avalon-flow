@@ -1131,6 +1131,20 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
     const copies = (JSON.parse(shown!.files) as ReadonlyArray<{ id: string }>).map(({ id }) => id);
     assert.lengthOf(yield* store.stored(copies), 3);
     assert.isEmpty(copies.filter((id) => photos.some((one) => one.id === id)));
+    // Read away from its message, the card still comes with them, to be answered only beside them.
+    assert.deepStrictEqual(
+      card.files?.map(({ id }) => id),
+      copies,
+    );
+    assert.isUndefined(card.standsAlone);
+    const bare = yield* call(lead, {
+      to: "Rhea",
+      question: "Keep the old van?",
+      answers: input.answers,
+    });
+    const alone = yield* chat.readAsk([rhea], bare.askId);
+    assert.deepStrictEqual(alone.files, []);
+    assert.isTrue(alone.standsAlone);
     assert.strictEqual((yield* call(lead, input)).askId, opened.askId);
     // Another photo since, called the same: the same words ask about it too.
     yield* chat.send(zoya, {

@@ -551,12 +551,7 @@ describe("AvalonPushSender", () => {
           [member],
           ["kin.deferral.confirmed"],
         ],
-        [
-          "deferral",
-          { phase: "heads_up" },
-          [owner],
-          ["kin.deferral.heads_up", "kin.deferral.heads_up"],
-        ],
+        ["deferral", { phase: "heads_up" }, [owner], ["kin.message", "kin.message"]],
         ["deferral", { phase: "done" }, [owner], []],
         ["task", { status: "needs_decision" }, [member], ["kin.message"]],
         // Approval cards announce nothing themselves; the pending action does, to approvers.
@@ -607,12 +602,19 @@ describe("AvalonPushSender", () => {
         new RegExp(String.raw`^${STORED_ID.prefix}d:[0-9a-f]{32}$`),
       );
       assert.notStrictEqual(apns.sent[0]?.collapseId, once);
-      // A due start asks first, so its heads-up promises no start.
+      // A due start asks first, so its heads-up promises no start. It names the task and carries
+      // no buttons: what would start is on the card.
       apns.sent.length = 0;
-      const headsUp = yield* postWidget(sql, "deferral", { phase: "heads_up" }, [owner]);
+      const headsUp = yield* postWidget(
+        sql,
+        "deferral",
+        { phase: "heads_up", title: "Pay Lumen ₹4,00,000" },
+        [owner],
+      );
       yield* notify({ _tag: "widget", orgId, widgetId: headsUp });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.message", "kin.message"]);
       assert.deepNestedInclude(apns.sent[0]?.payload, {
-        "aps.alert": { title: "Payments team", body: "A deferred task is due soon." },
+        "aps.alert": { title: "Payments team", body: "Due soon: Pay Lumen ₹4,00,000" },
       });
 
       // A question card with no message of its own says what it asks, in the card's words.
@@ -5946,6 +5948,70 @@ it.effect(
         (apns.sent[0]?.payload as { body: { choices?: unknown } } | undefined)?.body.choices,
         ["option-1", "option-2"],
       );
+
+      // A question the banner would say only part of is opened: a detail, a line, or a file.
+      const plain = (askId: string, more: object, show: ReadonlyArray<object> = []) => ({
+        askId,
+        question: "Go ahead with the launch plan?",
+        detail: null,
+        options: [
+          { optionId: "option-1", label: "Go ahead" },
+          { optionId: "option-2", label: "Wait" },
+        ],
+        blocks: {
+          v: 1,
+          show,
+          ask: [],
+          buttons: [
+            { id: "option-1", label: "Go ahead", main: true, does: "answer" },
+            { id: "option-2", label: "Wait", does: "answer" },
+          ],
+        },
+        answer: null,
+        ...more,
+      });
+      const rest = "Everyone works Saturday and Sunday.";
+      const unanswerable = () => {
+        const payload = apns.sent[0]?.payload as { body: { choices?: unknown } } | undefined;
+        assert.deepStrictEqual(categories(apns.sent), ["kin.message"]);
+        assert.isUndefined(payload?.body.choices);
+      };
+      yield* insertAsk({
+        askId: "ASK-2C0ST",
+        serial: 10,
+        state: plain("ASK-2C0ST", { detail: rest }),
+      });
+      unanswerable();
+      yield* insertAsk({
+        askId: "ASK-2SH0W",
+        serial: 11,
+        state: plain("ASK-2SH0W", {}, [{ type: "text", text: rest, fallback: rest }]),
+      });
+      unanswerable();
+      const logo = yield* insertAsk({
+        askId: "ASK-2F1LE",
+        serial: 12,
+        state: plain("ASK-2F1LE", { question: "Print 500 cards with this logo?" }),
+      });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.choice"]);
+      yield* sql`UPDATE avalon_messages SET attachments_json = ${JSON.stringify([
+        { type: "image", id: "logo", name: "logo.png", mimeType: "image/png", sizeBytes: 9 },
+      ])} WHERE message_id = (SELECT message_id FROM avalon_widgets WHERE widget_id = ${logo})`;
+      apns.sent.length = 0;
+      yield* notify({ _tag: "widget", orgId, widgetId: logo });
+      unanswerable();
+      // A question that is answered here keeps every sign and address it was asked with.
+      yield* insertAsk({
+        askId: "ASK-2M1NS",
+        serial: 13,
+        state: plain("ASK-2M1NS", {
+          question: "-400 is the **balance** on [the list](https://orbit.example). Close it?",
+        }),
+      });
+      assert.deepNestedInclude(apns.sent[0]?.payload, {
+        "aps.alert.body":
+          "-400 is the balance on [the list](https://orbit.example). Close it?\n1 · Go ahead\n2 · Wait",
+      });
 
       // Protected or fill-form avalon_asks cards stay plain kin.message without quick buttons.
       yield* insertAsk({

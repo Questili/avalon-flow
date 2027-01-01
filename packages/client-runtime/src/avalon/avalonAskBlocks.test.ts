@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
+  avalonAskBar,
   avalonAskEnded,
   avalonAskInPlace,
   avalonAskRefStatus,
@@ -508,36 +509,57 @@ it("an ask's answer sent again keeps its id, and changed words are a new answer"
   registry.dispose();
 });
 
-it("answers for access stand on Home only with all they give beside them", () => {
-  const bar = (yes: ReadonlyArray<{ readonly label: string; readonly line?: string }>) => {
-    const buttons = [...yes, { label: "No" }].map((one, at) => ({
-      id: `option-${at + 1}`,
-      does: { action: "space.open" },
-      protected: true,
-      ...one,
-    }));
+it("a card with nine answers offers all nine", () => {
+  const buttons = Array.from({ length: 9 }, (_, at) => ({
+    id: `option-${at + 1}`,
+    label: `Shelf ${at + 1}`,
+    does: "answer" as const,
+  }));
+  const view = blocksOf(
+    avalonAskView(
+      card(
+        { v: 1, show: [], ask: [], buttons },
+        { options: buttons.map(({ id, label }) => ({ optionId: id, label })) },
+      ),
+      rhea,
+      to("rhea"),
+    ),
+  );
+  expect(avalonAskBar(view, false).buttons.map((one) => one.label)).toEqual(
+    buttons.map((one) => one.label),
+  );
+});
+
+it("answers stand on Home only for a card the host says is all its question", () => {
+  const buttons = [
+    { id: "record", label: "Yes", does: "answer" },
+    { id: "not-now", label: "No", does: "answer" },
+  ];
+  const bar = (
+    ask: Pick<AvalonAsksGetResult, "standsAlone">,
+    question = "Close the old account?",
+    asked = "Close the\nold account?",
+  ) => {
     const widget = {
       type: "choice",
       closedAt: null,
       awaiting: [],
       state: card(
         { v: 1, show: [], ask: [], buttons },
-        {
-          addressedTo: { kind: "owner_level" },
-          options: buttons.map(({ id, label }, at) => ({
-            optionId: id,
-            label,
-            kind: at < yes.length ? "yes" : "no",
-          })),
-        },
+        { question: asked, detail: null, addressedTo: { kind: "owner_level" } },
       ),
     } as unknown as AvalonWidget;
-    return avalonHomeAskBar(widget, avalonAskWidgetView(widget, rhea)!, rhea.personId);
+    return avalonHomeAskBar({ widget, ...ask }, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
+      question,
+    });
   };
-  expect(bar([{ label: "Let them in", line: "Sees all deals, with amounts." }])).toMatchObject({
-    lines: ["Sees all deals, with amounts."],
-  });
-  // Two roles, or one too long for its button: the whole card says it, so that is where it is tapped.
-  expect(bar([{ label: "As Project lead" }, { label: "As Bookkeeper" }])).toBeNull();
-  expect(bar([{ label: "Let them in" }])).toBeNull();
+  expect(bar({ standsAlone: true })?.buttons.map((one) => one.label)).toEqual(["Yes", "No"]);
+  // More than its question, or an older host that doesn't say.
+  expect(bar({})).toBeNull();
+  // The card asks something else than the row now.
+  expect(bar({ standsAlone: true }, "Close the new account?")).toBeNull();
+  // A minus is part of the amount, wherever the line breaks.
+  const below = "Write off this balance?\n-₹500";
+  expect(bar({ standsAlone: true }, "Write off this balance? -₹500", below)).not.toBeNull();
+  expect(bar({ standsAlone: true }, "Write off this balance? ₹500", below)).toBeNull();
 });
