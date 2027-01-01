@@ -1,6 +1,6 @@
 # Avalon Flow: the end goal
 
-Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026; first line changed by the owner on 1 Jan 2027; the line on approvals changed by the owner on 2 Jan 2027. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
+Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026; first line and the line on approvals changed by the owner on 1 Jan 2027. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
 
 **An operating system for any group of people and agents, which adapts to how that group lives and works.** Avalon Flow is a messaging app, like WhatsApp, where the people and AI agents of a company work together. Think Grok bot plus T3 Code, but for every function of the company, not just coding.
 
