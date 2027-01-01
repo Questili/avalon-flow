@@ -744,8 +744,8 @@ function PageNotes(props: {
         <Alert variant="info">
           <AlertDescription>
             {time === null
-              ? gt`You're offline. You can read this page, and change it when you're back.`
-              : gt`You're offline. This is how it was at ${time}.`}
+              ? gt`You're not connected to Avalon Flow. You can read this page, and change it when you're back.`
+              : gt`You're not connected to Avalon Flow. This is how it was at ${time}.`}
           </AlertDescription>
         </Alert>
       )}

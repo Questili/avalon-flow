@@ -132,7 +132,7 @@ it.effect.each([false, true, "defect"] as const)(
       }).pipe(Effect.provide(AvalonSessions.layer.pipe(Layer.provide(install))));
       if (writeFails) {
         assert.isTrue(Result.isFailure(plan), "an unguarded shell seat must not start");
-        if (Result.isFailure(plan)) assert.match(String(plan.failure), /GitHub command guard/);
+        if (Result.isFailure(plan)) assert.match(String(plan.failure), /GitHub safety check/);
         const Runner = ClaudeAdapter.ClaudeAgentSdkQueryRunner;
         const failure = yield* Effect.gen(function* () {
           const runner = yield* Runner;
@@ -164,7 +164,7 @@ it.effect.each([false, true, "defect"] as const)(
               .pipe(Layer.provide(install)),
           ),
         );
-        assert.match(failure.message, /GitHub command guard could not be installed/);
+        assert.match(failure.message, /GitHub safety check couldn't be set up/);
       } else {
         assert.isTrue(Result.isSuccess(plan));
         if (Result.isSuccess(plan)) assert.strictEqual(plan.success?.shell?.path, signed(stateDir));

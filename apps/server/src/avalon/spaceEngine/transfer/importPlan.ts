@@ -135,8 +135,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   else if (source._tag === "file") bytes = Buffer.from(source.data, "base64");
   else {
     const held = yield* heldImportFile(asker.orgId, asker.person.personId, source.upload);
-    if (held === "gone")
-      return yield* invalid("That file was kept too long to use. Choose it again.");
+    if (held === "gone") return yield* invalid("That file isn't here any more. Choose it again.");
     if (held === "changed") return yield* invalid("The file changed. Choose it again.");
     bytes = held;
     upload = source.upload;

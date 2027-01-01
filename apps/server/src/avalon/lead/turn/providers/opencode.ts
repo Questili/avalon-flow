@@ -210,7 +210,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                   new OpenCodeRuntimeError({ operation: "connect", detail, cause });
                 if (input.serverUrl?.trim()) {
                   const reason =
-                    "Avalon Flow's agents need their own OpenCode. Clear Server URL in its settings.";
+                    "Avalon Flow's agents need their own OpenCode. Clear Server URL in OpenCode's settings.";
                   yield* plan.recordRefusal?.("openSession", reason) ?? Effect.void;
                   return yield* failed(reason);
                 }

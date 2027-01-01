@@ -1,11 +1,7 @@
 import { useMessages, type M } from "gt-react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-  avalonFailure,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_BILL_COMPARE,
   AVALON_BILLS,
@@ -24,6 +20,7 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import type { AvalonAgentId } from "@t3tools/contracts/avalonChat";
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -202,12 +199,13 @@ function UnderBar(props: { readonly children: React.ReactNode }) {
 
 function Failed(props: { readonly cause: unknown; readonly onRetry: () => void }) {
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const failure = avalonFailure(props.cause, `${AVALON_BILLS.loadFailed}.`, undefined, m);
   return (
     <EmptyState
       variant="plain"
       title={AVALON_BILLS.loadFailed}
-      detail={failure.retry ? m(AVALON_CHECK_CONNECTION) : failure.text}
+      detail={failure.retry ? m(help) : failure.text}
       {...(failure.retry
         ? { action: <Button tone="secondary" label={m(AVALON_RETRY)} onPress={props.onRetry} /> }
         : {})}

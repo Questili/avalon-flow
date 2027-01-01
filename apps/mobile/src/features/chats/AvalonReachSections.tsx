@@ -1,3 +1,5 @@
+import { AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_AGENTS_COPY } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import {
@@ -78,8 +80,19 @@ function Line(props: { readonly text: string }) {
   );
 }
 
-const waiting = (state: AvalonReachState) =>
-  state.failed ? AVALON_REACH_COPY.loadFailed : "Loading…";
+function Waiting(props: { readonly state: AvalonReachState }) {
+  const m = useMessages();
+  const help = useAvalonConnectionHelp();
+  return (
+    <Line
+      text={
+        props.state.failed
+          ? `${AVALON_REACH_COPY.loadFailed} ${m(help)}`
+          : m(AVALON_READ_COPY.loading)
+      }
+    />
+  );
+}
 
 function Rows<T>(props: {
   readonly rows: ReadonlyArray<T>;
@@ -153,7 +166,7 @@ function AgentReachBody(props: Parameters<typeof AvalonAgentReachSection>[0]) {
     <>
       <ListSection title={AVALON_REACH_COPY.title} footer={footer}>
         {view === null ? (
-          <Line text={waiting(state)} />
+          <Waiting state={state} />
         ) : (
           <>
             <Line text={AVALON_REACH_COPY.agentBody(lead.name, view.restricted.length > 0)} />
@@ -249,7 +262,7 @@ function PersonReachBody(props: Parameters<typeof AvalonPersonReachSections>[0])
     <>
       <ListSection title="Agents">
         {view === null ? (
-          <Line text={waiting(state)} />
+          <Waiting state={state} />
         ) : view.agents.length === 0 ? (
           <Line text={AVALON_AGENTS_COPY.none} />
         ) : (
@@ -362,7 +375,7 @@ function ReachListBody(props: AvalonReachTarget) {
   if (rows === null) {
     return (
       <ListSection title={gt`Messaging permissions`}>
-        <Line text={waiting(state)} />
+        <Waiting state={state} />
       </ListSection>
     );
   }

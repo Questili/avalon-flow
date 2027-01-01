@@ -35,7 +35,7 @@ export const accountCopy = {
   save: msg("Save"),
   install: msg("Install"),
   installing: msg("Installing…"),
-  unavailable: msg("Automatic installation is unavailable on this host."),
+  unavailable: msg("Automatic installation isn't available on that computer."),
   enable: msg("Turn on"),
   connect: msg("Load models"),
   failed: msg("Could not update this provider."),

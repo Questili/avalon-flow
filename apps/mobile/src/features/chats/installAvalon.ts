@@ -1,3 +1,5 @@
+import { setAvalonDeviceNetwork } from "@t3tools/client-runtime/avalon/avalonDeviceNetwork";
+
 import { avalonNotificationLanding, type AvalonLinkReader } from "./avalonLinkLanding";
 import { avalonRevocationReset, avalonShellReset } from "./avalonFormNavigation";
 import { installAvalonNotifications } from "./notifications/installAvalonNotifications";
@@ -9,6 +11,7 @@ import { installAvalonAccessEnded, installAvalonChatOnlyMemory } from "./state/a
 import { clearAppShortcuts } from "../shortcuts/appShortcutsRuntime";
 import { startAvalonSharedFileInbox } from "./avalonSharedFileInbox";
 import * as avalonHome from "./state/avalonHome";
+import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import "./state/avalonDictation";
 import { startAvalonOutbox } from "./state/avalonOutboxDelivery";
@@ -46,6 +49,11 @@ export function installAvalon(
   read: AvalonLinkReader,
 ): () => void {
   const disposers = [
+    setAvalonDeviceNetwork({
+      offline: () => appAtomRegistry.get(environmentCatalog.networkStatusValueAtom) === "offline",
+      subscribe: (changed) =>
+        appAtomRegistry.subscribe(environmentCatalog.networkStatusValueAtom, changed),
+    }),
     startAvalonOutbox(),
     startAvalonWaiting(),
     installAvalonNotifications((paths) => {

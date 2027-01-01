@@ -6,7 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
-import { AVALON_OFFLINE_NOT_SENT, avalonFailure } from "./avalonAnswers.ts";
+import { avalonFailure, avalonNotSent } from "./avalonAnswers.ts";
 import { isAvalonChatError } from "./avalonWork.ts";
 
 export const AVALON_LISTS = {
@@ -166,8 +166,7 @@ export async function avalonListSend<A>(input: {
   readonly online: () => boolean;
   readonly send: () => Promise<AtomCommandResult<A, unknown>>;
 }): Promise<AvalonListOutcome<A>> {
-  if (!input.online())
-    return { ok: false, problem: AVALON_OFFLINE_NOT_SENT, changed: false, retry: true };
+  if (!input.online()) return { ok: false, problem: avalonNotSent(), changed: false, retry: true };
   const result = await input.send();
   if (AsyncResult.isSuccess(result)) return { ok: true, value: result.value };
   const error = squashAtomCommandFailure(result);

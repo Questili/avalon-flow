@@ -6,11 +6,11 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 // Only failures stored while memory was also a Git repository carry these.
 const NO_ONLINE_COPY =
-  "An earlier memory update didn't reach an online copy Avalon Flow no longer uses. Memory is kept on this server, so there is nothing to do.";
+  "An earlier memory update didn't reach an online copy Avalon Flow no longer uses. Memory is kept on Avalon Flow's computer, so there is nothing to do.";
 
 export const MEMORY_WRITE_FAILURE_WORDS = {
   checkout:
-    "Avalon Flow couldn't open the copy of memory on this server. Ask whoever looks after Avalon Flow to check it.",
+    "Avalon Flow couldn't open the copy of memory on its computer. Ask whoever looks after Avalon Flow to check it.",
   setup:
     "Avalon Flow couldn't save memory changes because memory isn't set up to accept them here. Ask whoever looks after Avalon Flow to check it.",
   purge:
@@ -82,7 +82,7 @@ export const MEMORY_WRITE_FAILURE_WORDS = {
   "unknown-source-person":
     "Avalon Flow couldn't save a note because it couldn't identify who said it.",
   "missing-history":
-    "Avalon Flow couldn't save an update because part of memory is missing from this server. Ask whoever looks after Avalon Flow to check it.",
+    "Avalon Flow couldn't save an update because part of memory is missing from its computer. Ask whoever looks after Avalon Flow to check it.",
   "unexpected-online-copy": NO_ONLINE_COPY,
 } as const;
 

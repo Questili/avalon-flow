@@ -189,9 +189,11 @@ export function AvalonTasksKeysSection(
           )}
           {rows === null ? (
             AsyncResult.isFailure(result) ? (
-              <AvalonSettingsLoadFailed onRetry={refresh}>
-                {AVALON_TASKS_KEYS_COPY.loadFailed}
-              </AvalonSettingsLoadFailed>
+              <AvalonSettingsLoadFailed
+                onRetry={refresh}
+                what={AVALON_TASKS_KEYS_COPY.loadFailed}
+                cause={result}
+              />
             ) : (
               <AvalonSettingsLoading rows={1} />
             )

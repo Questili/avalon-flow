@@ -1,7 +1,4 @@
-import {
-  AVALON_RETRY,
-  AVALON_CHECK_CONNECTION,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_FILES, avalonFileMoreLabel } from "@t3tools/client-runtime/avalon/avalonFiles";
@@ -15,6 +12,7 @@ import {
   avalonDocVersionView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
@@ -96,6 +94,7 @@ function AvalonDocChanges(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key, to, from } = props;
   const target = { environmentId, orgId };
@@ -154,7 +153,7 @@ function AvalonDocChanges(
       <EmptyState
         variant="plain"
         title={resolved.title}
-        detail={m(AVALON_CHECK_CONNECTION)}
+        detail={m(help)}
         action={
           <Button
             tone="secondary"
@@ -289,6 +288,7 @@ export function AvalonDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
 function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRecordKey }) {
   const gt = useGT();
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key } = props;
   const target = { environmentId, orgId };
@@ -344,7 +344,7 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
         <EmptyState
           variant="plain"
           title={AVALON_DOCS.historyFailed}
-          detail={m(AVALON_CHECK_CONNECTION)}
+          detail={m(help)}
           action={<Button tone="secondary" label={m(AVALON_RETRY)} onPress={list.refresh} />}
         />
       ) : (

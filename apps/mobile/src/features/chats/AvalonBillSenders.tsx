@@ -1,7 +1,6 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_BILL_SENDERS,
   AVALON_BILL_SENDER_LIST as LIST,
@@ -19,6 +18,7 @@ import {
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { View, type TextInputInstance } from "react-native";
 
@@ -64,6 +64,7 @@ const messageOf = (value: unknown) =>
 /** Settings → Company details → Billing senders on the phone, for the owner and co-owners only. */
 export function AvalonBillSendersSection(props: AvalonWorkTarget) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const gt = useGT();
   const { environmentId, orgId } = props;
   const navigation = useNavigation();
@@ -114,7 +115,7 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
     </ListSection>
   );
 
-  if (gate === "offline") return frame(<ListRowLayout label={m(AVALON_OFFLINE_PAGE.detail)} />);
+  if (gate === "offline") return frame(<ListRowLayout label={m(offlinePage.detail)} />);
   if (gate === "failed")
     return frame(
       <AvalonLoadFailedRow

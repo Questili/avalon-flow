@@ -731,7 +731,7 @@ describe("a task's chat", () => {
     appAtomRegistry.set(avalonDraftAtom(key), "Invented: half a reply");
     await using _lost = await screen("task-lost");
     await expect.element(page.getByText("This chat isn't available")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     await expect.element(page.getByText("Invented: half a reply")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Discard" }));
     await expect.element(page.getByText("Invented: half a reply")).not.toBeInTheDocument();
@@ -1441,12 +1441,12 @@ describe("marking a chat read", () => {
 
     await using _view = await openTall("chat-read-seek-fail", "seek-fail-target");
     await expect.element(page.getByText("Couldn't load earlier messages.")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Retry loading earlier" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
     expect(host.reads).toEqual([]);
 
     // Retrying loads the older target and lands on it without marking newer messages read.
-    await userEvent.click(page.getByRole("button", { name: "Retry loading earlier" }));
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect
       .element(page.getByText("Invented older target 90: found after retry."))
       .toBeVisible();

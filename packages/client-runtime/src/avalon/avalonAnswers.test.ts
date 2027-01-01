@@ -7,11 +7,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  avalonConnectionHelp,
   avalonFailure,
+  avalonNotSent,
   avalonReadView,
   type AvalonReadPhase,
   type AvalonReadState,
 } from "./avalonAnswers.ts";
+import { setAvalonDeviceNetwork } from "./avalonDeviceNetwork.ts";
 import { avalonWorkReadState } from "./avalonWorkForms.ts";
 
 const refusal = (reason: AvalonChatError["reason"], message: string) =>
@@ -30,7 +33,7 @@ describe("avalonFailure", () => {
       ),
     ).toEqual({
       kind: "invalid",
-      text: "translated: " + message,
+      text: "translated: This export is too large for one file. Ask whoever runs Avalon Flow's computer for a backup.",
       retry: false,
     });
   });
@@ -58,7 +61,9 @@ describe("avalonFailure", () => {
     for (const [error, kind, retry] of cases) {
       const failure = avalonFailure(Cause.fail(error), what);
       expect([failure.kind, failure.retry], String(error)).toEqual([kind, retry]);
-      expect(/connection/i.test(failure.text), String(error)).toBe(kind === "offline");
+      expect(/Couldn't reach Avalon Flow/.test(failure.text), String(error)).toBe(
+        kind === "offline",
+      );
     }
     expect(
       avalonFailure(refusal("invalid_state", "A milestone is open, done or dropped."), what).text,
@@ -107,6 +112,49 @@ describe("avalonFailure", () => {
       avalonFailure(refusal("not_allowed", said), "Couldn't save.").text;
     for (const said of shown) expect(text(said), said).toBe(said);
     for (const said of hidden) expect(text(said), said).toBe("You can't do that here.");
+  });
+});
+
+describe("which side didn't answer", () => {
+  const unanswered = () => avalonFailure(new Error("socket closed"), "Couldn't load Files.").text;
+  const page = () =>
+    avalonReadView(
+      { _tag: "loading" },
+      { words: { what: "Couldn't load Files." }, phase: "quiet", offline: true },
+    );
+
+  it("blames the person's internet only while the device says it is offline", () => {
+    // Avalon Flow's computer is off and this device's own network is fine.
+    expect(unanswered()).toBe(
+      "Couldn't load Files. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
+    );
+    expect(page()).toMatchObject({ kind: "offline", title: "Can't reach Avalon Flow" });
+    // A screen that says which side it saw gets that side's words, whatever the device says now.
+    expect(
+      avalonReadView(
+        { _tag: "failed", cause: new Error("socket closed") },
+        {
+          words: { what: "Couldn't load Files." },
+          phase: "quiet",
+          offline: false,
+          deviceOffline: true,
+        },
+      ),
+    ).toMatchObject({
+      text: "Couldn't load Files. Check your internet connection and try again.",
+    });
+    expect(avalonNotSent()).toBe(avalonConnectionHelp(false));
+
+    const restore = setAvalonDeviceNetwork({ offline: () => true, subscribe: () => () => {} });
+    try {
+      expect(unanswered()).toBe(
+        "Couldn't load Files. Check your internet connection and try again.",
+      );
+      expect(page()).toMatchObject({ kind: "offline", title: "You're offline" });
+      expect(avalonNotSent()).toBe("You're offline. Try again when you're back.");
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -160,7 +208,7 @@ describe("avalonReadView", () => {
       expect([shown?.kind, shown?.retry], String(error)).toEqual([kind, retry]);
     }
     expect(failed(new Error("socket closed"))?.text).toBe(
-      "Couldn't load what needs attention. Check your connection to the server and try again.",
+      "Couldn't load what needs attention. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
     );
     expect(failed(refusal("unavailable", "Down."))?.text).toBe(
       "Couldn't load what needs attention. Avalon Flow isn't answering right now. Try again in a moment.",

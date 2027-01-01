@@ -1,6 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_CONNECTIONS_COPY as COPY,
   AVALON_OWNER_CLIENT_SETUP,
@@ -16,6 +15,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AvalonConnectionKey, type AvalonConnectionId } from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -513,6 +513,7 @@ function NoteForm(props: {
   readonly connectionId: AvalonConnectionId;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const noteInput = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
@@ -589,8 +590,8 @@ function NoteForm(props: {
             ) : link === "offline" ? (
               <EmptyState
                 variant="plain"
-                title={m(AVALON_OFFLINE_PAGE.title)}
-                detail={m(AVALON_OFFLINE_PAGE.detail)}
+                title={m(offlinePage.title)}
+                detail={m(offlinePage.detail)}
               />
             ) : (
               <AppActivityIndicator />
@@ -625,6 +626,7 @@ function EditForm(props: {
   readonly rename: boolean;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const gt = useGT();
   const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
@@ -716,8 +718,8 @@ function EditForm(props: {
             ) : renameState.phase === "offline" ? (
               <EmptyState
                 variant="plain"
-                title={m(AVALON_OFFLINE_PAGE.title)}
-                detail={m(AVALON_OFFLINE_PAGE.detail)}
+                title={m(offlinePage.title)}
+                detail={m(offlinePage.detail)}
               />
             ) : renameState.phase === "loading" ? (
               <AppActivityIndicator />

@@ -878,8 +878,7 @@ const isChatError = Schema.is(AvalonChatError);
 
 /** Why a team change didn't happen: the host says who may make it. */
 function avalonTeamProblem(error: unknown, doing: string, refused?: string): string {
-  if (isChatError(error) && error.reason === "disabled")
-    return "Avalon Flow is turned off on this server.";
+  if (isChatError(error) && error.reason === "disabled") return "Avalon Flow is turned off.";
   return avalonFailureText(error, `Couldn't ${doing}.`, {
     ...(refused === undefined ? {} : { refused }),
     gone: "That person or link is no longer here.",

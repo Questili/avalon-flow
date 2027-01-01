@@ -1,8 +1,5 @@
 import { avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
-import {
-  AVALON_OFFLINE_PAGE,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_WAITS_FOR_OWNER,
   avalonWaitsForOwner,
@@ -92,6 +89,7 @@ import {
   AvalonWorkToggleRow,
 } from "../components/AvalonWorkPieces";
 import { avalonConnectionDot } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AvalonConnectionMark } from "./AvalonConnectionItem";
 import { AvalonMailRulesSection } from "./AvalonMailRules";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
@@ -115,6 +113,7 @@ function ConnectionRecord(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
   const detailAtom = avalonClient.connection({ environmentId, input: ref });
@@ -187,8 +186,8 @@ function ConnectionRecord(props: {
             ) : display.kind === "offline" ? (
               <EmptyState
                 variant="plain"
-                title={m(AVALON_OFFLINE_PAGE.title)}
-                detail={m(AVALON_OFFLINE_PAGE.detail)}
+                title={m(offlinePage.title)}
+                detail={m(offlinePage.detail)}
               />
             ) : (
               <AppActivityIndicator />

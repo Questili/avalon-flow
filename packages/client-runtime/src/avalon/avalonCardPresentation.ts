@@ -156,13 +156,13 @@ const OPENS_THREAD = "Opens the thread";
 /** A failed task's line, by the cause the server told; `stopped` leads anything else. */
 const AVALON_TASK_FAILURE_COPY = {
   model_not_offered:
-    "This server's AI provider doesn't offer the model this task asked for. Ask the agent to start it again on its own model.",
+    "The AI account doesn't offer the model this task asked for. Ask the agent to start it again on its own model.",
   signed_out:
-    "This server's AI provider is signed out. Sign it in again in Settings, then ask the agent to start the task again.",
+    "The AI account is signed out. Sign it in again in Settings, then ask the agent to start the task again.",
   unreachable:
-    "This server couldn't reach its AI provider. Ask the agent to start the task again in a few minutes.",
+    "Avalon Flow couldn't reach the AI account. Ask the agent to start the task again in a few minutes.",
   usage_limit:
-    "The AI provider's usage limit is reached. Ask the agent to start the task again once it resets.",
+    "The AI account has reached its limit. Ask the agent to start the task again once it resets.",
   stopped: "The helper stopped with an error.",
 } as const;
 
@@ -724,9 +724,9 @@ function avalonLiveCardView(
 export const AVALON_CARD_COPY = {
   choicePicture: "The picture this question is about",
   asksToLoadFrom: "This visual asks to load from",
-  allowHostTitle: "Allow this host for every visual?",
+  allowHostTitle: "Let every visual load from this website?",
   allowHostDetail:
-    "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later in Settings, under Connections.",
+    "The visual asked for this itself; nobody checked the website. Once allowed, every visual in your company can load from it and send it anything a visual shows. Allow only a website you trust. You can remove it later in Settings, under Connections.",
   saveFileFailed: "Couldn't save this file",
   svgUnsafe: (error: string) => `Avalon Flow couldn't save this SVG safely: ${error}.`,
   visualFailed: "Couldn't load this visual.",

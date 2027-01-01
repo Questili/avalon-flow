@@ -1,4 +1,3 @@
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
   AVALON_CONNECTION_SEGMENTS,
@@ -21,6 +20,7 @@ import {
   avalonConnectionAttentionRank,
   avalonConnectionStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import type { AvalonConnection } from "@t3tools/contracts/avalonConnections";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -117,6 +117,7 @@ function ConnectionsList(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { target } = props;
   const route = { params: props.params };
   const listAtom = avalonClient.connections({
@@ -210,8 +211,8 @@ function ConnectionsList(props: {
             ) : display.kind === "offline" ? (
               <EmptyState
                 variant="plain"
-                title={m(AVALON_OFFLINE_PAGE.title)}
-                detail={m(AVALON_OFFLINE_PAGE.detail)}
+                title={m(offlinePage.title)}
+                detail={m(offlinePage.detail)}
               />
             ) : (
               <AppActivityIndicator />

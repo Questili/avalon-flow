@@ -198,13 +198,14 @@ describe("avalonJoinFailureMessage", () => {
     // Only the link's own refusal offers a new link; a dropped connection keeps the same one.
     expect([
       avalonJoinNeedsNewLink(AVALON_JOIN_LINK_SPENT),
-      avalonJoinNeedsNewLink(AVALON_JOIN_UNREACHABLE),
-    ]).toEqual([true, false]);
+      avalonJoinNeedsNewLink(AVALON_JOIN_UNREACHABLE.either),
+      avalonJoinNeedsNewLink(AVALON_JOIN_UNREACHABLE.device),
+    ]).toEqual([true, false, false]);
     expect(
       avalonJoinFailureMessage(
         new ConnectionTransientError({ reason: "network", detail: "Failed to fetch environment." }),
       ),
-    ).toBe(AVALON_JOIN_UNREACHABLE);
+    ).toBe(AVALON_JOIN_UNREACHABLE.either);
     expect(
       avalonJoinFailureMessage(
         new ConnectionBlockedError({ reason: "unsupported", detail: "Client not supported." }),

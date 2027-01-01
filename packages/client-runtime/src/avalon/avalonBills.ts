@@ -38,6 +38,7 @@ import { createAvalonPagedList, mapPage, type AvalonPagedListState } from "./ava
 export const AVALON_BILLS = {
   add: "Scan bills",
   title: "Scan bills",
+  offline: msg("You're not connected to Avalon Flow. Bills can be scanned once you are."),
   notABill: "Only photos and PDFs are read as bills.",
   uploadFailed: "Couldn't upload this one.",
   review: "Review",

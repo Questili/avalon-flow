@@ -1,4 +1,4 @@
-import { AVALON_CHECK_CONNECTION } from "./avalonAnswers.ts";
+import { avalonConnectionHelp } from "./avalonAnswers.ts";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
   AvalonChatError,
@@ -629,7 +629,7 @@ describe("createAvalonCardActions", () => {
     const lost = setup(dropped);
     expect(await lost.act(view(deferral()), "remind")).toEqual({
       status: "failed",
-      notice: { kind: "error", text: `${AVALON_SEND_FAILED_TEXT} ${AVALON_CHECK_CONNECTION}` },
+      notice: { kind: "error", text: `${AVALON_SEND_FAILED_TEXT} ${avalonConnectionHelp()}` },
     });
     expect((await lost.act(view(deferral()), "remind")).status).toBe("failed");
     expect(lost.posted).toHaveLength(2);

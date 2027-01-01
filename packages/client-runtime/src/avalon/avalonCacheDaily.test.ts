@@ -131,7 +131,7 @@ describe("avalonCacheDayLine", () => {
       name: "the first turn and owner room access changes have accurate reasons",
       day: "today" as const,
       figure: figure({ fresh: 6, freshByReason: { ended: 3, members: 2, thread: 1 } }),
-      text: "Avalon Flow today: 94% of input read from cache · about $0.089 a turn · 41 turns · 6 fresh starts (3 no session to continue, 2 chat access changed, 1 chat not eligible to continue) · keeping the cache warm about $0.12",
+      text: "Avalon Flow today: 94% of input read from cache · about $0.089 a turn · 41 turns · 6 fresh starts (3 nothing to continue, 2 chat access changed, 1 chat not eligible to continue) · keeping the cache warm about $0.12",
     },
     {
       name: "upkeep with a null cost",

@@ -91,7 +91,7 @@ export function EngineExportPanel(props: {
     <div className="flex flex-col gap-5" data-engine-export>
       {online ? null : (
         <Alert variant="info">
-          <AlertDescription>{gt`You're offline. Exporting needs a connection.`}</AlertDescription>
+          <AlertDescription>{gt`You're not connected to Avalon Flow. Exporting needs a connection.`}</AlertDescription>
         </Alert>
       )}
       {problem === null ? null : (

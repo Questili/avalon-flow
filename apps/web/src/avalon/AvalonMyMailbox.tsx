@@ -150,7 +150,8 @@ function useOwnMailboxes({ environmentId, orgId }: Target) {
   return {
     view,
     all,
-    failed: AsyncResult.isFailure(result),
+    /** The failed read, for its reason; null while it stands. */
+    failed: AsyncResult.isFailure(result) ? result : null,
     reload,
     busy,
     problem,
@@ -217,10 +218,12 @@ export function AvalonMyMailbox(
   if (view === null)
     return (
       <AvalonSettingsSection title={title}>
-        {own.failed ? (
-          <AvalonSettingsLoadFailed onRetry={own.reload}>
-            {m(COPY.loadFailed)}
-          </AvalonSettingsLoadFailed>
+        {own.failed !== null ? (
+          <AvalonSettingsLoadFailed
+            onRetry={own.reload}
+            what={m(COPY.loadFailed)}
+            cause={own.failed}
+          />
         ) : (
           <AvalonSettingsLoading />
         )}

@@ -153,7 +153,15 @@ function useAvalonTeam(target: AvalonTeamTarget) {
   const { workspaceName, inviterName } = avalonTeamShareContext(orgs, orgId, list, personId);
   return {
     list,
-    failed: list === null && (AsyncResult.isFailure(people) || AsyncResult.isFailure(invites)),
+    /** The read that failed while nothing is held, for its reason; else null. */
+    failed:
+      list !== null
+        ? null
+        : AsyncResult.isFailure(people)
+          ? people
+          : AsyncResult.isFailure(invites)
+            ? invites
+            : null,
     ownerPersonId: personId,
     workspaceName,
     inviterName,
@@ -354,10 +362,12 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
         problem={problem}
       >
         {rows === null ? (
-          team.failed ? (
-            <AvalonSettingsLoadFailed onRetry={team.refresh}>
-              {AVALON_TEAM_PAGE.loadFailed}
-            </AvalonSettingsLoadFailed>
+          team.failed !== null ? (
+            <AvalonSettingsLoadFailed
+              onRetry={team.refresh}
+              what={AVALON_TEAM_PAGE.loadFailed}
+              cause={team.failed}
+            />
           ) : (
             <AvalonSettingsLoading rows={5} />
           )

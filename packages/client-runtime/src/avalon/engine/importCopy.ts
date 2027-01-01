@@ -2,7 +2,7 @@ import { msg } from "gt-i18n";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const AVALON_ENGINE_IMPORT_COPY = {
-  offline: msg("You're offline. Importing needs a connection."),
+  offline: msg("You're not connected to Avalon Flow. Importing needs a connection."),
   paused: msg("This Space is paused. An owner can turn it back on."),
   undoThisImport: msg("Undo this import"),
   addsWhenReady: msg("Nothing is added until every row fits or is skipped."),

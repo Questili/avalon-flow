@@ -153,7 +153,7 @@ const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 const AVALON_OUTBOX_REASONS: Readonly<Record<string, string>> = {
   not_found: msg("this chat is gone"),
   not_allowed: msg("you can't post here"),
-  disabled: msg("Avalon Flow is turned off on this server"),
+  disabled: msg("Avalon Flow is turned off"),
   invalid_state: msg("the chat can't take it"),
   limit: msg("over the limit"),
   device: msg("this device isn't allowed to post here"),

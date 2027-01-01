@@ -278,7 +278,7 @@ describe("the owner's own devices", () => {
     setup({ devices: "refused" });
     await using _screen = await render(screen());
     await expect.element(page.getByRole("alert")).toHaveTextContent("You can't do that here.");
-    await expect.element(page.getByText("Couldn't load devices")).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Couldn't load devices/)).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -369,7 +369,13 @@ describe("the owner's own device signed out on purpose", () => {
     setup({ devices: "failed" });
     await using _screen = await render(owned());
     await expect.element(page.getByText("Your devices")).toBeVisible();
-    await expect.element(page.getByText("Couldn't load devices")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Couldn't load devices. Avalon Flow isn't answering right now. Try again in a moment.",
+        ),
+      )
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 

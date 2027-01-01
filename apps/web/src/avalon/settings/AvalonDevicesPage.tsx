@@ -66,9 +66,9 @@ export function AvalonDevicesPage(props: AvalonSettingsTarget) {
               onRetry={() =>
                 appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } }))
               }
-            >
-              {m(AVALON_DEVICES_COPY.loadFailed)}
-            </AvalonSettingsLoadFailed>
+              what={m(AVALON_DEVICES_COPY.loadFailed)}
+              cause={result}
+            />
           ) : (
             <AvalonSettingsLoading rows={4} />
           )}

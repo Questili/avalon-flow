@@ -1,3 +1,4 @@
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_REACH_COPY,
@@ -121,8 +122,10 @@ function ReachNote(props: { readonly state: AvalonReachState }) {
 }
 
 function ReachWaiting(props: { readonly state: AvalonReachState }) {
+  const m = useMessages();
+  const help = useAvalonConnectionHelp();
   return props.state.failed ? (
-    <AvalonSettingsEmpty>{AVALON_REACH_COPY.loadFailed}</AvalonSettingsEmpty>
+    <AvalonSettingsEmpty>{`${AVALON_REACH_COPY.loadFailed} ${m(help)}`}</AvalonSettingsEmpty>
   ) : (
     <AvalonSettingsLoading rows={2} />
   );
@@ -130,9 +133,13 @@ function ReachWaiting(props: { readonly state: AvalonReachState }) {
 
 /** The agent page's own look while the lists come. */
 function AgentReachWaiting(props: { readonly state: AvalonReachState }) {
+  const m = useMessages();
+  const help = useAvalonConnectionHelp();
   return (
     <p className="text-sm text-muted-foreground">
-      {props.state.failed ? AVALON_REACH_COPY.loadFailed : AVALON_SETTINGS_COPY.loading}
+      {props.state.failed
+        ? `${AVALON_REACH_COPY.loadFailed} ${m(help)}`
+        : AVALON_SETTINGS_COPY.loading}
     </p>
   );
 }

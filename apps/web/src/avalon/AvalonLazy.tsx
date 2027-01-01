@@ -1,4 +1,8 @@
-import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_SERVICE_SLOW,
+  avalonConnectionHelp,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useMessages, T, useGT } from "gt-react";
 import {
   Component,
@@ -144,6 +148,12 @@ export function AvalonLazy(props: {
   );
 }
 
+/** What failed here is the app's own code, which Avalon Flow's computer may not be the one serving. */
+const useLazyHelp = () => {
+  const offline = useAvalonDeviceOffline();
+  return offline ? avalonConnectionHelp(true) : AVALON_SERVICE_SLOW;
+};
+
 function RetryLabel() {
   const gt = useGT();
   // oxlint-disable-next-line t3code/avalon-failure-words -- AVALON_RETRY translated; this part's code got no answer
@@ -152,8 +162,9 @@ function RetryLabel() {
 
 function AvalonLazyFailedButton(props: { readonly onRetry: () => void }) {
   const m = useMessages();
+  const help = useLazyHelp();
   return (
-    <Button size="sm" variant="outline" onClick={props.onRetry} title={m(AVALON_CHECK_CONNECTION)}>
+    <Button size="sm" variant="outline" onClick={props.onRetry} title={m(help)}>
       <RetryLabel />
     </Button>
   );
@@ -164,9 +175,10 @@ function AvalonLazyFailedLine(props: {
   readonly onDismiss: (() => void) | null;
 }) {
   const m = useMessages();
+  const help = useLazyHelp();
   return (
     <AvalonPageLine>
-      <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}{" "}
+      <T>This didn't load.</T> {m(help)}{" "}
       <Button size="xs" variant="outline" onClick={props.onRetry}>
         <RetryLabel />
       </Button>{" "}
@@ -181,10 +193,11 @@ function AvalonLazyFailedLine(props: {
 
 function AvalonLazyFailedBlock(props: { readonly onRetry: () => void }) {
   const m = useMessages();
+  const help = useLazyHelp();
   return (
     <div role="status" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-muted-foreground">
-        <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}
+        <T>This didn't load.</T> {m(help)}
       </p>
       <Button size="sm" variant="outline" onClick={props.onRetry}>
         <RetryLabel />

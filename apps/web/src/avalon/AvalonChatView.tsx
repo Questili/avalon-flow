@@ -1,14 +1,14 @@
+import {
+  useAvalonDeviceOffline,
+  useAvalonOfflinePage,
+} from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { avalonPairLine } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { AvalonComposerNotice, AvalonMentionUnclear } from "./AvalonComposerNotice";
 import { AvalonPausedLine } from "./AvalonPausedLine";
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { openAvalonProfile } from "./avalonProfileState";
-import {
-  AVALON_HOST_OFFLINE,
-  AVALON_RETRY,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonOwnsDirectChat } from "@t3tools/client-runtime/avalon/avalonClearChat";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -600,11 +600,6 @@ function AvalonChatHeader(props: {
   );
 }
 
-const OFFLINE_COPY = {
-  title: AVALON_HOST_OFFLINE,
-  detail: "This chat loads when Avalon Flow reconnects.",
-};
-
 function AvalonChatStateView(props: {
   readonly state: Exclude<AvalonChatScreenState, { readonly _tag: "ready" }>;
   readonly onRetry: () => void;
@@ -612,6 +607,7 @@ function AvalonChatStateView(props: {
   readonly draftKey: string | null;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { state } = props;
   if (state._tag === "loading") {
     return (
@@ -643,7 +639,7 @@ function AvalonChatStateView(props: {
     state._tag === "gone"
       ? avalonChatGoneCopy(state.reason)
       : state._tag === "offline"
-        ? { ...OFFLINE_COPY, title: m(OFFLINE_COPY.title) }
+        ? { title: m(offlinePage.title), detail: m(offlinePage.detail) }
         : avalonDeadEndCopy(state._tag, m);
   return (
     <Empty size="compact">
@@ -1322,11 +1318,20 @@ function AvalonChatFeed(props: {
   };
 
   const slow = useAvalonSlowRefresh(connected && !chat.live);
+  const deviceOffline = useAvalonDeviceOffline();
   const notice =
     avalonStaleNotice(
-      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt, slow },
-      "idle",
+      {
+        connected,
+        offline: ready.offline,
+        live: chat.live,
+        savedAt: chat.savedAt,
+        slow,
+        deviceOffline,
+      },
+      "none",
       (date) => offlineTime.format(date),
+      lineWords,
     )?.message ?? null;
 
   const intro =
@@ -1374,7 +1379,7 @@ function AvalonChatFeed(props: {
             ? AVALON_CHAT_COPY.loadingEarlier
             : paging.error === null
               ? "Load earlier"
-              : "Retry loading earlier"}
+              : lineWords(AVALON_RETRY)}
         </Button>
       ) : null}
       {paging.error === null ? null : (

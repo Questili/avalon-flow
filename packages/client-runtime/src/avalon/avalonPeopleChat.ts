@@ -7,7 +7,7 @@ import {
 import type { AvalonLeadsListResult } from "@t3tools/contracts/avalonLead";
 import { msg } from "gt-i18n";
 
-import { AVALON_CHECK_CONNECTION, avalonFailureText } from "./avalonAnswers.ts";
+import { avalonConnectionHelp, avalonFailureText } from "./avalonAnswers.ts";
 import { AVALON_AGENT_CHAT_PRIVACY, AVALON_PERSON_GONE_LINE } from "./avalonLeadPresentation.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
 
@@ -31,7 +31,9 @@ export const AVALON_PEOPLE_CHAT = {
   noMatch: msg("No matches found"),
   tryDifferentName: msg("Try a different name."),
   showMore: (remaining: number) => msg`Show more (${{ remaining }})`,
-  loadFailed: AVALON_CHECK_CONNECTION,
+  get loadFailed() {
+    return avalonConnectionHelp();
+  },
   /** At the chat's top, beside the other person's name: the host's rule, not a promise of ours. */
   privacy: "Only you two can read this.",
 };

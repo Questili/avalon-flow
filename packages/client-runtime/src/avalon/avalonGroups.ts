@@ -132,8 +132,7 @@ const isChatError = Schema.is(AvalonChatError);
 
 /** Why a group change didn't happen; a refusal in the host's words. `doing`: "rename this group". */
 export function avalonGroupProblem(error: unknown, doing: string): string {
-  if (isChatError(error) && error.reason === "disabled")
-    return "Avalon Flow is turned off on this server.";
+  if (isChatError(error) && error.reason === "disabled") return "Avalon Flow is turned off.";
   return avalonFailureText(error, `Couldn't ${doing}.`, {
     gone: "That group, agent or person is no longer here.",
     device: `This device isn't allowed to ${doing}.`,

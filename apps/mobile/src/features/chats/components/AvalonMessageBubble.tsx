@@ -57,10 +57,7 @@ import {
   avalonPendingStatus,
   type AvalonOutboxEntry,
 } from "@t3tools/client-runtime/avalon/avalonOutbox";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonConnectionHelp, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { Menu } from "./AvalonMenu";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import {
@@ -1459,7 +1456,7 @@ export type AvalonOutboxHeard = "opened" | "pending" | "failed" | "sent";
 
 /** After a failure's own words: Try again where the bubble offers it, nothing after a refusal for good. */
 const avalonOutboxNext = (entry: AvalonOutboxEntry) =>
-  entry.state === "failed" ? null : entry.stopped === true ? AVALON_CHECK_CONNECTION : AVALON_RETRY;
+  entry.state === "failed" ? null : entry.stopped === true ? avalonConnectionHelp() : AVALON_RETRY;
 
 const avalonOutboxHeard = (
   entry: AvalonOutboxEntry,
@@ -1525,18 +1522,18 @@ function AvalonPendingRetry({ environmentId }: { readonly environmentId: Environ
   if (count === 0)
     return (
       <Text textRole="caption" className="max-w-full px-1 text-right text-foreground-muted">
-        {gt`Reconnect to retry pending messages.`}
+        {gt`Reconnect to send these again.`}
       </Text>
     );
-  const label = count > 1 ? gt`Retry pending messages (${{ count }})` : gt`Retry pending messages`;
+  const label = count > 1 ? gt`Try sending ${{ count }} messages again` : gt`Try sending again`;
   const scope = gt`Across your chats on this computer, oldest first.`;
   const retry = async () => {
     if (busy) return;
     setBusy(true);
-    AccessibilityInfo.announceForAccessibility(gt`Retry requested.`);
+    AccessibilityInfo.announceForAccessibility(gt`Sending again.`);
     await avalonOutbox
       .deliver(environmentId)
-      .catch(() => Dialog.alert(gt`Couldn't retry pending messages.`))
+      .catch(() => Dialog.alert(gt`Couldn't send them again.`))
       .finally(() => setBusy(false));
   };
   return (

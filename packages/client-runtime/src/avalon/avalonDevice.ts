@@ -18,7 +18,7 @@ export const AVALON_DEVICE_COPY = {
   cantAct: (device: AvalonDevice, act: "answer" | "confirm") =>
     `This ${device} can't ${act} here. Link it again with a new device link.`,
   unknownEnvironment: (device: AvalonDevice) =>
-    `That thread is on an environment this ${device} doesn't know.`,
+    `That thread is on a computer this ${device} isn't connected to.`,
   /** The phone keeps chats on the device for offline reading; leaving removes them. */
   leave: (device: AvalonDevice) =>
     `You'll be signed out on this ${device}${device === "phone" ? " and its chats will be removed from it" : ""}. To come back, ask your team for a new invite link: it brings back your chats and tasks.`,

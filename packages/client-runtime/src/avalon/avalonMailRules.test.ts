@@ -1,3 +1,4 @@
+import { avalonNotSent } from "./avalonAnswers.ts";
 import {
   AvalonChatError,
   type AvalonAgentId,
@@ -891,7 +892,7 @@ describe("avalonMailRulesRead: loading, empty, error and an older server", () =>
       AsyncResult.initial(),
       {
         _tag: "failed",
-        text: "Couldn't load mail rules. Check your connection to the server and try again.",
+        text: "Couldn't load mail rules. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       },
     ],
   ] as const)("list %s, read %j", (permission, result, expected) => {
@@ -1508,7 +1509,7 @@ describe("avalonMailRuleResumeSend: the viewer's own chat with the lead, then Re
       resume: async () => AsyncResult.success(makeRule()),
     });
     expect(sent).toBe(false);
-    expect(outcome).toEqual({ ok: false, problem: "You're offline. Try again when you're back." });
+    expect(outcome).toEqual({ ok: false, problem: avalonNotSent() });
   });
 });
 

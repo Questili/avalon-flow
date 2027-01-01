@@ -92,7 +92,7 @@ const syncConflicts = [
 ] as const;
 
 const taggedFailures = [
-  ["MemoryCheckoutInvalid", "copy of memory on this server"],
+  ["MemoryCheckoutInvalid", "copy of memory on its computer"],
   ["MemoryConfigError", "set up to accept"],
   ["MemorySecretBlocked", "password or key"],
   ["AvalonSecretScanError", "check for passwords and keys"],
@@ -113,7 +113,7 @@ const cases = [
   [
     "MemoryCheckoutInvalid",
     "Writer .git is missing or not a directory",
-    "copy of memory on this server",
+    "copy of memory on its computer",
   ],
   ["MemoryCheckoutInvalid", "Missing recorded branch", "part of memory is missing"],
   [

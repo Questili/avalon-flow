@@ -1,7 +1,6 @@
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
@@ -28,6 +27,7 @@ import {
   type AvalonLeadDraft,
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -160,6 +160,7 @@ function EditLead(props: {
   readonly agentId: AvalonAgentId;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const navigation = useNavigation();
   const leadsAtom = avalonClient.leads({
     environmentId: props.environmentId,
@@ -187,11 +188,7 @@ function EditLead(props: {
           onRetry={reload}
         />
       ) : liveList === null && link === "offline" ? (
-        <EmptyState
-          variant="plain"
-          title={m(AVALON_OFFLINE_PAGE.title)}
-          detail={m(AVALON_OFFLINE_PAGE.detail)}
-        />
+        <EmptyState variant="plain" title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
       ) : liveList === null ? (
         <View className="items-center py-12">
           <AppActivityIndicator />

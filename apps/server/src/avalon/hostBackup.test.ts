@@ -504,7 +504,7 @@ it.effect("a nightly memory refusal tells the owner once per actionable cause", 
       rows.map(({ resolvedAt }) => resolvedAt === null),
       [false, false, true],
     );
-    assert.include(rows[0]?.body, "copy of memory on this server");
+    assert.include(rows[0]?.body, "copy of memory on its computer");
     assert.include(rows[1]?.body, "isn't set up");
     for (const { body } of rows) {
       assert.notInclude(body, "fixture private");

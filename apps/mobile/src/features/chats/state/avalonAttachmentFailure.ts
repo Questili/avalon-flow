@@ -1,4 +1,4 @@
-import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonConnectionHelp } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonAttachment } from "@t3tools/contracts/avalonChat";
 
 import type { PrepareTurnAttachmentsResult } from "../../../lib/attachmentUpload";
@@ -28,7 +28,7 @@ export function avalonAttachmentFailure(
   const still = kinds.length === 1 ? "It's" : "They're";
   return {
     title: `Couldn't send ${what}`,
-    message: lost ?? `${AVALON_CHECK_CONNECTION} ${still} still ${where}.`,
+    message: lost ?? `${avalonConnectionHelp()} ${still} still ${where}.`,
   };
 }
 

@@ -32,7 +32,7 @@ import {
   avalonWhatWeSellWays,
   type AvalonWhatWeSellWay,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
-import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import {
   AVALON_FILE_SEND,
@@ -895,7 +895,7 @@ export function AvalonFilesPage(
                   disabled={busy !== null}
                   onClick={() => upload(lost.files)}
                 >
-                  {m(AVALON_FILES.retry)}
+                  {m(AVALON_RETRY)}
                 </Button>
               </AlertAction>
             </Alert>

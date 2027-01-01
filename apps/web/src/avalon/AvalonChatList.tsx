@@ -1,4 +1,5 @@
-import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AvalonWait } from "./AvalonWait";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
@@ -99,7 +100,7 @@ import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
-import { AvalonLoadingLine } from "./AvalonPageLine";
+import { AvalonLoadingLine, AvalonOfflineLine } from "./AvalonPageLine";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
@@ -109,11 +110,6 @@ import { avalonHostKeptTarget, useAvalonInbox } from "./useAvalonHost";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
-
-const OFFLINE_COPY = {
-  title: AVALON_HOST_OFFLINE,
-  detail: "Your chats come back when the connection does.",
-};
 
 const AvalonConnectServer = avalonLazy(() =>
   import("./AvalonConnectServer").then((module) => ({ default: module.AvalonConnectServer })),
@@ -125,6 +121,7 @@ const AvalonSignedOutHost = avalonLazy(() =>
 /** Every Avalon chat in one list. It is the sidebar in Avalon, and the page itself on a narrow window. */
 export function AvalonChatList() {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const params = useParams({ strict: false });
   const openChatId = "chatId" in params ? (params.chatId ?? null) : null;
   const held = useAvalonInbox();
@@ -180,7 +177,7 @@ export function AvalonChatList() {
   if (state._tag !== "ready") {
     const copy =
       state._tag === "offline"
-        ? { ...OFFLINE_COPY, title: m(OFFLINE_COPY.title) }
+        ? { title: m(offlinePage.title), detail: m(offlinePage.detail) }
         : avalonDeadEndCopy(state._tag, m);
     return (
       <Empty size="compact">
@@ -206,9 +203,7 @@ export function AvalonChatList() {
   return (
     <div className="flex flex-col gap-1">
       {stale ? (
-        <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
-          Offline. Showing the last update.
-        </p>
+        <AvalonOfflineLine className="px-2 py-1" />
       ) : (
         <AvalonStandInLine className="px-2 py-1 text-xs text-muted-foreground" />
       )}
