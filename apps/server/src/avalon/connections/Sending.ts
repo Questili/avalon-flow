@@ -97,6 +97,11 @@ const Attachment = Schema.Struct({
   printed: Schema.optionalKey(Schema.Struct({ page: Schema.String, says: Schema.String })),
   /** A file in Files: its bytes come through Files at the send, never by `attachmentId`. */
   fileId: Schema.optionalKey(Schema.String),
+  /** A document's own key, such as D-12, which its card opens it by. */
+  docKey: Schema.optionalKey(Schema.String),
+  /** Its folder in Files and when it was saved: what tells two files of one name apart. */
+  folder: Schema.optionalKey(Schema.String),
+  savedAt: Schema.optionalKey(Schema.Number),
 });
 export type Attachment = typeof Attachment.Type;
 /** A file in Files as the mail carries it, by id (`MailFiles` in `files/mailFiles.ts`). */
@@ -437,7 +442,11 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     fileJson: string | null;
     entryId: string | null;
     origin: string | null;
-  }>`SELECT v.version, v.summary, v.file_json AS "fileJson",
+    docKey: string | null;
+    savedAt: number;
+  }>`SELECT v.version, v.summary, v.file_json AS "fileJson", v.created_at AS "savedAt",
+      (SELECT d.key FROM avalon_docs d
+        WHERE d.org_id = v.org_id AND d.record_id = v.record_id) AS "docKey",
       (SELECT d.origin_key FROM avalon_docs d
         WHERE d.org_id = v.org_id AND d.record_id = v.record_id) AS origin,
       (SELECT j.entry_record_id FROM avalon_doc_jobs j
@@ -519,6 +528,8 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     ...(bankMissing ? { bankMissing: true as const } : {}),
     ...(version.summary === PLAIN_PAGE ? { plain: true as const } : {}),
     ...(isLaidOut ? { printed: { page, says: file.inputsHash } } : {}),
+    ...(version.docKey === null ? {} : { docKey: version.docKey }),
+    savedAt: version.savedAt,
   } satisfies Attachment;
 });
 
@@ -1413,6 +1424,29 @@ export const choiceId = (connectionId: string, address: string) => `${connection
 const fromLine = (from: From) =>
   from.name === null ? from.address : `${from.name} <${from.address}>`;
 
+/** What a card says of each file beside its name, and what its reader opens it by. */
+const filesOnCard = (files: ReadonlyArray<Attachment>, clock: TextClock) => {
+  const named = (one: Attachment) => one.name.toLowerCase();
+  return files.map((one) => {
+    const repeated = files.filter((other) => named(other) === named(one)).length > 1;
+    const about = [
+      one.label ?? one.folder,
+      repeated && one.savedAt !== undefined
+        ? formatAvalonWhen(one.savedAt, "dateTimeYear", clock)
+        : undefined,
+    ].filter((part) => part !== undefined);
+    return {
+      name: one.name,
+      label: about.length === 0 ? null : capText(about.join(" · "), 200),
+      bytes: one.bytes,
+      sha256: one.sha256,
+      ...(one.fileId !== undefined && isFileId(one.fileId) ? { fileId: one.fileId } : {}),
+      ...(one.fileId === undefined && one.docKey !== undefined ? { docKey: one.docKey } : {}),
+      ...(one.bankMissing === true ? { bankMissing: true as const } : {}),
+    };
+  });
+};
+
 /** The card: everything that goes, as it goes. */
 export const sendCard = (input: {
   /** What outside text the turn had read when it drew the card, such as "text from Sentry". */
@@ -1479,13 +1513,7 @@ const cardOf = (
         cc: prepared.cc,
         subject: prepared.subject,
         body: prepared.body,
-        attachments: prepared.attachments.map((one) => ({
-          name: one.name,
-          label: one.label,
-          bytes: one.bytes,
-          sha256: one.sha256,
-          ...(one.bankMissing === true ? { bankMissing: true as const } : {}),
-        })),
+        attachments: filesOnCard(prepared.attachments, input.clock),
         outcome: null,
       },
     };

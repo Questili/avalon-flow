@@ -13773,6 +13773,7 @@
   "8703d2f903a7424f": "Stummschaltung aufheben",
   "2b7ebfc4e4112798": "Weiter unten mehr",
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " Feld"], "other": [["count"], " Felder"] }]],
+  "b21ce8c50e1e548e": "Diese ältere Karte kann ihre Datei nicht öffnen. Suche sie unter Dateien oder bitte erneut um die E-Mail.",
   "f3541a4ed60d9073": "Falls sie nicht rausgegangen ist, liegt vielleicht noch eine ungesendete Kopie in den Entwürfen des Postfachs; lösch sie dort, damit sie nicht versehentlich rausgeht.",
   "75b52e7f68bb0432": [
     [

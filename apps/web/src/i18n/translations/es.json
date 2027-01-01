@@ -13524,6 +13524,7 @@
   "8703d2f903a7424f": "Dejar de silenciar",
   "2b7ebfc4e4112798": "Hay más abajo",
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " campo"], "other": [["count"], " campos"] }]],
+  "b21ce8c50e1e548e": "Esta tarjeta antigua no puede abrir su archivo. Búscalo en Archivos o vuelve a pedir el correo.",
   "f3541a4ed60d9073": "Si no salió, puede que aún haya una copia sin enviar en los borradores del buzón; bórrala allí para que no salga por error.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Este correo salió el ", ["time"], " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."], "today": ["Este correo salió a las ", ["time"], " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."] }]],
   "12fc5a5e45b8a917": [

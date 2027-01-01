@@ -8358,6 +8358,7 @@
   "2b7ebfc4e4112798": "Weiter unten mehr",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " Element"], "other": [["count"], " Elemente"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " Feld"], "other": [["count"], " Felder"] }]],
+  "b21ce8c50e1e548e": "Diese ältere Karte kann ihre Datei nicht öffnen. Suche sie unter Dateien oder bitte erneut um die E-Mail.",
   "f3541a4ed60d9073": "Falls sie nicht rausgegangen ist, liegt vielleicht noch eine ungesendete Kopie in den Entwürfen des Postfachs; lösch sie dort, damit sie nicht versehentlich rausgeht.",
   "75b52e7f68bb0432": [
     [
@@ -9697,6 +9698,7 @@
   "f31e022fe6dd7599": "Mit Änderungen senden",
   "bf06dfd946a10343": "Datei",
   "d14b5d3d910e7873": "Öffnet diese Version der Datei.",
+  "4986002f46e06b2f": ["Angehängt: ", ["name"]],
   "6af877e8802bedbb": ["(angezeigt als „", ["unicode"], "“)"],
   "9733eb832d61bbbe": "Diesen Host für alle Visualisierungen zulassen?",
   "4c561940b9da6f75": "Die Visualisierung hat dies selbst angefordert; niemand hat den Host geprüft. Einmal zugelassen, kann jede Visualisierung in diesem Arbeitsbereich von dort laden und alles Angezeigte dorthin senden. Lasse nur Hosts zu, denen du vertraust. Du kannst ihn später in den Einstellungen unter Verbindungen entfernen.",

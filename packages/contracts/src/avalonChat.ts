@@ -719,6 +719,9 @@ export const AvalonSendCard = Schema.Struct({
       bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
       /** What it holds, so a client opens the very file that goes. Absent on older cards. */
       sha256: Schema.optionalKey(Schema.String),
+      /** What the reader opens it by, on their own access: its Files item, or its doc's key. */
+      fileId: Schema.optionalKey(AvalonFileId),
+      docKey: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(40))),
       /** An invoice's, drawn while the company had no bank account or UPI id to be paid to. */
       bankMissing: Schema.optionalKey(Schema.Literal(true)),
     }),

@@ -7712,6 +7712,7 @@
   "2b7ebfc4e4112798": "More below",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " item"], "other": [["count"], " items"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " field"], "other": [["count"], " fields"] }]],
+  "b21ce8c50e1e548e": "This older card can't open its file. Look for it in Files, or ask for the email again.",
   "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["This mail went on ", ["time"], " and is in the account's sent mail; ticking and confirming sends a second copy."], "today": ["This mail went at ", ["time"], " and is in the account's sent mail; ticking and confirming sends a second copy."] }]],
   "12fc5a5e45b8a917": [
@@ -9020,6 +9021,7 @@
   "f31e022fe6dd7599": "Send with edits",
   "bf06dfd946a10343": "File",
   "d14b5d3d910e7873": "Opens this version of the file.",
+  "4986002f46e06b2f": ["Attached: ", ["name"]],
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "4c561940b9da6f75": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later in Settings, under Connections.",

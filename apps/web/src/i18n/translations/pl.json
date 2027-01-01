@@ -14403,6 +14403,7 @@
   "8703d2f903a7424f": "Wyłącz wyciszenie",
   "2b7ebfc4e4112798": "Więcej poniżej",
   "812339636e6dee60": [["count", "plural", { "few": [["count"], " pola"], "many": [["count"], " pól"], "one": [["count"], " pole"], "other": [["count"], " pól"] }]],
+  "b21ce8c50e1e548e": "Ta starsza karta nie może otworzyć swojego pliku. Poszukaj go w Plikach lub poproś ponownie o e-mail.",
   "f3541a4ed60d9073": "Jeśli nie wyszedł, niewysłana kopia może nadal być w wersjach roboczych skrzynki; usuń ją tam, żeby nie wyszła przez pomyłkę.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Ten e-mail wyszedł ", ["time"], " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."], "today": ["Ten e-mail wyszedł o ", ["time"], " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."] }]],
   "12fc5a5e45b8a917": [

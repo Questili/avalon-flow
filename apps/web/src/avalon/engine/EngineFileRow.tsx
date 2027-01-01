@@ -4,17 +4,15 @@ import {
   avalonRecordFileLook,
 } from "@t3tools/client-runtime/avalon/engine/files";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import { useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
+import { AvalonFileDialog } from "../AvalonFileDialog";
 import { AvalonFileMark } from "../AvalonFileMark";
-import { AvalonFileViewer } from "../AvalonFileViewer";
-import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
+import type { AvalonWorkTarget } from "../useAvalonWork";
 
 /** One file on a record: a picture or its kind, its name, what it is, and how to take it off. */
 export function EngineFileRow(props: {
@@ -105,7 +103,7 @@ export function EngineFileRow(props: {
         </Button>
       )}
       {open && part.id !== null ? (
-        <EngineFileDialog
+        <AvalonFileDialog
           target={target}
           id={part.id}
           name={part.text}
@@ -113,38 +111,5 @@ export function EngineFileRow(props: {
         />
       ) : null}
     </li>
-  );
-}
-
-/** The file over the page, as Files shows it: the page underneath stays where it was. */
-function EngineFileDialog(props: {
-  readonly target: AvalonWorkTarget;
-  readonly id: string;
-  readonly name: string;
-  readonly onClose: () => void;
-}) {
-  const directory = useAvalonWorkDirectory(props.target, true);
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose();
-      }}
-    >
-      <DialogPopup
-        className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
-        showCloseButton={false}
-      >
-        <DialogTitle className="sr-only">{props.name}</DialogTitle>
-        <AvalonFileViewer
-          {...props.target}
-          fileId={AvalonFileId.make(props.id)}
-          directory={directory}
-          onBack={null}
-          backLabel=""
-          onClose={props.onClose}
-        />
-      </DialogPopup>
-    </Dialog>
   );
 }

@@ -1264,6 +1264,8 @@ export class AvalonConnections extends Context.Service<
       rewrite: (card: {
         readonly widgetId: string;
         readonly revision: number;
+        /** Names the new sender's service. */
+        readonly question: string;
         readonly detail: string;
         readonly send: AvalonSendCard;
       }) => Effect.Effect<{ readonly revision: number }, AvalonChatError>,
@@ -7329,6 +7331,9 @@ const make = Effect.gen(function* () {
           tool: ask.toolName,
           prepared: shownMail(next, was),
           choices: choices.map((one) => one.choice),
+          ...(ask.outsideFrom === null
+            ? {}
+            : { outside: yield* outsideLabel(input.orgId, ask.outsideFrom).pipe(provideSql) }),
         });
         const send = {
           ...card.send,
@@ -7341,6 +7346,7 @@ const make = Effect.gen(function* () {
             ? yield* rewrite({
                 widgetId: input.widgetId,
                 revision: input.revision,
+                question: card.question,
                 detail: card.detail,
                 send,
               })
@@ -7349,11 +7355,7 @@ const make = Effect.gen(function* () {
                 askId: asked.askId,
                 revision: input.revision,
                 connectionAskId: ask.askId,
-                card: {
-                  question: yield* shownQuestion(input.orgId, input.widgetId),
-                  detail: card.detail,
-                  send,
-                },
+                card: { question: card.question, detail: card.detail, send },
               });
         yield* touched(input.orgId);
         return { revision: done.revision } satisfies AvalonConnectionSetSendFrom;
@@ -7533,17 +7535,6 @@ const make = Effect.gen(function* () {
           Option.getOrUndefined(
             decodeChoice(widget === undefined ? undefined : stored(widget.state)),
           )?.send,
-      ),
-    );
-  /** The question a card shows now: a redraw keeps it, outside mark and all. */
-  const shownQuestion = (orgId: AvalonOrgId, widgetId: string) =>
-    sql<{ state: string }>`SELECT state_json AS state FROM avalon_widgets
-      WHERE org_id = ${orgId} AND widget_id = ${widgetId}`.pipe(
-      Effect.map(
-        ([widget]) =>
-          Option.getOrUndefined(
-            decodeChoice(widget === undefined ? undefined : stored(widget.state)),
-          )?.question ?? "",
       ),
     );
   /** The Confirm a send card offers. */

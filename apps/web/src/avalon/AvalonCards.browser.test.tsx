@@ -317,6 +317,30 @@ it("a send card this build can't read says to update, never an empty card", asyn
   await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
 });
 
+it("two files of one name on a mail are two named buttons, and one that can't open says why", async () => {
+  setup();
+  const terms = { name: "terms.pdf", bytes: 605 };
+  await using screen = await render(
+    view(
+      mail({
+        send: {
+          attachments: [
+            { ...terms, label: "Clients", fileId: "F-9173812662" },
+            { ...terms, label: "Company", fileId: "F-5672077106" },
+            { name: "Old quote.pdf", label: null, bytes: 605 },
+          ],
+        },
+      }),
+    ),
+  );
+  for (const name of ["terms.pdf, Clients · 1 KB", "terms.pdf, Company · 1 KB"])
+    await expect.element(screen.getByRole("button", { name })).toBeVisible();
+  await expect
+    .element(screen.getByText("This older card can't open its file.", { exact: false }))
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: /Old quote/ }).query()).toBeNull();
+});
+
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({

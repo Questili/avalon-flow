@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { attachmentOf, type Attachment, type Prepared } from "../connections/Sending.ts";
+import { capText } from "../text.ts";
 import type { Lead } from "../work/leadWork.ts";
 import { filesForTurn } from "./turnFiles.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
@@ -28,7 +29,7 @@ const attachment = Effect.fn("AvalonFiles.mailAttachment")(function* (
   actor: FilesActor,
   id: string,
 ) {
-  const { item, open } = yield* files.get(orgId, actor, { id });
+  const { item, open, path } = yield* files.get(orgId, actor, { id });
   if (item.kind !== "file")
     return yield* refused(`${item.name} is a folder; attach the files in it by their ids.`);
   if (item.trashed !== undefined)
@@ -42,10 +43,16 @@ const attachment = Effect.fn("AvalonFiles.mailAttachment")(function* (
     SELECT f.sha256, f.record_id AS "recordId", d.key AS "docKey" FROM avalon_files f
     LEFT JOIN avalon_docs d ON d.org_id = f.org_id AND d.record_id = f.record_id
     WHERE f.org_id = ${orgId} AND f.file_id = ${item.id}`;
+  // The top of Files has no name of its own; a file there says none.
+  const folder = path.at(-1)?.name ?? "";
+  const where = {
+    ...(folder === "" ? {} : { folder: capText(folder, 120) }),
+    savedAt: Date.parse(item.changedAt),
+  };
   if (row?.recordId != null)
     return row.docKey === null
       ? yield* refused(`${item.name} has no document behind it to attach.`)
-      : yield* attachmentOf(orgId, row.docKey);
+      : { ...(yield* attachmentOf(orgId, row.docKey)), ...where };
   if (open === undefined || row?.sha256 == null)
     return yield* refused(`${item.name} can't be read from Files, so it can't be attached.`);
   return {
@@ -60,6 +67,7 @@ const attachment = Effect.fn("AvalonFiles.mailAttachment")(function* (
     label: null,
     entryRecordId: null,
     fileId: item.id,
+    ...where,
   } satisfies Attachment;
 });
 
@@ -92,14 +100,14 @@ const goneFor = Effect.fnUntraced(function* (
   if (Option.isNone(held))
     return { why: `${one.name} isn't open to the person confirming any more` };
   if (held.value.item.trashed !== undefined)
-    return { why: `${one.name} is in the Bin now`, next: " Restore it and ask again to send it." };
+    return { why: `${one.name} is in Trash now`, next: " Restore it and ask again to send it." };
   if (held.value.open === undefined) return { why: `${one.name} can't be read from Files now` };
   return undefined;
 });
 
 /**
  * Why the Files items on the card may not go on this Confirm, or null: any one not open to the
- * person confirming, in the Bin or unreadable; else `changed` when one differs from the card.
+ * person confirming, in Trash or unreadable; else `changed` when one differs from the card.
  */
 export const mailFilesBlocked = Effect.fn("AvalonFiles.mailFilesBlocked")(function* (
   files: Files | undefined,

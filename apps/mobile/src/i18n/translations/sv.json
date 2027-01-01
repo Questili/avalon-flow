@@ -7964,6 +7964,7 @@
   "2b7ebfc4e4112798": "Mer nedanför",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " objekt"], "other": [["count"], " objekt"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " fält"], "other": [["count"], " fält"] }]],
+  "b21ce8c50e1e548e": "Det här äldre kortet kan inte öppna sin fil. Leta efter den i Filer eller be om mejlet igen.",
   "f3541a4ed60d9073": "Om det inte gick iväg kan en oskickad kopia fortfarande ligga i brevlådans utkast; ta bort den där så att den inte skickas av misstag.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Det här mejlet gick ", ["time"], " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."], "today": ["Det här mejlet gick kl. ", ["time"], " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."] }]],
   "12fc5a5e45b8a917": [
@@ -9278,6 +9279,7 @@
   "f31e022fe6dd7599": "Skicka med ändringar",
   "bf06dfd946a10343": "Fil",
   "d14b5d3d910e7873": "Öppnar den här versionen av filen.",
+  "4986002f46e06b2f": ["Bifogat: ", ["name"]],
   "6af877e8802bedbb": ["(visas som ”", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Tillåt den här värden för alla visualiseringar?",
   "4c561940b9da6f75": "Visualiseringen begärde detta själv; ingen har granskat värden. När den tillåts kan varje visualisering i den här arbetsytan läsa från den och skicka allt som visas. Tillåt bara en värd du litar på. Du kan ta bort den senare i Inställningar, under Anslutningar.",

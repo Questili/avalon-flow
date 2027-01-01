@@ -8198,6 +8198,7 @@
   "2b7ebfc4e4112798": "Hay más abajo",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " elemento"], "other": [["count"], " elementos"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " campo"], "other": [["count"], " campos"] }]],
+  "b21ce8c50e1e548e": "Esta tarjeta antigua no puede abrir su archivo. Búscalo en Archivos o vuelve a pedir el correo.",
   "f3541a4ed60d9073": "Si no salió, puede que aún haya una copia sin enviar en los borradores del buzón; bórrala allí para que no salga por error.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Este correo salió el ", ["time"], " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."], "today": ["Este correo salió a las ", ["time"], " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."] }]],
   "12fc5a5e45b8a917": [
@@ -9517,6 +9518,7 @@
   "f31e022fe6dd7599": "Enviar con cambios",
   "bf06dfd946a10343": "Archivo",
   "d14b5d3d910e7873": "Abre esta versión del archivo.",
+  "4986002f46e06b2f": ["Adjunto: ", ["name"]],
   "6af877e8802bedbb": ["(mostrado como «", ["unicode"], "»)"],
   "9733eb832d61bbbe": "¿Permitir este host para todas las visualizaciones?",
   "4c561940b9da6f75": "La visualización lo solicitó por sí sola; nadie verificó el host. Una vez permitido, cualquier visualización de este espacio de trabajo podrá cargar datos desde él y enviarle lo que muestre. Permite solo un host de confianza. Puedes quitarlo luego en Ajustes, en Conexiones.",

@@ -457,6 +457,7 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
               orgId: input.orgId,
               widgetId: AvalonWidgetId.make(card.widgetId),
               revision: card.revision,
+              question: card.question,
               detail: card.detail,
               send: card.send,
             })

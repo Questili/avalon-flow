@@ -13273,6 +13273,7 @@
   "8703d2f903a7424f": "Slå på ljud",
   "2b7ebfc4e4112798": "Mer nedanför",
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " fält"], "other": [["count"], " fält"] }]],
+  "b21ce8c50e1e548e": "Det här äldre kortet kan inte öppna sin fil. Leta efter den i Filer eller be om mejlet igen.",
   "f3541a4ed60d9073": "Om det inte gick iväg kan en oskickad kopia fortfarande ligga i brevlådans utkast; ta bort den där så att den inte skickas av misstag.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Det här mejlet gick ", ["time"], " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."], "today": ["Det här mejlet gick kl. ", ["time"], " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."] }]],
   "12fc5a5e45b8a917": [

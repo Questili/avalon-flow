@@ -16,6 +16,7 @@ import {
   AvalonChatError,
   AVALON_CHOICE_CARD_TTL_MS,
   AvalonChoiceCardState,
+  type AvalonFileId,
   type AvalonPersonId,
   type AvalonSendAnswer,
   type AvalonSendCard,
@@ -35,6 +36,7 @@ import type {
   AvalonConnectionSetSendFromInput,
 } from "@t3tools/contracts/avalonConnections";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -210,9 +212,16 @@ export interface AvalonSendView {
   /** Other Froms the owner may pick before Confirm, with the one in use; empty when none. */
   readonly fromChoices: ReadonlyArray<AvalonSendFromChoice>;
   readonly attachments: ReadonlyArray<{
+    /** Its own on the card, where two files may share a name. */
+    readonly key: string;
     readonly name: string;
     readonly sha256: string | null;
     readonly detail: string;
+    /** What opens it, on the reader's own access; null on cards from before. */
+    readonly opens:
+      | { readonly kind: "file"; readonly id: AvalonFileId }
+      | { readonly kind: "doc"; readonly key: AvalonRecordKey }
+      | null;
   }>;
   /** An attached invoice says nothing about how to pay: what is missing and where to add it. */
   readonly noBank: string | null;
@@ -389,6 +398,10 @@ export const AVALON_SEND_EDIT_COPY = {
 export const AVALON_SEND_COPY = {
   noBank:
     "The company has no bank details yet, so this doesn't say how to pay. Add them in Settings → Company details.",
+  /** On a card from before it said where its files are kept. */
+  cantOpen: msg(
+    "This older card can't open its file. Look for it in Files, or ask for the email again.",
+  ),
   readAll: "Read the whole email",
   hideAll: "Hide the email",
 } as const;
@@ -538,6 +551,8 @@ export function avalonQuotedInZone(quoted: string, raw: string | null): string {
   return `On ${day} at ${time}, ${quoted.slice(`On ${raw}, `.length)}`;
 }
 
+const isRecordKey = Schema.is(AvalonRecordKey);
+
 function avalonSendView(
   send: AvalonSendCard,
   now: Date,
@@ -589,9 +604,16 @@ function avalonSendView(
         choice.address.toLowerCase() === (send.from ?? "").toLowerCase() &&
         choice.account === account,
     })),
-    attachments: send.attachments.map((file) => ({
+    attachments: send.attachments.map((file, at) => ({
+      key: `${at} ${file.name}`,
       name: file.name,
       sha256: file.sha256 ?? null,
+      opens:
+        file.fileId !== undefined
+          ? { kind: "file", id: file.fileId }
+          : isRecordKey(file.docKey)
+            ? { kind: "doc", key: file.docKey }
+            : null,
       detail: [file.label, formatAttachmentSize(file.bytes, undefined, undefined)]
         .filter((part) => part !== null)
         .join(" · "),

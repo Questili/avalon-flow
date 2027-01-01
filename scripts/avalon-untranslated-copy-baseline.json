@@ -44,7 +44,7 @@
   "apps/mobile/src/features/chats/state/useAvalonAgentRetire.ts": 3,
   "apps/mobile/src/features/chats/widgets/AvalonAskBlocks.tsx": 3,
   "apps/mobile/src/features/chats/widgets/AvalonCardGroup.tsx": 4,
-  "apps/mobile/src/features/chats/widgets/AvalonChoiceCard.tsx": 6,
+  "apps/mobile/src/features/chats/widgets/AvalonChoiceCard.tsx": 5,
   "apps/mobile/src/features/chats/widgets/AvalonDigestCard.tsx": 1,
   "apps/mobile/src/features/chats/widgets/AvalonDocCard.tsx": 2,
   "apps/mobile/src/features/chats/widgets/AvalonTaskCard.tsx": 2,

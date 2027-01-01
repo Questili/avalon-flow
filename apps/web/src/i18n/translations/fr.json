@@ -13583,6 +13583,7 @@
   "8703d2f903a7424f": "Réactiver le son",
   "2b7ebfc4e4112798": "Suite plus bas",
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " champ"], "other": [["count"], " champs"] }]],
+  "b21ce8c50e1e548e": "Cette ancienne carte ne peut pas ouvrir son fichier. Cherchez-le dans Fichiers ou redemandez l’e-mail.",
   "f3541a4ed60d9073": "S'il n'est pas parti, une copie non envoyée se trouve peut-être encore dans les brouillons de la boîte ; supprimez-la là-bas pour qu'elle ne parte pas par erreur.",
   "75b52e7f68bb0432": [
     ["day", "select", { "other": ["Ce mail est parti le ", ["time"], " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."], "today": ["Ce mail est parti à ", ["time"], " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."] }]
