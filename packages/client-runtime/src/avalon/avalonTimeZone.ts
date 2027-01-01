@@ -41,7 +41,8 @@ export const avalonClockSpan = (from: string, to: string, locale?: string) =>
 /** Whether two zone names are one zone: `Asia/Calcutta` is `Asia/Kolkata`. */
 export const avalonSameTimeZone = (a: string, b: string) => {
   try {
-    return canonicalTimeZone(a) === canonicalTimeZone(b);
+    // By current names first: an iPhone's engine keeps the two spellings apart.
+    return canonicalTimeZone(avalonZoneName(a)) === canonicalTimeZone(avalonZoneName(b));
   } catch {
     return a === b;
   }
