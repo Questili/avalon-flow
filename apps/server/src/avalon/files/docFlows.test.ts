@@ -504,6 +504,11 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         const doc = (yield* itemOf("D-1")).fileId;
         yield* DocItems.move(orgId, owner, [doc], folder);
         assert.strictEqual(yield* folderOf("D-1"), "Company › Policies");
+        // An agent's restore brings back the folder alone: its tool can't say what else moved.
+        yield* DocItems.trash(orgId, owner, [folder]);
+        yield* DocItems.restore(orgId, agentOn("coOwner"), [folder]);
+        assert.strictEqual(yield* folderOf("D-1"), "Company");
+        yield* DocItems.move(orgId, owner, [doc], folder);
 
         const trashed: AvalonFilesChangeResult = yield* DocItems.trash(orgId, owner, [folder]);
         assert.deepStrictEqual(trashed._tag === "changed" ? trashed.placed : undefined, [

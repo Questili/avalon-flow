@@ -1,7 +1,16 @@
 import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { failure, filesTest, itemOf, member, orgId, owner, setup } from "./files.testkit.ts";
+import {
+  failure,
+  filesTest,
+  itemOf,
+  member,
+  orgId,
+  owner,
+  setup,
+  teamAgent,
+} from "./files.testkit.ts";
 
 const test = filesTest();
 
@@ -52,6 +61,11 @@ test("something in Trash comes back beside what took its name, under a new one i
     assert.strictEqual(
       (yield* files.list(orgId, owner, { view: "trash" })).items[0]!.name,
       "STRASSE",
+    );
+    // An agent's tool can't say a new name, so a taken one still refuses it.
+    assert.include(
+      (yield* failure(files.restore(orgId, teamAgent, [other.id]))).message,
+      "already in",
     );
 
     const first = yield* upload(owner, unfiled, "Report.txt", "first");

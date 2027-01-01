@@ -3410,8 +3410,10 @@ export function build(
               ),
             ),
         );
-        for (const one of placed)
-          if (!one.elsewhere) yield* planKeptBack(draft, actor, viewer, batchId, one.id);
+        // A person's own restore only: an agent's tool can't say what else came back.
+        if (actor._tag !== "agent")
+          for (const one of placed)
+            if (!one.elsewhere) yield* planKeptBack(draft, actor, viewer, batchId, one.id);
         yield* run(draft.steps);
         return changed(
           batchId,

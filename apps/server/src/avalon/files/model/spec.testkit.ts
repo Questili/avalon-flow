@@ -216,7 +216,7 @@ export class FilesModel {
           (before.trashGate === "owners" && this.reach(there) === "team")
             ? { ...there, label: "owners" as const }
             : there;
-        if (!this.place(landed, actor)) return "invalid_state";
+        this.place(landed, actor, true);
         break;
       }
       case "empty": {
