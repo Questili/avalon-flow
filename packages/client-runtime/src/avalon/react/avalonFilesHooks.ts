@@ -204,10 +204,21 @@ export function makeAvalonFilesHooks<R, ER>(
         attachments: ReadonlyArray<AvalonAttachment>,
         ask: (names: ReadonlyArray<string>) => Promise<"version" | "beside" | null>,
         kind: "upload" | "note" = "upload",
+        /** Saves over this one file, or is refused: nothing is asked, and nothing filed beside it. */
+        over?: AvalonFileId,
       ): Promise<Exclude<AvalonFilesOutcome, { readonly _tag: "wider" }> | null> => {
         const send = (same: "ask" | "version" | "beside") =>
-          run.upload({ environmentId, input: { orgId, parentId, attachments, same } });
-        let answer = await send("ask");
+          run.upload({
+            environmentId,
+            input: {
+              orgId,
+              parentId,
+              attachments,
+              same,
+              ...(over === undefined ? {} : { over }),
+            },
+          });
+        let answer = await send(over === undefined ? "ask" : "version");
         if (AsyncResult.isSuccess(answer) && answer.value._tag === "again") {
           const same = await ask(answer.value.names);
           if (same === null) return null;

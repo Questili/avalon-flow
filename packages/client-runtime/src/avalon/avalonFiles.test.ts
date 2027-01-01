@@ -238,21 +238,13 @@ describe("avalonFolderReadersText", () => {
 });
 
 describe("avalonNoteMine", () => {
-  it("lets only the one person who wrote every version change a note", () => {
-    const line = (op: "make" | "write" | "copy", personId = me, codingAgent?: string) =>
-      ({
-        op,
-        by: { _tag: "person", personId, ...(codingAgent === undefined ? {} : { codingAgent }) },
-      }) as unknown as AvalonFileChange;
-    const note = item({ bytes: 12 });
-    expect(avalonNoteMine(note, [line("write"), line("make")], me)).toBe(true);
-    expect(avalonNoteMine(note, [line("copy")], me)).toBe(true);
-    expect(avalonNoteMine(note, [line("write", maya), line("make")], me)).toBe(false);
-    expect(avalonNoteMine(note, [line("make", me, "Laptop")], me)).toBe(false);
-    // Its first version isn't among the lines read: who began it isn't known.
-    expect(avalonNoteMine(note, [line("write")], me)).toBe(false);
-    expect(avalonNoteMine(item({ name: "Plan.pdf" }), [line("make")], me)).toBe(false);
-    expect(avalonNoteMine(item({ bySpace: true }), [line("make")], me)).toBe(false);
+  it("offers a change only on a small text file the host says this person may change", () => {
+    const note = item({ bytes: 12, mayChange: true });
+    expect(avalonNoteMine(note)).toBe(true);
+    // A host that doesn't say is never guessed for.
+    expect(avalonNoteMine(item({ bytes: 12 }))).toBe(false);
+    expect(avalonNoteMine({ ...note, name: "Plan.pdf" })).toBe(false);
+    expect(avalonNoteMine({ ...note, bytes: 200_001 })).toBe(false);
   });
 });
 

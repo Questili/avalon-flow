@@ -83,6 +83,49 @@ describe("Files, the first review's fix round", () => {
       assert.deepStrictEqual(yield* names, ["Plan (2).txt", "Plan (3).txt", "Plan.txt"]);
     }));
 
+  test("a change to one file is saved over that file or refused, never filed beside it", () =>
+    Effect.gen(function* () {
+      const { files, pending, textOf, upload, roleOf, sql } = yield* setup;
+      const folder = yield* roleOf("company");
+      const change = (actor: typeof owner, id: string, text: string, parent = folder) =>
+        files.upload(
+          orgId,
+          actor,
+          parent,
+          [pending("Visit.txt", text)],
+          "session:test",
+          "version",
+          id,
+        );
+      const mayChange = (actor: typeof owner, id: string) =>
+        Effect.map(files.get(orgId, actor, { id }), ({ item }) => item.mayChange === true);
+      const inFolder = Effect.map(files.list(orgId, owner, { folderId: folder }), (one) =>
+        one.items.map((item) => item.name).filter((name) => name.startsWith("Visit")),
+      );
+      const visit = yield* upload(owner, folder, "Visit.txt", "first");
+      assert.strictEqual(itemOf(yield* change(owner, visit.id, "second")).id, visit.id);
+      assert.strictEqual(yield* textOf(visit.id), "second");
+      const refused = Effect.fnUntraced(function* (actor: typeof owner, parent = folder) {
+        const error = yield* failure(change(actor, visit.id, "lost", parent));
+        assert.strictEqual(error.reason, "not_allowed");
+        assert.strictEqual(yield* textOf(visit.id), "second");
+        assert.deepStrictEqual(yield* inFolder, ["Visit.txt"]);
+      });
+      // Added to a record in a Space: the record holds these words, so Files never changes them.
+      yield* sql`UPDATE avalon_files SET source_key = 'space:visit-1'
+        WHERE org_id = ${orgId} AND file_id = ${visit.id}`;
+      yield* refused(owner);
+      assert.isFalse(yield* mayChange(owner, visit.id));
+      yield* sql`UPDATE avalon_files SET source_key = NULL
+        WHERE org_id = ${orgId} AND file_id = ${visit.id}`;
+      yield* refused(member);
+      yield* refused(owner, yield* roleOf("unfiled"));
+      // The app offers a change by the same rule.
+      const own = yield* upload(owner, folder, "Own.txt", "mine");
+      assert.isTrue(yield* mayChange(owner, own.id));
+      assert.isFalse(yield* mayChange(member, own.id));
+    }));
+
   test("only an owner gets Trash on a filing folder or a folder containing it", () =>
     Effect.gen(function* () {
       const { files, roleOf } = yield* setup;

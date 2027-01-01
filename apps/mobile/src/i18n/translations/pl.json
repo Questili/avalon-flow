@@ -9307,6 +9307,8 @@
   "1970c3281f823eed": "Zmień treść",
   "c945298d933c222e": "Jesteś offline. Zapisz, gdy wróci połączenie; notatka zostanie tutaj.",
   "94496ea37b2c4952": "Treść zmieniła się od czasu otwarcia. Skopiuj swój tekst i otwórz ponownie.",
+  "cac1c068d7e0fb93": "Ten obraz jest tylko w oryginalnym dokumencie.",
+  "8e8334fb6459f6a5": ["Obraz ", ["name"], " jest tylko w oryginalnym dokumencie."],
   "b746ff89419e03ef": "Nowy folder",
   "d5c8fa1b5d3127db": "Nazwa folderu",
   "fb86dd02107edfd9": "Utwórz folder",

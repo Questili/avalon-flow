@@ -14234,6 +14234,8 @@
   "1970c3281f823eed": "Ändern",
   "c945298d933c222e": "Du bist offline. Speichere, sobald die Verbindung wieder da ist; deine Notiz bleibt hier.",
   "94496ea37b2c4952": "Das wurde geändert, seit du es geöffnet hast. Kopiere deinen Text und öffne es dann noch einmal.",
+  "cac1c068d7e0fb93": "Dieses Bild ist nur im Originaldokument.",
+  "8e8334fb6459f6a5": ["Das Bild ", ["name"], " ist nur im Originaldokument."],
   "b746ff89419e03ef": "Neuer Ordner",
   "d5c8fa1b5d3127db": "Ordnername",
   "fb86dd02107edfd9": "Ordner erstellen",

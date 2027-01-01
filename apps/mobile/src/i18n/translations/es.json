@@ -8637,6 +8637,8 @@
   "1970c3281f823eed": "Cambiar esto",
   "c945298d933c222e": "No tienes conexión. Guárdala cuando vuelva la conexión; tu nota se queda aquí.",
   "94496ea37b2c4952": "Esto cambió desde que lo abriste. Copia tu texto y vuelve a abrirlo.",
+  "cac1c068d7e0fb93": "Esta imagen solo está en el documento original.",
+  "8e8334fb6459f6a5": ["La imagen ", ["name"], " solo está en el documento original."],
   "b746ff89419e03ef": "Nueva carpeta",
   "d5c8fa1b5d3127db": "Nombre de la carpeta",
   "fb86dd02107edfd9": "Crear carpeta",

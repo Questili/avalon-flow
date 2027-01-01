@@ -170,8 +170,9 @@ function NoteForm(
     const outcome = await changes.upload(
       parent,
       sent.attachments,
-      async () => (was === null ? null : "version"),
+      async () => null,
       "note",
+      was?.item.id,
     );
     if (outcome?._tag !== "done") await avalonFilesReleaseUploads(environmentId, sent.attachments);
     // A note of theirs by that name the list didn't show: theirs to open, never written over.

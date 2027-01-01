@@ -14033,6 +14033,8 @@
   "1970c3281f823eed": "Modifier",
   "c945298d933c222e": "Vous êtes hors ligne. Enregistrez-la quand la connexion sera rétablie ; votre note reste ici.",
   "94496ea37b2c4952": "Ceci a changé depuis que vous l’avez ouvert. Copiez votre texte, puis ouvrez-le à nouveau.",
+  "cac1c068d7e0fb93": "Cette image est uniquement dans le document d’origine.",
+  "8e8334fb6459f6a5": ["L’image ", ["name"], " est uniquement dans le document d’origine."],
   "b746ff89419e03ef": "Nouveau dossier",
   "d5c8fa1b5d3127db": "Nom du dossier",
   "fb86dd02107edfd9": "Créer un dossier",

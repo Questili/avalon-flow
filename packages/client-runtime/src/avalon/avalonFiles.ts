@@ -96,6 +96,10 @@ export const AVALON_FILES = {
   noteOffline: msg("You're offline. Save it when the connection is back; your note stays here."),
   noteMoved: msg("This changed since you opened it. Copy your words, then open it again."),
   noteCopyText: msg("Copy text"),
+  pictureLeft: (name: string) =>
+    name === ""
+      ? msg("This picture is only in the original doc.")
+      : msg`The picture ${{ name }} is only in the original doc.`,
   newFolder: msg("New folder"),
   newFolderName: msg("Folder name"),
   make: msg("Make folder"),
@@ -860,7 +864,7 @@ export function avalonFilesNameTaken(
 }
 
 /** The largest text Files shows as a plain page and lets its writer change in place. */
-export const AVALON_NOTE_MAX_BYTES = 200_000;
+const AVALON_NOTE_MAX_BYTES = 200_000;
 
 /** A note's file name: what was typed, as a text file unless it already ends as one. */
 export const avalonNoteFileName = (typed: string) => {
@@ -875,25 +879,9 @@ export const avalonFileIsNote = (item: Pick<AvalonFileItem, "kind" | "doc" | "na
   /\.(txt|md)$/i.test(item.name) &&
   (item.bytes ?? 0) <= AVALON_NOTE_MAX_BYTES;
 
-/**
- * Whether this person may change a note in place: the host keeps an upload as the next version only
- * of a file every version of which is theirs, so its whole history (`changes`) must say so.
- */
-export function avalonNoteMine(
-  item: AvalonFileItem,
-  changes: ReadonlyArray<AvalonFileChange>,
-  me: string | null,
-): boolean {
-  if (!avalonFileIsNote(item) || me === null) return false;
-  if (item.parentId === null || item.trashed !== undefined || item.bySpace === true) return false;
-  const saves = changes.filter((line) => ["make", "write", "copy"].includes(line.op));
-  return (
-    saves.some((line) => line.op !== "write") &&
-    saves.every(
-      ({ by }) => by._tag === "person" && by.personId === me && by.codingAgent === undefined,
-    )
-  );
-}
+/** Whether this person may change a note in place, as the host says for this one file. */
+export const avalonNoteMine = (item: AvalonFileItem): boolean =>
+  avalonFileIsNote(item) && item.parentId !== null && item.mayChange === true;
 
 const READERS_SHOWN = 5;
 /**

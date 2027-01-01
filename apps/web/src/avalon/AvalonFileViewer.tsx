@@ -10,6 +10,7 @@ import {
   avalonFileIsNote,
   avalonFileVersions,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { avalonFileMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
@@ -27,7 +28,7 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -67,15 +68,27 @@ type Bytes =
 
 type Opened = NonNullable<AvalonFilesGetResult["open"]>;
 
-/** A note's words; null while they are read, or where they aren't UTF-8 and the previewer decides. */
+/**
+ * A note's words; null while they are read, or where they aren't UTF-8 and the previewer decides.
+ * `drawn`: the bytes to draw, which say in words where a copied doc's picture stood.
+ */
 function useNoteText(blob: Blob | null) {
-  const [held, setHeld] = useState<{ readonly blob: Blob; readonly text: string | null }>();
+  const m = useMessages();
+  const pictureLeft = useEffectEvent((alt: string) => m(AVALON_FILES.pictureLeft(alt)));
+  const [held, setHeld] = useState<{
+    readonly blob: Blob;
+    readonly text: string | null;
+    readonly drawn: Blob;
+  }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- decodes the open file's bytes, which a Blob only gives asynchronously
   useEffect(() => {
     if (blob === null) return;
     let stale = false;
     const hold = (text: string | null) => {
-      if (!stale) setHeld({ blob, text });
+      if (stale) return;
+      const words = text === null ? null : avalonFileMarkdown(text, pictureLeft);
+      const drawn = words === null || words === text ? blob : new Blob([words]);
+      setHeld({ blob, text, drawn });
     };
     void blob.text().then(
       (text) => hold(text.includes("\0") || text.includes("\uFFFD") ? null : text),
@@ -86,8 +99,8 @@ function useNoteText(blob: Blob | null) {
     };
   }, [blob]);
   return blob !== null && held?.blob === blob
-    ? { read: true, text: held.text }
-    : { read: false, text: null };
+    ? { read: true, text: held.text, drawn: held.drawn }
+    : { read: false, text: null, drawn: null };
 }
 
 /** The file's bytes, read on the viewer's own session; a newer open drops an older read. */
@@ -277,7 +290,7 @@ export function AvalonFileViewer(
         name={open.name}
         mimeType={open.mimeType}
         sizeBytes={open.bytes}
-        file={bytes.blob}
+        file={note.drawn ?? bytes.blob}
         actionsTarget={actions}
       />
     );
@@ -300,7 +313,6 @@ export function AvalonFileViewer(
             orgId={props.orgId}
             item={item}
             text={note.text}
-            me={props.directory.names.me}
             onChanged={refresh}
           />
         ) : null}

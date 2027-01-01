@@ -10,8 +10,6 @@ import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFileItem } from "@t3tools/contracts/avalonFiles";
-import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState } from "react";
@@ -25,7 +23,7 @@ import { ACTION_ICONS } from "./avalonActionIcons";
 import { useAvalonLeaveGuard } from "./AvalonFormDiscard";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import { toastAvalonUndo } from "./avalonUndoToast";
-import { uploadAvalonFile, useAvalonFileLines, useAvalonFilesChanges } from "./useAvalonFiles";
+import { uploadAvalonFile, useAvalonFilesChanges } from "./useAvalonFiles";
 import { avalonHostConnected } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
@@ -108,8 +106,9 @@ function NoteForm(props: Props & { readonly held: Held }) {
       const outcome = await changes.upload(
         props.folderId,
         [attached],
-        async () => (was === null ? null : "version"),
+        async () => null,
         "note",
+        was?.item.id,
       );
       // A note of theirs by that name the list didn't show: theirs to open, never written over.
       if (outcome === null)
@@ -185,17 +184,15 @@ export function AvalonNoteChange(
     readonly item: AvalonFileItem;
     /** Its words as they are now; null while they are read. */
     readonly text: string | null;
-    readonly me: string | null;
     readonly onChanged: () => void;
   },
 ) {
   const { item, text } = props;
   const m = useMessages();
   const changes = useAvalonFilesChanges(props, m);
-  const lines = Option.getOrNull(AsyncResult.value(useAvalonFileLines(props, item.id)));
   const at = `${props.environmentId}:${props.orgId}:${item.id}`;
   if (item.parentId === null) return null;
-  const mine = changes.canChange && avalonNoteMine(item, lines?.changes ?? [], props.me);
+  const mine = changes.canChange && avalonNoteMine(item);
   return (
     <>
       {text === null || !mine ? null : (

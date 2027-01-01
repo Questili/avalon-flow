@@ -76,6 +76,11 @@ export const AvalonFileItem = Schema.Struct({
   canTrash: Schema.optional(Schema.Literal(false)),
   /** Open to this viewer through a Space's record, where it is changed; here it is only read. */
   bySpace: Schema.optional(Schema.Literal(true)),
+  /**
+   * Every version of this file is this person's own and no record holds it, so they may save over
+   * it (`over` in an upload). Told when one file is read, not in a list.
+   */
+  mayChange: Schema.optional(Schema.Literal(true)),
   /** An Avalon document: it opens in the doc reader, with its history. */
   doc: Schema.optional(
     Schema.Struct({
@@ -201,6 +206,11 @@ export const AvalonFilesUploadInput = Schema.Struct({
    * anyone else's always, the new one is numbered.
    */
   same: Schema.optional(Schema.Literals(["ask", "version", "beside"])),
+  /**
+   * The one file in this folder the one attachment is the next version of, whatever `same` says.
+   * Refused where the item isn't `mayChange`; never filed beside it.
+   */
+  over: Schema.optional(AvalonFileId),
 });
 export type AvalonFilesUploadInput = typeof AvalonFilesUploadInput.Type;
 

@@ -164,7 +164,6 @@ function AvalonFileView(
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [sending, setSending] = useState(false);
   const { canChange, canPost } = useAvalonFilesChanges(props, m);
-  const lines = Option.getOrNull(AsyncResult.value(useAvalonFileLines(props, fileId)));
   const insets = useSafeAreaInsets();
   const canImport = useEngineMayImport(environmentId);
   const [viewing, setViewing] = useState<{
@@ -284,11 +283,7 @@ function AvalonFileView(
     });
   };
 
-  // Only what this person alone ever wrote: anything else the host keeps beside it, not over it.
-  const changes =
-    reads !== null && canChange && avalonNoteMine(item, lines?.changes ?? [], names.me)
-      ? item.parentId
-      : null;
+  const changes = reads !== null && canChange && avalonNoteMine(item) ? item.parentId : null;
 
   return (
     <>

@@ -8140,6 +8140,8 @@
   "1970c3281f823eed": "Change this",
   "c945298d933c222e": "You're offline. Save it when the connection is back; your note stays here.",
   "94496ea37b2c4952": "This changed since you opened it. Copy your words, then open it again.",
+  "cac1c068d7e0fb93": "This picture is only in the original doc.",
+  "8e8334fb6459f6a5": ["The picture ", ["name"], " is only in the original doc."],
   "b746ff89419e03ef": "New folder",
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",

@@ -8398,6 +8398,8 @@
   "1970c3281f823eed": "Ändra",
   "c945298d933c222e": "Du är offline. Spara när anslutningen är tillbaka; anteckningen finns kvar här.",
   "94496ea37b2c4952": "Det här har ändrats sedan du öppnade det. Kopiera din text och öppna det sedan igen.",
+  "cac1c068d7e0fb93": "Den här bilden finns bara i originaldokumentet.",
+  "8e8334fb6459f6a5": ["Bilden ", ["name"], " finns bara i originaldokumentet."],
   "b746ff89419e03ef": "Ny mapp",
   "d5c8fa1b5d3127db": "Mappnamn",
   "fb86dd02107edfd9": "Skapa mapp",

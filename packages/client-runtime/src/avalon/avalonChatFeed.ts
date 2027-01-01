@@ -1080,6 +1080,15 @@ export const avalonDocMarkdown = (
     return id === null ? null : `![${alt}](${src(id)})`;
   }).replace(HTML_IMAGE, "Image");
 
+/**
+ * A text file's markdown with each `kin-file:` picture as the words `said` gives it: a doc's copy
+ * is a plain file, and the host serves a doc's pictures only to the doc's own reader.
+ */
+export const avalonFileMarkdown = (body: string, said: (alt: string) => string) =>
+  replaceMarkdownImages(body, (source, alt, written) =>
+    avalonDocFileId(source) === null ? written : said(alt.trim()),
+  );
+
 /** A standalone image block, drawn as text in its place. */
 export const avalonImageText = (image: { readonly alt: string | null }) =>
   image.alt?.trim() ? `Image: ${image.alt.trim()}` : "Image";
