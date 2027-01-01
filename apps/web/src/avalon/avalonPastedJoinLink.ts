@@ -23,7 +23,7 @@ export function readPastedAvalonJoin(
   if (join._tag === "NotALink") return null;
   if (join._tag !== "Link") throw new Error(resolve(avalonJoinReadProblem(join._tag)));
   if (!allow())
-    throw new Error(resolve(msg("Open your team's join link in your browser instead.")));
+    throw new Error(resolve(msg("Open your team's invite link in your browser instead.")));
   return {
     host: join.url,
     pairingCode: "",

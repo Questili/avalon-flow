@@ -386,7 +386,7 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
     },
   ]);
   expect([...container.querySelectorAll("footer")].map((f) => f.textContent)).toContain(
-    "It can sign in again now: pair it the usual way.",
+    "It can sign in again now: link it the usual way.",
   );
 });
 
@@ -407,8 +407,8 @@ it("says what is true when nothing was kept out, and shows a refusal in the host
   let container = await render();
   await letBackIn(container);
   const footers = () => [...container.querySelectorAll("footer")].map((f) => f.textContent);
-  expect(footers()).toContain("It isn't kept out, so it can already pair the usual way.");
-  expect(footers()).not.toContain("It can sign in again now: pair it the usual way.");
+  expect(footers()).toContain("It isn't kept out, so you can already link it the usual way.");
+  expect(footers()).not.toContain("It can sign in again now: link it the usual way.");
   await unmount?.();
   unmount = null;
 

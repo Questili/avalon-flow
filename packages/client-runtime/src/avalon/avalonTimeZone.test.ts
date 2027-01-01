@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { avalonSameTimeZone, avalonZoneLabel, avalonZoneName } from "./avalonTimeZone.ts";
 
@@ -6,6 +6,21 @@ describe("avalonSameTimeZone", () => {
   it("treats a zone's old and new names as one zone", () => {
     expect(avalonSameTimeZone("Asia/Kolkata", "Asia/Calcutta")).toBe(true);
     expect(avalonSameTimeZone("Europe/Kyiv", "Europe/Kiev")).toBe(true);
+    expect(avalonSameTimeZone("Asia/Kolkata", "Asia/Dubai")).toBe(false);
+  });
+
+  it("does so on an iPhone, whose engine answers with the spelling it was given", () => {
+    const Platform = Intl.DateTimeFormat;
+    using _format = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locale, options) {
+      const format = new Platform(locale, options);
+      const resolved = format.resolvedOptions();
+      format.resolvedOptions = () => ({
+        ...resolved,
+        timeZone: options?.timeZone ?? resolved.timeZone,
+      });
+      return format;
+    } as typeof Intl.DateTimeFormat);
+    expect(avalonSameTimeZone("Asia/Kolkata", "Asia/Calcutta")).toBe(true);
     expect(avalonSameTimeZone("Asia/Kolkata", "Asia/Dubai")).toBe(false);
   });
 });

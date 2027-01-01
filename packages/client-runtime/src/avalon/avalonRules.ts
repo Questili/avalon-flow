@@ -86,7 +86,7 @@ export const AVALON_RULES_COPY = {
   device: "This device isn't allowed to open standing rules.",
   /** A device paired before the host recorded how, which the host asks to be paired again. */
   pairAgain: (device: AvalonDevice) =>
-    `This ${device} was paired before Avalon Flow recorded how, so it can't open standing rules. ${AVALON_DEVICE_COPY.pairAgain}`,
+    `This ${device} was linked before Avalon Flow recorded how, so it can't open standing rules. ${AVALON_DEVICE_COPY.pairAgain}`,
   /** Rules that arrived from outside larger than Avalon shows: the owner may replace them unseen. */
   replace: {
     title: "These rules are too large to show",

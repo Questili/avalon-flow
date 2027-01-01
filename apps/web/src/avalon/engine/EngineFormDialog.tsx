@@ -289,7 +289,9 @@ export function EngineFormDialog(props: {
             ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
             : row === undefined
               ? m(AVALON_ENGINE_COPY.cantUndo)
-              : gt`${row.title}. This can't be undone.`
+              : [avalonActSays(can, m), gt`${row.title}. This can't be undone.`]
+                  .filter((one) => one !== null)
+                  .join(" ")
       }
       submitLabel={
         same === null ? avalonFormSave(can, m) : avalonSameChoices(same, sent, m).bothLabel
