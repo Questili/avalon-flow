@@ -13,7 +13,7 @@ import { cn } from "../lib/utils";
 import { openAvalonBellTarget } from "./avalonBellState";
 import { avalonChatRowWords } from "./avalonChatRowTime";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
-import { AVALON_TASK_LEAD_TONE } from "./AvalonTaskRowParts";
+import { AVALON_TASK_LEAD_TONE, AvalonNumberedLine } from "./AvalonTaskRowParts";
 import {
   SPACE_HAIRLINE,
   SPACE_ROW_STATES,
@@ -89,13 +89,13 @@ function AvalonNewsRow(props: {
   const m = useMessages();
   const when = useRelativeTimeState(item.at);
   const { to } = item;
-  const { late, rest } = avalonNewsLine(item, props.look);
+  const { title, late, rest } = avalonNewsLine(item, props.look);
   const body = (
     <>
       <AvalonNoticeMark kind={avalonNewsKind(item)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span dir="auto" className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
-          {item.title}
+          {title}
         </span>
         <span dir="auto" className="text-xs text-muted-foreground wrap-anywhere">
           {item.space === undefined ? null : <span className="sr-only">{item.space}. </span>}
@@ -103,7 +103,7 @@ function AvalonNewsRow(props: {
             <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>{late}</span>
           )}
           {late === null || rest === "" ? null : " · "}
-          {rest}
+          <AvalonNumberedLine line={rest} number={title === item.title ? undefined : item.title} />
         </span>
       </span>
       <span className="flex h-5 shrink-0 items-center gap-2">

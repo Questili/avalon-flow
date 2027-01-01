@@ -199,6 +199,8 @@ interface ListPlan {
   readonly titleColumn: AvalonEngineColumn | null;
   /** The row's own title only repeats the page or the lead. */
   readonly retitled: boolean;
+  /** The column of the number its rows were called by, where whom they are for heads them instead. */
+  readonly number: AvalonEngineColumn | undefined;
   readonly trailing: AvalonEngineColumn | undefined;
   readonly columns: ReadonlyArray<AvalonEngineColumn>;
   readonly group: string | undefined;
@@ -313,6 +315,12 @@ function rowTitle(
 ): string {
   const m = resolver(plan.context);
   const { titleColumn } = plan;
+  // One with no number yet keeps the words it goes by: a draft is "Orbit · Booking app".
+  if (plan.number !== undefined)
+    return (
+      (numberOf(plan, row) === null ? null : headedName(row, plan.block.facts)) ??
+      (row.title.trim() || m(COPY.untitled))
+    );
   if (!plan.retitled) {
     const shown =
       titleColumn === null
@@ -335,6 +343,25 @@ function rowTitle(
   const other =
     others.find((one) => !isKeeper(one))?.text ?? (others.length > 0 ? row.title.trim() : "");
   return own ?? (other || (leadColumn === undefined ? m(COPY.untitled) : ""));
+}
+
+/** All a row goes by, where its title stands alone: "Orbit Dental Care, INV/26-27/001". */
+export const avalonRowName = ({ number, row, title }: AvalonRowLook) =>
+  [title || row.title, number].filter(Boolean).join(", ");
+
+const numberOf = ({ context, number }: ListPlan, row: AvalonEngineRow) =>
+  number === undefined
+    ? null
+    : avalonCellText(number.type, row.cells[number.name], context)?.trim() || null;
+
+/** Whom a numbered record is for, in its number's place. Null for none, or one this reader may not know. */
+function headedName(row: AvalonEngineRow, facts: AvalonEngineFacts | undefined): string | null {
+  const cell = facts?.headed === undefined ? null : row.cells[facts.headed.for];
+  if (cell === null || typeof cell !== "object" || cell._tag !== "links") return null;
+  const [only, another] = cell.to;
+  return only === undefined || another !== undefined || only.id === null
+    ? null
+    : only.title.trim() || null;
 }
 
 /** A stay said once, "Dec 28 – Dec 30", in place of its first and last day. One day is just that day. */
@@ -584,7 +611,8 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const names = row.title.split(PARTED);
   const isNamePart = (one: AvalonCellLook) =>
     names.length > 1 && one.text !== null && names.includes(one.text);
-  const second = line
+  const isNumber = (one: AvalonCellLook) => one.name === plan.number?.name;
+  const beside = line
     .filter(
       (one) =>
         !isBefore(one) &&
@@ -604,9 +632,14 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         !isLaneSaid(one) &&
         SECOND[one.role] !== undefined,
     )
-    .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
-    .slice(0, SECOND_LINE)
-    .map((one) => ({
+    .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b));
+  // Its number comes right after its days: a long line is cut from the end, and two bills of one
+  // client differ by it.
+  const number = beside.filter(isNumber);
+  const others = beside.filter((one) => !isNumber(one)).slice(0, SECOND_LINE - number.length);
+  const isDay = (one: AvalonCellLook) => number.length > 0 && one.column.type._tag === "date";
+  const second = [...others.filter(isDay), ...number, ...others.filter((one) => !isDay(one))].map(
+    (one) => ({
       ...one,
       // Its words are its own: one finished may have the same day and say it another way.
       ...(one.name === due && lateBy?.due != null && isDueLabel(one.label)
@@ -624,7 +657,8 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
                 : isNamedDay(one)
                   ? namedDay(one, context)
                   : named(one),
-    }));
+    }),
+  );
   const spoken = [
     leadSpoken(lead, context),
     title,
@@ -638,6 +672,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     row,
     lead,
     title,
+    number: number[0]?.text ?? null,
     second,
     trailing: trailing ?? null,
     tone: row.done ? "done" : late !== null ? "late" : "plain",
@@ -809,17 +844,31 @@ export function avalonListLook(
         written === leadColumn &&
         (lead === "entry" || lead === "time" || lead === "stage")));
   const trailing = trailingOf(said);
-  const titleColumn = repeats
-    ? (said.columns.find(
-        (one) =>
-          one !== written &&
-          one !== leadColumn &&
-          one !== trailing &&
-          one.type._tag !== "file" &&
-          one.type._tag !== "person" &&
-          rows.some((row) => avalonCellText(one.type, row.cells[one.name], context) !== null),
-      ) ?? null)
-    : written;
+  // Under its own name, or on its own page, whom they are all for tells none of them apart.
+  const { headed } = block.facts ?? {};
+  const columnOf = (name: string | undefined) => block.columns.find((one) => one.name === name);
+  const isHeaded =
+    !repeats &&
+    written !== null &&
+    written.name === headed?.number &&
+    headed.for !== group &&
+    rows.some((row) => headedName(row, block.facts) !== null) &&
+    !(about !== undefined && rows.every((row) => linksTo(row, headed.for, about.id)));
+  const headedColumn = isHeaded ? columnOf(headed.for) : undefined;
+  const titleColumn =
+    headedColumn !== undefined
+      ? headedColumn
+      : repeats
+        ? (said.columns.find(
+            (one) =>
+              one !== written &&
+              one !== leadColumn &&
+              one !== trailing &&
+              one.type._tag !== "file" &&
+              one.type._tag !== "person" &&
+              rows.some((row) => avalonCellText(one.type, row.cells[one.name], context) !== null),
+          ) ?? null)
+        : written;
 
   const spare = said.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
   const shared = spare.flatMap(
@@ -860,6 +909,7 @@ export function avalonListLook(
     leadColumn,
     titleColumn,
     retitled: repeats,
+    number: headedColumn === undefined ? undefined : (written ?? undefined),
     trailing,
     columns,
     group: undefined,
@@ -1108,6 +1158,21 @@ function holderOf(page: AvalonEnginePageView, context: AvalonLookContext) {
   return { name, text: m(words) };
 }
 
+/** What a record's page is called: whom it is for, and its number beside that. */
+function headingOf(page: AvalonEnginePageView): {
+  readonly title: string;
+  readonly number: string | null;
+} {
+  const title = page.screen.title.trim() || page.space.name;
+  const { about } = page;
+  const headed = about?.facts?.headed;
+  const number = headed === undefined ? null : about?.row.cells[headed.number];
+  const name = about === undefined ? null : headedName(about.row, about.facts);
+  return name !== null && typeof number === "string" && number === title
+    ? { title: name, number }
+    : { title, number: null };
+}
+
 function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook["head"] {
   const { about } = page;
   if (about === undefined) return null;
@@ -1172,8 +1237,11 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
       !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
   );
   const holder = holderOf(page, context)?.text ?? null;
-  if (lead._tag === "none" && !isLate && big.length === 0 && holder === null) return null;
+  const { number } = headingOf(page);
+  if (lead._tag === "none" && !isLate && big.length === 0 && holder === null && number === null)
+    return null;
   return {
+    number,
     holder,
     lead,
     key: big,
@@ -1440,7 +1508,7 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
     }
   });
   return avalonOneAdd({
-    title: page.screen.title.trim() || page.space.name,
+    title: headingOf(page).title,
     head: headOf(page, context),
     can: page.unused === true ? startable(pageActions(page)) : pageActions(page),
     blocks: blocks
