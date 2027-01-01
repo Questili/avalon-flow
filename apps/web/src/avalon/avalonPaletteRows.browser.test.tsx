@@ -68,31 +68,8 @@ vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
     ] as never,
 }));
 
-/** How the host's search answers, and its Spaces' own. */
-const searching = vi.hoisted(() => ({
-  files: "answers" as "answers" | "hangs" | "fails",
-  spaces: "answers" as "answers" | "fails",
-}));
-vi.mock(import("@t3tools/client-runtime/avalon/avalonRunCommand"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const { AsyncResult } = await import("effect/reactivity");
-  const Cause = await import("effect/Cause");
-  const lost = () => AsyncResult.failure(Cause.fail(new Error("connection lost")));
-  return {
-    ...actual,
-    runAvalonCommand: (async (registry: never, command: { label: string }, value: never) => {
-      if (command.label === "avalon:engine:search")
-        return searching.spaces === "fails"
-          ? lost()
-          : AsyncResult.success({ hits: [], more: false });
-      if (command.label === "avalon:search" && searching.files === "hangs")
-        return new Promise(() => {});
-      if (command.label === "avalon:search" && searching.files === "fails") return lost();
-      return actual.runAvalonCommand(registry, command as never, value);
-    }) as never,
-  };
-});
-
+/** How the host's search answers. */
+const searching = vi.hoisted(() => ({ files: "answers" as "answers" | "hangs" | "fails" }));
 const grants = vi.hoisted(() => ({ atom: null as unknown }));
 const fixture = vi.hoisted(() => {
   const chat = (chatId: string, kind: "direct" | "group", title: string | null) => ({
@@ -175,11 +152,17 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       search: {
         ...actual.avalonClient.search,
         run: (_registry: unknown, { input }: { input: { text: string; messages?: true } }) =>
-          Effect.succeed({
-            hits: [],
-            messages:
-              input.messages === true && input.text === "tiles" ? [fixture.message] : undefined,
-          }),
+          searching.files === "hangs"
+            ? Effect.never
+            : searching.files === "fails"
+              ? Effect.fail(new Error("connection lost"))
+              : Effect.succeed({
+                  hits: [],
+                  messages:
+                    input.messages === true && input.text === "tiles"
+                      ? [fixture.message]
+                      : undefined,
+                }),
       },
       mailRulesList: { ...actual.avalonClient.mailRulesList, permissionAtom: () => canListRules },
       mailRuleResume: gated(actual.avalonClient.mailRuleResume),
@@ -318,18 +301,17 @@ describe("Avalon Flow's rows in the command palette", () => {
     await expect.element(nothing).not.toBeInTheDocument();
 
     searching.files = "fails";
-    searching.spaces = "fails";
     await userEvent.type(page.getByRole("combobox"), "x");
     const again = page.getByRole("option", { name: /^Couldn't search.*Try again/ });
     await expect.element(again).toBeVisible();
     await expect.element(nothing).not.toBeInTheDocument();
 
+    // No host is connected here, so the search of Spaces can't be answered.
     searching.files = "answers";
     await userEvent.click(again);
-    const spaces = page.getByRole("option", { name: /^Couldn't search Spaces/ });
-    await expect.element(spaces).toBeVisible();
-    searching.spaces = "answers";
-    await userEvent.click(spaces);
-    await expect.element(nothing).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /^Couldn't search Spaces/ }))
+      .toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
   });
 });
