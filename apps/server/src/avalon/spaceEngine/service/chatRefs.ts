@@ -440,6 +440,38 @@ export const isRecordDone = Effect.fn("SpaceChatRefs.isRecordDone")(function* (
   return isRowDone(ref.cKind, row);
 });
 
+/** When the record `name` names was last finished or taken back since `since`, while it still is. */
+export const recordClosedAt = Effect.fn("SpaceChatRefs.recordClosedAt")(function* (
+  orgId: AvalonOrgId,
+  name: string,
+  since: number,
+  company: Company,
+) {
+  const ref = yield* resolveRecordRef(orgId, name, company);
+  if (ref === undefined) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [moved] = yield* sql<{ at: number }>`SELECT c.at FROM avalon_engine_changes c
+    JOIN avalon_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
+    WHERE c.org_id = ${orgId} AND i.id = ${ref.id} AND c.at >= ${since}
+      AND (c.op = 'reverse' OR json_type(c.became, '$.stage') IS NOT NULL)
+    ORDER BY c.seq DESC LIMIT 1`;
+  if (moved === undefined || !(yield* isRecordDone(orgId, ref, company))) return undefined;
+  return moved.at;
+});
+
+/** Whether any record a question named was finished or taken back since it was asked. */
+export const closedSinceAsked = Effect.fn("SpaceChatRefs.closedSinceAsked")(function* (
+  orgId: AvalonOrgId,
+  about: ReadonlyArray<string>,
+  askedAt: number,
+) {
+  if (about.length === 0) return false;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  for (const name of about)
+    if ((yield* recordClosedAt(orgId, name, askedAt, company)) !== undefined) return true;
+  return false;
+});
+
 /**
  * Finds moves on `cKind` declared with `on: eventName` (for example `on: merged`) whose `from`
  * stages allow moving from `stage`.

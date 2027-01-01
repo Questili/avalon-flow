@@ -230,6 +230,7 @@ export function useAvalonHome(
     waits: parts.waits,
     news: input.newsAlone === true ? (shown.items ?? []) : parts.news,
     asked,
+    dismissed: shown.dismissed,
     end: shown.end,
     isFresh: (seq: number) => fresh.has(seq) || unread.includes(seq),
     /** Shows a fold's rows too. */

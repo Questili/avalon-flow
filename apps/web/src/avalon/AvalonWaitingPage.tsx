@@ -75,6 +75,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { avalonBell } from "./avalonBellState";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { AvalonHomeDismissed, useAvalonDismissedToast } from "./AvalonHomeDismissed";
 import { AvalonHomeNews } from "./AvalonHomeNews";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
 import { AvalonLoadingLine } from "./AvalonPageLine";
@@ -164,6 +165,7 @@ function useAvalonWaitingView(
   const nowMs = useNowMinuteMs();
   const [inPlaceId, setInPlace] = useState<AvalonWaitingId | null>(null);
   const dismissAll = useAvalonWaitingDismissAll(props, doneRef, sectionRef);
+  const tapped = useAvalonDismissedToast(props, avalonMeIn(host, orgId));
 
   const ready = state._tag === "ready" ? state : null;
   const inbox = ready === null ? null : ready.inbox.value;
@@ -203,6 +205,7 @@ function useAvalonWaitingView(
     inPlace: inPlaceId === null ? null : waiting.find((item) => item.waitingId === inPlaceId),
     setInPlace,
     dismissAll,
+    tapped,
     directory,
     viewerPersonId,
     waiting,
@@ -312,6 +315,7 @@ function AvalonWaitingContent(props: {
     statusNowMs,
     setInPlace,
     dismissAll,
+    tapped,
     directory,
     viewerPersonId,
     waiting,
@@ -325,7 +329,9 @@ function AvalonWaitingContent(props: {
   } = view;
   if (state._tag !== "ready") return null;
   const hasNews = home.news.length > 0 || home.end !== "all";
-  const empty = waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews;
+  const showsDismissed = filter === "all" && home.dismissed.length > 0;
+  const empty =
+    waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews && home.dismissed.length === 0;
   const showsNeeds = filter !== "news" && waitingTotal > 0;
   const showsOthers = filter === "all" && orderedWaitsFor.length > 0;
   const showsNews = filter !== "needsYou" && hasNews;
@@ -522,6 +528,7 @@ function AvalonWaitingContent(props: {
                                 environmentId={environmentId}
                                 chats={chats}
                                 onReread={reread}
+                                onTapped={tapped}
                               />
                             </AvalonLazy>
                           </div>
@@ -566,6 +573,12 @@ function AvalonWaitingContent(props: {
               </div>
             </section>
           ) : null}
+          {showsDismissed ? (
+            <AvalonHomeDismissed
+              target={{ environmentId, orgId: props.orgId }}
+              items={home.dismissed}
+            />
+          ) : null}
           {showsNews ? (
             <AvalonHomeNews
               target={{ environmentId, orgId: props.orgId }}
@@ -602,6 +615,7 @@ function AvalonWaitingDialogs(props: {
             onOpenChange={(next) => {
               if (!next) setInPlace(null);
             }}
+            onTapped={view.tapped}
           />
         </AvalonLazy>
       )}

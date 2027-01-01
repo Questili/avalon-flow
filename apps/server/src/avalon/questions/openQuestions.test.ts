@@ -1,6 +1,7 @@
 import { tell } from "../bell/bell.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
+import { dismissedLately } from "./dismissed.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
@@ -5518,12 +5519,20 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       assert.strictEqual(yield* settle(orgId, TUE_1930 + 60_000), 0);
       assert.strictEqual((yield* questionRow(sql, questionId)).state, "dismissed");
       assert.lengthOf(yield* dueEvents(sql, orgId), 0);
-      // Only the person who dismissed it can undo it.
+      // Their Home lists it with what its Undo needs; only they can undo it.
+      assert.deepStrictEqual(
+        (yield* dismissedLately(orgId, owner.personId)).map(({ widgetId, revision }) => ({
+          widgetId,
+          revision,
+        })),
+        [{ widgetId, revision: dismissed.revision }],
+      );
       assert.strictEqual(
         reason(yield* Effect.flip(press(teammate("meera"), "undismiss", "meera-undo"))),
         "not_found",
       );
       yield* press(owner, "undismiss", "undo-1");
+      assert.deepStrictEqual(yield* dismissedLately(orgId, owner.personId), []);
       const reopened = yield* widget();
       assert.isNull(reopened.closedAt);
       assert.deepStrictEqual(reopened.awaiting, [owner.personId]);
@@ -5573,6 +5582,28 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
         "invalid_state",
       );
       assert.isNotNull((yield* widget()).closedAt);
+
+      // What it asks about was settled: her Home stops listing it, and an old page's Undo too.
+      yield* sql`UPDATE avalon_questions SET state = 'dismissed' WHERE question_id = ${questionId}`;
+      const shown = (yield* widget()).revision;
+      assert.lengthOf(yield* dismissedLately(orgId, owner.personId), 1);
+      yield* Questions.closeQuestionsAbout(
+        {
+          orgId,
+          key: "none",
+          cards: [widgetId],
+          sparing: [],
+          text: "It was merged.",
+          closedAt: yield* Clock.currentTimeMillis,
+        },
+        chats,
+      );
+      assert.deepStrictEqual(yield* dismissedLately(orgId, owner.personId), []);
+      assert.match(
+        (yield* Effect.flip(press(owner, "undismiss", "undo-4", shown))).message,
+        /settled another way/,
+      );
+      assert.strictEqual((yield* questionRow(sql, questionId)).state, "dismissed");
     }).pipe(Effect.provide(layer)),
   ),
 );

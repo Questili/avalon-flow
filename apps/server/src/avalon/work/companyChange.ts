@@ -376,6 +376,9 @@ const postToOwners = Effect.fn("AvalonCompanyChange.postToOwners")(function* (
   });
 });
 
+/** What a card that asks to open a service is about, before the service's id. */
+const OPENING_ABOUT = `company-change:${SERVICE_KEY}`;
+
 /** Asks the owners to open one service to everyone, unless they are being asked already. */
 export const askToOpen = Effect.fn("AvalonCompanyChange.askToOpen")(function* (
   orgId: AvalonOrgId,
@@ -401,7 +404,7 @@ export const askToOpen = Effect.fn("AvalonCompanyChange.askToOpen")(function* (
     orgId,
     { by, byName },
     {
-      about: `company-change:${SERVICE_KEY}${connectionId}`,
+      about: `${OPENING_ABOUT}${connectionId}`,
       question: `Open ${label} to everyone?`,
       says,
       lines: [
@@ -459,7 +462,6 @@ export const settleOpening = Effect.fn("AvalonCompanyChange.settleOpening")(func
   const asks = (yield* openingAsks(orgId)).filter(
     (ask) => ask.connectionId === service.connectionId && (how !== "taken_back" || ask.by === by),
   );
-  if (asks.length === 0) return;
   const answering = yield* AnsweringCard;
   const chat = yield* AvalonChatService;
   const { outcome, news } = SETTLED[how](service.label, yield* nameOf(orgId, by));
@@ -480,6 +482,17 @@ export const settleOpening = Effect.fn("AvalonCompanyChange.settleOpening")(func
         ],
       });
   }
+  // One the owners dismissed takes no Undo from then on.
+  if (how !== "taken_back")
+    yield* chat.mootAsks({
+      orgId,
+      reason: {
+        kind: "record",
+        key: `${OPENING_ABOUT}${service.connectionId}`,
+        state: how,
+        text: outcome.text,
+      },
+    });
 });
 
 /** What the owners are asked for: each service to open on a card of its own, the rest on one. */

@@ -691,12 +691,34 @@ describe("choice cards", () => {
       },
     });
     expect(avalonChoicePhase(dismissed, posted)).toBe("dismissed");
-    expect(avalonChoiceDismissedLine(dismissed, rhea)).toEqual({ text: "Dismissed", undo: true });
-    expect(avalonChoiceDismissedLine(dismissed, meera)).toEqual({
+    expect(avalonChoiceDismissedLine(dismissed, rhea, posted)).toEqual({
+      text: "Dismissed",
+      undo: true,
+    });
+    // No Undo once the host would refuse it.
+    const until = choice({
+      closedAt: "2026-11-08T10:00:00.000Z",
+      state: {
+        ...choiceState(),
+        untilAnswered: true,
+        dismissed: {
+          personId: "rhea",
+          name: "Rhea Rao",
+          at: "2026-11-08T10:00:00.000Z",
+          until: "2026-11-15T10:00:00.000Z",
+        },
+      },
+    });
+    expect(
+      ["2026-11-15T09:59:00.000Z", "2026-11-15T10:00:00.000Z"].map(
+        (at) => avalonChoiceDismissedLine(until, rhea, Date.parse(at))?.undo,
+      ),
+    ).toEqual([true, false]);
+    expect(avalonChoiceDismissedLine(dismissed, meera, posted)).toEqual({
       text: "Dismissed by Rhea Rao",
       undo: false,
     });
-    expect(avalonChoiceDismissedLine(open, rhea)).toBeNull();
+    expect(avalonChoiceDismissedLine(open, rhea, posted)).toBeNull();
     // Offered only on an open card that asks the viewer and has no Cancel/decline option of its own.
     const asks = choice({
       awaiting: [rhea],

@@ -1,6 +1,6 @@
 import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
-import { dismissAllQuestions } from "./dismissed.ts";
+import { dismissAllQuestions, dismissedLately } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import {
@@ -26,6 +26,7 @@ import { assert, it } from "@effect/vitest";
 import { AVALON_ASK_SUBMIT_ACTION, decodeAvalonAskBlocks } from "@t3tools/contracts/avalonAsk";
 import {
   AVALON_CHOICE_DISMISS_ACTION,
+  AVALON_CHOICE_UNDISMISS_ACTION,
   AvalonChoiceCardState,
   AvalonAgentId,
   AvalonAskId,
@@ -66,6 +67,7 @@ import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { closeAboutDone } from "../open/followDone.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
 import {
@@ -1734,6 +1736,165 @@ it.effect("dismissing closes the ask without waking its agent or allowing an imm
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a dismissed ask opens again for whoever dismissed it, and can still be answered", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, events, sql, hosted, direct } = yield* seed();
+    const { askId } = yield* open({ askerChatId: direct.chatId });
+    const card = () => Effect.map(asks.read(askId, [zoya]), ({ widget }) => widget);
+    const act = (who: typeof zoya, actionId: string, revision: number, id: string) =>
+      Effect.flatMap(card(), ({ widgetId }) =>
+        chat.act([who], { widgetId, revision, actionId, clientActionId: id }),
+      );
+    const askersLine = sql<{ ended: string | null }>`SELECT
+      json_extract(ask_ref_json, '$.ended.ending') AS ended FROM avalon_messages
+      WHERE chat_id = ${direct.chatId} AND ask_ref_json IS NOT NULL`;
+    const asked = yield* card();
+    yield* act(zoya, AVALON_CHOICE_DISMISS_ACTION, asked.revision, "dismiss");
+    assert.deepStrictEqual(yield* askersLine, [{ ended: "answered" }]);
+    const [listed, ...more] = yield* dismissedLately(orgId, zoya.personId);
+    assert.deepStrictEqual(more, []);
+    assert.deepInclude(listed, {
+      widgetId: asked.widgetId,
+      question: "Which shipment should we move?",
+      from: "Finance",
+    });
+    assert.deepStrictEqual(yield* dismissedLately(orgId, rhea.personId), []);
+
+    const undo = (who: typeof zoya, id: string) =>
+      act(who, AVALON_CHOICE_UNDISMISS_ACTION, listed!.revision, id);
+    yield* Effect.flip(undo(meera, "not-hers"));
+    assert.isNotNull((yield* card()).closedAt);
+    yield* undo(zoya, "undo");
+    // A second tap, and the dismissal arriving again late, change nothing.
+    yield* undo(zoya, "undo-again");
+    yield* Effect.flip(act(zoya, AVALON_CHOICE_DISMISS_ACTION, asked.revision, "dismiss"));
+    const back = yield* card();
+    assert.deepStrictEqual(
+      { ...back, revision: asked.revision },
+      asked,
+      "the card is as it was asked",
+    );
+    assert.lengthOf(yield* asks.waiting(zoya), 1);
+    assert.deepStrictEqual(yield* askersLine, [{ ended: null }]);
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    assert.deepStrictEqual(yield* events, []);
+    yield* chat.act([zoya], tap(back));
+    assert.deepStrictEqual(
+      (yield* events).map(({ key }) => key),
+      [`ask:${askId}:answered`],
+    );
+
+    // An owner-level ask opens again for the co-owner who dismissed it, on whoever it waited.
+    const shared = yield* hosted({ clientId: "shared", to: { level: "owner" } });
+    const before = (yield* asks.read(shared.askId, [meera])).widget;
+    yield* chat.act([meera], { ...tap(before), actionId: AVALON_CHOICE_DISMISS_ACTION });
+    const [hers] = yield* dismissedLately(orgId, meera.personId);
+    const undoShared = {
+      widgetId: before.widgetId,
+      revision: hers!.revision,
+      actionId: AVALON_CHOICE_UNDISMISS_ACTION,
+    };
+    yield* Effect.flip(chat.act([rhea], { ...undoShared, clientActionId: "rheas" }));
+    yield* chat.act([meera], { ...undoShared, clientActionId: "meeras" });
+    assert.deepStrictEqual(
+      (yield* asks.read(shared.askId, [meera])).widget.awaiting,
+      before.awaiting,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a dismissed ask stays closed once its agent may ask again", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat } = yield* seed();
+    const { askId } = yield* open();
+    const { widget } = yield* asks.read(askId, [zoya]);
+    yield* chat.act([zoya], { ...tap(widget), actionId: AVALON_CHOICE_DISMISS_ACTION });
+    const [listed] = yield* dismissedLately(orgId, zoya.personId);
+    yield* TestClock.adjust("8 days");
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    const refused = yield* Effect.flip(
+      chat.act([zoya], {
+        widgetId: widget.widgetId,
+        revision: listed!.revision,
+        actionId: AVALON_CHOICE_UNDISMISS_ACTION,
+        clientActionId: "late",
+      }),
+    );
+    assert.match(refused.message, /expired/);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a dismissed ask settled since stays closed for an old page's Undo", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, events, hosted, sql } = yield* seed();
+    const openAsks = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_asks
+      WHERE org_id = ${orgId} AND ending IS NULL`.pipe(Effect.map((rows) => rows[0]!.n));
+    const dismissAs = Effect.fn("test.dismissAs")(function* (who: typeof zoya, askId: AvalonAskId) {
+      const { widget } = yield* asks.read(askId, [who]);
+      yield* chat.act([who], { ...tap(widget), actionId: AVALON_CHOICE_DISMISS_ACTION });
+      const [listed] = yield* dismissedLately(orgId, who.personId);
+      return (clientActionId: string) =>
+        chat
+          .act([who], {
+            widgetId: widget.widgetId,
+            revision: listed!.revision,
+            actionId: AVALON_CHOICE_UNDISMISS_ACTION,
+            clientActionId,
+          })
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error.message),
+          );
+    });
+
+    // The task it is about is finished: refused at once, before the sweep has closed anything.
+    const task = yield* addTask(orgId, rhea.personId, {
+      title: "Move the shipment",
+      ownerId: zoya.personId,
+    });
+    const undoTask = yield* dismissAs(zoya, (yield* open({ about: [task] })).askId);
+    yield* TestClock.adjust("1 minute");
+    yield* writeAs(orgId, rhea.personId, [{ do: "move", id: task, by: "finish" }]);
+    assert.match(yield* undoTask("unswept"), /settled another way/);
+    yield* closeAboutDone(orgId, chat);
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    assert.match(yield* undoTask("swept"), /settled another way/);
+
+    // The sender is declined in Settings.
+    const address = "bills@inkspot.example";
+    const sender = yield* hosted({
+      clientId: "sender",
+      to: { level: "owner" },
+      about: [address],
+      question: `Read bills from ${address}?`,
+    });
+    yield* sql`INSERT INTO avalon_bill_senders (org_id, address, state, widget_id, created_at)
+      VALUES (${orgId}, ${address}, 'candidate',
+        ${(yield* asks.read(sender.askId, [meera])).widget.widgetId}, ${started})`;
+    const undoSender = yield* dismissAs(meera, sender.askId);
+    // Whoever else it asked reads what became of it, not that it was answered.
+    const { widget } = yield* asks.read(sender.askId, [rhea]);
+    assert.match(
+      (yield* Effect.flip(chat.act([rhea], tap(widget)))).message,
+      /^Meera.* dismissed this\.$/,
+    );
+    yield* BillSenders.decide(orgId, rhea.personId, address, "declined");
+    assert.deepStrictEqual(yield* dismissedLately(orgId, meera.personId), []);
+    assert.match(yield* undoSender("declined"), /settled another way/);
+
+    assert.strictEqual(yield* openAsks, 0);
+    assert.deepStrictEqual(yield* events, []);
+
+    // Its agent asked the same again: only the newer card waits.
+    const undoFirst = yield* dismissAs(zoya, (yield* open({ clientId: "first" })).askId);
+    yield* TestClock.adjust("1 minute");
+    yield* open({ clientId: "again" });
+    assert.deepStrictEqual(yield* dismissedLately(orgId, zoya.personId), []);
+    assert.match(yield* undoFirst("again"), /asked again since/);
+    assert.strictEqual(yield* openAsks, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("dismiss all closes only the caller's ordinary asks and leaves mail and money open", () =>
   Effect.gen(function* () {
     const { open, asks, chat, direct, hosted } = yield* seed();
@@ -1788,6 +1949,11 @@ it.effect("dismiss all closes only the caller's ordinary asks and leaves mail an
     assert.isFalse(yield* closed(money.askId, rhea));
     assert.isFalse(yield* closed(mail.askId, rhea));
     assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 2 });
+    // The one with a card can be brought back; the one asked in words is still in the chat.
+    assert.deepStrictEqual(
+      (yield* dismissedLately(orgId, rhea.personId)).map((item) => item.question),
+      ["Owner question"],
+    );
     assert.isTrue(yield* closed(owner.askId, rhea));
     assert.strictEqual((yield* readQuestion(orgId, plain!))?.state, "dismissed");
     assert.isFalse(yield* closed(other.askId, arjun));

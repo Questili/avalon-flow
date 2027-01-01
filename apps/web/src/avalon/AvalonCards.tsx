@@ -1229,7 +1229,7 @@ function AvalonChoiceCard(props: {
   };
   const dismissible =
     sendTapOwner === null && canAct && avalonChoiceDismissible(choice, phase, props.viewerPersonId);
-  const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId);
+  const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId, nowMs);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
   const bar =

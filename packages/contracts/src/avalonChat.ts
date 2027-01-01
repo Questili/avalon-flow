@@ -868,6 +868,8 @@ export const AvalonChoiceCardState = Schema.Struct({
       name: AvalonTrimmedText.check(Schema.isMaxLength(200)),
       codingAgent: Schema.optionalKey(Schema.Literal(true)),
       at: IsoDateTime,
+      /** When an ask's Undo stops working; absent where it doesn't, and from older hosts. */
+      until: Schema.optionalKey(IsoDateTime),
     }),
   ),
   /**

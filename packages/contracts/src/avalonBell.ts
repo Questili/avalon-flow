@@ -9,6 +9,7 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   AvalonSpaceRefId,
+  AvalonWidgetId,
 } from "./avalonChat.ts";
 
 /** What a row opens: whatever a name in a message can, a whole Space, or a signed-in device. */
@@ -40,12 +41,26 @@ export const AvalonBellItem = Schema.Struct({
 });
 export type AvalonBellItem = typeof AvalonBellItem.Type;
 
+/** A question this person dismissed, which their Undo on its card (`undismiss`) still opens again. */
+export const AvalonDismissedItem = Schema.Struct({
+  widgetId: AvalonWidgetId,
+  revision: NonNegativeInt,
+  /** When they dismissed it. */
+  at: IsoDateTime,
+  question: Schema.String,
+  /** The agent that asked, by name. */
+  from: Schema.String,
+});
+export type AvalonDismissedItem = typeof AvalonDismissedItem.Type;
+
 /** Newest first. `unread` counts every one, not this page's. */
 export const AvalonBellPage = Schema.Struct({
   items: Schema.Array(AvalonBellItem),
   unread: NonNegativeInt,
   /** Ask with this as `before` for the ones before these. */
   next: Schema.optional(NonNegativeInt),
+  /** What they dismissed lately, newest first. On the first page only; absent from older hosts. */
+  dismissed: Schema.optional(Schema.Array(AvalonDismissedItem)),
 });
 export type AvalonBellPage = typeof AvalonBellPage.Type;
 

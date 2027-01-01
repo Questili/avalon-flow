@@ -1022,7 +1022,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
 
   const dismissible =
     sendTapOwner === null && canAct && avalonChoiceDismissible(choice, phase, props.viewerPersonId);
-  const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId);
+  const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId, nowMs);
 
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
   const noticeLine = (said: AvalonCardNotice | null | undefined) =>

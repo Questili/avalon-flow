@@ -899,6 +899,10 @@ const relayPerson = (message: AvalonMessage) =>
 
 /** How a dismissed card's waiting rows read as resolved. */
 const DISMISSED = "dismissed";
+const DISMISSALS: ReadonlySet<string> = new Set([
+  AVALON_CHOICE_DISMISS_ACTION,
+  AVALON_CHOICE_UNDISMISS_ACTION,
+]);
 /** An agent's question in words that its card in the same chat now asks. */
 const ON_CARD = "asked on its card";
 const notFound = new AvalonChatError({
@@ -2548,6 +2552,19 @@ const make = Effect.gen(function* () {
     const inHome =
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
+    // Each of these changes what the person's Home lists as dismissed.
+    if (DISMISSALS.has(request.actionId)) yield* refresh.touch(identity.orgId, "bell");
+    if (request.actionId === AVALON_CHOICE_UNDISMISS_ACTION) {
+      yield* asks
+        .undismiss({
+          orgId: identity.orgId,
+          askId: card.askId,
+          personId: identity.personId,
+          revision: request.revision,
+        })
+        .pipe(Effect.mapError(askError));
+      return yield* requireRecord(repo.getMessage(widget));
+    }
     const input =
       request.actionId === AVALON_CHOICE_DISMISS_ACTION
         ? { button: AVALON_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2843,12 +2860,14 @@ const make = Effect.gen(function* () {
             card.outcome !== undefined)
     )
       return yield* message();
+    if (undo && card.dismissed === undefined) return yield* Asks.SETTLED_SINCE;
     if (widget.revision !== request.revision)
       return yield* new AvalonChatError({
         reason: "widget_changed",
         message: REFUSAL_WORDS.cardChanged,
       });
     if (card.send !== undefined) return yield* notAllowed;
+    yield* refresh.touch(identity.orgId, "bell");
     if (onDismiss === undefined)
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -5783,10 +5802,12 @@ const make = Effect.gen(function* () {
     closeReplaced: Effect.fn("AvalonChatService.closeReplaced")(function* (input) {
       const existing = yield* repo.getWidget(input);
       if (Option.isNone(existing) || existing.value.type !== "choice") return;
-      const card = yield* decodeChoiceCard(existing.value.state).pipe(
+      const { dismissed, ...card } = yield* decodeChoiceCard(existing.value.state).pipe(
         Effect.mapError(() => invalidState),
       );
-      if (card.answer !== null || existing.value.closedAt !== null) return;
+      // A dismissed card is closed already; settled now, it takes no Undo.
+      if (dismissed === undefined && (card.answer !== null || existing.value.closedAt !== null))
+        return;
       // An ask's card closes with its ask, which ends quietly with it.
       if (card.askId !== undefined)
         return yield* asks
@@ -5816,9 +5837,10 @@ const make = Effect.gen(function* () {
               },
         awaiting: [],
         expectedRevision: existing.value.revision,
-        closedAt: at,
+        closedAt: existing.value.closedAt ?? at,
         updatedAt: at,
       });
+      if (dismissed !== undefined) yield* refresh.touch(input.orgId, "bell");
       for (const item of yield* repo.waitingForWidget(widget)) yield* resolve(item, "closed");
       yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId: input.orgId, widget }));
     }, transaction),
