@@ -1492,9 +1492,9 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Your agents read it only when working for you and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread.",
+            "=1": "Your agents read it only when working for you, and only you can send from it.",
             other:
-              "Your agents read these only when working for you and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread.",
+              "Your agents read these only when working for you, and only you can send from them.",
           },
         )}`,
       )
@@ -1502,12 +1502,23 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
+            "=1": "Agents read it only in your direct chats with them. Only you can send, and owners see its address, never your mail.",
             other:
-              "Agents read these only in your direct chats with them and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail.",
+              "Agents read these only in your direct chats with them. Only you can send, and owners see their addresses, never your mail.",
           },
         )}`,
       );
+
+/** Under the mailboxes themselves: who reads them, after the sign-in one needs. */
+export const avalonMyMailboxNote = (
+  view: AvalonMyMailbox,
+  kind: AvalonPersonAccess | null | undefined,
+  resolve: M = mSource,
+) => {
+  const line = avalonMyMailboxLine(view, resolve);
+  const reads = avalonOwnMailboxReads(kind, avalonMyMailboxes(view).length, resolve);
+  return line._tag === "signIn" ? `${line.text} ${reads}` : reads;
+};
 
 export const avalonTakesMailbox = (kind: AvalonPersonAccess | null | undefined) =>
   avalonOwnerLevel(kind ?? undefined);

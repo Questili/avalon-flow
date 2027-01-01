@@ -4,6 +4,7 @@ import {
   AVALON_MY_MAILBOX_COPY as COPY,
   avalonMyMailboxes,
   avalonMyMailboxLine,
+  avalonMyMailboxNote,
   avalonOwnMailboxReads,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
@@ -33,6 +34,7 @@ import {
   avalonPersonalStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import { AvalonConnectionIcon, AvalonConnectionMark } from "./AvalonConnectionIcon";
+import { AvalonMailWatchRow } from "./AvalonMailWatchRow";
 import { AvalonTeammateMenu } from "./AvalonTeammateMenu";
 import { openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
 import { avalonClient } from "./avalonClient";
@@ -232,7 +234,7 @@ export function AvalonMyMailbox(
         all.length === 0
           ? (props.purpose ?? line.text)
           : onOpen === undefined
-            ? `${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`
+            ? avalonMyMailboxNote(view, viewer, m)
             : line.text
       }
       problem={own.problem}
@@ -334,6 +336,14 @@ export function AvalonMyMailbox(
               />
             );
           })}
+      {onOpen === undefined ? null : (
+        <AvalonMailWatchRow
+          environmentId={environmentId}
+          orgId={props.orgId}
+          view={view}
+          mailboxes={all}
+        />
+      )}
       <DisconnectOwn
         mailbox={disconnecting}
         onConfirm={(connectionId) => void own.disconnect(connectionId)}
@@ -383,6 +393,12 @@ export function AvalonOwnMailboxPage(
           />
         ) : null}
         {own.signingIn}
+        <AvalonMailWatchRow
+          environmentId={environmentId}
+          orgId={props.orgId}
+          view={own.view}
+          mailboxes={[mailbox]}
+        />
         {canMove ? (
           <AvalonSettingsRow
             title={m(COPY.makeCompanys)}

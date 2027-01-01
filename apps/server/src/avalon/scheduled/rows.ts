@@ -117,6 +117,8 @@ export interface SourceRow {
   readonly note: string | null;
   readonly waitingUntil: number | null;
   readonly waitingFire: string | null;
+  /** What starts it when no time does, to its person alone (`triggers/mailWish.ts`). */
+  readonly ownMail: string | null;
   /** Whether `filter.reader` is a current person member of the item's chat. */
   readonly readerIn: number;
   readonly runState: "starting" | "running" | null;
@@ -176,7 +178,8 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
       -- A teammate's own check-in is their routine here, theirs to pause, edit and delete.
       s.check_in = 1 AND NOT ${teammateScheduleSql(sql)} AS check_in,
       s.source_event LIKE ${`${STORED_ID.seed}%`}
-        OR (s.check_in = 1 AND s.schedule_id IN ${sql.in(SEEDED_CHECK_IN_IDS)}) AS seeded
+        OR (s.check_in = 1 AND s.schedule_id IN ${sql.in(SEEDED_CHECK_IN_IDS)}) AS seeded,
+      CASE WHEN ${hidden} THEN NULL ELSE s.own_mail_json END AS own_mail
     FROM avalon_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL
       AND (((s.check_in = 0 OR ${teammateScheduleSql(sql)}) AND (s.source_event NOT LIKE ${`${STORED_ID.settings}%`}
@@ -202,7 +205,7 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
       CASE WHEN d.state = 'snoozed' AND json_valid(d.snapshot_json)
         THEN json_extract(d.snapshot_json, '$.snoozedUntil') END,
       t.time_zone, d.due_at,
-      d.state, t.next_run_at, t.created_at, d.updated_at, k.run_now_at, NULL, 0, 0
+      d.state, t.next_run_at, t.created_at, d.updated_at, k.run_now_at, NULL, 0, 0, NULL
     FROM avalon_scheduled_memory m JOIN avalon_triggers t ON t.org_id = m.org_id AND t.trigger_id = m.id
     LEFT JOIN avalon_scheduled_tasks k ON k.org_id = m.org_id AND k.item_id = m.item_id AND m.id LIKE 'schedule:%'
     LEFT JOIN avalon_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id AND m.id LIKE 'deferral:%'
@@ -225,7 +228,7 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
     s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",
     x.paused_by AS "pausedBy", who.display_name AS "pausedName",
     x.paused_by_owner AS "pausedByOwner", x.note, x.waiting_until AS "waitingUntil",
-    x.waiting_fire AS "waitingFire",
+    x.waiting_fire AS "waitingFire", s.own_mail AS "ownMail",
     CASE
       ${filter.includeCheckIns ? sql`WHEN pulse.runState IS NOT NULL THEN pulse.runState` : sql``}
       WHEN s.kind <> 'once' AND EXISTS (SELECT 1 FROM avalon_lead_deliveries d

@@ -974,6 +974,9 @@ export const AvalonEvent = Schema.Union([
       }),
     ]),
     lateByMs: NonNegativeInt,
+    // A scheduled run new mail in its person's own mailbox started: the mail that fits what they
+    // asked to hear about (`triggers/mailWish.ts`).
+    mail: Schema.optional(Schema.Array(AvalonPulseOutsideLine)),
     // The chat the deferral was asked from, when it isn't the running lead's owner chat. The
     // server derives it from the item's source event; the wake-up works at no more than its level.
     origin: Schema.optional(AvalonEventOrigin),

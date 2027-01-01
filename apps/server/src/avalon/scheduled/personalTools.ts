@@ -50,7 +50,8 @@ export const scheduledRunValid = Effect.fn("AvalonScheduled.scheduledRunValid")(
     if (run.deletedAt !== null || lane === "closed" || lane === "missing") return false;
     if (lane === "owner") continue;
     if (
-      runs.length !== 1 ||
+      // Several of one person's own runs may share a turn; anyone else's may not.
+      runs.some((other) => other.saidBy !== run.saidBy || other.chatId !== run.chatId) ||
       run.person !== run.saidBy ||
       run.destination !== run.chatId ||
       (yield* turnChat(turn))?.chatId !== run.chatId ||
