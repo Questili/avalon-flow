@@ -34,7 +34,7 @@ export function AvalonVisualHosts(props: Target) {
   const may = useAtomValue(avalonClient.visualSeal.permissionStateAtom(props.environmentId));
   // The host tells only owners how it is set, so anyone else reads who can change it.
   return may === "refused" ? (
-    <AvalonSettingsSection>
+    <AvalonSettingsSection searchId="avalon-visual-hosts">
       <AvalonSettingsRow title={m(SEAL.title)} wrap detail={m(SEAL.ownerOnly)} />
     </AvalonSettingsSection>
   ) : (
