@@ -12,7 +12,9 @@ import {
 
 import { Button } from "../components/ui/button";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { reportClientError } from "../lib/clientErrorReporting";
 import { AvalonPageLine } from "./AvalonPageLine";
+import { AvalonDialogFailed, AvalonScreenFailed } from "./AvalonScreenBoundary";
 
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
@@ -79,7 +81,11 @@ interface BoundaryProps {
   readonly Frame: ComponentType<{ readonly children: ReactNode }> | undefined;
 }
 
-/** Catches only code that failed to arrive; any other error goes on to the page's own boundary. */
+/**
+ * Catches code that failed to arrive. A part over the page (one with a Dismiss, or a modal's
+ * `Frame`) also keeps its own render error, which would otherwise take the page under it; any
+ * other part's goes on to the page's boundary.
+ */
 class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unknown }> {
   override state: { readonly error: unknown } = { error: null };
 
@@ -87,10 +93,21 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
     return { error };
   }
 
+  private keeps(error: unknown) {
+    const { onDismiss, Frame } = this.props;
+    return isChunkLoadError(error) || onDismiss !== undefined || Frame !== undefined;
+  }
+
+  override componentDidCatch(error: unknown) {
+    if (this.keeps(error) && !isChunkLoadError(error))
+      reportClientError("react.error_boundary", error);
+  }
+
   override render() {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    if (!isChunkLoadError(error)) throw error;
+    if (!this.keeps(error)) throw error;
+    const broke = !isChunkLoadError(error);
     const { shape, onRetry, onDismiss, Frame } = this.props;
     const dismiss = () => {
       onDismiss?.();
@@ -98,7 +115,11 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
       this.setState({ error: null });
     };
     const failure =
-      shape === "compact" ? (
+      broke && onDismiss !== undefined ? (
+        <AvalonDialogFailed error={error} onRetry={onRetry} onDismiss={dismiss} />
+      ) : broke ? (
+        <AvalonScreenFailed error={error} onRetry={onRetry} />
+      ) : shape === "compact" ? (
         <AvalonLazyFailedButton onRetry={onRetry} />
       ) : shape === "line" ? (
         <AvalonLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />

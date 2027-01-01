@@ -345,7 +345,7 @@ describe("the owner's own device signed out on purpose", () => {
       .element(page.getByRole("button", { name: /^Let back in/ }))
       .not.toBeInTheDocument();
     await expect
-      .element(page.getByText("It can sign in again now: pair it the usual way."))
+      .element(page.getByText("It can sign in again now: link it the usual way."))
       .toBeVisible();
   });
 
@@ -390,7 +390,7 @@ describe("the owner's own device signed out on purpose", () => {
       await using _screen = await render(owned());
       await letBackIn();
       await expect
-        .element(page.getByText("It isn't kept out, so it can already pair the usual way."))
+        .element(page.getByText("It isn't kept out, so you can already link it the usual way."))
         .toBeVisible();
       await expect.element(page.getByText(/It can sign in again now/)).not.toBeInTheDocument();
     }
@@ -436,7 +436,7 @@ describe("the owner's Sign out of this browser", () => {
     await expect
       .element(
         confirm.getByText(
-          "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
+          "This is the last device signed in as you. To come back, you'll need a new device link from Avalon Flow's computer, or a recovery code made first.",
         ),
       )
       .toBeVisible();
@@ -452,7 +452,7 @@ describe("the owner's Sign out of this browser", () => {
     {
       await using _screen = await render(signOut(true));
       await expect
-        .element((await ask()).getByText(/use your recovery code, or a new sign-in link/))
+        .element((await ask()).getByText(/use your recovery code, or a new device link/))
         .toBeVisible();
     }
     setup({

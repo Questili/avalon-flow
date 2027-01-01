@@ -28,6 +28,7 @@ import {
   takenBy,
 } from "../lang.ts";
 import { isKeptIn } from "../promises/builtIn.ts";
+import { printsOf } from "../prints/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
 import { owedOption } from "./ownPaid.ts";
@@ -1043,6 +1044,51 @@ const blanksOf = (
     : { blanks: { labels: links.map(({ name }) => partLabel(kind, name)) } };
 };
 
+/**
+ * What goes with a posted record, for the question before it does: "₹20,000, Orbit Dental Care".
+ * The name is whoever the linked record's own page is made out to, as a payment's invoice is, where
+ * the record says it, and else what the linked record is called.
+ */
+const removesOf = (
+  { c, lookup }: Asking,
+  kind: CKind,
+  row: RawRow | undefined,
+): Pick<AvalonEngineDoable, "removes"> => {
+  const needed = Object.values(kind.fields).filter(({ d }) => d.need === true);
+  const amounts = needed.filter(({ ty }) => ty.t === "money");
+  const amount = amounts.length === 1 ? amounts[0] : undefined;
+  const link = needed.find(({ ty }) => ty.t === "link");
+  if (amount === undefined && link === undefined) return {};
+  if (row === undefined) return { removes: {} };
+  const paid = amount && row.cells[amount.name];
+  const to = link && row.cells[link.name];
+  const other = link?.ty.t === "link" ? c.kinds[link.ty.to] : undefined;
+  const madeOutTo = new Set(
+    other && [...printsOf(other.d, other.name).values()].flatMap((print) => print?.to?.name ?? []),
+  );
+  const named = Object.values(kind.values).find(
+    ({ node }) =>
+      node.op === "via" &&
+      node.link === link?.name &&
+      (node.x.op === "value" || node.x.op === "field") &&
+      madeOutTo.has(node.x.name),
+  );
+  const name =
+    (named && row.cells[named.name]) || (typeof to === "string" ? lookup.titles.get(to) : null);
+  const what = [
+    amount?.ty.t === "money" && paid !== null && paid !== undefined
+      ? formatMoneyValue(
+          amount.ty,
+          paid,
+          row.currencies?.[amount.name] ?? row.currency,
+          lookup.home,
+        )
+      : null,
+    typeof name === "string" ? name : null,
+  ].filter((one) => one !== null);
+  return what.length === 0 ? {} : { removes: { what: what.join(", ") } };
+};
+
 const moveDoable = (
   asking: Asking,
   kind: CKind,
@@ -1176,6 +1222,7 @@ export const recordDoables = (
       asks: [],
       confirm: true,
       final: true,
+      ...(kind.d.posted ? removesOf(asking, kind, options.row) : {}),
     });
   return can;
 };

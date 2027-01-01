@@ -3,6 +3,7 @@ import {
   type AvalonCardBar as AvalonCardBarView,
   avalonQuestionBar,
 } from "@t3tools/client-runtime/avalon/avalonCardBar";
+import { rereadAvalonAsk } from "@t3tools/client-runtime/avalon/avalonAskRead";
 import { avalonChoiceFailureNotice } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { createAvalonCardActions } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import {
@@ -37,8 +38,7 @@ import { useAvalonAskViewer } from "./AvalonAskBlocks";
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonReadProblem } from "./AvalonReadProblem";
-import { AVALON_MAIN_ID } from "./AvalonSidebar";
-import { avalonKeepFocus } from "./avalonFocus";
+import { AVALON_MAIN_ID, avalonKeepFocus } from "./avalonFocus";
 import { randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
@@ -183,7 +183,7 @@ export function AvalonAskDialog(props: {
                 direct={avalonChatDirect(
                   props.chats.find((chat) => chat.chatId === card.ask.chatId),
                 )}
-                onTapped={() => appAtomRegistry.refresh(read)}
+                onTapped={() => rereadAvalonAsk(appAtomRegistry, read)}
               />
             ) : card?.kind === "line" ? (
               // Missing and hidden read the same, on purpose: the host doesn't say which.

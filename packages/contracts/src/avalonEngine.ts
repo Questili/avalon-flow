@@ -188,6 +188,11 @@ export const AvalonEngineDoable = Schema.Struct({
    * On the record's own page only while all of those are empty, and then `labels` names them.
    */
   blanks: Schema.optional(Schema.Struct({ labels: Schema.optional(Schema.Array(Words)) })),
+  /**
+   * On removing what was posted, such as a payment: what goes, "₹20,000, Orbit Dental Care". Only the
+   * record's own page says it; a list says that there is something to say.
+   */
+  removes: Schema.optional(Schema.Struct({ what: Schema.optional(Words) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
