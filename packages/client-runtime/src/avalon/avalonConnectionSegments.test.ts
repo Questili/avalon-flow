@@ -5,6 +5,7 @@ import {
   avalonBrokenFirst,
   avalonBrokenSegments,
   avalonConnectionSegmentAt,
+  avalonTeamConnectionsEmpty,
 } from "./avalonConnectionSegments.ts";
 
 describe("the segments of Connections", () => {
@@ -30,6 +31,13 @@ describe("the segments of Connections", () => {
     expect(
       avalonBrokenFirst(states.map((state, id) => ({ id, state }))).map((one) => one.id),
     ).toEqual([3, 1, 0, 2]);
+  });
+
+  it("says nobody connected anything only to an owner, who is the one told", () => {
+    expect(avalonTeamConnectionsEmpty(true)).toBe(
+      "No teammate has connected mail or a service of their own yet.",
+    );
+    expect(avalonTeamConnectionsEmpty(false)).toBe("Only owners see what teammates connected.");
   });
 
   it("finds the segment a settings search lands in", () => {

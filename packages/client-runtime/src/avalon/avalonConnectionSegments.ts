@@ -26,7 +26,14 @@ export const AVALON_CONNECTION_SEGMENTS_COPY = {
   needsAttention: (label: string, resolve: M = mSource) =>
     resolve(msg`${{ label }}, needs attention`),
   teamEmpty: msg("No teammate has connected mail or a service of their own yet."),
+  teamOwnersOnly: msg("Only owners see what teammates connected."),
 } as const;
+
+/** The Team tab with nothing in it: the host sends teammates' own connections only to owners. */
+export const avalonTeamConnectionsEmpty = (ownerLevel: boolean) =>
+  ownerLevel
+    ? AVALON_CONNECTION_SEGMENTS_COPY.teamEmpty
+    : AVALON_CONNECTION_SEGMENTS_COPY.teamOwnersOnly;
 
 /** The segment holding a setting a search found, or null for one that names none of them. */
 export const avalonConnectionSegmentAt = (at: string): AvalonConnectionSegment | null =>

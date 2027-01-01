@@ -146,7 +146,9 @@ describe("the phone's host Status", () => {
         Cause.fail(new AvalonChatError({ reason: "not_allowed", message: "No." })),
       ),
     );
-    expect(refused).toContain("Only an owner can see this status.");
+    expect(refused).toContain(
+      "Only owners and teammates who manage company settings can see this status.",
+    );
     expect(buttons(refused)).toEqual([]);
     const failed = draw(
       AsyncResult.failure(
