@@ -27,6 +27,7 @@ import {
   ownerSessionAudience,
   ownerSessionWake,
 } from "../lead/sessionAudience.ts";
+import type { PromptStore } from "../lead/promptStore.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { AvalonSessionContext, type SeenSession } from "../lead/turn/sessionContext.ts";
 import { leadThreadInstructions } from "../lead/turn/session.ts";
@@ -45,6 +46,7 @@ interface Candidate extends CachePart {
   readonly modelsJson: string;
   readonly lastRequestAt: number;
   readonly contextTokens: number;
+  readonly store: PromptStore;
 }
 
 type Attempt = Ping & { readonly summary?: string };
@@ -79,7 +81,8 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
   const candidates = yield* sql<Candidate>`
     SELECT s.org_id AS "orgId", s.agent_id AS "agentId", s.thread_id AS "threadId",
       w.wakeup_id AS "wakeupId", p.fingerprint, p.seat, p.model, l.models_json AS "modelsJson",
-      w.last_request_at AS "lastRequestAt", w.context_tokens AS "contextTokens"
+      w.last_request_at AS "lastRequestAt", w.context_tokens AS "contextTokens",
+      COALESCE(json_extract(w.carry_json, '$.store'), 'hour') AS store
     FROM avalon_session_seen s
     JOIN avalon_wakeups w ON w.org_id = s.org_id AND w.wakeup_id = s.wakeup_id AND w.kind = 'turn'
     JOIN avalon_cache_parts p ON p.fingerprint = w.cache_part AND p.org_id = s.org_id AND p.agent_id = s.agent_id
@@ -231,7 +234,7 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
             yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at,
           status, event_ids, kind, carry_json, tokens_json, last_request_at, cache_request_started_at)
           VALUES (${wakeupId}, ${orgId}, ${agentId}, ${candidate.model}, ${startedAt}, ${endedAt},
-            ${result}, '[]', 'upkeep', json_object('action', 'compaction', 'cachePart', ${candidate.fingerprint}), ${usage},
+            ${result}, '[]', 'upkeep', json_object('action', 'compaction', 'cachePart', ${candidate.fingerprint}, 'store', ${candidate.store}), ${usage},
             ${sent.usage === null ? null : endedAt}, ${startedAt})`;
             if (sent.usage !== null) {
               const { input, read, written, output } = sent.usage;

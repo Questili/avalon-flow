@@ -277,7 +277,6 @@ const apply = (
     readonly context: SessionContext.AvalonSessionContext["Service"] | undefined;
     readonly logCompaction: (summaryLength: number) => Promise<void>;
     readonly leadingInstructions: string | undefined;
-    readonly forkShortCache: boolean;
   },
 ): Options => {
   const seat = companySeat(options);
@@ -304,6 +303,7 @@ const apply = (
   const confined = plan.seat === "confined";
   const owner = plan.seat === "owner";
   const conversational = owner || (confined && plan.abilities === "lookup");
+  const store = plan.store ?? (conversational ? "hour" : undefined);
   const baseHooks =
     session.hook === undefined ? undefined : withConfinementHook(options.hooks, session.hook);
   const hooks =
@@ -394,11 +394,10 @@ const apply = (
           }),
       ...avalonSearch,
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-      ...(session.forkShortCache && plan.thread.startsWith(OWNER_FORK_THREAD_PREFIX)
-        ? { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" }
-        : conversational && environment.CLAUDE_CODE_PROMPT_CACHE_TTL === undefined
-          ? { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" }
-          : {}),
+      // Unset, Claude Code stores for an hour on a plan and for five minutes on a key.
+      ...(environment.CLAUDE_CODE_PROMPT_CACHE_TTL === undefined && store !== undefined
+        ? { CLAUDE_CODE_PROMPT_CACHE_TTL: store === "hour" ? "1h" : "5m" }
+        : {}),
       // Wait for Avalon's tools before the first request; a different tool block misses the cache.
       ...(plan.seat === "delegated" ? {} : { MCP_CONNECTION_NONBLOCKING: "0" }),
     },
@@ -618,7 +617,6 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
             environment,
             context,
             leadingInstructions,
-            forkShortCache: Option.exists(host, (settings) => settings.avalonForkShortCache),
             logCompaction: (summaryLength) =>
               runHook(
                 Effect.logDebug("avalon.claude.compact_summary", {

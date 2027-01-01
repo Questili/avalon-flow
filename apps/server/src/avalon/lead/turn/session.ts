@@ -59,6 +59,7 @@ import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
 import { isHelperTurn } from "../helperTurn.ts";
+import type { PromptStore } from "../promptStore.ts";
 import { AvalonAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
 import { agentFenceProvider } from "../../fence/scope.ts";
 import { agentFenceSwitchedOn } from "../../fence/switch.ts";
@@ -97,6 +98,8 @@ export interface AvalonSessionPlan {
   readonly thread: ThreadId;
   /** A stable, cacheable instruction block the provider may place where its cache reads it. */
   readonly instructions: AvalonInstructions | undefined;
+  /** How long this session's text is stored for its next request; unsaid, the provider decides. */
+  readonly store?: PromptStore;
   readonly shell: AvalonShell | undefined;
   /**
    * The agent fence a shell-bearing Avalon session's process must start in (another user and its own
@@ -191,6 +194,16 @@ interface AvalonInstructions {
 }
 
 const systemInstructions = (text: string): AvalonInstructions => ({ text, placement: "system" });
+
+/** The store the thread's running turn was given, or the one its session already has. */
+const storeOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [turn] = yield* sql<{ store: PromptStore }>`
+    SELECT json_extract(carry_json, '$.store') AS store FROM avalon_wakeups
+    WHERE thread_id = ${threadId} AND kind = 'turn' AND json_extract(carry_json, '$.store') IS NOT NULL
+    ORDER BY started_at DESC, wakeup_id DESC LIMIT 1`;
+  return turn?.store;
+});
 
 /** What bills_add reads, a PDF or a picture; the agent's own notes and spreadsheets are not. */
 const billFile = (file: unknown) =>
@@ -612,6 +625,13 @@ export class AvalonSessions extends Context.Service<
             providerWebFetch: () => Effect.succeed(denyFetch(SESSION_REFUSAL.none)),
             recordWebLinks: () => Effect.void,
           } satisfies AvalonSessionPlan;
+        const store = Option.isNone(diagnostics)
+          ? undefined
+          : yield* storeOfThread(thread).pipe(
+              Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+              Effect.orElseSucceed(() => undefined),
+            );
+        const stored = { ...base, ...(store === undefined ? {} : { store }) };
         const catalog = Option.getOrUndefined(policy)?.toolCatalog;
         const index =
           Option.isSome(avalon) && catalog !== undefined
@@ -627,7 +647,7 @@ export class AvalonSessions extends Context.Service<
         const fileRead = Option.isSome(policy) ? policy.value.fileRead : undefined;
         if (!thread.startsWith(SHARED_THREAD_PREFIX) && Option.isSome(policy))
           return {
-            ...base,
+            ...stored,
             seat: "owner",
             abilities: "shellAndFiles",
             instructions: indexed(avalonInstructions("owner", input.driver, yield* hostPlacement)),
@@ -656,7 +676,7 @@ export class AvalonSessions extends Context.Service<
         const triage = thread.startsWith(TRIAGE_THREAD_PREFIX);
         const nativeSearch = !bills && !triage && !review;
         const confined = {
-          ...base,
+          ...stored,
           seat: "confined",
           abilities: nativeSearch ? "lookup" : "none",
           nativeSearch,

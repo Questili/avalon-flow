@@ -630,6 +630,46 @@ describe("WakeupRunner (fork)", () => {
   );
 
   it.effect(
+    "one-off work is stored for minutes, a person's chat for an hour until its own gaps say otherwise",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        // Past the size a cold session may go on at, so the next talk starts a new one.
+        const longTalk = sql`UPDATE avalon_wakeups SET context_tokens = 46000,
+          cache_measurement = '{"read":30000,"written":3000}'`;
+        const last = Effect.map(carryRows, (rows) => rows.at(-1)!);
+        yield* wake("hello");
+        assert.include(yield* last, { sent: "fresh", store: "hour" });
+        yield* longTalk;
+        yield* TestClock.adjust("3 hours");
+        yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(event("owner-check"));
+        yield* Fiber.join(yield* run());
+        assert.include(yield* last, { sent: "fresh", store: "short" });
+        // The session goes on as it always did, on the store it began with.
+        yield* TestClock.adjust("20 minutes");
+        yield* wake("joins-it");
+        assert.include(yield* last, { sent: "carried", store: "short" });
+        for (const [id, store] of [
+          ["second", "hour"],
+          ["third", "hour"],
+          ["nobody-came-back", "short"],
+        ] as const) {
+          yield* longTalk;
+          yield* TestClock.adjust("3 hours");
+          yield* wake(id);
+          assert.include(yield* last, { sent: "fresh", store }, id);
+        }
+      }).pipe(
+        Effect.provide(
+          carryHarness({
+            beforeTurn: ({ threadId }) => readCarryHook(threadId).pipe(Effect.asVoid),
+          }),
+        ),
+        provideDeterministicTestRuntime,
+      ),
+  );
+
+  it.effect(
     "an outside-marked owner wake forks the clean session and leaves it carried for the next chat turn",
     () => {
       const fixture = outsideFixture();
@@ -653,6 +693,8 @@ describe("WakeupRunner (fork)", () => {
         const fork = (yield* carryRows).at(-1)!;
         assert.isTrue(fork.threadId.startsWith(forkPrefix));
         assert.include(fork, { sent: "fork", carriedFrom: clean!.threadId, outsideAtBuild: 1 });
+        // A copy that asked for less than its parent's text already says would be refused.
+        assert.deepStrictEqual([clean!.store, fork.store], ["hour", "hour"]);
         assert.strictEqual(sources.get(fork.threadId), cleanSeen?.nativeSessionId);
         assert.deepEqual(yield* sessions.previous(cleanKey), cleanSeen);
         assert.isTrue(yield* outsideRead({ orgId, wakeupId: fork.wakeupId }));

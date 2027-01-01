@@ -72,6 +72,7 @@ export const avalonServerSettingsFields = {
   avalonFirstReaderInstructsAt: Schema.Finite.check(
     Schema.isBetween({ minimum: 0, maximum: 1 }),
   ).pipe(withDefault(Effect.succeed(0.3))),
+  /** @deprecated Decoded for older hosts; a copy always keeps the store time of the session it copies. */
   avalonForkShortCache: off,
   avalonSessionUpkeep: on,
   // A carried session starts fresh past this. Every model call re-reads the cached context, so

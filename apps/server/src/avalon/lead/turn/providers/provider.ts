@@ -2,6 +2,7 @@ import type { AvalonCapability } from "@t3tools/contracts/avalonProviders";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import type * as Layer from "effect/Layer";
 import type { CacheUsage } from "../../../host/cacheParts.ts";
+import type { PromptStorePrices } from "../../promptStore.ts";
 import { avalonProviderOf } from "../providers.ts";
 
 /**
@@ -23,6 +24,7 @@ export interface AvalonProvider<Seam, CacheFrame = never> {
   readonly backgroundRun?: AvalonProvider<Seam, CacheFrame>["install"];
   readonly promptCache?: {
     readonly lifetimeMs: number;
+    readonly prices: PromptStorePrices;
     readonly readCounts: (frame: CacheFrame) => CacheUsage | undefined;
   };
   readonly install: <E, R>(base: Layer.Layer<Seam, E, R>) => Layer.Layer<Seam, unknown, unknown>;

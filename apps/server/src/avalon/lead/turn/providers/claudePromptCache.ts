@@ -1,5 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { HOUR_MS } from "../../../durations.ts";
+import { HOUR_MS, MINUTE_MS } from "../../../durations.ts";
+import type { PromptStorePrices } from "../../promptStore.ts";
 
 const readCounts = (message: SDKMessage) => {
   if (
@@ -17,4 +18,7 @@ const readCounts = (message: SDKMessage) => {
   };
 };
 
-export const claudePromptCache = { lifetimeMs: HOUR_MS, readCounts };
+/** https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pricing */
+const prices: PromptStorePrices = { shortMs: 5 * MINUTE_MS, short: 1.25, hour: 2, read: 0.1 };
+
+export const claudePromptCache = { lifetimeMs: HOUR_MS, prices, readCounts };
