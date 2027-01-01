@@ -6,6 +6,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "../../state/runtime.ts";
+import { avalonStillChanging } from "../avalonAccess.ts";
 import { avalonFailureText } from "../avalonAnswers.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 
@@ -22,6 +23,10 @@ export const AVALON_TAP_FAILED = {
   mail: (address: string) => msg`Couldn't open a mail app. Write to ${{ address }} yourself.`,
 } as const;
 
+const STILL_CHANGING = msg(
+  "Your last change is still going through. Wait a moment, then press again.",
+);
+
 /** For a press with no place of its own to say it failed: the app's one notice says so. */
 export function makeAvalonTapHooks(
   app: Pick<AvalonHookApp<never, unknown>, "useAtomCommand" | "sayProblem">,
@@ -31,10 +36,14 @@ export function makeAvalonTapHooks(
     const run = app.useAtomCommand(command, { reportFailure: false });
     return async (value: W, failed: string | Msg) => {
       const result = await run(value);
-      if (AsyncResult.isFailure(result) && !isAtomCommandInterrupted(result))
+      if (AsyncResult.isFailure(result) && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
         app.sayProblem(
-          avalonFailureText(squashAtomCommandFailure(result), resolve(failed), undefined, resolve),
+          avalonStillChanging(error)
+            ? resolve(STILL_CHANGING)
+            : avalonFailureText(error, resolve(failed), undefined, resolve),
         );
+      }
       return result;
     };
   }

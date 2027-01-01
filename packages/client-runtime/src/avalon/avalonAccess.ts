@@ -257,6 +257,11 @@ export function refreshAvalonAccessMe<R, ER>(
   avalonAccessAtoms(runtime).retryKind(registry, environmentId);
 }
 
+const CHANGE_IN_PROGRESS = "Another change is in progress.";
+/** This app refused a change itself, because its last one to the same thing has no answer yet. */
+export const avalonStillChanging = (error: unknown) =>
+  error instanceof AvalonChatError && error.message === CHANGE_IN_PROGRESS;
+
 /** The scheduler's key locks a resource, not a particular edit. A different edit must
  * never receive its predecessor's answer. Keep the payload out of keys and logs. */
 function shareAvalonIntent<W extends { readonly input: unknown }, A, E>(
@@ -278,7 +283,7 @@ function shareAvalonIntent<W extends { readonly input: unknown }, A, E>(
         if (!sameData(flight.input, target.input))
           return yield* new AvalonChatError({
             reason: "conflict",
-            message: "Another change is in progress.",
+            message: CHANGE_IN_PROGRESS,
           });
         flight.callers++;
         flights.set(lane, flight);

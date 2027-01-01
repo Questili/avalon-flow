@@ -14238,6 +14238,7 @@
   "fde792fa51306eea": "Det gick inte att dela koden. Kopiera den i stället.",
   "e7517ef8327db68e": "Det gick inte att öppna Inställningar. Öppna appen Inställningar själv.",
   "056e7c7850f1a86b": "Det gick inte att öppna länken.",
+  "f822bc8a6f4b4717": "Din senaste ändring sparas fortfarande. Vänta en stund och tryck sedan igen.",
   "bb499ac9db4e60c6": ["Det gick inte att öppna någon e-postapp. Skriv själv till ", ["address"], "."],
   "5de3c797a4963d45": "Couldn't confirm cancellation. Check the task before trying again.",
   "0d14070ccc673648": "Couldn't confirm delivery. Check the task before sending again.",

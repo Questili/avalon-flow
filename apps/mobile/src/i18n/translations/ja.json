@@ -9269,6 +9269,7 @@
   "fde792fa51306eea": "コードを共有できませんでした。代わりにコピーしてください。",
   "e7517ef8327db68e": "設定を開けませんでした。「設定」アプリをご自分で開いてください。",
   "056e7c7850f1a86b": "リンクを開けませんでした。",
+  "f822bc8a6f4b4717": "直前の変更をまだ処理しています。少し待ってから、もう一度押してください。",
   "bb499ac9db4e60c6": ["メールアプリを開けませんでした。", ["address"], "宛てにご自分で送ってください。"],
   "5de3c797a4963d45": "Couldn't confirm cancellation. Check the task before trying again.",
   "0d14070ccc673648": "Couldn't confirm delivery. Check the task before sending again.",
