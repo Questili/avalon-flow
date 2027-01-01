@@ -1720,7 +1720,7 @@ describe("an ended ask card", () => {
     await expect
       .element(
         screen.getByRole("button", {
-          name: "You replied: “Leave it, the fee is theirs to cover.”",
+          name: "You replied: “Leave it, the fee is theirs to cover.” · Correct the Juniper Cold Chain payment?",
         }),
       )
       .toBeVisible();

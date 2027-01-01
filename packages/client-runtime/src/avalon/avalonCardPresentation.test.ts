@@ -946,6 +946,22 @@ describe("choice cards", () => {
       status: "I'll hold off until Friday.",
       summary: null,
     });
+    // A plain answer, as the host closes one: it says what was asked too.
+    const plain = { ...answeredDifferentHeading.outcome!, title: "Answered", text: "Ship it" };
+    expect(
+      avalonReviewStatusSaid(
+        { ...answeredDifferentHeading, question: "Answered", outcome: plain },
+        { tone: "done", text: "Answered" },
+        { about: null, ended: "You answered: “Ship it”", undone: null },
+      ),
+    ).toEqual({ status: "You answered: “Ship it”", summary: "Ship today?" });
+    expect(
+      avalonReviewStatusSaid(
+        { ...answeredDifferentHeading, question: "Answered", outcome: plain },
+        { tone: "done", text: "Answered" },
+        { about: null, ended: null, undone: "Undone by you." },
+      ),
+    ).toEqual({ status: "Undone by you.", summary: "Ship today?" });
   });
 
   it("says what an answered card of Avalon's own did, in a past-tense title, not the button", () => {

@@ -68,6 +68,8 @@ export interface AvalonChoiceCardView {
   /** Asked for someone else: who asks, and through which agent, shown above the question. */
   readonly askedBy: string | null;
   readonly question: string;
+  /** The question as it was asked, which an answered card's title no longer says. */
+  readonly asked: string;
   readonly detail: string | null;
   readonly options: ReadonlyArray<{
     readonly id: string;
@@ -831,12 +833,14 @@ export function avalonChoiceCardView(
           card.answer !== null || widget.closedAt !== null || card.send.outcome != null,
           resolve,
         );
+  const question = line(callQuestion(card.question, card.send, resolve));
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
     chatId: widget.chatId,
     messageId: widget.messageId,
     revision: widget.revision,
+    asked: question,
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
     question:
@@ -844,7 +848,7 @@ export function avalonChoiceCardView(
         ? sentTitle(card.send)
         : card.answer !== null && card.outcome !== undefined
           ? line(card.outcome.title)
-          : line(callQuestion(card.question, card.send, resolve)),
+          : question,
     outcome:
       card.answer === null || card.outcome === undefined
         ? null
@@ -1675,7 +1679,7 @@ export function avalonReviewStatusLine(
 /** The folded line's two halves: what became of it, and what it was about when that says too little. */
 export function avalonReviewStatusSaid(
   view: AvalonChoiceCardView,
-  line: AvalonReviewStatusLine,
+  ended: AvalonReviewStatusLine,
   said: {
     /** "Email to anita@…", for a mail. */
     readonly about: string | null;
@@ -1685,11 +1689,14 @@ export function avalonReviewStatusSaid(
 ): { readonly status: string; readonly summary: string | null } {
   const answer = view.send?.answer;
   if (answer?.warn === true) return { status: answer.text, summary: said.about };
-  if (said.undone !== null) return { status: said.undone, summary: said.about };
-  const status = said.ended ?? line.text;
+  const status = said.undone ?? said.ended ?? ended.text;
+  const did = view.outcome;
   // "Set" or "Started" alone leaves out who and when, which its text says.
-  const bare = view.outcome !== null && status === view.outcome.title && !status.includes(" ");
-  return { status, summary: bare ? view.outcome.text : said.about };
+  if (did !== null && status === did.title && !status.includes(" "))
+    return { status, summary: did.text };
+  // "You answered “Yes”" alone doesn't say to what; an act's own outcome does.
+  const says = did !== null && (status === did.title || status === did.text);
+  return { status, summary: said.about ?? (says ? null : view.asked) };
 }
 
 /**
@@ -1732,7 +1739,10 @@ export function avalonSettledRunLine(
       const { outcome } = view;
       const to = view.send?.edit?.to;
       if (to) return to;
-      if (tone !== "done" || outcome === null || saysOnlyChoice(view)) return view.question;
+      // A plain answer: "Yes" alone doesn't say to what.
+      if (saysOnlyChoice(view) || (outcome !== null && line(outcome.text) === view.answer?.label))
+        return view.asked;
+      if (tone !== "done" || outcome === null) return view.question;
       // "Recorded" alone leaves out what was, which its text says.
       return outcome.title.includes(" ") ? outcome.title : outcome.text;
     })
