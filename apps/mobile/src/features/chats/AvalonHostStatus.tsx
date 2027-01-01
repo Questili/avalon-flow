@@ -41,6 +41,7 @@ import { AvalonDot, type AvalonDotTone } from "./components/AvalonMarks";
 import { avalonClient, refreshAvalonHost } from "./state/avalonClient";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./components/avalonTextGrows";
 
 /** One of the screen's own taps, shared so the Status row and its section run the same one. */
 export interface AvalonHostScreenTap {
@@ -66,6 +67,7 @@ export function AvalonHostStatus(props: {
   readonly taps: Readonly<Record<ScreenControl, AvalonHostScreenTap>> | null;
 }) {
   const { environmentId, orgId } = props.target;
+  const stacks = useAvalonTextStacks();
   const m = useMessages();
   const navigation = useNavigation();
   const result = useAtomValue(avalonClient.hostStatusList({ environmentId, input: { orgId } }));
@@ -193,7 +195,9 @@ export function AvalonHostStatus(props: {
               )}
             >
               <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1.5">
-                <View className="flex-row items-baseline justify-between gap-2">
+                <View
+                  className={stacks ? "gap-0.5" : "flex-row items-baseline justify-between gap-2"}
+                >
                   <Text textRole="body" className="shrink font-t3-medium text-foreground">
                     {row.title}
                   </Text>
@@ -314,6 +318,8 @@ const TILE_TONES: Record<AvalonHostTile["state"], AvalonDotTone> = {
 };
 
 function Tiles(props: { readonly tiles: ReadonlyArray<AvalonHostTile> }) {
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   return (
     <View className="flex-row flex-wrap gap-2 p-3">
       {props.tiles.map((tile) => (
@@ -321,7 +327,10 @@ function Tiles(props: { readonly tiles: ReadonlyArray<AvalonHostTile> }) {
           key={tile.area}
           accessible
           accessibilityLabel={`${tile.title}, ${tile.word}`}
-          className="min-w-[96px] flex-1 basis-[30%] gap-2 rounded-2xl bg-subtle px-3 py-2.5"
+          className={cn(
+            "gap-2 rounded-2xl bg-subtle px-3 py-2.5",
+            stacks ? "w-full" : "min-w-[96px] flex-1 basis-[30%]",
+          )}
         >
           <View className="flex-row items-center justify-between">
             <SymbolView
@@ -333,7 +342,11 @@ function Tiles(props: { readonly tiles: ReadonlyArray<AvalonHostTile> }) {
             <AvalonDot tone={TILE_TONES[tile.state]} />
           </View>
           <View>
-            <Text numberOfLines={1} textRole="footnote" className="font-t3-medium text-foreground">
+            <Text
+              numberOfLines={avalonLines(1, grows)}
+              textRole="footnote"
+              className="font-t3-medium text-foreground"
+            >
               {tile.title}
             </Text>
             <Text textRole="caption" className="text-foreground-muted">

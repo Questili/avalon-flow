@@ -19,7 +19,7 @@ import { useNavigation } from "@react-navigation/native";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -33,8 +33,7 @@ import {
   useAvalonPinZones,
 } from "../state/useAvalonPins";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
-
-const LARGE_TEXT_SCALE = 1.5;
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 export interface AvalonChatPinsController {
   readonly visible: boolean;
@@ -125,11 +124,10 @@ export function useAvalonChatPins(props: {
  */
 export function AvalonChatPinsStrip(props: { readonly pins: AvalonChatPinsController }) {
   const { pins } = props;
-  const { fontScale } = useWindowDimensions();
   const first = pins.strip.first;
   if (!pins.visible || first === null) return null;
   const { strip } = pins;
-  const large = fontScale >= LARGE_TEXT_SCALE;
+  const large = useAvalonTextStacks();
 
   const content = (
     <View className="min-h-11 flex-row items-center gap-2 border-b border-border-subtle px-4">
@@ -254,13 +252,14 @@ function AvalonPinSheetRow(props: {
   const { item } = props;
   const opens = item.view.opens;
   // At the largest text sizes the button would leave the title no room, so it goes under it.
-  const stacked = useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
+  const stacked = useAvalonTextStacks();
+  const grows = useAvalonTextGrows();
   const body = (
     <View className="flex-row items-center gap-2 py-3.5">
       <View className="min-w-0 flex-1 gap-1">
         <Text
           textRole="body"
-          numberOfLines={2}
+          numberOfLines={avalonLines(2, grows)}
           ellipsizeMode="tail"
           className={cn(
             "font-t3-medium",

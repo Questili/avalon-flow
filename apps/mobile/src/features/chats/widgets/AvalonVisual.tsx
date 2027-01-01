@@ -51,6 +51,7 @@ import { avalonClient } from "../state/avalonClient";
 import { fromVisualPage } from "./avalonVisualMessage";
 import { AvalonVisualHostAsk } from "./AvalonVisualHostAsk";
 import { AvalonVisualOutsideWaits } from "./AvalonVisualOutsideWaits";
+import { avalonLines, useAvalonTextGrows } from "../components/avalonTextGrows";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
@@ -388,6 +389,7 @@ function AvalonVisualFullScreen(props: {
   /** What the page asks of the reader, under it. */
   readonly asks: ReactNode;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const [uri, setUri] = useState(props.uri);
   const [attempt, setAttempt] = useState(0);
@@ -415,7 +417,7 @@ function AvalonVisualFullScreen(props: {
             <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
               <Text
                 textRole="headline"
-                numberOfLines={1}
+                numberOfLines={avalonLines(1, grows)}
                 className="min-w-0 flex-1 text-foreground"
               >
                 {props.title}
@@ -473,6 +475,7 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     readonly heights?: ReadonlyArray<readonly [number, number]> | undefined;
   };
 }) {
+  const grows = useAvalonTextGrows();
   const { attachmentId, title } = props.visual;
   const resource = {
     _tag: "attachment" as const,
@@ -633,7 +636,11 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
   return (
     <View className="w-full gap-2 py-1">
       <View className="flex-row items-center gap-1">
-        <Text textRole="headline" numberOfLines={2} className="min-w-0 flex-1 text-foreground">
+        <Text
+          textRole="headline"
+          numberOfLines={avalonLines(2, grows)}
+          className="min-w-0 flex-1 text-foreground"
+        >
           {title}
         </Text>
         {props.visual.sensitive === true ? <AvalonWorkPrivateMark label="" /> : null}

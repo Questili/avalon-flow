@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
-import { useAvalonTextGrows } from "./avalonTextGrows";
+import { useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 // Drawn as text, not a native symbol: each tone has its own shape as well as its colour.
 const MARKS = {
@@ -19,7 +19,8 @@ const PILL =
 
 /**
  * A settled card as one quiet line: how it ended and what it was, with its one remaining tap
- * beside it. With `children`, a tap opens the card it stands for. Larger text wraps to two lines.
+ * beside it. With `children`, a tap opens the card it stands for. Larger text wraps to two lines;
+ * at the largest a line no tap opens is read whole here.
  */
 export function AvalonReceiptLine(props: {
   readonly tone: AvalonCardReceiptTone;
@@ -34,6 +35,7 @@ export function AvalonReceiptLine(props: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { mark, className } = MARKS[props.tone];
   const opens = props.children !== undefined && props.children !== null;
   const summary = props.summary == null || props.summary === props.status ? null : props.summary;
@@ -51,7 +53,7 @@ export function AvalonReceiptLine(props: {
         {mark}
       </Text>
       <Text
-        numberOfLines={grows ? 2 : 1}
+        numberOfLines={!grows ? 1 : stacks && !opens ? undefined : 2}
         textRole="footnote"
         className="shrink text-foreground-muted"
       >

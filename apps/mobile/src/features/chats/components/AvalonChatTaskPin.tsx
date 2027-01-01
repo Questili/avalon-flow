@@ -74,7 +74,7 @@ export function AvalonChatTaskPin(props: {
         {next === null ? null : (
           <Text
             textRole="footnote"
-            numberOfLines={1}
+            numberOfLines={avalonLines(1, grows)}
             ellipsizeMode="tail"
             className="text-foreground-muted"
           >

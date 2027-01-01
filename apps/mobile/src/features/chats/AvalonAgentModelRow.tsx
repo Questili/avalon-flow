@@ -21,6 +21,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "./components/AvalonMenu";
 import { buildModelOptions, type ModelOption } from "../../lib/modelOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
+import { useAvalonTextStacks } from "./components/avalonTextGrows";
 
 /** The models this server offers that agents may run on, as T3's own model menu lists them. */
 export function useAvalonAgentModelOptions(environmentId: EnvironmentId) {
@@ -136,10 +137,7 @@ export function AvalonAgentEffortRow(props: {
         disabled={props.disabled}
         className="min-h-11 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3"
       >
-        <Text className="min-w-0 flex-1 text-base text-foreground">{props.label}</Text>
-        <Text className="shrink text-right text-base text-foreground-muted" numberOfLines={1}>
-          {chosen?.label ?? ""}
-        </Text>
+        <AvalonModelWords label={props.label} value={chosen?.label ?? ""} />
         <SymbolView name="chevron.down" size={13} tintColorClassName="accent-icon-muted" />
       </Pressable>
     </Menu>
@@ -192,12 +190,27 @@ export function AvalonAgentModelRow(props: {
             : "min-h-11 flex-row items-center gap-3 px-4 py-3"
         }
       >
-        <Text className="min-w-0 flex-1 text-base text-foreground">{props.label}</Text>
-        <Text className="shrink text-right text-base text-foreground-muted" numberOfLines={1}>
-          {shown}
-        </Text>
+        <AvalonModelWords label={props.label} value={shown} />
         <SymbolView name="chevron.down" size={13} tintColorClassName="accent-icon-muted" />
       </Pressable>
     </Menu>
+  );
+}
+
+/** A row's name and the model chosen for it, which goes under the name once the text is large. */
+function AvalonModelWords(props: { readonly label: string; readonly value: string }) {
+  const stacks = useAvalonTextStacks();
+  return stacks ? (
+    <View className="min-w-0 flex-1 gap-1">
+      <Text className="text-base text-foreground">{props.label}</Text>
+      <Text className="text-base text-foreground-muted">{props.value}</Text>
+    </View>
+  ) : (
+    <>
+      <Text className="min-w-0 flex-1 text-base text-foreground">{props.label}</Text>
+      <Text className="shrink text-right text-base text-foreground-muted" numberOfLines={1}>
+        {props.value}
+      </Text>
+    </>
   );
 }

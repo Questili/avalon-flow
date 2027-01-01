@@ -22,6 +22,8 @@ import { ListRow } from "../../components/ui/ListRow";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonWorkDirectory } from "./state/useAvalonWork";
+import { cn } from "../../lib/cn";
+import { useAvalonTextStacks } from "./components/avalonTextGrows";
 
 /**
  * The agent's last changes to records, read from `avalon_record_changes`, each with its way back: rows
@@ -41,6 +43,7 @@ export function AvalonAgentChanged(props: {
   const canUndo = useAtomValue(avalonClient.agentUndoChange.permissionAtom(environmentId));
   const directory = useAvalonWorkDirectory({ environmentId, orgId }, true).names;
   const names = new Map([...directory.people, ...directory.agents]);
+  const stacks = useAvalonTextStacks();
   const [busy, setBusy] = useState<number | null>(null);
   const [said, setSaid] = useState<{
     readonly seq: number;
@@ -91,7 +94,7 @@ export function AvalonAgentChanged(props: {
                 onPress={() => open(change)}
               />
               {offer.kind === "undo" && canUndo ? (
-                <View className="flex-row items-center gap-3 px-4 pb-3">
+                <View className={cn("px-4 pb-3", stacks ? "gap-2" : "flex-row items-center gap-3")}>
                   <Button
                     tone="outline"
                     size="compact"
