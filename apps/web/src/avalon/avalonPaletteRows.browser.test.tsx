@@ -4,7 +4,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import type * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const target = {
@@ -335,5 +335,38 @@ describe("Avalon Flow's rows in the command palette", () => {
     searching.spaces = "answers";
     await userEvent.click(spaces);
     await expect.element(nothing).toBeVisible();
+
+    searching.files = "fails";
+    await userEvent.type(page.getByRole("combobox"), "x");
+    await expect
+      .element(page.getByRole("option", { name: /^Couldn't search files and messages/ }))
+      .toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+  });
+
+  it("never says nothing matches before there is a company to ask", async () => {
+    setup();
+    await using _screen = await renderPalette();
+    const { host } = fixture;
+    onTestFinished(() => void (fixture.host = host));
+    const pending = { _tag: "pending" };
+    const looking = "Searching…";
+    const offline = "Avalon Flow is offline";
+    const busy = { _tag: "error", message: "", transient: true };
+    for (const [now, said] of [
+      [{ _tag: "searching" }, looking],
+      [{ ...host, connected: false, probe: pending }, offline],
+      [{ ...host, connected: false, connecting: true, probe: pending }, looking],
+      [{ ...host, connected: false }, offline],
+      [{ ...host, probe: pending }, looking],
+      [{ _tag: "none", unreachable: true }, offline],
+      [{ ...host, probe: busy }, "Avalon Flow isn't answering right now. Try again in a moment."],
+    ] as const) {
+      fixture.host = now as never;
+      await userEvent.type(page.getByRole("combobox"), "zq");
+      await expect.element(page.getByRole("listbox").getByText(said)).toBeVisible();
+      expect(page.getByText("Couldn't search").query() === null).toBe(said === looking);
+      await expect.element(page.getByText(/^No matching commands/)).not.toBeInTheDocument();
+    }
   });
 });

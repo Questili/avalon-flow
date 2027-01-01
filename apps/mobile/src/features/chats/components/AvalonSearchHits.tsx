@@ -47,6 +47,8 @@ export function AvalonSearchHits(props: {
   readonly quietWhenNone?: boolean;
   /** Another part of the same search hasn't answered, so finding nothing here isn't the answer. */
   readonly stillLooking?: boolean;
+  /** The search of Spaces failed too, and a failure with nothing found is said here for both. */
+  readonly spacesFailed?: boolean;
 }) {
   const m = useMessages();
   const { state } = props;
@@ -63,7 +65,7 @@ export function AvalonSearchHits(props: {
   if (state.hits === null || (none && avalonSearchStands(state, state.text)._tag !== "answered")) {
     return state.failed ? (
       <AvalonLoadFailed
-        title={AVALON_SEARCH.failed}
+        title={m(props.spacesFailed ? AVALON_SEARCH.failed : AVALON_SEARCH.filesFailed)}
         cause={state.failed.cause}
         onRetry={props.onRetry}
       />
@@ -153,7 +155,7 @@ export function AvalonSearchHits(props: {
             tone="danger"
             message={avalonFailureText(
               state.failed.cause,
-              `${AVALON_SEARCH.failed}.`,
+              `${m(AVALON_SEARCH.filesFailed)}.`,
               undefined,
               m,
             )}

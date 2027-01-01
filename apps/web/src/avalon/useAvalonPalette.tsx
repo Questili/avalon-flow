@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AVALON_BUSY,
   AVALON_HOST_OFFLINE,
   AVALON_RETRY,
   avalonFailure,
@@ -12,6 +13,7 @@ import {
   avalonSearchMessageRow,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import { AvalonDocSectionId } from "@t3tools/contracts/avalonChat";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
@@ -54,7 +56,7 @@ import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { useAvalonPaletteHits } from "./useAvalonDocs";
-import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
+import { useAvalonHost } from "./useAvalonHost";
 import { useAvalonListSwitch } from "./useAvalonListSwitch";
 import { useAvalonSettingsReach } from "./useAvalonSettingsReach";
 import { useAvalonSettingsRows } from "./useAvalonSettingsRows";
@@ -356,14 +358,23 @@ export function useAvalonPalette(input: {
       run: async () => {},
       ...more,
     });
+    const looking = () =>
+      row(m(AVALON_SEARCH.looking), { icon: <Spinner size="sm" tone="muted" /> });
     if (avalonWords === "") return null;
-    if (avalonNewLead === null)
-      return inAvalon && avalonHostKeptTarget(avalonHost) !== null
-        ? row(AVALON_SEARCH.failed, { description: m(AVALON_HOST_OFFLINE) })
+    // No company to ask yet: still connecting, offline, or an Avalon that hasn't said who is here.
+    if (avalonNewLead === null) {
+      const link = avalonHostLink(avalonHost);
+      const probe = avalonHost._tag === "host" ? avalonHost.probe._tag : null;
+      if (!inAvalon || (avalonHost._tag === "none" && avalonHost.unreachable !== true)) return null;
+      if (link === "offline")
+        return row(m(AVALON_SEARCH.failed), { description: m(AVALON_HOST_OFFLINE) });
+      if (link === "connecting" || probe === "pending") return looking();
+      return probe === "error"
+        ? row(m(AVALON_SEARCH.failed), { description: m(AVALON_BUSY) })
         : null;
+    }
     const searches = [avalonSearch, avalonEnginePalette];
-    if (searches.some(({ stands }) => stands._tag === "looking"))
-      return row(m(AVALON_SEARCH.looking), { icon: <Spinner size="sm" tone="muted" /> });
+    if (searches.some(({ stands }) => stands._tag === "looking")) return looking();
     const failed = searches.flatMap(({ stands, retry }) =>
       stands._tag === "failed"
         ? [{ why: avalonFailure(stands.cause, "", undefined, m), retry }]
@@ -372,25 +383,28 @@ export function useAvalonPalette(input: {
     const again = failed.filter(({ why }) => why.retry);
     const said = again[0] ?? failed[0];
     if (said === undefined) return null;
-    return row(
-      avalonSearch.stands._tag === "failed" ? AVALON_SEARCH.failed : m(AVALON_SEARCH.spacesFailed),
-      {
-        description: said.why.text.trim(),
-        descriptionBelow: true,
-        ...(again.length === 0
-          ? {}
-          : {
-              disabled: false,
-              keepOpen: true,
-              titleTrailingContent: (
-                <span className="shrink-0 text-xs font-medium">{m(AVALON_RETRY)}</span>
-              ),
-              run: async () => {
-                for (const { retry } of again) retry();
-              },
-            }),
-      },
-    );
+    const missed =
+      failed.length === searches.length
+        ? AVALON_SEARCH.failed
+        : avalonSearch.stands._tag === "failed"
+          ? AVALON_SEARCH.filesFailed
+          : AVALON_SEARCH.spacesFailed;
+    return row(m(missed), {
+      description: said.why.text.trim(),
+      descriptionBelow: true,
+      ...(again.length === 0
+        ? {}
+        : {
+            disabled: false,
+            keepOpen: true,
+            titleTrailingContent: (
+              <span className="shrink-0 text-xs font-medium">{m(AVALON_RETRY)}</span>
+            ),
+            run: async () => {
+              for (const { retry } of again) retry();
+            },
+          }),
+    });
   };
   const standing = standingItem();
 

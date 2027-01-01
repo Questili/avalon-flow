@@ -196,6 +196,7 @@ function AvalonSearch(
               })
             }
             stillLooking={engine.stands._tag === "looking"}
+            spacesFailed={engine.stands._tag === "failed"}
             quietWhenNone={
               taskChats.length > 0 ||
               engine.adds.status === "loading" ||
