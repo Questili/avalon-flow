@@ -464,6 +464,20 @@ function useEngineScreen(
                 ? undefined
                 : { pressed: pressed?.key ?? null, press: behind.press }
             }
+            top={
+              host.Source === undefined || page.about !== undefined
+                ? undefined
+                : (fresh, className) =>
+                    host.Source === undefined ? null : (
+                      <host.Source
+                        target={host.target}
+                        space={page.space.space}
+                        online={host.online}
+                        otherwise={fresh}
+                        className={className}
+                      />
+                    )
+            }
           />
         );
       case "record":
@@ -579,11 +593,10 @@ function ReadyPage(props: {
   // Another way to add the same, so it stands right under it.
   const under = actions.findIndex((one) => one.key === `${ownMail}:add`) + 1 || actions.length;
   const entries = [...actions.slice(0, under), ...paid, ...actions.slice(under)];
-  const wide =
-    !short &&
-    (leave === null ? look.blocks : places).some(
-      (one) => one._tag === "list" && one.view === "board",
-    );
+  const drawn = leave === null ? look.blocks : places;
+  const wide = !short && drawn.some((one) => one._tag === "list" && one.view === "board");
+  /** It says where the records are from on top of it, in place of who changed them last. */
+  const hasPanel = drawn.some((one) => one._tag === "panel");
   return (
     <>
       <EngineHeader
@@ -650,6 +663,9 @@ function ReadyPage(props: {
           <SpaceCanvas key={leave === null ? "page" : "list"} wide={wide}>
             {leave === null ? props.notice : null}
             <PageNotes host={host} readTime={props.readTime} space={page.space} />
+            {host.Source === undefined || hasPanel ? null : (
+              <host.Source target={host.target} space={page.space.space} online={host.online} />
+            )}
             {leave === null ? null : <BackTo title={look.title} onBack={leave} />}
             {looksFor === null ? null : (
               <EngineStackSearch
@@ -899,6 +915,14 @@ function EngineRecordPage(props: {
         {look.head === null ? null : <EngineKey head={look.head} />}
       </div>
       <PageNotes host={host} readTime={props.readTime} space={page.space} />
+      {previewOnly || row === undefined || host.Source === undefined ? null : (
+        <host.Source
+          target={host.target}
+          space={page.space.space}
+          record={row.id}
+          online={host.online}
+        />
+      )}
       {page.about?.unasked === undefined ? null : (
         <Alert variant="warning">
           <AlertDescription>{page.about.unasked}</AlertDescription>

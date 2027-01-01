@@ -1698,6 +1698,18 @@ features:
       - apps/server/src/avalon/spaceEngine/transfer/csvFile.test.ts
     walk: [web, phone]
 
+  - id: space-from-app
+    name: Have a connected app fill a Space and keep it up to date, and link to that app
+    synonyms: [From an app, Live data, Sync a Space, Read now, Open the app]
+    tab: spaces
+    web: [home, "section:Spaces"]
+    phone: [AvalonEngine, AvalonEngineManage]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: In a Space's menu, From an app. An owner picks the app, its list and which field fills which. The Space then says how new it is, and whoever opens it can have it read now. What comes from the app is changed there. The app must be connected first, with that list's tool set to Allowed.
+    proof:
+      - apps/server/src/avalon/spaceEngine/sync/SpaceSync.test.ts
+    walk: [web, phone]
+
   - id: space-own-mail
     name: Have what you paid yourself added from your own mail or statement, owed back to you
     synonyms: [What I paid, Reimburse me, My card statement, My own card, Expenses from my receipts]
@@ -1938,13 +1950,6 @@ unlisted:
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.
-  "rpc:avalon.engine.sync.list": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sync.try": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sync.save": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sync.turn": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sync.read": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sync.link": Served; the screens that use it come in the next change.
-  "rpc:avalon.engine.sources": Served; the screens that use it come in the next change.
   # Connected at one end on purpose (`oneEnded.ts`).
   "event:chat.reaction": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.
   "event:routine": Nothing makes one now; stored ones still decide what a chat's earlier turns may show.

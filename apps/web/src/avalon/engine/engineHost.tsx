@@ -114,6 +114,15 @@ export interface EngineHost {
       readonly totals?: EngineTotalsChoice | undefined;
     },
   ) => ReactNode;
+  /** Where the records come from when a connected app fills them; a draft has none. */
+  readonly Source?: (props: {
+    readonly target: AvalonWorkTarget;
+    readonly space: string;
+    readonly record?: string;
+    readonly online: boolean;
+    readonly otherwise?: string | null;
+    readonly className?: string;
+  }) => ReactNode;
   /** What this person paid themselves; a draft has none. */
   readonly WhatIPaid?: (
     props: EngineManagePartProps & {

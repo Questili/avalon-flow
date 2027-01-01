@@ -9,6 +9,7 @@ import {
   avalonManageVersion,
 } from "@t3tools/client-runtime/avalon/engine/manageCounts";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import { AVALON_ENGINE_SYNC_COPY } from "@t3tools/client-runtime/avalon/engine/syncCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
@@ -16,6 +17,7 @@ import {
   ChevronLeftIcon,
   EllipsisIcon,
   MailIcon,
+  PlugIcon,
   SlidersHorizontalIcon,
   UsersRoundIcon,
   ZapIcon,
@@ -54,6 +56,7 @@ import {
 import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
 import { intoView, ManageInside } from "./engineManageParts";
+import { EngineManageApp } from "./EngineManageApp";
 import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
@@ -67,7 +70,7 @@ import {
   type EngineTransferSheet,
 } from "./EngineTransferMenu";
 
-const PARTS = ["people", "settings", "automations", "mail", "versions", "status"] as const;
+const PARTS = ["people", "settings", "automations", "app", "mail", "versions", "status"] as const;
 type Part = (typeof PARTS)[number];
 
 /** A Space's own menu. Whoever runs the company also manages the Space from it. */
@@ -86,7 +89,7 @@ export function EngineManageMenu(
   const [inner, setInner] = useState<string | null>(null);
   const shown = useAtomValue(avalonEngineShownAtom(props.target)).spaces;
   const inside = shown.filter((one) => one.inside?.space === space.space);
-  /** A Space that only gathers others keeps no records, so mail goes to one of those. */
+  /** A Space that only gathers others keeps no records, so mail and apps fill one of those. */
   const gathers = shown.find((one) => one.space === space.space)?.kinds.length === 0;
   const managed = inside.find((one) => one.space === inner) ?? space;
 
@@ -128,6 +131,7 @@ export function EngineManageMenu(
     people: gt({ context: "tab, who can open a Space" })`People`,
     settings: gt({ context: "tab, edit a Space's words, stages, choices and fields" })`Settings`,
     automations: gt({ context: "tab, what a Space does by itself" })`Automations`,
+    app: m(AVALON_ENGINE_SYNC_COPY.tabShort),
     mail: gt({ context: "tab, mail that becomes records of a Space" })`From mail`,
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
@@ -195,6 +199,10 @@ export function EngineManageMenu(
               <MenuItem onClick={() => show("automations")}>
                 <ZapIcon />
                 {names.automations}
+              </MenuItem>
+              <MenuItem onClick={() => show("app")}>
+                <PlugIcon />
+                {m(AVALON_ENGINE_SYNC_COPY.tab)}
               </MenuItem>
               <MenuItem onClick={() => show("mail")}>
                 <MailIcon />
@@ -293,9 +301,11 @@ export function EngineManageMenu(
                 />
               ) : part === "automations" ? (
                 <EngineManageAutomations {...managing} />
-              ) : part === "mail" ? (
+              ) : part === "app" || part === "mail" ? (
                 <>
-                  {managed === space && gathers ? null : (
+                  {managed === space && gathers ? null : part === "app" ? (
+                    <EngineManageApp {...managing} onTyped={setTyped} />
+                  ) : (
                     <EngineManageMail {...managing} onTyped={setTyped} />
                   )}
                   <ManageInside

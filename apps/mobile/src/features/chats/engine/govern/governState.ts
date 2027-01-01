@@ -11,6 +11,7 @@ export const GOVERN_PARTS = [
   "people",
   "settings",
   "automations",
+  "app",
   "mail",
   "versions",
   "status",

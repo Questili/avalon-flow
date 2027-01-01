@@ -202,6 +202,10 @@ export interface AvalonEnginePageProps {
   readonly over?: ReactNode;
   /** Owner-only Space management items folded into the bar's overflow menu. */
   readonly manage?: ReadonlyArray<AvalonBarAct>;
+  /** Where its records come from, when a connected app fills them. */
+  readonly source?: ReactNode;
+  /** Opens that app, or this record there. */
+  readonly openApp?: AvalonBarAct | null;
   /** Another way to add what the Space takes from people: right under adding one by hand. */
   readonly paid?: AvalonBarAct | null;
 }
@@ -869,6 +873,7 @@ function Page(
       : [
           { id: "export", title: gt`Export`, icon: AVALON_ACTION_ICONS.export, items: exportItems },
         ]),
+    ...(props.openApp == null ? [] : [props.openApp]),
     ...(props.manage ?? []),
     ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
@@ -952,6 +957,7 @@ function Page(
           return (
             <AvalonPanel
               look={block}
+              top={page.about === undefined ? props.source : undefined}
               behind={
                 draft === undefined && props.place !== null
                   ? {
@@ -1239,6 +1245,10 @@ function Page(
     }
   };
   const last = items.at(-1);
+  /** It says where the records are from on top of it, in place of who changed them last. */
+  const hasPanel = items.some(
+    (item) => item.kind === "block" && look.blocks[item.at]?._tag === "panel",
+  );
   const said = new Set(
     look.blocks.flatMap((block) =>
       block._tag === "panel" ? [block.lead, ...block.rest].flatMap((one) => one?.text ?? []) : [],
@@ -1356,6 +1366,7 @@ function Page(
                   ) : null}
                   {draft}
                   {opened === null || props.stale === true ? props.notice : null}
+                  {hasPanel && page.about === undefined ? null : props.source}
                   {page.about?.unasked === undefined ? null : (
                     <Notice message={page.about.unasked} />
                   )}

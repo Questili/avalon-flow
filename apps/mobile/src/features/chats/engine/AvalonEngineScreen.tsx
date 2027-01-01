@@ -35,6 +35,7 @@ import {
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
+import { useEngineSource } from "./EngineSource";
 import { EngineAskToOpen, EngineGoneScreen } from "./govern/EngineArchived";
 import { EngineAskPeople } from "./govern/EngineAskPeople";
 import {
@@ -283,6 +284,7 @@ export function AvalonLivePage({
     one.space === space ? setChange({ space, change: one.made }) : openChange(one.space, one.made),
   );
   const paid = useEngineWhatIPaid(target, card);
+  const source = useEngineSource(target, space, record, link === "connected");
   const openFile = useEngineOpenFile(target);
   if (state._tag !== "ready") {
     const tabs =
@@ -353,6 +355,8 @@ export function AvalonLivePage({
         {...actions}
         manage={manage}
         paid={paid}
+        source={source.line}
+        openApp={source.open}
         bar={bar}
         onPrint={setPrinting}
         over={<EngineDoneToast target={target} space={noticeSpace} />}
