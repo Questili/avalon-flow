@@ -10,7 +10,7 @@ with the owner's access. Open it on the device you use most:
 
 - **In a browser** (on a computer or phone), open the link at your company's URL. Avalon Flow opens.
 - **On a phone,** use the Avalon Flow phone app when provided (tap **Join your team**, then scan the QR code or paste the link), or open the link directly in your phone's browser at your company's URL.
-- **In the desktop app,** paste the whole link under **Paste your join link** and choose **Join**.
+- **In the desktop app,** paste the whole link under **Paste your link** and choose **Join**.
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
 

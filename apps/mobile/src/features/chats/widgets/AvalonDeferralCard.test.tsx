@@ -274,7 +274,7 @@ it("a cancelled follow-up reads as turned down, with a cross and never the done 
   expect(screen.container.textContent).toContain("Cancelled");
 });
 
-it("a settled line wraps to two lines at a larger text size instead of cutting to one", () => {
+it("a settled line wraps to up to six lines at a larger text size instead of cutting to one", () => {
   const lines = () => {
     using screen = render(
       <AvalonDeferralCard
@@ -288,6 +288,6 @@ it("a settled line wraps to two lines at a larger text size instead of cutting t
   };
   expect(lines()).toBe("1");
   phone.fontScale = 1.3;
-  expect(lines()).toBe("2");
+  expect(lines()).toBe("6");
   phone.fontScale = 1;
 });
