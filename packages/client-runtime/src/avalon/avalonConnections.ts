@@ -201,6 +201,10 @@ export const AVALON_CONNECTIONS_COPY = {
   replaceKey: msg("Replace key"),
   replaceKeyTitle: msg("Replace the key"),
   replaceKeyDetail: msg("Avalon Flow checks the new key right away. The old one is forgotten."),
+  ownerReplacesKey: msg("Only an owner can replace it."),
+  ownerAdds: msg("Needs a key, so an owner adds it"),
+  ownerAddsServerKey: msg("If the server needs a key, an owner adds it."),
+  ownerSetsUp: msg("An owner sets this up first"),
   save: msg("Save"),
   remove: msg("Remove connection"),
   removeTitle: (label: string, resolve: M = mSource) => resolve(msg`Remove ${{ label }}?`),
@@ -210,14 +214,27 @@ export const AVALON_CONNECTIONS_COPY = {
 
 const isChatError = Schema.is(AvalonChatError);
 
-/** A failure the host sent back, in the owner's words, with what to do about it. */
-function avalonConnectionErrorText(message: string, resolve: M = mSource): string {
+/**
+ * A failure the host sent back, in the owner's words, with what to do about it. Only owners replace
+ * a key, so anyone else (`replacesKey` false) is told who can.
+ */
+function avalonConnectionErrorText(
+  message: string,
+  resolve: M = mSource,
+  replacesKey = true,
+): string {
   if (/refused the key/i.test(message))
     return resolve(
-      msg("The service didn't accept the key. Make a new key there and use Replace key."),
+      replacesKey
+        ? msg("The service didn't accept the key. Make a new key there and use Replace key.")
+        : msg("The service didn't accept the key. Ask an owner to replace it."),
     );
   if (/key is missing/i.test(message))
-    return resolve(msg("The key is missing. Use Replace key to add it."));
+    return resolve(
+      replacesKey
+        ? msg("The key is missing. Use Replace key to add it.")
+        : msg("The key is missing. Ask an owner to add it."),
+    );
   if (/couldn't reach/i.test(message)) return `${message} ${resolve(AVALON_SERVICE_UNREACHED)}`;
   if (/didn't answer in time/i.test(message)) return `${message} ${resolve(AVALON_SERVICE_SLOW)}`;
   if (/public internet addresses|only over https|name or password/i.test(message))
@@ -297,6 +314,7 @@ export const AVALON_VISUAL_SEAL = {
   ),
   sealed: msg("On. Charts load only from the websites you allow below."),
   failed: msg("Couldn't change that."),
+  ownerOnly: msg("Only an owner can choose where charts load from."),
 };
 
 const PROVIDER_NAMES: Record<NonNullable<AvalonConnection["preset"]>, string> = {
@@ -317,6 +335,8 @@ export const avalonConnectionProvider = (
 export function avalonConnectionStatus(
   connection: AvalonConnection,
   resolve: M = mSource,
+  /** False for someone who manages connections but isn't an owner. */
+  replacesKey = true,
 ): AvalonConnectionStatus {
   if (connection.paused)
     return {
@@ -338,6 +358,7 @@ export function avalonConnectionStatus(
       detail: avalonConnectionErrorText(
         connection.lastError ?? resolve(msg("Avalon Flow couldn't reach it.")),
         resolve,
+        replacesKey,
       ),
     };
   const changed = connection.changedTools;
@@ -660,11 +681,35 @@ const avalonServiceNote = (service: AvalonConnectionService) =>
         ? AVALON_CONNECTIONS_COPY.signIn
         : undefined;
 
+/** The secrets the host takes only from an owner: a service's key, and the company's sign-in app. */
+export interface AvalonConnectionSecrets {
+  readonly key: boolean;
+  readonly signInApp: boolean;
+}
+export const AVALON_ALL_SECRETS: AvalonConnectionSecrets = { key: true, signInApp: true };
+
+/** Who adds a service instead, when this person can't; null when they can. A custom server needs no key. */
+export const avalonServiceOwnerLine = (
+  service: AvalonConnectionService,
+  may: AvalonConnectionSecrets,
+) =>
+  !service.available
+    ? null
+    : service.connect === "key" && service.service !== "custom" && !may.key
+      ? AVALON_CONNECTIONS_COPY.ownerAdds
+      : service.connect === "sign_in" && service.needsSetup && !may.signInApp
+        ? AVALON_CONNECTIONS_COPY.ownerSetsUp
+        : null;
+
 /** The quiet line under a service in the Add list: what it is for, unless something comes first. */
-export const avalonServiceLine = (service: AvalonConnectionService) =>
-  service.available && !service.needsSetup && service.purpose !== undefined
+export const avalonServiceLine = (
+  service: AvalonConnectionService,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+) =>
+  avalonServiceOwnerLine(service, may) ??
+  (service.available && !service.needsSetup && service.purpose !== undefined
     ? service.purpose
-    : avalonServiceNote(service);
+    : avalonServiceNote(service));
 
 /** Every service one can add, by name, with the server you name yourself last. */
 export const avalonServiceChoices = (

@@ -11,6 +11,7 @@ import {
   avalonIsOwnerClientService,
   avalonServiceChoices,
   avalonServiceLine,
+  avalonServiceOwnerLine,
   avalonServicesFound,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
@@ -47,6 +48,7 @@ import {
 } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
 import { avalonConnectionRenameState, useAvalonFormLatch } from "../state/avalonFormLatch";
+import { useAvalonConnectionSecrets } from "../state/useAvalonConnectionSecrets";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { AvalonServiceMark } from "./AvalonConnectionIcon";
 import {
@@ -96,6 +98,7 @@ function AddForm(props: {
   const view = Option.getOrNull(AsyncResult.value(list));
   const reload = useAtomRefresh(listAtom);
   const actions = useAvalonConnectionActions(environmentId, orgId, reload);
+  const may = useAvalonConnectionSecrets(environmentId);
   const services = avalonServiceChoices(view?.services ?? [], view?.moreServices);
   const searchInput = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
@@ -223,7 +226,7 @@ function AddForm(props: {
                     </View>
                   )}
                   {avalonServicesFound(services, query).map((entry, index) => {
-                    const line = avalonServiceLine(entry);
+                    const line = avalonServiceLine(entry, may);
                     return (
                       <ListChoiceRow
                         key={entry.service}
@@ -232,7 +235,9 @@ function AddForm(props: {
                         description={line === undefined ? undefined : m(line)}
                         selected={entry.service === service?.service}
                         separated={index > 0}
-                        disabled={!entry.available || busy}
+                        disabled={
+                          !entry.available || avalonServiceOwnerLine(entry, may) !== null || busy
+                        }
                         onPress={() => {
                           setChoosing(false);
                           setQuery("");
@@ -284,7 +289,11 @@ function AddForm(props: {
                   />
                 </Field>
               )}
-              {service === undefined || signIn ? null : (
+              {service === undefined || signIn ? null : !may.key ? (
+                <Text textRole="footnote" className="px-4 text-foreground-muted">
+                  {m(custom ? COPY.ownerAddsServerKey : COPY.ownerAdds)}
+                </Text>
+              ) : (
                 <Field
                   label={m(COPY.keyLabel)}
                   hint={custom ? `${m(COPY.keyOptional)} ${m(COPY.keyHint)}` : m(COPY.keyHint)}
@@ -299,7 +308,7 @@ function AddForm(props: {
                   />
                 </Field>
               )}
-              {custom ? (
+              {custom && may.key ? (
                 <Field label={m(COPY.headerLabel)} hint={m(COPY.headerHint)}>
                   <TextInput
                     accessibilityLabel={m(COPY.headerLabel)}
@@ -406,14 +415,19 @@ function AddForm(props: {
                     ) : null}
                   </ListSection>
                 </>
-              ) : signIn && clientSetup !== null && !ownClient ? (
+              ) : signIn &&
+                clientSetup !== null &&
+                !ownClient &&
+                (may.signInApp || accountClient !== null) ? (
                 <AvalonFoldSection title={gt`Other sign-in options`} summary={null}>
-                  <ListActionRow
-                    tone="accent"
-                    label={m(clientSetup.changeClient)}
-                    disabled={busy}
-                    onPress={() => setChangingClient(true)}
-                  />
+                  {may.signInApp ? (
+                    <ListActionRow
+                      tone="accent"
+                      label={m(clientSetup.changeClient)}
+                      disabled={busy}
+                      onPress={() => setChangingClient(true)}
+                    />
+                  ) : null}
                   {accountClient === null ? null : (
                     <ListActionRow
                       tone="accent"

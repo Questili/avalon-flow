@@ -29,6 +29,7 @@ import {
   avalonConnectionStatus,
   avalonMailNeedingSignIn,
   avalonServiceLine,
+  avalonServiceOwnerLine,
   avalonServicesFound,
   avalonServicesToAdd,
   avalonWaitingCount,
@@ -321,6 +322,13 @@ describe("avalonToolRows", () => {
         connection({ state: "error", lastError: "mcp.posthog.com refused the key (401)." }),
       ).detail,
     ).toBe("The service didn't accept the key. Make a new key there and use Replace key.");
+    expect(
+      avalonConnectionStatus(
+        connection({ state: "error", lastError: "mcp.posthog.com refused the key (401)." }),
+        undefined,
+        false,
+      ).detail,
+    ).toBe("The service didn't accept the key. Ask an owner to replace it.");
     expect(
       avalonConnectionStatus(
         connection({ state: "needs_sign_in", lastError: "Sentry's sign-in expired." }),
@@ -753,6 +761,19 @@ describe("Connections, grouped", () => {
     expect(
       avalonServicesToAdd(services, [posthog, { preset: null }, { preset: null }]).at(-1)?.service,
     ).toBe("custom");
+  });
+
+  it("says an owner adds what needs a key or the company's sign-in app, to anyone else", () => {
+    const lines = (may: { readonly key: boolean; readonly signInApp: boolean }) =>
+      services.flatMap((one) => {
+        const line = avalonServiceOwnerLine(one, may);
+        return line === null ? [] : [`${one.service}: ${line}`];
+      });
+    expect(lines({ key: true, signInApp: true })).toEqual([]);
+    expect(lines({ key: false, signInApp: false })).toEqual([
+      "posthog: Needs a key, so an owner adds it",
+      "google: An owner sets this up first",
+    ]);
   });
 
   it("adds the ready services by name and finds one by name or by what it is for", () => {

@@ -167,7 +167,7 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
       "avalon-who-can-message": !reach,
       "avalon-company-mail": !manages && !ownerLevel,
       "avalon-other-services": !manages && !ownerLevel,
-      "avalon-visual-hosts": !manages && !ownerLevel,
+      "avalon-visual-hosts": !ownerLevel,
       "avalon-github": !ownerLevel,
       "avalon-bill-senders": !bills || (!manages && !ownerLevel),
       "avalon-mail-rules": !mailRules,

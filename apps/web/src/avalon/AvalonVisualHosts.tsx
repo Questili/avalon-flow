@@ -23,14 +23,26 @@ import { avalonSettingsAtIn } from "./avalonSettingsAddress";
 import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
 import { AvalonSettingsRow, AvalonSettingsSection } from "./settings/AvalonSettingsLayout";
 
+type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
+
 /**
  * Charts: the switch that seals them, and once sealed, one row that opens the websites they may
  * still load from, to add to or take from.
  */
-export function AvalonVisualHosts(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-}) {
+export function AvalonVisualHosts(props: Target) {
+  const m = useMessages();
+  const may = useAtomValue(avalonClient.visualSeal.permissionStateAtom(props.environmentId));
+  // The host tells only owners how it is set, so anyone else reads who can change it.
+  return may === "refused" ? (
+    <AvalonSettingsSection>
+      <AvalonSettingsRow title={m(SEAL.title)} wrap detail={m(SEAL.ownerOnly)} />
+    </AvalonSettingsSection>
+  ) : (
+    <VisualHosts {...props} />
+  );
+}
+
+function VisualHosts(props: Target) {
   const { environmentId, orgId } = props;
   const m = useMessages();
   const hostsAtom = avalonClient.visualHosts({ environmentId, input: { orgId } });
