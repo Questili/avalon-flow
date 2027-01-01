@@ -47,6 +47,7 @@ import { useGT, useMessages } from "gt-react-native";
 import {
   Fragment,
   memo,
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -70,6 +71,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import { AvalonOutsideMediaPlaceContext } from "../components/avalonOutsidePlace";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { AvalonFilingUndo } from "./AvalonFilingUndo";
@@ -605,24 +607,29 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
  */
 function SendEditor(props: {
   readonly toField: RefObject<ComponentRef<typeof TextInput> | null>;
+  /** To and the line saying it is empty. */
+  readonly toArea: RefObject<ComponentRef<typeof View> | null>;
+  readonly onNoTo: () => void;
   readonly draft: AvalonSendEditDraft;
   readonly busy: boolean;
   readonly problem: ReturnType<typeof avalonSendEditProblem>;
   readonly onChange: (draft: AvalonSendEditDraft) => void;
 }) {
   const gt = useGT();
-  const { toField, draft, busy, problem } = props;
+  const { toField, toArea, draft, busy, problem } = props;
   const noTo = problem.to !== null;
+  const onNoTo = useEffectEvent(props.onNoTo);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the field Send found empty, which may only now be on screen
   useEffect(() => {
-    if (noTo) toField.current?.focus();
-  }, [noTo, toField]);
+    if (noTo) onNoTo();
+  }, [noTo]);
   const addresses = gt`Separate addresses with commas.`;
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
     <AvalonCardField
       ref={name === "to" ? toField : undefined}
+      area={name === "to" ? toArea : undefined}
       label={label}
       className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
       inputClassName="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
@@ -648,8 +655,10 @@ function SendEditor(props: {
     );
   return (
     <View className="gap-2">
-      {line("to", to, true)}
-      {said(problem.to)}
+      <View ref={toArea} collapsable={false} className="gap-2">
+        {line("to", to, true)}
+        {said(problem.to)}
+      </View>
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       {line("subject", subject, false)}
       <AvalonCardField
@@ -834,6 +843,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
   const toField = useRef<ComponentRef<typeof TextInput>>(null);
+  const toArea = useRef<ComponentRef<typeof View>>(null);
+  const reveal = use(AvalonFeedReveal);
+  const showTo = () => {
+    toField.current?.focus();
+    // The cursor may be in To already, where focusing again brings nothing into view.
+    if (toArea.current !== null) reveal(toArea.current);
+  };
   const yes = choice.options.find((option) => option.kind === "yes");
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
@@ -1113,7 +1129,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     if (missingTo !== null) {
       setEditing(missingTo);
       // Already open and already saying so, the editor has nothing new to react to.
-      return toField.current?.focus();
+      return showTo();
     }
     if (id === yes?.id && avalonSendEditDirty(choice, shownEdit)) return void sendEdit();
     const button = blocks?.buttons.find((one) => one.id === id);
@@ -1193,6 +1209,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   shownEdit === null ? null : (
                     <SendEditor
                       toField={toField}
+                      toArea={toArea}
+                      onNoTo={showTo}
                       draft={shownEdit.draft}
                       busy={busy}
                       problem={avalonSendEditProblem(shownEdit)}

@@ -1212,6 +1212,7 @@ function AvalonChatFeed(props: {
   );
   const [listHeight, setListHeight] = useState(0);
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  const topSlotRef = useRef<ComponentRef<typeof View>>(null);
   const [editing, setEditing] = useState<AvalonMessage | null>(null);
   const onComposerLayout = (event: LayoutChangeEvent) => {
     // The feed keeps its place behind an edit, which only stands over it.
@@ -1242,52 +1243,9 @@ function AvalonChatFeed(props: {
   // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
   // meanwhile. When it began, or null: a lost finished event expires (`avalonKeyboardMoving`).
   const keyboardSince = useRef<number | null>(null);
-  // The field being typed in, in a card mid-feed: its bottom is scrolled clear of the composer.
-  // The keyboard scroll view puts the offset back whenever the keyboard rises or changes height,
-  // so this runs after each of those, not only on focus.
+  // The field being typed in, in a card (`showRevealed`).
   const revealed = useRef<ComponentRef<typeof View>>(null);
-  const showRevealed = () => {
-    const target = revealed.current;
-    overlayRef.current?.measureInWindow((_x, overlayTop) =>
-      target?.measureInWindow((_tx, top, _w, height) => {
-        const list = listRef.current;
-        const overshoot = top + height + 12 - overlayTop;
-        if (list === null || overshoot <= 0) return;
-        void list.scrollToOffset({
-          offset: list.getState().scroll + overshoot,
-          animated: !reduceMotion,
-        });
-      }),
-    );
-  };
-  const keyboardShown = useEffectEvent(showRevealed);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
-  useEffect(() => {
-    const began = () => {
-      keyboardSince.current = Date.now();
-    };
-    const settled = () => {
-      keyboardSince.current = null;
-    };
-    const subscriptions = [
-      KeyboardEvents.addListener("keyboardWillShow", began),
-      KeyboardEvents.addListener("keyboardWillHide", began),
-      KeyboardEvents.addListener("keyboardDidShow", () => {
-        settled();
-        keyboardShown();
-      }),
-      KeyboardEvents.addListener("keyboardDidHide", settled),
-      AppState.addEventListener("change", (state) => {
-        if (state === "active") settled();
-      }),
-    ];
-    return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, []);
   const keyboardMoving = () => avalonKeyboardMoving(keyboardSince.current, Date.now());
-  const reveal = (target: ComponentRef<typeof View>) => {
-    revealed.current = target;
-    if (KeyboardController.isVisible() && !keyboardMoving()) showRevealed();
-  };
   // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
   const keyboardDragged = useSharedValue(false);
   useKeyboardHandler(
@@ -1598,6 +1556,57 @@ function AvalonChatFeed(props: {
     transition({ type: "end-check", isAtEnd });
   };
   const leftEndByHand = () => transition({ type: "navigated", seq: reading.current.latestSeq });
+  // The field being typed in, in a card mid-feed: scrolled clear of the composer, or else of the header.
+  // The keyboard scroll view puts the offset back whenever the keyboard rises or changes height,
+  // so this runs after each of those, not only on focus.
+  const showRevealed = () => {
+    const target = revealed.current;
+    const between = (ceiling: number, floor: number) =>
+      target?.measureInWindow((_x, top, _w, height) => {
+        const list = listRef.current;
+        const overshoot = top + height + 12 - floor;
+        // Down from under the header only as far as its foot stays above the composer.
+        const by = overshoot > 0 ? overshoot : Math.max(overshoot, Math.min(0, top - 12 - ceiling));
+        if (list === null || by === 0) return;
+        // Let go of the end first, or the feed's pin to it puts the field back under the header.
+        if (by < 0) leftEndByHand();
+        void list.scrollToOffset({
+          offset: list.getState().scroll + by,
+          animated: !reduceMotion,
+        });
+      });
+    overlayRef.current?.measureInWindow((_x, floor) => {
+      if (topSlotRef.current === null) return between(barSpace, floor);
+      topSlotRef.current.measureInWindow((_sx, top, _w, height) => between(top + height, floor));
+    });
+  };
+  const keyboardShown = useEffectEvent(showRevealed);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
+  useEffect(() => {
+    const began = () => {
+      keyboardSince.current = Date.now();
+    };
+    const settled = () => {
+      keyboardSince.current = null;
+    };
+    const subscriptions = [
+      KeyboardEvents.addListener("keyboardWillShow", began),
+      KeyboardEvents.addListener("keyboardWillHide", began),
+      KeyboardEvents.addListener("keyboardDidShow", () => {
+        settled();
+        keyboardShown();
+      }),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") settled();
+      }),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, []);
+  const reveal = (target: ComponentRef<typeof View>) => {
+    revealed.current = target;
+    if (KeyboardController.isVisible() && !keyboardMoving()) showRevealed();
+  };
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = event.nativeEvent.contentOffset.y;
     const content = event.nativeEvent.contentSize.height;
@@ -2328,7 +2337,7 @@ function AvalonChatFeed(props: {
   const content = (
     <View className="flex-1">
       {!hasTopSlot ? null : (
-        <View style={{ paddingTop: barSpace }}>
+        <View ref={topSlotRef} collapsable={false} style={{ paddingTop: barSpace }}>
           {standIn === null ? null : (
             <View className="px-4 pb-1">
               <AvalonStandInLine line={standIn} />

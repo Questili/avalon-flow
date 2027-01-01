@@ -1053,10 +1053,11 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
   expect(screen.rows().map((one) => one.textContent)).toEqual(["Edit"]);
   act(() => screen.rows()[0]!.click());
   // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
-  for (const name of ["Mail message", "To"]) {
-    act(() => field(name).focus());
-    expect(reveal).toHaveBeenLastCalledWith(field(name).parentElement);
-  }
+  act(() => field("Mail message").focus());
+  expect(reveal).toHaveBeenLastCalledWith(field("Mail message").parentElement);
+  // To comes with the line under it that says it is empty.
+  act(() => field("To").focus());
+  expect(reveal).toHaveBeenLastCalledWith(field("To").parentElement!.parentElement);
   act(() => {
     typed.call(field("To"), "billing@orbitdental.example");
     field("To").dispatchEvent(new Event("input", { bubbles: true }));
@@ -1101,7 +1102,8 @@ it("a mail with nobody in To: Send opens its editor at To, says so there, and se
       outcome: null,
     },
   });
-  screen.render(card(mail, "rhea", true));
+  const reveal = vi.fn<(target: unknown) => void>();
+  screen.render(<AvalonFeedReveal value={reveal}>{card(mail, "rhea", true)}</AvalonFeedReveal>);
   await act(async () => screen.button("Send").click());
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
@@ -1109,6 +1111,13 @@ it("a mail with nobody in To: Send opens its editor at To, says so there, and se
   expect(before(field("To"), words)).toBe(true);
   expect(before(words, field("Cc"))).toBe(true);
   expect(document.activeElement).toBe(field("To"));
+  // The feed brings To and its message into view together, and again when the cursor never left.
+  const shown = words.parentElement!;
+  expect(shown.contains(field("To"))).toBe(true);
+  expect(reveal).toHaveBeenLastCalledWith(shown);
+  reveal.mockClear();
+  await act(async () => screen.button("Send").click());
+  expect(reveal).toHaveBeenLastCalledWith(shown);
   // Send again with To still empty: back to To, wherever the cursor went.
   act(() => field("Subject").focus());
   await act(async () => screen.button("Send").click());

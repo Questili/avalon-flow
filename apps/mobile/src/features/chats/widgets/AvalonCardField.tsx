@@ -5,6 +5,7 @@ import {
   type ComponentProps,
   type ComponentRef,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { TextInput, View } from "react-native";
 
@@ -16,12 +17,15 @@ export function AvalonCardField({
   label,
   className,
   inputClassName,
+  area,
   children,
   ...input
 }: Omit<ComponentProps<typeof TextInput>, "children"> & {
   readonly label: string;
   readonly className: string;
   readonly inputClassName: string;
+  /** What is kept in view with it, such as a line beside it; the field alone when left out. */
+  readonly area?: RefObject<ComponentRef<typeof View> | null> | undefined;
   /** Under the input, such as its format or what is wrong with it. */
   readonly children?: ReactNode;
 }) {
@@ -29,7 +33,8 @@ export function AvalonCardField({
   const box = useRef<ComponentRef<typeof View>>(null);
   const [typing, setTyping] = useState(false);
   const show = () => {
-    if (box.current !== null) reveal(box.current);
+    const target = area?.current ?? box.current;
+    if (target !== null) reveal(target);
   };
   return (
     <View ref={box} className={className} onLayout={typing ? show : undefined}>
