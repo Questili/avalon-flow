@@ -7888,13 +7888,14 @@ const make = Effect.gen(function* () {
         }
         // The new ask is the old one, the agent's draft included, with the person's words over it
         // on its card as Save leaves them: the same connection, tool, account, sign-in and outside
-        // mark as its card showed, and the same try it came back from.
+        // mark as its card showed, and the same try it came back from. Proposed when the old one was:
+        // it is that mail still, so no later try at another (`superseded`).
         const [made] = yield* sql<{ askId: string }>`INSERT INTO avalon_connection_asks (org_id,
             ask_id, connection_id, tool_name, pin_digest, payload_json, agent_id, wakeup_id,
             chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from, result_json,
             teammate_held, shared_held, asked_by, mail_key, came_back)
           SELECT org_id, ${askId}, connection_id, tool_name, pin_digest, payload_json, agent_id,
-            wakeup_id, chat_id, entry_record_id, ${now}, account, sign_in_gen, outside_from,
+            wakeup_id, chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from,
             result_json, teammate_held, shared_held, asked_by, ${mailKey(edited.subject)},
             came_back
           FROM avalon_connection_asks WHERE org_id = ${input.orgId} AND ask_id = ${row.askId}

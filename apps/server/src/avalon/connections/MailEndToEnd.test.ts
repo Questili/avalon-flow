@@ -9102,7 +9102,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     );
     const open = sql<{ widgetId: string }>`SELECT k.widget_id AS "widgetId"
       FROM avalon_connection_asks k JOIN avalon_widgets w ON w.widget_id = k.widget_id
-      WHERE k.state = 'open' AND w.closed_at IS NULL`.pipe(
+      WHERE k.state = 'open' AND w.closed_at IS NULL ORDER BY k.rowid`.pipe(
       Effect.map((rows) => rows.map((row) => row.widgetId)),
     );
     /** Its agent's own turn, which no person wrote to, asks for the same mail in its own words. */
@@ -9276,11 +9276,79 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* pay(6);
           for (const one of [first, second]) yield* tap(one.widgetId, owner).pipe(withPrints);
           yield* resumeInterruptedSends(orgId, NOW + 1).pipe(withPrints);
-          assert.deepStrictEqual(
-            cards.slice(-2).map((one) => one.send!.body),
+          // A restart puts them up in the order of their ids, which is any order.
+          const back = cards.slice(-2);
+          assert.sameMembers(
+            back.map((one) => one.send!.body),
             [first.send!.body, second.send!.body],
           );
-          assert.lengthOf(yield* open, 2);
+          assert.deepStrictEqual(
+            yield* open,
+            back.map((one) => one.widgetId),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "a mail from a person's own mailbox comes back though another was edited and sent",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const billed = yield* billedKaveri(fake);
+          const { sql, connections, prints, build, pay } = billed;
+          const { kept } = yield* invoiceInFiles(cards, billed);
+          fake.addAccount({ provider: "google", address: "rhea@tidewater.example", name: "Rhea" });
+          const mailbox = yield* connectOwn(fake, owner, "rhea@tidewater.example");
+          const now = Clock.currentTimeMillis;
+          const draft = Effect.fnUntraced(function* (body: string) {
+            yield* wake({
+              person: owner,
+              says: "send it to billing@kaveri.example from my own mail",
+            });
+            yield* callTool(mailbox, "mail_send", {
+              to: ["billing@kaveri.example"],
+              subject: body,
+              body,
+              attachments: [yield* kept],
+            }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+            const card = cards.at(-1)!;
+            assert.strictEqual(card.send!.body, body);
+            yield* stored(card);
+            return card;
+          });
+          const first = yield* draft("Your invoice.");
+          const second = yield* draft("Thank you for the order.");
+          yield* TestClock.adjust("1 minute");
+          yield* pay(5);
+          // Pressed, and not back yet.
+          const asked = yield* sql
+            .withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: first.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: yield* now,
+              }),
+            )
+            .pipe(Effect.provide(prints));
+          if (asked?._tag !== "stale" || asked.outdated === undefined)
+            return assert.fail(`not refused for its PDF: ${JSON.stringify(asked)}`);
+          yield* TestClock.adjust("1 second");
+          yield* sendEdited(cards, second, owner, {
+            to: ["billing@kaveri.example"],
+            body: "Thank you for the order. Rhea",
+          }).pipe(Effect.provide(prints));
+          const back = yield* connections
+            .remade(orgId, asked.outdated, asked.reason)
+            .pipe(Effect.provide(prints));
+          assert.isDefined(back.fresh, "the first mail is made again");
+          const fresh = yield* connections
+            .freshAsk(orgId, back.fresh!, yield* now)
+            .pipe(Effect.provide(prints));
+          assert.strictEqual(fresh?.card.send.body, "Your invoice.");
         }),
       ),
   );
