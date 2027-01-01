@@ -104,6 +104,30 @@ describe("acceptAvalonInvite", () => {
     }
   });
 
+  it.each(["damaged", "org.secret", "org..secret", "org.invite.", "org.invite.secret.more"])(
+    "keeps nothing of a damaged link and sends no proof with it: %s",
+    async (link) => {
+      const setItem = vi.fn();
+      vi.stubGlobal("window", { sessionStorage: { getItem: () => null, setItem } });
+      const fetchMock = vi.fn(
+        async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          new Response(null, { status: 502 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        expect(await acceptAvalonInvite(link)).toBe("unreachable");
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+          secret: link,
+          label: "Browser",
+        });
+        expect(setItem).not.toHaveBeenCalled();
+        expect(avalonJoinUnanswered(link)).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("sends replace: true only when confirmed and keeps conflict non-retriable", async () => {
     const statuses = [409, 204];
     const fetchMock = vi.fn(

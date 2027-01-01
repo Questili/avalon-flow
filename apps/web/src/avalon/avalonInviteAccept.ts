@@ -30,8 +30,11 @@ const answers = new Map<string, Promise<AvalonInviteOutcome>>();
 
 const ATTEMPT_KEY = "t3code:avalon:join-attempt";
 
-/** The link's own id, never its secret. */
-const inviteOf = (secret: string) => secret.split(".")[1];
+/** The link's own id, and only from a whole link of three parts: nothing else is ever kept. */
+function inviteOf(secret: string): string | undefined {
+  const parts = secret.split(".");
+  return parts.length === 3 && parts.every((part) => part !== "") ? parts[1] : undefined;
+}
 
 let heldAttempt: { readonly invite: string; readonly attempt: string } | null = null;
 
