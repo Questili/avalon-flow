@@ -535,25 +535,31 @@ it("answers stand on Home only for a card the host says is all its question", ()
     { id: "record", label: "Yes", does: "answer" },
     { id: "not-now", label: "No", does: "answer" },
   ];
-  const widget = {
-    type: "choice",
-    closedAt: null,
-    awaiting: [],
-    state: card(
-      { v: 1, show: [], ask: [], buttons },
-      { question: "Close the\nold account?", detail: null, addressedTo: { kind: "owner_level" } },
-    ),
-  } as unknown as AvalonWidget;
   const bar = (
     ask: Pick<AvalonAsksGetResult, "standsAlone">,
     question = "Close the old account?",
-  ) =>
-    avalonHomeAskBar({ widget, ...ask }, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
+    asked = "Close the\nold account?",
+  ) => {
+    const widget = {
+      type: "choice",
+      closedAt: null,
+      awaiting: [],
+      state: card(
+        { v: 1, show: [], ask: [], buttons },
+        { question: asked, detail: null, addressedTo: { kind: "owner_level" } },
+      ),
+    } as unknown as AvalonWidget;
+    return avalonHomeAskBar({ widget, ...ask }, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
       question,
     });
+  };
   expect(bar({ standsAlone: true })?.buttons.map((one) => one.label)).toEqual(["Yes", "No"]);
   // More than its question, or an older host that doesn't say.
   expect(bar({})).toBeNull();
   // The card asks something else than the row now.
   expect(bar({ standsAlone: true }, "Close the new account?")).toBeNull();
+  // A minus is part of the amount, wherever the line breaks.
+  const below = "Write off this balance?\n-₹500";
+  expect(bar({ standsAlone: true }, "Write off this balance? -₹500", below)).not.toBeNull();
+  expect(bar({ standsAlone: true }, "Write off this balance? ₹500", below)).toBeNull();
 });
