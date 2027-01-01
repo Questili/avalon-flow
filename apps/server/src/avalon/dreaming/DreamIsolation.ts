@@ -83,7 +83,8 @@ const isolateClaudeDream = (
     disallowedTools: blockedTools,
     // Edit and Write are confined like the reads: the real checkout and nothing outside it.
     hooks: withConfinementHook(undefined, confinement),
-    env: sessionEnvironment(env ?? environment),
+    // One run a night, never resumed: what it stores for an hour would only be paid for.
+    env: { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m", ...sessionEnvironment(env ?? environment) },
     ...(Object.keys(kept).length === 0 ? {} : { settings: kept }),
     ...(thinking === undefined ? {} : { extraArgs: { "thinking-display": thinking } }),
   };

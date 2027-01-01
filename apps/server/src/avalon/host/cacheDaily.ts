@@ -155,14 +155,15 @@ const readDay = Effect.fn("AvalonCacheDaily.readDay")(function* (
 
   const metered = yield* sql<Metered>`
     WITH wakeups AS MATERIALIZED (
-      SELECT ${sql.literal(kindOf)} AS kind, w.model, w.tokens_json FROM avalon_wakeups w WHERE ${inDay}
+      SELECT ${sql.literal(kindOf)} AS kind, w.model, w.tokens_json,
+        json_extract(w.carry_json, '$.store') AS store FROM avalon_wakeups w WHERE ${inDay}
     ), usage AS (
       SELECT w.kind, w.model,
         json_extract(w.tokens_json, '$.input') AS input,
         COALESCE(json_extract(w.tokens_json, '$.read'), 0) AS cached,
         COALESCE(json_extract(w.tokens_json, '$.written'), 0) AS written,
-        -- Keep-warm and compaction requests are only sent on an hour's cache (sessionUpkeepQuery.ts).
-        CASE WHEN w.kind IN ('upkeep', 'compaction') THEN COALESCE(json_extract(w.tokens_json, '$.written'), 0)
+        -- Keep-warm requests are only sent on an hour's store; a compaction goes on its session's.
+        CASE WHEN w.kind = 'upkeep' OR (w.kind = 'compaction' AND w.store IS NOT 'short') THEN COALESCE(json_extract(w.tokens_json, '$.written'), 0)
           ELSE 0 END AS written1h,
         COALESCE(json_extract(w.tokens_json, '$.output'), 0) AS output,
         json_extract(w.tokens_json, '$.cost') AS reported

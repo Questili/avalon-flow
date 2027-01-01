@@ -310,7 +310,7 @@ export const layer = Layer.effectDiscard(
         const settings = yield* server.getSettings;
         const current = (part: Candidate, host = settings) => {
           const session = cache.current(part, part.modelsJson, host);
-          if (session === undefined) return undefined;
+          if (session?.block.cache_control.ttl !== "1h") return undefined;
           const driver = driverOf(host, {
             instanceId: session.scope.thread.providerInstanceId,
             model: part.model,

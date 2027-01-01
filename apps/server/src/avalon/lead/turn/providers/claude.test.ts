@@ -229,6 +229,26 @@ it.effect("every seat's options match Avalon byte for byte", () =>
           id,
         );
     }
+    // What the turn was given is what the launch and its leading block both ask for.
+    for (const [store, ttl] of [
+      ["short", "5m"],
+      ["hour", "1h"],
+      [null, "1h"],
+    ] as const) {
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, carry_json)
+        VALUES ('stored', ${orgId}, ${agentId}, ${parent}, 'invented', 1, 'running', '[]',
+          json_object('store', ${store}))`;
+      const { options, leadingCacheBlock } = yield* captureClaudeOptions({
+        thread: parent,
+        cwd: memory,
+        model: "claude-sonnet-4-6",
+        environment: { PATH: "/usr/bin", HOME: "/home/avalon" },
+      }).pipe(Effect.provideService(AvalonServer, avalon));
+      assert.strictEqual(options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, ttl);
+      assert.strictEqual(leadingCacheBlock?.cache_control?.ttl, ttl);
+      yield* sql`DELETE FROM avalon_wakeups WHERE wakeup_id = 'stored'`;
+    }
     let ownerBytes: string | undefined;
     for (const [seat, thread, cwd, toolLookup] of [
       ["owner with lookup", `${STORED_ID.prefix}owner-chat:tech`, memory, true],
@@ -426,31 +446,6 @@ it.effect(
       );
       assert.deepStrictEqual(result.offered[0]?.message.content, turn);
       assert.strictEqual(result.copiedFrom, "native", "the copy's own totals, not the parent's");
-    }).pipe(Effect.provide(claudeForkFixture)),
-);
-
-it.effect.each([true, false])(
-  "the short-cache switch (%s) only sets the five-minute lifetime on forks",
-  (short) =>
-    Effect.gen(function* () {
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      (yield* AvalonSessionContext).registerDisposable(
-        ThreadId.make(`${STORED_ID.prefix}owner-fork:tech`),
-      );
-      for (const thread of [
-        `${STORED_ID.prefix}owner-chat:tech`,
-        `${STORED_ID.prefix}owner-fork:tech`,
-      ]) {
-        const { options, leadingCacheBlock } = yield* captureClaudeOptions({
-          thread,
-          cwd: `${stateDir}/kin/memory-read`,
-          model: "claude-sonnet-4-6",
-          environment: { PATH: "/usr/bin", HOME: stateDir },
-        }).pipe(Effect.provide(ServerSettingsService.layerTest({ avalonForkShortCache: short })));
-        const ttl = short && thread.startsWith(`${STORED_ID.prefix}owner-fork:`) ? "5m" : "1h";
-        assert.strictEqual(options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, ttl);
-        assert.strictEqual(leadingCacheBlock?.cache_control?.ttl, ttl);
-      }
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
@@ -943,7 +938,7 @@ it.effect.each([
         "PreCompact",
         "PostCompact",
       ]);
-      assert.notProperty(dreamOpened?.env ?? {}, "CLAUDE_CODE_PROMPT_CACHE_TTL");
+      assert.strictEqual(dreamOpened?.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
       assert.notProperty(
         typeof dreamOpened?.settings === "object" ? dreamOpened.settings : {},
         "idleCompaction",

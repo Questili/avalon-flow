@@ -85,8 +85,10 @@ interface WarmSession extends ObservedList {
 
 const configHash = (settings: ServerSettings) => hash(JSON.stringify(settings.providerInstances));
 
-const slot = ({ orgId, agentId, seat }: Pick<CachePart, "orgId" | "agentId" | "seat">) =>
-  JSON.stringify([orgId, agentId, seat]);
+type SlotPart = Pick<CachePart, "orgId" | "agentId" | "seat">;
+// One-off work on the short store must not take the place of the chat's own session.
+const slot = ({ orgId, agentId, seat }: SlotPart, block: LeadingBlock) =>
+  JSON.stringify([orgId, agentId, seat, block.cache_control.ttl ?? null]);
 
 const make = () => {
   const prepared = new Map<ThreadId, Prepared>();
@@ -293,7 +295,7 @@ const make = () => {
         ...(observation.usage === undefined ? {} : { freshUsage: observation.usage }),
       });
       if (!entry.replayable) return;
-      sessions.set(slot(part), {
+      sessions.set(slot(part, entry.block), {
         part,
         scope: roster.scope,
         sha: roster.sha,
@@ -315,13 +317,20 @@ const make = () => {
         : undefined;
     },
     current: (part: CachePart, modelsJson: string, settings: ServerSettings) => {
-      const current = sessions.get(slot(part));
+      const own = [...sessions.values()].filter(
+        ({ part: { orgId, agentId, seat } }) =>
+          orgId === part.orgId && agentId === part.agentId && seat === part.seat,
+      );
+      const current =
+        own.find((one) => one.part.fingerprint === part.fingerprint) ??
+        own.find((one) => one.block.cache_control.ttl === "1h") ??
+        own[0];
       return current?.modelsJson === modelsJson && current.configHash === configHash(settings)
         ? current
         : undefined;
     },
     keep: (session: WarmSession, at: number) => {
-      const key = slot(session.part);
+      const key = slot(session.part, session.block);
       if (sessions.get(key) === session)
         sessions.set(key, { ...session, expiresAt: at + CACHE_LIFETIME_MS });
     },
@@ -346,19 +355,18 @@ const make = () => {
       const own = parent === undefined ? undefined : launch?.own;
       const read = own?.part ?? part;
       yield* recordUse(read, turn);
-      const key = slot(read);
-      const current = sessions.get(key);
       const expiresAt = turn.lastRequestAt + CACHE_LIFETIME_MS;
-      if (current?.part.fingerprint === read.fingerprint) {
-        sessions.set(key, { ...current, expiresAt: Math.max(current.expiresAt, expiresAt) });
-        return;
-      }
+      for (const [key, current] of sessions)
+        if (current.part.fingerprint === read.fingerprint) {
+          sessions.set(key, { ...current, expiresAt: Math.max(current.expiresAt, expiresAt) });
+          return;
+        }
       if (launch === undefined || parent === undefined) return;
       const sql = yield* SqlClient.SqlClient;
       const [lead] = yield* sql<{ modelsJson: string }>`SELECT models_json AS "modelsJson"
         FROM avalon_leads WHERE org_id = ${part.orgId} AND agent_id = ${part.agentId}`;
       if (lead !== undefined)
-        sessions.set(key, {
+        sessions.set(slot(read, launch.block), {
           options: launch.options,
           block: launch.block,
           ...(launch.fence === undefined ? {} : { fence: launch.fence }),

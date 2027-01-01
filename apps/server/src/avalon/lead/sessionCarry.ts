@@ -193,6 +193,7 @@ const CarryStamp = Schema.Struct({
   toolListSha: Schema.NullOr(Schema.String),
   missed: Schema.Boolean,
   compacted: Schema.optional(Schema.Boolean),
+  store: Schema.optional(Schema.Literals(["short", "hour"])),
   cursor: Schema.optional(Schema.Unknown),
   cursorCaptured: Schema.optional(Schema.Unknown),
 });
@@ -643,6 +644,8 @@ export const carryFacts = Effect.fn("AvalonSessionCarry.facts")(function* (
     fingerprint,
     sessionStart: adoptedInSession === undefined ? wakeupId : (sessionStart ?? wakeupId),
     carriedFrom: sessionStart ?? null,
+    /** How long the session this turn would carry stores its text; unsaid, it is an hour. */
+    store: prior?.store ?? ("hour" as const),
     sessionWakeupIds: [...history.map((member) => member.wakeupId), wakeupId],
     contextTokens: facts.contextTokens,
     previousWakeupId: previous?.wakeupId,

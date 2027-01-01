@@ -476,6 +476,7 @@ export const carryRows = Effect.gen(function* () {
     outsideAtBuild: number | null;
     carriedFrom: string | null;
     throwaway: number | null;
+    store: string | null;
     delta: string | null;
   }>`SELECT wakeup_id AS "wakeupId", thread_id AS "threadId", status, delta_json AS delta,
     json_extract(carry_json, '$.reason') AS reason, json_extract(carry_json, '$.sent') AS sent,
@@ -483,6 +484,7 @@ export const carryRows = Effect.gen(function* () {
     json_extract(carry_json, '$.outsideAtBuild') AS "outsideAtBuild",
     json_extract(carry_json, '$.carriedFrom') AS "carriedFrom",
     json_extract(carry_json, '$.throwaway') AS throwaway,
+    json_extract(carry_json, '$.store') AS store,
     json_extract(carry_json, '$.endedDetail') AS "endedDetail",
     json_extract(carry_json, '$.lane') AS lane,
     json_extract(carry_json, '$.gapMs') AS "gapMs",

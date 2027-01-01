@@ -604,7 +604,7 @@ Upstream files touched, one line each:
 ## Design corrections
 
 1. **A delegated task's completion wakes its parent thread.** `delegate_task` needs an active parent run, and its completion wakes the parent (`completionWake` has no "never"). On a lead's thread that wake would start a turn outside Avalon Flow's queue, so Avalon Flow turns T3's notice (that a task ended, or asks) into a `task.finished` event and the wake-up takes over the run T3 started (`TaskWake.ts`).
-2. **Prompt caching is not something Avalon Flow can configure.** Claude Code and Codex control their own requests. Avalon Flow can only keep the start of its message stable and measure `cachedInputTokens`.
+2. **How long a provider keeps a prompt is chosen once per session.** On Claude, one-off work is stored for five minutes and a person's chat for an hour, until the chat's own gaps show which costs less (`lead/promptStore.ts`). Carried turns and copies keep their session's store, because Claude refuses a request that stores a later part for longer than an earlier one. Elsewhere Avalon Flow only keeps the start of its message stable and measures `cachedInputTokens`.
 3. **"Daily budget" can't be measured against plan headroom yet.** T3 reads limits only from cliproxy (`UsageLimitSources`). Avalon Flow counts tokens from turn usage.
 4. **L0 changes stay in a shadow scope.** The lead keeps working memory there without changing company memory.
 5. **Threads inherit their server user's credentials.** T3 has no network allowlist or credential stripping for threads (DESIGN 9.4 assumed one). So Avalon Flow runs as a dedicated `avalon` user, and only owner-only turns that have read no outside text get a shell at all.

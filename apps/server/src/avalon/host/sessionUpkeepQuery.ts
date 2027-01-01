@@ -227,8 +227,9 @@ export const send = Effect.fn("AvalonSessionUpkeep.send")(function* (
   const baseline =
     session.totals?.sessionId === compact?.nativeSessionId ? session.totals : undefined;
   if (
-    (compact !== undefined && (baseline === undefined || !hasUsage(baseline.counts))) ||
-    session.block.cache_control.ttl !== "1h" ||
+    (compact === undefined
+      ? session.block.cache_control.ttl !== "1h"
+      : baseline === undefined || !hasUsage(baseline.counts)) ||
     !safeOptions(session.options) ||
     source?.type !== "http" ||
     !URL.canParse(source.url)

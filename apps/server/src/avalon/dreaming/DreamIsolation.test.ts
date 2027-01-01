@@ -133,7 +133,11 @@ it.effect(
       });
       assert.deepStrictEqual(dream?.extraArgs, { "thinking-display": "summarized" });
       assert.strictEqual(dream?.cwd, dreamDir);
-      assert.deepStrictEqual(dream?.env, { CLAUDE_CONFIG_DIR: configDir, PATH: "/usr/bin" });
+      assert.deepStrictEqual(dream?.env, {
+        CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
+        CLAUDE_CONFIG_DIR: configDir,
+        PATH: "/usr/bin",
+      });
       // Its reads and its edits reach the real checkout and nothing outside it.
       const allows = (tool: string, input: unknown) =>
         Effect.promise(() => hookAllows(dream, tool, input));

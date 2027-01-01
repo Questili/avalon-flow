@@ -97,6 +97,7 @@ import {
   turnChat,
 } from "./Audience.ts";
 import { TRIAGE_THREAD_PREFIX, outsideTriage } from "./outsideTriage.ts";
+import { storeFor } from "./promptStore.ts";
 import {
   REVIEW_ASKED_THREAD_PREFIX,
   REVIEW_THREAD_PREFIX,
@@ -3733,8 +3734,21 @@ const make = Effect.gen(function* () {
                   fromWakeupIds: facts.sessionWakeupIds.filter((id) => id !== wakeupId),
                   outside: hostSettings.avalonSessionOutsideEndsCarry,
                 });
+              // A taken-over run goes on in the thread's own session, whatever it was sent.
+              const store =
+                provider?.promptCache === undefined
+                  ? undefined
+                  : sent !== "fresh" || taken !== undefined
+                    ? facts.store
+                    : yield* storeFor(row, {
+                        chatId: turnChatId,
+                        byPerson: events.some((event) => isPersonTag(event._tag)),
+                        now: (yield* carryClocks).wallNow,
+                        prices: provider.promptCache.prices,
+                      });
               const stamp = yield* encodeShadowJson({
                 ...(background ? { background } : {}),
+                ...(store === undefined ? {} : { store }),
                 carry: reason === null,
                 reason,
                 sent,
