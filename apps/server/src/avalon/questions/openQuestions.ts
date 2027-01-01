@@ -1164,6 +1164,16 @@ function messageAnswersTextQuestion(
 }
 
 /**
+ * Words passed back to whoever asked that only ask something in return, so their request still
+ * waits. Words that open with an answer ("Yes, Friday. Can you tell them?") are one.
+ */
+export const onlyAsksBack = (relayed: string) => {
+  // A teammate's words go on quoted under who asked (`relayTo` in `lead/Handoff.ts`).
+  const words = relayed.replace(/^[^\n]* asked[^\n]*:\n"|"$/gu, "").trim();
+  return /[?？؟]$/u.test(words) && !DIRECT_TEXT_ANSWER.test(words);
+};
+
+/**
  * The person wrote in a chat where an agent's text question waits: close only the open text
  * questions that their message actually replies to or matches.
  */

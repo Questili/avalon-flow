@@ -149,6 +149,7 @@ import { TapAhead } from "./tapAhead.ts";
 import {
   answerByReply,
   askedForCard,
+  onlyAsksBack,
   questionForCard,
   reopenAnsweredByDeletedReply,
 } from "../questions/openQuestions.ts";
@@ -1706,6 +1707,7 @@ const make = Effect.gen(function* () {
               AND card.widget_id = m.widget_id AND card.chat_id = w.chat_id)))
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND w.chat_id <> c.chat_id
+        AND (${onlyAsksBack(message.body) ? 0 : 1} = 1 OR m.reply_to = r.message_id)
         AND (m.reply_to IS NULL OR m.reply_to = r.message_id
           OR NOT EXISTS (SELECT 1 FROM avalon_messages other WHERE other.org_id = m.org_id
             AND other.message_id = m.reply_to

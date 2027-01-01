@@ -3274,7 +3274,9 @@ it.effect("a teammate's message closes only the passed-on request it answers", (
   ),
 );
 
-const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
+const passedOnRequest = (
+  mode: "words" | "held" | "tap" | "reply" | "asks" | "answers, then asks",
+) =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
       const { sql, orgId, owner, chats, techChat, services } = ctx;
@@ -3386,7 +3388,9 @@ const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
               body:
                 mode === "reply"
                   ? "Tell Zoya the demo can move to Monday."
-                  : "Tell Zoya the rollout can move to Friday.",
+                  : mode === "asks"
+                    ? "Ask Zoya if I can see the brand guide before lunch."
+                    : "Tell Zoya the rollout can move to Friday.",
               clientMessageId: "rollout-decision",
               ...(mode === "reply" ? { replyTo: newer.message.messageId } : {}),
             });
@@ -3404,8 +3408,14 @@ const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
         scopeFor(tech),
         {
           to: "Zoya",
-          text:
-            mode === "reply" ? "The demo can move to Monday." : "The rollout can move to Friday.",
+          text: {
+            words: "The rollout can move to Friday.",
+            held: "The rollout can move to Friday.",
+            tap: "The rollout can move to Friday.",
+            reply: "The demo can move to Monday.",
+            asks: "Rhea would like to see the brand guide before lunch. Is that possible?",
+            "answers, then asks": "Yes, the rollout can move to Friday. Can you tell Lumen?",
+          }[mode],
           sourceEventId: event.eventId,
         },
         postTo,
@@ -3414,7 +3424,9 @@ const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
       const resolved =
         mode === "reply"
           ? [{ resolution: null }, { resolution: "answered" }]
-          : [{ resolution: "answered" }, { resolution: null }];
+          : mode === "asks"
+            ? [{ resolution: null }, { resolution: null }]
+            : [{ resolution: "answered" }, { resolution: null }];
       assert.deepStrictEqual(yield* requestWaiting, resolved);
       if (mode === "held") {
         yield* TestClock.adjust("1 minute");
@@ -3439,6 +3451,14 @@ it.effect("word back after the owner's tap on a card closes the request", () =>
 );
 
 it.effect("an answer about the newer request closes the newer one", () => passedOnRequest("reply"));
+
+it.effect("asking a teammate something else leaves their passed-on request waiting", () =>
+  passedOnRequest("asks"),
+);
+
+it.effect("an answer that ends by asking something still closes the request", () =>
+  passedOnRequest("answers, then asks"),
+);
 
 it.effect(
   "a routed relay quotes her words only to someone who may see them, and the owner reads both speakers",
