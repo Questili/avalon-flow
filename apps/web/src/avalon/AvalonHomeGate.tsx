@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { useDeadlinePassed } from "../hooks/useDeadline";
+import { AvalonOpening } from "./AvalonOpening";
 import { avalonCodingOpen, settledAvalonHostAtom } from "./avalonListSwitch";
 import { hasSavedAvalonHost } from "./useAvalonHost";
 
@@ -24,5 +25,5 @@ export function AvalonHomeGate(props: { readonly children: ReactNode }) {
   if (!opensHome) return props.children;
   if (host._tag === "host" || (host._tag === "searching" && hasSavedAvalonHost()))
     return <Navigate to="/avalon" replace />;
-  return host._tag === "searching" && !late ? null : props.children;
+  return host._tag === "searching" && !late ? <AvalonOpening /> : props.children;
 }

@@ -756,6 +756,31 @@
               This step can take a while with a lot of chat history. T3 Code opens when it's done.
             </p>
           </div>
+          <!-- Avalon: a slow start says so while the app's code is on its way, then AvalonOpening
+          carries on in the same place. English, as no language has loaded. The desktop has its own. -->
+          <p id="boot-shell-slow" role="status"></p>
+          <style>
+            #boot-shell-slow {
+              position: absolute;
+              top: calc(100% + 8px);
+              width: min(280px, 80vw);
+              margin: 0;
+              text-align: center;
+              font-size: 14px;
+              line-height: 20px;
+              opacity: 0.7;
+            }
+          </style>
+          <script>
+            // Empty until then: a screen reader only says words that are added to a status line.
+            const slowStart = document.getElementById("boot-shell-slow");
+            if (window.desktopBridge) slowStart.remove();
+            else
+              setTimeout(
+                () => (slowStart.textContent = "This is taking longer than usual."),
+                4_000,
+              );
+          </script>
         </div>
       </div>
     </div>

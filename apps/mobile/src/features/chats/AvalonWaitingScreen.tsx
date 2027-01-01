@@ -44,9 +44,9 @@ import {
 } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
+import { AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -74,6 +74,7 @@ import { AvalonNoticeMark } from "./components/AvalonNoticeMark";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
+import { AvalonWaitingWords } from "./components/AvalonWaitingWords";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
@@ -91,10 +92,16 @@ import { avalonBell, avalonClient } from "./state/avalonClient";
 import { selectAvalonOverlaidCounts, useAvalonOpenState } from "./state/useAvalonAttention";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
-import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { engineLocale } from "./engine/enginePage";
+import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
+const NO_TARGET: AvalonWorkTarget = {
+  environmentId: NO_ENVIRONMENT,
+  orgId: AvalonOrgId.make("none"),
+};
 
 export type { AvalonWaitingParams };
 
@@ -204,6 +211,7 @@ function AvalonWaitingBody({
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
+  const grows = useAvalonTextGrows();
   const orgId = openTarget?.orgId ?? null;
   const environmentId = openTarget?.environmentId ?? NO_ENVIRONMENT;
   const openState = useAvalonOpenState(openTarget);
@@ -250,6 +258,9 @@ function AvalonWaitingBody({
   const [dismissDone, setDismissDone] = useState<string | null>(null);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const nowMs = useNowMinuteMs();
+  const { zone } = useAvalonWorkZone(openTarget ?? NO_TARGET, openTarget !== null);
+  const locale = engineLocale(useLocale());
+  const look = { now: nowMs, zone: zone ?? undefined, locale, m };
 
   const readyView = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
   const waitingTotal = counts.totalWaiting;
@@ -480,6 +491,7 @@ function AvalonWaitingBody({
                     rows={home.waits}
                     batches={spaceWaits.batches}
                     nowMs={nowMs}
+                    zone={look.zone}
                     onUnfold={home.unfold}
                     onOpen={openSpaceWait}
                     onForm={({ form, about, currency }) =>
@@ -507,6 +519,7 @@ function AvalonWaitingBody({
                   <AvalonHomeNews
                     target={openTarget}
                     home={home}
+                    look={look}
                     titled={filter === "all" && (waitingTotal > 0 || othersSection !== null)}
                   />
                 );
@@ -557,7 +570,7 @@ function AvalonWaitingBody({
               const waitingRows = view.waiting.map((item) => {
                 const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
                 const ask = row.asking === null ? avalonWaitingAskView(item) : null;
-                const record = avalonAskedRecord(home.asked.get(item.waitingId), new Date(nowMs));
+                const record = avalonAskedRecord(home.asked.get(item.waitingId), look);
                 const about =
                   record === null ? null : (
                     <RowPressable
@@ -568,7 +581,7 @@ function AvalonWaitingBody({
                     >
                       <Text
                         textRole="caption"
-                        numberOfLines={2}
+                        numberOfLines={avalonLines(2, grows)}
                         className="min-w-0 flex-1 text-foreground-muted"
                       >
                         <Text textRole="caption" className="font-t3-medium text-foreground">
@@ -613,42 +626,14 @@ function AvalonWaitingBody({
                         </ListSection>
                       );
                     }
-                    const when = formatAvalonTime(new Date(row.createdAt));
                     const cardBody = (
                       <>
                         <AvalonNoticeMark kind={avalonWaitingKind(item)} />
                         <View className="min-w-0 flex-1 gap-1">
-                          <View className="flex-row items-baseline gap-2">
-                            <Text
-                              textRole="caption"
-                              numberOfLines={2}
-                              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
-                            >
-                              {row.about}
-                            </Text>
-                            <Text
-                              textRole="caption"
-                              className="shrink-0 text-foreground-muted tabular-nums"
-                            >
-                              {when}
-                            </Text>
-                          </View>
-                          <Text
-                            textRole="body"
-                            numberOfLines={3}
-                            className="font-t3-medium text-foreground"
-                          >
-                            {row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
-                          </Text>
-                          {row.excerpt === null ? null : (
-                            <Text
-                              textRole="footnote"
-                              numberOfLines={3}
-                              className="text-foreground-secondary"
-                            >
-                              {row.excerpt}
-                            </Text>
-                          )}
+                          <AvalonWaitingWords
+                            row={row}
+                            text={row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
+                          />
                           {row.asking === null ? null : (
                             <Text textRole="caption" className="text-foreground-muted">
                               {row.asking}

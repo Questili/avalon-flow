@@ -28,7 +28,7 @@ import { cn } from "../../../lib/cn";
 import { AvalonResultRow, type AvalonResultReturn } from "./AvalonResultReturn";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonWorkLoading, AvalonWorkPrivateMark } from "./AvalonWorkPieces";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /**
  * What a search found, grouped by category: each hit opens its task, client, project or doc (at
@@ -52,6 +52,7 @@ export function AvalonSearchHits(props: {
   const { state } = props;
   const gt = useGT();
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const [selectedCategory, setSelectedCategory] = useState<AvalonSearchCategoryId | "all">("all");
   const messages =
     props.onOpenMessage === undefined
@@ -106,9 +107,12 @@ export function AvalonSearchHits(props: {
           props.place?.remember(hit.id);
           props.onOpen(hit);
         }}
-        className="min-h-16 flex-row items-start gap-3 px-4 py-3 active:opacity-60"
+        className={cn(
+          "min-h-16 px-4 py-3 active:opacity-60",
+          stacks ? "gap-1" : "flex-row items-start gap-3",
+        )}
       >
-        <View className="min-w-0 flex-1 gap-0.5">
+        <View className={cn("gap-0.5", !stacks && "min-w-0 flex-1")}>
           <View className="flex-row items-center gap-2">
             <Text
               textRole="body"
@@ -120,7 +124,11 @@ export function AvalonSearchHits(props: {
             {hit.private ? <AvalonWorkPrivateMark label="" /> : null}
           </View>
           {hit.snippet === null ? null : (
-            <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
+            <Text
+              textRole="footnote"
+              numberOfLines={avalonLines(2, grows)}
+              className="text-foreground-muted"
+            >
               {hit.snippet}
             </Text>
           )}
@@ -160,6 +168,7 @@ export function AvalonSearchHits(props: {
           contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
         >
           <Chip
+            whole={grows}
             label={`${m(AVALON_SEARCH.allCategory)} (${totalCount})`}
             selected={activeCategory === "all"}
             onPress={() => setSelectedCategory("all")}
@@ -167,6 +176,7 @@ export function AvalonSearchHits(props: {
           {groups.map((group) => (
             <Chip
               key={group.id}
+              whole={grows}
               label={`${group.label} (${group.count})`}
               selected={activeCategory === group.id}
               onPress={() => setSelectedCategory(group.id)}

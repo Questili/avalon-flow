@@ -44,6 +44,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SearchField } from "../../components/ui/SearchField";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { AvalonNeedsAiLine } from "./components/AvalonIntro";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonSegmentedControl } from "./components/AvalonSegmentedControl";
@@ -216,7 +217,13 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
               loading
             )
           ) : leads !== null && list.people.length === 0 && list.agents.length === 0 ? (
-            <EmptyState variant="plain" title={AVALON_PEOPLE_CHAT.noOne} {...nobodyYet} />
+            <>
+              <EmptyState variant="plain" title={AVALON_PEOPLE_CHAT.noOne} {...nobodyYet} />
+              <AvalonNeedsAiLine
+                target={{ environmentId, orgId }}
+                onLeave={() => navigation.goBack()}
+              />
+            </>
           ) : (
             <>
               <AvalonSegmentedControl
@@ -303,10 +310,16 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
               ) : leads === null ? (
                 loading
               ) : list.agents.length === 0 ? (
-                <EmptyState
-                  variant="plain"
-                  title={m(AVALON_PEOPLE_CHAT.noAgents)}
-                  detail={m(AVALON_PEOPLE_CHAT.noAgentsDetail)}
+                <AvalonNeedsAiLine
+                  target={{ environmentId, orgId }}
+                  onLeave={() => navigation.goBack()}
+                  otherwise={
+                    <EmptyState
+                      variant="plain"
+                      title={m(AVALON_PEOPLE_CHAT.noAgents)}
+                      detail={m(AVALON_PEOPLE_CHAT.noAgentsDetail)}
+                    />
+                  }
                 />
               ) : shownAgents.length === 0 ? (
                 <EmptyState

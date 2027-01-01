@@ -432,6 +432,19 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       detail.items[0]!.fullText,
       ["Invented summary.", long, "https://example.com/kin-lamps", "kin-lamps/site#4"].join("\n\n"),
     );
+    // What a card's asker wrote is there too, as the agent's words; the team's copy never holds it.
+    const noted = items;
+    items = items.map((item) =>
+      item.head.id === inspectId
+        ? { ...item, head: { ...item.head, asker_wrote: "Invented reason." } }
+        : item,
+    );
+    assert.strictEqual(words(inspectId), inspect.version);
+    assert.strictEqual(
+      (yield* memory.list([owner], { orgId, inspect })).items[0]!.fullText,
+      `${detail.items[0]!.fullText}\n\nThe card also said, in the words of the agent that asked: Invented reason.`,
+    );
+    items = noted;
     assert.include(yield* memory.list(member, { orgId, inspect }).pipe(Effect.flip), {
       reason: "not_allowed",
     });

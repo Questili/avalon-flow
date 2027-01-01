@@ -24,6 +24,8 @@ import { avalonClient } from "../state/avalonClient";
 import { useAvalonOpenTarget } from "./AvalonMessageText";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useAvalonBottomInset } from "./AvalonScrollView";
+import { cn } from "../../../lib/cn";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** The changes one agent reply's turn made, each opening its entry, with Undo where Avalon can. */
 export function AvalonTurnReceiptSheet(props: {
@@ -37,6 +39,8 @@ export function AvalonTurnReceiptSheet(props: {
   const gt = useGT();
   const { height } = useWindowDimensions();
   const bottomInset = useAvalonBottomInset();
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { message, environmentId, onClose } = props;
   const orgId = AvalonOrgId.make(message.orgId);
   const openTarget = useAvalonOpenTarget(environmentId, message.orgId);
@@ -103,7 +107,7 @@ export function AvalonTurnReceiptSheet(props: {
                       <View className="min-w-0 flex-row gap-2">
                         <Text
                           textRole="body"
-                          numberOfLines={1}
+                          numberOfLines={avalonLines(1, grows)}
                           className="min-w-0 flex-1 text-foreground"
                         >
                           {row.title}
@@ -115,7 +119,9 @@ export function AvalonTurnReceiptSheet(props: {
                     </View>
                   </RowPressable>
                   {row.undo === "undo" && canUndo ? (
-                    <View className="flex-row items-center gap-3 px-4 pb-3">
+                    <View
+                      className={cn("px-4 pb-3", stacks ? "gap-2" : "flex-row items-center gap-3")}
+                    >
                       <Button
                         tone="outline"
                         size="compact"
@@ -131,7 +137,7 @@ export function AvalonTurnReceiptSheet(props: {
                         <Text
                           textRole="footnote"
                           accessibilityLiveRegion="polite"
-                          className="min-w-0 flex-1 text-foreground-muted"
+                          className={cn("text-foreground-muted", !stacks && "min-w-0 flex-1")}
                         >
                           {refused.text}
                         </Text>

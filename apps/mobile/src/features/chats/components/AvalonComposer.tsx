@@ -17,6 +17,7 @@ import {
 } from "../state/avalonUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Text as SystemText, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -105,7 +106,7 @@ import {
 import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { AvalonDictationSetupButton } from "./AvalonDictationSetupButton";
-import { AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
+import { AVALON_STRIP_LEAST, AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
 import { AvalonComposerEdit, type AvalonComposerEditing } from "./AvalonComposerEdit";
 import { useAvalonEditorSize } from "./useAvalonEditorSize";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -118,10 +119,12 @@ import {
   avalonAttachmentFailure,
   avalonResolveUploadedAttachments,
 } from "../state/avalonAttachmentFailure";
+import { cn } from "../../../lib/cn";
 import { rememberDraftImage, sentImageHandoff } from "../../../lib/sentImageHandoff";
 import { fitAvalonChatPhotos } from "../avalonChatPhotoFit";
 import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 const lengthFormat = new Intl.NumberFormat();
 const NO_MENTIONS: ReadonlyArray<AvalonMentionTarget> = [];
@@ -208,6 +211,8 @@ export function AvalonComposer({
   readonly seenTyping: boolean;
   /** Space under the Send row: the bottom safe area, at least `AVALON_COMPOSER_GUTTER`. */
   readonly bottomInset: number;
+  /** What the chat's bar and the keyboard leave, this inset included; null until it is measured. */
+  readonly room: number | null;
   /** Called once the message is in the outbox, so the feed can show the end. */
   readonly onSend: () => void;
   /** Called as the box empties for a send, which starts the hold before Send can turn into Stop. */
@@ -260,7 +265,10 @@ export function AvalonComposer({
   const full = useAtomValue(avalonOutbox.fullAtom(props.environmentId));
   const pendingAtom = avalonPendingRefAtom(avalonPendingRefKey(props.environmentId, props.chatId));
   const pending = useAtomValue(pendingAtom);
-  const editorSize = useAvalonEditorSize();
+  // Beside its buttons a box of large words is a few letters wide, so they go under it.
+  const stacks = useAvalonTextStacks();
+  const grows = useAvalonTextGrows();
+  const keyboardUp = useKeyboardState((state) => state.isVisible);
   // The thread composer's sizing: larger controls on iPad and with the sidebar's tab picker.
   const deviceType = useDeviceType();
   const largeControls = useSidebarWorkspaceTabs() === "picker" || deviceType === "pad";
@@ -468,6 +476,17 @@ export function AvalonComposer({
   });
   const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
   const hasAttachments = draft.attachments.length > 0;
+  const editorSize = useAvalonEditorSize(
+    props.room === null
+      ? undefined
+      : props.room -
+          props.bottomInset -
+          BOX_BESIDE_TEXT -
+          (shared.context.empty ? 0 : AVALON_STRIP_LEAST + STRIP_GAPS) -
+          (hasAttachments ? ATTACHMENTS_HEIGHT : 0),
+  );
+  /** The box as drawn, at large text only: what is over it gets the rest of the room. */
+  const [boxHeight, setBoxHeight] = useState(0);
   // Photos that can't go together even re-encoded: said until the set in the box changes.
   const [tooLarge, setTooLarge] = useState<{ readonly ids: string; readonly text: string } | null>(
     null,
@@ -781,6 +800,146 @@ export function AvalonComposer({
         onFocusChange={props.onFocusChange}
       />
     );
+  const placeholder =
+    pending !== null
+      ? avalonDocAskPlaceholder(pending)
+      : props.onlyWhenNamed
+        ? messages(AVALON_CHAT_COPY.nameAgent)
+        : props.recipient === null
+          ? gt`Message`
+          : gt`Message ${{ name: props.recipient }}`;
+  // The button before the words, the words, and the buttons after them.
+  const lead = showsDictation ? (
+    <IconButton accessibilityLabel={gt`Cancel dictation`} icon="xmark" onPress={voice.cancel} />
+  ) : canAttach ? (
+    <ComposerAttachmentButton
+      size={controlSize}
+      disabled={sending}
+      supportsFiles
+      onPickMedia={attach.onPickDraftMedia}
+      onPickFiles={attach.onPickDraftFiles}
+    />
+  ) : null;
+  const box = showsDictation ? (
+    <View
+      accessible
+      accessibilityLabel={voicePresentation.statusLabel ?? undefined}
+      accessibilityValue={recordingTime === null ? undefined : { text: recordingTime }}
+      accessibilityLiveRegion={recordingTime === null ? "polite" : "none"}
+      className="min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 px-1"
+    >
+      {recordingTime !== null ? (
+        <>
+          <VoiceWaveform audioLevels={voice.audioLevels} />
+          <SystemText className="text-xs text-foreground-muted tabular-nums" numberOfLines={1}>
+            {recordingTime}
+          </SystemText>
+        </>
+      ) : (
+        <Text
+          className="shrink text-sm text-foreground-muted"
+          numberOfLines={avalonLines(1, grows)}
+        >
+          {voicePresentation.statusLabel}
+        </Text>
+      )}
+    </View>
+  ) : (
+    <View
+      className={cn(
+        "min-h-11 flex-1 justify-center py-1",
+        stacks ? "px-4" : canAttach ? "" : "pl-4",
+      )}
+    >
+      <ComposerEditor
+        ref={editorRef}
+        draftKey={draftKey}
+        pasteContext={false}
+        inlineTokens={false}
+        multiline
+        value={draft.text}
+        placeholder={stacks ? gt`Message` : placeholder}
+        readOnly={voice.freezesEditor || sending}
+        selection={selection}
+        onSelectionChange={select}
+        onSubmit={() => void send()}
+        onPasteImages={
+          canAttach
+            ? (uris) => void pastes.attach(uris.length, attach.onNativePasteImages(uris))
+            : undefined
+        }
+        onPasteImagesPending={canAttach ? pastes.reading : undefined}
+        onChangeText={(text) => {
+          const change = avalonUnsentChange(text, sentPrefix.current, Platform.OS === "android");
+          sentPrefix.current = change.sent;
+          setComposerDraftText(draftKey, change.text);
+          typing.typed(change.text);
+        }}
+        onFocus={() => props.onFocusChange?.(true)}
+        onBlur={() => {
+          typing.stopped();
+          props.onFocusChange?.(false);
+        }}
+        {...editorSize}
+      />
+    </View>
+  );
+  const controls = (
+    <>
+      <ComposerDictationButton
+        size={controlSize}
+        state={voice.state}
+        statusLabel={voicePresentation.statusLabel}
+        isAvailable={voice.isAvailable}
+        disabled={sending}
+        onStart={voice.start}
+        onStop={voice.stop}
+        onCancel={voice.cancel}
+      />
+      {voice.isAvailable || voice.state.phase !== "idle" ? null : (
+        <AvalonDictationSetupButton size={controlSize} />
+      )}
+      {showsDictation || stopTargets === null || props.stop === null ? null : (
+        <AvalonComposerStop
+          size={controlSize}
+          action={stopTargets}
+          stop={props.stop}
+          onAsk={
+            props.stop.ask && stopTargets.several
+              ? () =>
+                  setAsking({
+                    wakeupIds: stopTargets.targets.map((target) => target.wakeupId),
+                    sent: false,
+                  })
+              : null
+          }
+        />
+      )}
+      {showsDictation ? null : (
+        <SendActionButton
+          size={controlSize}
+          accessibilityLabel={hint ?? gt`Send`}
+          presentation={{
+            label: gt`Send`,
+            ...(props.waiting?.offered === true && (length > 0 || hasAttachments)
+              ? AVALON_SEND_CHOICE
+              : AVALON_SEND),
+          }}
+          choiceLabels={AVALON_CHOICE_LABELS}
+          disabled={!canSend}
+          onSend={(followUp) =>
+            void send(
+              followUp === undefined
+                ? AVALON_WAITING_DEFAULT
+                : followUp === CHOICE_ACTION.wait
+                  ? "wait"
+                  : "now",
+            )
+          }
+        />
+      )}
+    </>
+  );
   return (
     <View className="gap-1 px-3 pt-1.5" style={{ paddingBottom: props.bottomInset }}>
       {hint === null ? null : (
@@ -819,6 +978,7 @@ export function AvalonComposer({
           {mention.matches.map((target) => (
             <Chip
               key={target.key}
+              wrap={grows}
               label={
                 target.handle === null ? `@${target.name}` : `@${target.name} @${target.handle}`
               }
@@ -833,6 +993,11 @@ export function AvalonComposer({
       )}
       <AvalonComposerContextStrip
         context={shared.context}
+        room={
+          stacks && props.room !== null && boxHeight > 0
+            ? props.room - props.bottomInset - boxHeight - STRIP_GAPS
+            : null
+        }
         onClearReply={shared.clearReplyTo}
         onClearRef={shared.clearPendingRef}
         queue={{
@@ -855,186 +1020,75 @@ export function AvalonComposer({
           move: props.onMoveWaiting,
         }}
       />
-      <ComposerSurface
-        animateLayout={false}
-        style={{
-          borderRadius: largeControls ? 31 : 27,
-          borderCurve: "circular",
-          overflow: "hidden",
-          paddingVertical: largeControls ? 9 : 2,
-        }}
+      <View
+        onLayout={stacks ? (event) => setBoxHeight(event.nativeEvent.layout.height) : undefined}
       >
-        <ComposerDictationError
-          error={voice.state.phase === "error" ? voice.state.error : null}
-          code={voice.state.errorCode}
-          onDismiss={voice.cancel}
-        />
-        {hasAttachments ? (
-          <View className="px-[14px] pb-1 pt-2.5">
-            <ComposerAttachmentStrip
-              environmentId={props.environmentId}
-              attachments={draft.attachments}
-              onRemove={(id) => {
-                if (!sending) removeComposerDraftAttachment(draftKey, id);
-              }}
-              onPressPreview={setPreviewFile}
-              onPressVideo={(attachment, sourceIdentifier) =>
-                setPreviewVideo({ type: "local", attachment, sourceIdentifier })
-              }
-              onPressDocument={(attachment) =>
-                navigation.navigate("ThreadAttachment", {
-                  environmentId: String(props.environmentId),
-                  attachmentId: attachment.id,
-                  name: attachment.name,
-                  mimeType: attachment.mimeType,
-                  sizeBytes: String(attachment.sizeBytes),
-                  draftKey,
-                })
-              }
-            />
-          </View>
-        ) : null}
-        <View className="flex-row items-end">
-          {showsDictation ? (
-            <IconButton
-              accessibilityLabel={gt`Cancel dictation`}
-              icon="xmark"
-              onPress={voice.cancel}
-            />
-          ) : canAttach ? (
-            <ComposerAttachmentButton
-              size={controlSize}
-              disabled={sending}
-              supportsFiles
-              onPickMedia={attach.onPickDraftMedia}
-              onPickFiles={attach.onPickDraftFiles}
-            />
-          ) : null}
-          {showsDictation ? (
-            <View
-              accessible
-              accessibilityLabel={voicePresentation.statusLabel ?? undefined}
-              accessibilityValue={recordingTime === null ? undefined : { text: recordingTime }}
-              accessibilityLiveRegion={recordingTime === null ? "polite" : "none"}
-              className="h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 px-1"
-            >
-              {recordingTime !== null ? (
-                <>
-                  <VoiceWaveform audioLevels={voice.audioLevels} />
-                  <SystemText
-                    className="text-xs text-foreground-muted tabular-nums"
-                    numberOfLines={1}
-                  >
-                    {recordingTime}
-                  </SystemText>
-                </>
-              ) : (
-                <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-                  {voicePresentation.statusLabel}
-                </Text>
-              )}
-            </View>
-          ) : (
-            <View className={`min-h-11 flex-1 justify-center py-1 ${canAttach ? "" : "pl-4"}`}>
-              <ComposerEditor
-                ref={editorRef}
-                draftKey={draftKey}
-                pasteContext={false}
-                inlineTokens={false}
-                multiline
-                value={draft.text}
-                placeholder={
-                  pending !== null
-                    ? avalonDocAskPlaceholder(pending)
-                    : props.onlyWhenNamed
-                      ? messages(AVALON_CHAT_COPY.nameAgent)
-                      : props.recipient === null
-                        ? gt`Message`
-                        : gt`Message ${{ name: props.recipient }}`
-                }
-                readOnly={voice.freezesEditor || sending}
-                selection={selection}
-                onSelectionChange={select}
-                onSubmit={() => void send()}
-                onPasteImages={
-                  canAttach
-                    ? (uris) => void pastes.attach(uris.length, attach.onNativePasteImages(uris))
-                    : undefined
-                }
-                onPasteImagesPending={canAttach ? pastes.reading : undefined}
-                onChangeText={(text) => {
-                  const change = avalonUnsentChange(
-                    text,
-                    sentPrefix.current,
-                    Platform.OS === "android",
-                  );
-                  sentPrefix.current = change.sent;
-                  setComposerDraftText(draftKey, change.text);
-                  typing.typed(change.text);
+        <ComposerSurface
+          animateLayout={false}
+          style={{
+            borderRadius: largeControls ? 31 : 27,
+            borderCurve: "circular",
+            overflow: "hidden",
+            paddingVertical: largeControls ? 9 : 2,
+          }}
+        >
+          <ComposerDictationError
+            error={voice.state.phase === "error" ? voice.state.error : null}
+            code={voice.state.errorCode}
+            onDismiss={voice.cancel}
+          />
+          {hasAttachments ? (
+            <View className="px-[14px] pb-1 pt-2.5">
+              <ComposerAttachmentStrip
+                environmentId={props.environmentId}
+                attachments={draft.attachments}
+                onRemove={(id) => {
+                  if (!sending) removeComposerDraftAttachment(draftKey, id);
                 }}
-                onFocus={() => props.onFocusChange?.(true)}
-                onBlur={() => {
-                  typing.stopped();
-                  props.onFocusChange?.(false);
-                }}
-                {...editorSize}
+                onPressPreview={setPreviewFile}
+                onPressVideo={(attachment, sourceIdentifier) =>
+                  setPreviewVideo({ type: "local", attachment, sourceIdentifier })
+                }
+                onPressDocument={(attachment) =>
+                  navigation.navigate("ThreadAttachment", {
+                    environmentId: String(props.environmentId),
+                    attachmentId: attachment.id,
+                    name: attachment.name,
+                    mimeType: attachment.mimeType,
+                    sizeBytes: String(attachment.sizeBytes),
+                    draftKey,
+                  })
+                }
               />
             </View>
+          ) : null}
+          {stacks ? (
+            <>
+              {/* Large words have room for one in the box, so what it asks for is said whole over
+            them. With the keyboard up too it would leave nothing of the chat. */}
+              {draft.text === "" &&
+              (pending !== null || props.onlyWhenNamed) &&
+              !showsDictation &&
+              !keyboardUp ? (
+                <Text textRole="caption" className="px-4 pt-2 text-foreground-muted">
+                  {placeholder}
+                </Text>
+              ) : null}
+              <View className="flex-row">{box}</View>
+              <View className="flex-row items-end justify-between">
+                <View>{lead}</View>
+                <View className="flex-row items-end">{controls}</View>
+              </View>
+            </>
+          ) : (
+            <View className="flex-row items-end">
+              {lead}
+              {box}
+              {controls}
+            </View>
           )}
-          <ComposerDictationButton
-            size={controlSize}
-            state={voice.state}
-            statusLabel={voicePresentation.statusLabel}
-            isAvailable={voice.isAvailable}
-            disabled={sending}
-            onStart={voice.start}
-            onStop={voice.stop}
-            onCancel={voice.cancel}
-          />
-          {voice.isAvailable || voice.state.phase !== "idle" ? null : (
-            <AvalonDictationSetupButton size={controlSize} />
-          )}
-          {showsDictation || stopTargets === null || props.stop === null ? null : (
-            <AvalonComposerStop
-              size={controlSize}
-              action={stopTargets}
-              stop={props.stop}
-              onAsk={
-                props.stop.ask && stopTargets.several
-                  ? () =>
-                      setAsking({
-                        wakeupIds: stopTargets.targets.map((target) => target.wakeupId),
-                        sent: false,
-                      })
-                  : null
-              }
-            />
-          )}
-          {showsDictation ? null : (
-            <SendActionButton
-              size={controlSize}
-              accessibilityLabel={hint ?? gt`Send`}
-              presentation={{
-                label: gt`Send`,
-                ...(props.waiting?.offered === true && (length > 0 || hasAttachments)
-                  ? AVALON_SEND_CHOICE
-                  : AVALON_SEND),
-              }}
-              choiceLabels={AVALON_CHOICE_LABELS}
-              disabled={!canSend}
-              onSend={(followUp) =>
-                void send(
-                  followUp === undefined
-                    ? AVALON_WAITING_DEFAULT
-                    : followUp === CHOICE_ACTION.wait
-                      ? "wait"
-                      : "now",
-                )
-              }
-            />
-          )}
-        </View>
-      </ComposerSurface>
+        </ComposerSurface>
+      </View>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
       {props.stop === null || (asking === null && stopRefusal === null) ? null : (
@@ -1062,6 +1116,12 @@ export function AvalonComposer({
     </View>
   );
 }
+
+/** In the box at large text beside the lines typed: its padding, and the row of buttons. */
+const BOX_BESIDE_TEXT = 68;
+const ATTACHMENTS_HEIGHT = 86;
+/** Around the strip over the box. */
+const STRIP_GAPS = 14;
 
 const NO_PRESS = () => {};
 

@@ -103,7 +103,7 @@ vi.mock("./components/AvalonWorkStateSymbol", () => ({ AvalonWorkStateSymbol: ()
 vi.mock("./components/avalonTextGrows", () => ({
   avalonLines: () => 1,
   useAvalonTextGrows: () => ({}),
-  useAvalonTimeStacks: () => false,
+  useAvalonTextStacks: () => false,
 }));
 vi.mock("./state/avalonChatOnly", () => ({ avalonPlacesAtom: () => null }));
 vi.mock("./state/avalonClient", () => ({ retryAvalonAccess: () => {} }));

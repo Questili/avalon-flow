@@ -33,6 +33,7 @@ import {
   useAvalonSettingLanding,
   useAvalonSettingsSubpage,
 } from "./avalonSettingsAddress";
+import { AvalonScreenBoundary } from "./AvalonScreenBoundary";
 import { AvalonTeamView } from "./AvalonTeamView";
 import { AvalonGateView } from "./AvalonWorkParts";
 import { avalonHostKeptTarget, useAvalonGate, useAvalonHost } from "./useAvalonHost";
@@ -282,11 +283,9 @@ function AvalonSettingsModal(props: {
             {/* Keyed by the host too: every host calls its company the same, and what was typed
                 for one must never be saved to another that takes over. */}
             {held ? (
-              <AvalonSettingsPageBody
-                key={`${target.environmentId}:${target.orgId}:${page}`}
-                page={page}
-                target={target}
-              />
+              <AvalonScreenBoundary key={`${target.environmentId}:${target.orgId}:${page}`}>
+                <AvalonSettingsPageBody page={page} target={target} />
+              </AvalonScreenBoundary>
             ) : (
               <AvalonSettingsKept page={page} target={target} />
             )}

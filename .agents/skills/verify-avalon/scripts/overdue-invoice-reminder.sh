@@ -10,7 +10,14 @@ for person in zoya dev; do
   expect_not_in "$(kv as "$person" web snapshot --full)" "$NUMBER" "$person's Home names the invoice"
 done
 kv as owner web open engine/invoices >/dev/null
-eventually on_page owner "$NUMBER Overdue" || fail "Money doesn't say $NUMBER is overdue"
+# Its day was set when the instance began, which may be days ago by its clock.
+due="$(kv as owner rpc avalon.engine.page '{"space":"invoices"}' |
+  jq -er --arg n "$NUMBER" '[.blocks[].rows[]? | select(.title == $n) | .cells.due_on | select(. != null)][0]')" ||
+  fail "Money doesn't say when $NUMBER is due"
+today="$(now_local)" || exit 1
+days="$(node -e 'const at=(d)=>Date.parse(d.slice(0,10));process.stdout.write(String((at(process.argv[2])-at(process.argv[1]))/864e5))' "$due" "$today")"
+late="$days $([[ "$days" == 1 ]] && echo day || echo days) late"
+eventually on_page owner "$NUMBER $late" || fail "Money doesn't say $NUMBER is $late"
 # The invoice's thread: its first sending, made here if no earlier script sent it.
 first() { kv mail sent | grep "invoice $NUMBER from Ambermill" | grep -v inReplyTo | tail -1 || true; }
 invoice="$(first)"

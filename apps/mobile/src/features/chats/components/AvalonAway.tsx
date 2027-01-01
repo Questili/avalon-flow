@@ -80,7 +80,7 @@ export function AvalonAwayCompactRow(props: {
           onPress={() => setPicking(true)}
         />
       ) : (
-        <View className="flex-row items-center justify-between bg-grouped-card px-4 py-3">
+        <View className="flex-row flex-wrap items-center justify-between gap-x-3 bg-grouped-card px-4 py-3">
           <Text textRole="body" className="text-foreground">
             {AVALON_AWAY.label}
           </Text>
