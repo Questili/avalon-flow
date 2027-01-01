@@ -1,4 +1,6 @@
 import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import type { MemoryItemHead } from "@t3tools/contracts/avalonLead";
+import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,9 +9,9 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { keyRequestSql, typedSql } from "../chat/keySent.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
-import { isCardDecision } from "../memory/cardWords.ts";
 import { endedBy } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
+import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
 import { reaching } from "../memory/sensitivity.ts";
 import { docSeenBy } from "../docs/access.ts";
 import { parseVia } from "../spaceEngine/history/describe.ts";
@@ -103,6 +105,36 @@ const spaceAddress = Effect.fnUntraced(function* (
     if (seen.every((row) => row !== undefined)) return found;
   }
   return undefined;
+});
+
+/** A doc version a person wrote by hand: a section they edited, or an agent's character on its page. */
+const handWrittenSql = (v: string) =>
+  `(${v}.actor_kind = 'person' AND NOT ${keyRequestSql(`${v}.origin_key`)}
+    AND (${v}.origin_key LIKE 'person-edit:%' OR ${v}.origin_key LIKE '${STORED_ID.characterSet}%'))`;
+
+/**
+ * The address a memory note's quote names, when the cited message's own typed words name it too: a
+ * quote can be cut short of the address they wrote. Everyone in `readers` must be able to open
+ * that message, as for showing a quote (`readableSources`).
+ */
+const quotedAddress = Effect.fnUntraced(function* (
+  orgId: AvalonOrgId,
+  head: MemoryItemHead,
+  { matchText, splitMessage }: StoredAddressMatcher,
+  readers: ReadonlyArray<string>,
+) {
+  const found = matchText(splitMessage(head.quote ?? "").typedText, true);
+  const messageId = CHAT_SOURCE.exec(head.source)?.[2];
+  if (found === undefined || messageId === undefined || readers.length === 0) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [said] = yield* sql<{ body: string }>`SELECT m.body FROM avalon_messages m
+    WHERE m.org_id = ${orgId} AND m.message_id = ${messageId} AND m.status = 'posted'
+      AND m.kind = 'text' AND ${sql.literal(typedSql("m"))}`;
+  if (said === undefined || matchText(splitMessage(said.body).typedText, true) === undefined)
+    return undefined;
+  for (const person of readers)
+    if (!(yield* readableSources(orgId, person, [head.source])).has(head.source)) return undefined;
+  return found;
 });
 
 /**
@@ -221,9 +253,8 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
       );
       if (fromSpaces !== undefined) return fromSpaces;
 
-      const docVersions = yield* sql<{ body: string; personTyped: number }>`
-      SELECT v.body,
-        CASE WHEN v.actor_kind = 'person' THEN 1 ELSE 0 END AS "personTyped"
+      const docVersions = yield* sql<{ recordId: string; body: string }>`
+      SELECT v.record_id AS "recordId", v.body
       FROM avalon_doc_versions v
       JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
       WHERE v.org_id = ${turn.orgId}
@@ -235,9 +266,21 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
         )
         AND instr(lower(v.body), ${host}) > 0
         AND ${docSeenBy(sql, viewer)}`;
+      const judged = new Set<string>();
       for (const row of docVersions) {
-        const found = matchText(row.body, row.personTyped === 1);
-        if (found !== undefined) return found;
+        const link = matchText(row.body, false);
+        if (link !== undefined) return link;
+        const bare = matchText(row.body, true);
+        if (bare === undefined || judged.has(row.recordId)) continue;
+        judged.add(row.recordId);
+        // Saved by hand, a version still carries what was there: whoever first put it in wrote it.
+        const versions = yield* sql<{ body: string; byHand: number }>`SELECT v.body,
+            CASE WHEN ${sql.literal(handWrittenSql("v"))} THEN 1 ELSE 0 END AS "byHand"
+          FROM avalon_doc_versions v WHERE v.org_id = ${turn.orgId}
+            AND v.record_id = ${row.recordId} AND instr(lower(v.body), ${host}) > 0
+          ORDER BY v.version`;
+        if (versions.find(({ body }) => matchText(body, true) !== undefined)?.byHand === 1)
+          return bare;
       }
 
       // 3. Company files this turn can read.
@@ -313,22 +356,28 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
       const visibleItems = ownerOnly
         ? active
         : yield* reaching(turn.orgId, audience, active).pipe(Effect.orElseSucceed(() => []));
-      for (const item of visibleItems) {
-        // A card's words, its buttons too, are the asking agent's, whoever answered it.
-        const theirs =
-          !isCardDecision(item.head) &&
-          (item.head.trust === "owner" || item.head.trust === "member");
-        const fields = [
-          { text: item.head.asker_wrote ?? "", allowBare: false },
-          ...[item.head.title, item.head.what ?? "", ...item.head.links, item.body].map((text) => ({
-            text,
-            allowBare: theirs,
-          })),
-        ];
-        for (const { text, allowBare } of fields) {
-          const found = matchText(text, allowBare);
+      const readers = people.length > 0 ? people : behind === undefined ? [] : [behind.owner];
+      for (const { head, body } of visibleItems) {
+        // An agent words a note, whoever's trust it carries. Only what it quotes is a person's.
+        for (const text of [
+          head.title,
+          head.what ?? "",
+          head.asker_wrote ?? "",
+          ...head.links,
+          body,
+        ]) {
+          const found = matchText(text, false);
           if (found !== undefined) return found;
         }
+        const quoted = yield* quotedAddress(turn.orgId, head, matcher, readers).pipe(
+          Effect.catchTags({
+            PersistenceSqlError: (cause) =>
+              Effect.logWarning("Avalon couldn't check a memory note's quote", cause).pipe(
+                Effect.as(undefined),
+              ),
+          }),
+        );
+        if (quoted !== undefined) return quoted;
       }
     }
 
