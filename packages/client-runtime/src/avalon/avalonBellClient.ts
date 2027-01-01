@@ -2,6 +2,7 @@ import type {
   AvalonBellItem,
   AvalonBellListInput,
   AvalonBellPage,
+  AvalonDismissedItem,
 } from "@t3tools/contracts/avalonBell";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -23,8 +24,17 @@ interface AvalonBellShown {
   readonly end: "all" | "more" | "loading" | "failed";
   /** What that last page was asked with. */
   readonly last: AvalonBellListInput | null;
+  /** What they dismissed and can bring back; empty from a host that doesn't say. */
+  readonly dismissed: ReadonlyArray<AvalonDismissedItem>;
 }
-const NOTHING: AvalonBellShown = { items: null, unread: 0, end: "all", last: null };
+const NONE_DISMISSED: ReadonlyArray<AvalonDismissedItem> = [];
+const NOTHING: AvalonBellShown = {
+  items: null,
+  unread: 0,
+  end: "all",
+  last: null,
+  dismissed: NONE_DISMISSED,
+};
 
 /** One person's bell on one app's connection. It reads again when the host moves `bell`. */
 export function makeAvalonBellClient<R, ER>(
@@ -61,6 +71,7 @@ export function makeAvalonBellClient<R, ER>(
             unread: first?.unread ?? 0,
             end,
             last,
+            dismissed: first?.dismissed ?? NONE_DISMISSED,
           };
         }
         first ??= got;
@@ -69,7 +80,13 @@ export function makeAvalonBellClient<R, ER>(
         at += 1;
         if (next !== undefined && at < pages) last = { orgId, before: next };
       } while (next !== undefined && at < pages);
-      return { items, unread: first.unread, end: next === undefined ? "all" : "more", last };
+      return {
+        items,
+        unread: first.unread,
+        end: next === undefined ? "all" : "more",
+        last,
+        dismissed: first.dismissed ?? NONE_DISMISSED,
+      };
     });
   });
   const none = Atom.make(NOTHING);

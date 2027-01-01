@@ -16,6 +16,7 @@ import {
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
+  AvalonWaitingId,
   type AvalonAgentId,
   type AvalonAttachment,
   type AvalonChoiceOutcome,
@@ -31,6 +32,7 @@ import { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { tapper } from "../work/keyCall.ts";
@@ -59,7 +61,7 @@ import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
 import * as Operations from "../operations/Operations.ts";
-import { DAY_MS } from "../durations.ts";
+import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import {
@@ -281,6 +283,7 @@ const revisedSince = new AvalonChatError({
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const day = (ms: number) => iso(ms).slice(0, 10);
 const decodeChatId = Schema.decodeEffect(AvalonChatId);
+const decodeWaitingId = Schema.decodeEffect(AvalonWaitingId);
 const decodeMemberId = Schema.decodeEffect(AvalonMemberId);
 const decodeIsoDateTime = Schema.decodeEffect(IsoDateTime);
 const decodeCard = Schema.decodeUnknownEffect(AvalonChoiceCardState);
@@ -455,6 +458,18 @@ const mayAnswer = Effect.fn("AvalonAsks.mayAnswer")(function* (
   if (ask.protected !== 0 || ask.recipient !== "person") return true;
   if (yield* ownerLevel(ask.orgId, personId)) return true;
   return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
+});
+
+/** `mayAnswer` for an ask by its id; false for one that is gone. */
+export const mayAnswerAsk = Effect.fn("AvalonAsks.mayAnswerAsk")(function* (
+  orgId: AvalonOrgId,
+  askId: string,
+  personId: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
+    WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+  return row !== undefined && (yield* mayAnswer(row, personId));
 });
 
 /**
@@ -872,6 +887,11 @@ const make = Effect.gen(function* () {
     const at = iso(now);
     const elsewhere = row.chatId !== row.askerChatId;
     const toldTo = answer === undefined || !elsewhere ? undefined : yield* toldOf(row);
+    // A connection's held call is refused with its card, so only the other cards can open again.
+    const reopens =
+      answer?.saved.dismissed === true &&
+      (yield* sql`SELECT 1 FROM avalon_connection_asks
+        WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} LIMIT 1`).length === 0;
     yield* sql`UPDATE avalon_asks SET ended_at = ${now},
       answer_json = ${answer === undefined ? null : yield* encodeAnswer(answer.saved)},
       client_action_id = ${answer?.clientActionId ?? null}
@@ -904,6 +924,16 @@ const make = Effect.gen(function* () {
                   name: capText(answer.saved.name, 200),
                   ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
                 },
+                ...(reopens && card.send === undefined
+                  ? {
+                      dismissed: {
+                        personId: answer.saved.personId,
+                        name: capText(answer.saved.name, 200),
+                        ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
+                        at,
+                      },
+                    }
+                  : {}),
                 ...(answer.via !== "tap"
                   ? {}
                   : {
@@ -1687,7 +1717,7 @@ const make = Effect.gen(function* () {
       )
         return { askId, chatId: row.chatId, widget };
       // Outside its chat an ended ask is a receipt: that it was answered, by whom and when, no more.
-      const { answerWords: _, ...card } = yield* decodeCard(widget.state);
+      const { answerWords: _, dismissed, ...card } = yield* decodeCard(widget.state);
       const { decidedBy } = card;
       const byReader =
         decidedBy?.codingAgent !== true &&
@@ -1695,6 +1725,7 @@ const make = Effect.gen(function* () {
       const state = {
         ...card,
         answer: null,
+        ...(dismissed?.personId === person.personId ? { dismissed } : {}),
         ...(row.ending === "answered"
           ? {
               outcome: {
@@ -1931,6 +1962,97 @@ const make = Effect.gen(function* () {
     };
   }, transaction);
 
+  /**
+   * The dismisser's Undo: the ask opens again as it was asked. Its agent was never woken by the
+   * dismissal, and isn't by this. Refused once the agent may ask it again, or can't be answered.
+   */
+  const undismiss = Effect.fn("AvalonAsks.undismiss")(function* (input: {
+    readonly orgId: AvalonOrgId;
+    readonly askId: AvalonAskId;
+    readonly personId: AvalonPersonId;
+    readonly revision: number;
+  }) {
+    const [row] = yield* byId(input.orgId, input.askId);
+    if (row === undefined || !(yield* mayAnswer(row, input.personId))) return yield* notAllowed;
+    // A repeat from another device or a retry finds it open already.
+    if (row.ending === null) return;
+    const widget = yield* required(yield* repo.getWidget(row));
+    const {
+      dismissed,
+      answer: _answer,
+      answerWords: _words,
+      decidedBy: _by,
+      outcome: _outcome,
+      toldTo: _toldTo,
+      ...asked
+    } = yield* decodeCard(widget.state);
+    if (row.ending !== "answered" || dismissed === undefined)
+      return yield* invalid("This card isn't dismissed, so there is nothing to undo.");
+    if (dismissed.personId !== input.personId)
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "Only the person who dismissed it can undo that.",
+      });
+    if (widget.revision !== input.revision) return yield* revisedSince;
+    const now = yield* Clock.currentTimeMillis;
+    const endedAt = Date.parse(dismissed.at);
+    if (now >= row.expiresAt || now >= endedAt + WEEK_MS)
+      return yield* invalid("This question expired, so it can't be opened again.");
+    const [retired] = yield* sql`SELECT 1 FROM avalon_agents
+      WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} AND retired_at IS NOT NULL`;
+    if (retired !== undefined)
+      return yield* invalid("The agent that asked this is gone, so it can't be opened again.");
+    const reopened = yield* sql`UPDATE avalon_asks SET ending = NULL, ended_at = NULL,
+        answer_json = NULL, client_action_id = NULL
+      WHERE org_id = ${row.orgId} AND ask_id = ${row.askId} AND ending = 'answered'
+        AND ended_at = ${endedAt} RETURNING ask_id`;
+    if (reopened.length === 0) return yield* changed;
+    const waited = yield* sql<{ personId: AvalonPersonId }>`SELECT DISTINCT person_id AS "personId"
+      FROM avalon_waiting WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}
+        AND resolved_at = ${dismissed.at} ORDER BY person_id`;
+    const awaiting = waited.length === 0 ? [row.personId] : waited.map((one) => one.personId);
+    const opened = yield* repo.updateWidget({
+      ...widget,
+      audience: "chat",
+      state: { ...asked, answer: null } satisfies AvalonChoiceCardState,
+      awaiting,
+      expectedRevision: widget.revision,
+      closedAt: null,
+      updatedAt: iso(row.askedAt),
+    });
+    yield* sql.afterCommit(
+      hub.publish({ type: "widget.updated", orgId: row.orgId, widget: opened }),
+    );
+    for (const personId of awaiting) {
+      const waitingId = yield* decodeWaitingId(SecureRandom.uuidV4Unsafe()).pipe(Effect.orDie);
+      const added = yield* repo.addWaiting({
+        orgId: row.orgId,
+        chatId: opened.chatId,
+        waitingId,
+        personId,
+        messageId: opened.messageId,
+        widgetId: opened.widgetId,
+        reason: "question",
+        createdAt: iso(now),
+        resolvedAt: null,
+        resolution: null,
+      });
+      if (!added) continue;
+      const item = yield* required(yield* repo.getWaiting({ orgId: row.orgId, waitingId }));
+      yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId: row.orgId, item }));
+    }
+    if (row.chatId === row.askerChatId) return;
+    const messageId = AvalonMessageId.make(`${STORED_ID.askRef}${row.orgId}:${row.askId}`);
+    yield* sql`UPDATE avalon_messages SET ask_ref_json = json_remove(ask_ref_json, '$.ended')
+      WHERE org_id = ${row.orgId} AND chat_id = ${row.askerChatId} AND message_id = ${messageId}
+        AND ask_ref_json IS NOT NULL`;
+    const line = yield* repo.getMessage({ orgId: row.orgId, messageId });
+    if (Option.isSome(line))
+      yield* sql.afterCommit(
+        hub.publish({ type: "message.changed", orgId: row.orgId, message: line.value }),
+      );
+  }, transaction);
+
   const findOwn = Effect.fn("AvalonAsks.findOwn")(function* (input: {
     readonly orgId: AvalonOrgId;
     readonly agentId: AvalonAgentId;
@@ -2083,6 +2205,7 @@ const make = Effect.gen(function* () {
     read,
     ownerTap,
     answer,
+    undismiss,
     withdraw,
     due,
     expire,

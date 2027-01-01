@@ -892,7 +892,9 @@ export function avalonChoiceCardView(
           },
     awaiting: widget.awaiting,
     dismissed:
-      card.dismissed === undefined || card.answer !== null
+      // An ask keeps its dismissal as its answer, beside who can take it back.
+      card.dismissed === undefined ||
+      (card.answer !== null && card.answer.optionId !== AVALON_CHOICE_DISMISS_ACTION)
         ? null
         : {
             personId: card.dismissed.personId,

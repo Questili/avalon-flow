@@ -43,7 +43,7 @@ export const AVALON_CARD_BAR_COPY = {
   no: msg({ context: "button that refuses what a card asks, this once" })`No`,
   more: msg({ context: "button that opens a card's other actions" })`More`,
   dismiss: msg({ context: "button that closes a question without choosing" })`Dismiss`,
-  dismissHint: msg("Closes this question without choosing"),
+  dismissHint: msg("Closes this question without choosing. The agent is told not to ask it again."),
 } as const;
 
 /**

@@ -78,6 +78,7 @@ import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonHomeFilters } from "./components/AvalonHomeFilters";
+import { AvalonHomeDismissed, useAvalonDismissedToast } from "./components/AvalonHomeDismissed";
 import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
 import { NO_LINK } from "./components/AvalonFormShell";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
@@ -255,6 +256,7 @@ function AvalonWaitingBody({
     },
   });
   const hasNews = home.news.length > 0 || home.end !== "all";
+  const tapped = useAvalonDismissedToast(openTarget);
   const directory = avalonDirectory(host);
   const { agentNames } = directory;
   const leadsResult = useAtomValue(
@@ -582,6 +584,10 @@ function AvalonWaitingBody({
                     }
                   />
                 );
+              const dismissedSection =
+                openTarget === null || home.dismissed.length === 0 || filter !== "all" ? null : (
+                  <AvalonHomeDismissed target={openTarget} items={home.dismissed} />
+                );
               const newsSection =
                 openTarget === null || !hasNews || filter === "needsYou" ? null : (
                   <AvalonHomeNews
@@ -591,7 +597,10 @@ function AvalonWaitingBody({
                   />
                 );
               const filters =
-                waitingTotal === 0 && othersCount === 0 && !hasNews ? null : (
+                waitingTotal === 0 &&
+                othersCount === 0 &&
+                !hasNews &&
+                home.dismissed.length === 0 ? null : (
                   <AvalonHomeFilters filter={filter} needs={waitingTotal} onPick={setFilter} />
                 );
               const openFallback =
@@ -623,6 +632,7 @@ function AvalonWaitingBody({
                       />
                     ) : null}
                     {othersSection}
+                    {dismissedSection}
                     {newsSection}
                   </>
                 );
@@ -688,6 +698,7 @@ function AvalonWaitingBody({
                             )}
                             {...(row.opensChat ? { onOpenChat: () => openChat(item) } : {})}
                             onReread={reread}
+                            onTapped={tapped}
                           />
                           {about}
                         </ListSection>
@@ -765,6 +776,7 @@ function AvalonWaitingBody({
                   })}
                   {spaceSection}
                   {othersSection}
+                  {dismissedSection}
                   {newsSection}
                 </>
               );

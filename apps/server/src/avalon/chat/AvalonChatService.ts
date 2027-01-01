@@ -899,6 +899,10 @@ const relayPerson = (message: AvalonMessage) =>
 
 /** How a dismissed card's waiting rows read as resolved. */
 const DISMISSED = "dismissed";
+const DISMISSALS: ReadonlySet<string> = new Set([
+  AVALON_CHOICE_DISMISS_ACTION,
+  AVALON_CHOICE_UNDISMISS_ACTION,
+]);
 /** An agent's question in words that its card in the same chat now asks. */
 const ON_CARD = "asked on its card";
 const notFound = new AvalonChatError({
@@ -2548,6 +2552,19 @@ const make = Effect.gen(function* () {
     const inHome =
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
+    // Each of these changes what the person's Home lists as dismissed.
+    if (DISMISSALS.has(request.actionId)) yield* refresh.touch(identity.orgId, "bell");
+    if (request.actionId === AVALON_CHOICE_UNDISMISS_ACTION) {
+      yield* asks
+        .undismiss({
+          orgId: identity.orgId,
+          askId: card.askId,
+          personId: identity.personId,
+          revision: request.revision,
+        })
+        .pipe(Effect.mapError(askError));
+      return yield* requireRecord(repo.getMessage(widget));
+    }
     const input =
       request.actionId === AVALON_CHOICE_DISMISS_ACTION
         ? { button: AVALON_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2849,6 +2866,7 @@ const make = Effect.gen(function* () {
         message: REFUSAL_WORDS.cardChanged,
       });
     if (card.send !== undefined) return yield* notAllowed;
+    yield* refresh.touch(identity.orgId, "bell");
     if (onDismiss === undefined)
       return yield* new AvalonChatError({
         reason: "unavailable",

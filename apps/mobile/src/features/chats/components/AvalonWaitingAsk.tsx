@@ -24,7 +24,12 @@ import {
   type AvalonWaitingAskView,
 } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonAskId, AvalonPersonId, AvalonWaitingItem } from "@t3tools/contracts/avalonChat";
+import type {
+  AvalonAskId,
+  AvalonPersonId,
+  AvalonWaitingItem,
+  AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -64,6 +69,8 @@ interface AvalonWaitingAskProps {
   readonly onOpenChat?: () => void;
   /** Reads Home again from the host. */
   readonly onReread: () => void;
+  /** After any answer, Dismiss too: Home offers a dismissed one's Undo. */
+  readonly onTapped?: (widgetId: AvalonWidgetId) => void;
 }
 
 /** An open question on Home: an ask by its id, else the question as before. */
@@ -162,7 +169,10 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
             {...props}
             target={widget}
             bar={bar}
-            onTapped={() => appAtomRegistry.refresh(read)}
+            onTapped={(widgetId) => {
+              appAtomRegistry.refresh(read);
+              props.onTapped?.(widgetId);
+            }}
           />
         </View>
       )}
@@ -183,7 +193,10 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
                 },
               })}
           onClose={() => setOpen(false)}
-          onTapped={props.onReread}
+          onTapped={() => {
+            props.onReread();
+            if (widget !== null) props.onTapped?.(widget.widgetId);
+          }}
         />
       ) : null}
     </>
@@ -251,7 +264,7 @@ function AvalonWaitingAnswers(
   props: Pick<AvalonWaitingAskProps, "environmentId" | "item" | "onReread"> & {
     readonly target: AvalonWaitingAskView["target"];
     readonly bar: AvalonCardBarView;
-    readonly onTapped?: () => void;
+    readonly onTapped?: (widgetId: AvalonWidgetId) => void;
   },
 ) {
   const m = useMessages();
@@ -284,7 +297,7 @@ function AvalonWaitingAnswers(
       setProblem(null);
     });
     if (outcome.status === "ignored") return;
-    props.onTapped?.();
+    props.onTapped?.(props.target.widgetId);
     if (outcome.status === "failed") {
       setPending(null);
       if (outcome.behind === true) {

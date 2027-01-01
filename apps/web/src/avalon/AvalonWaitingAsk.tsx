@@ -25,6 +25,7 @@ import type {
   AvalonChatSummary,
   AvalonPersonId,
   AvalonWaitingItem,
+  AvalonWidgetId,
 } from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -66,6 +67,8 @@ interface AvalonWaitingAskProps {
   readonly chats: ReadonlyArray<AvalonChatSummary>;
   /** Reads Home again from the host. */
   readonly onReread: () => void;
+  /** After any answer, Dismiss too: Home offers a dismissed one's Undo. */
+  readonly onTapped?: (widgetId: AvalonWidgetId) => void;
 }
 
 interface ResolvedAvalonWaitingAskProps extends Omit<AvalonWaitingAskProps, "ask"> {
@@ -129,7 +132,10 @@ function AvalonWaitingOneAsk(
             {...props}
             target={widget}
             bar={bar}
-            onTapped={() => appAtomRegistry.refresh(read)}
+            onTapped={(widgetId) => {
+              appAtomRegistry.refresh(read);
+              props.onTapped?.(widgetId);
+            }}
           />
         </>
       )}
@@ -151,6 +157,7 @@ export function AvalonAskDialog(props: {
   readonly label: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onTapped?: (widgetId: AvalonWidgetId) => void;
 }) {
   const read = avalonClient.askCard({
     environmentId: props.environmentId,
@@ -184,7 +191,10 @@ export function AvalonAskDialog(props: {
                 direct={avalonChatDirect(
                   props.chats.find((chat) => chat.chatId === card.ask.chatId),
                 )}
-                onTapped={() => rereadAvalonAsk(appAtomRegistry, read)}
+                onTapped={() => {
+                  rereadAvalonAsk(appAtomRegistry, read);
+                  props.onTapped?.(card.ask.widget.widgetId);
+                }}
               />
             ) : card?.kind === "line" ? (
               // Missing and hidden read the same, on purpose: the host doesn't say which.
@@ -230,7 +240,7 @@ function AvalonWaitingAnswers(
   props: Pick<ResolvedAvalonWaitingAskProps, "environmentId" | "item" | "onReread"> & {
     readonly target: AvalonWaitingAskView["target"];
     readonly bar: AvalonCardBarView;
-    readonly onTapped?: () => void;
+    readonly onTapped?: (widgetId: AvalonWidgetId) => void;
   },
 ) {
   const m = useMessages();
@@ -264,7 +274,7 @@ function AvalonWaitingAnswers(
       setProblem(null);
     });
     if (outcome.status === "ignored") return;
-    props.onTapped?.();
+    props.onTapped?.(props.target.widgetId);
     if (outcome.status === "failed") {
       setPending(null);
       if (outcome.behind === true) {

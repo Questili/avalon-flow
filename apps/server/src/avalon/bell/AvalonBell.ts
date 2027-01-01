@@ -15,6 +15,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { AvalonPushSender } from "../push/AvalonPushSenderService.ts";
+import { dismissedLately } from "../questions/dismissed.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { settledAs } from "../spaceEngine/settled.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
@@ -164,8 +165,12 @@ const make = Effect.gen(function* () {
   );
 
   const list = Effect.fn("AvalonBell.list")(
-    (orgId: AvalonOrgId, personId: AvalonPersonId, before?: number) =>
-      readBell(orgId, personId, before),
+    function* (orgId: AvalonOrgId, personId: AvalonPersonId, before?: number) {
+      const page = yield* readBell(orgId, personId, before);
+      return before === undefined
+        ? { ...page, dismissed: yield* dismissedLately(orgId, personId) }
+        : page;
+    },
     settledAs("The bell didn't load"),
     withSql,
   );
