@@ -70,10 +70,9 @@ export const syncsOf = Effect.fn("SpaceSync.of")(function* (
   if (kinds.size === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<Stored>`SELECT ${columns(sql)} FROM avalon_engine_syncs
-    WHERE org_id = ${org} AND state <> 'removed' ORDER BY kind, made_at`;
-  return [...new Map(rows.map((row) => [row.kind, row])).values()]
-    .filter((row) => kinds.has(row.kind))
-    .map(toSync);
+    WHERE org_id = ${org} AND state <> 'removed' AND kind IN ${sql.in([...kinds])}
+    ORDER BY kind, made_at`;
+  return [...new Map(rows.map((row) => [row.kind, row])).values()].map(toSync);
 });
 
 export type Stand = "first" | "current" | "late" | "paused" | "ended";
