@@ -1808,8 +1808,10 @@ export function avalonChoiceCardActions(options: {
     readonly ticked: (ticked: AvalonSendTry | null) => void;
     readonly off: (off: ReadonlyArray<string>) => void;
   };
+  /** Reads a card shown by id again (`rereadAvalonAsk`); a chat's stream brings its own. */
+  readonly reread?: (() => void | Promise<void>) | undefined;
 }) {
-  const { choice, environmentId, taps, state, commands, set } = options;
+  const { choice, environmentId, taps, state, commands, set, reread } = options;
   const shownEdit = state.editing;
   const editBound = shownEdit === null ? null : avalonSendEditBound(shownEdit, choice);
   const warnedView = avalonSendEditWarned(choice, shownEdit, new Date(state.nowMs));
@@ -1870,6 +1872,12 @@ export function avalonChoiceCardActions(options: {
     );
   };
 
+  /** What the host took stays busy until the card shows it; a refusal is said at once. */
+  const rereadAfter = async (took: boolean) => {
+    const read = reread?.();
+    if (took) await read;
+  };
+
   const pickFrom = async (choiceId: string) => {
     if (state.switching || state.pending !== null) return;
     set.switching(true);
@@ -1886,6 +1894,7 @@ export function avalonChoiceCardActions(options: {
       }),
       "change who it's from",
     );
+    await rereadAfter(failed === null);
     set.switching(false);
     set.switchProblem(failed);
   };
@@ -1913,6 +1922,7 @@ export function avalonChoiceCardActions(options: {
         ? avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result))
         : null,
     );
+    void reread?.();
   };
   /** Save closes the editor; a save on leaving keeps it open over the saved card. */
   const saveEdit = async (stay = false) => {
@@ -1923,6 +1933,7 @@ export function avalonChoiceCardActions(options: {
       environmentId,
       input: avalonSendEditSaveInput(choice, shownEdit),
     });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isFailure(result))
       return settle(avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result)));
@@ -1935,6 +1946,7 @@ export function avalonChoiceCardActions(options: {
     if (input === null) return settle(null);
     set.editBusy("discarding");
     const result = await commands.saveEdited({ environmentId, input });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isSuccess(result)) set.ack({ revision: result.value.revision, saved: null });
     settle(

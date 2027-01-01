@@ -23,7 +23,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back github-events assign-member-see
   hours-two-zones relay-marked asker-is-giver teammate-reminder
   money-place-follows away-held teammate-request-routed retire-team-agent
   batch-all-or-nothing decision-found-again late-task-told promise-kept
-  task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
+  task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent mail-saved-on-notifications owner-devices
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
   outside-mail-relay-card
   outside-mail-tool-marks phone-view-holds

@@ -12,7 +12,7 @@ import { AvalonMoreMenu } from "../components/AvalonMoreMenu";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { AvalonCardPresses } from "./AvalonCardPresses";
 
-const TONES = { main: "primary", plain: "outline", quiet: "text" } as const;
+const TONES = { main: "primary", plain: "outline", quiet: "quiet" } as const;
 
 /** A card's buttons, the act first, and everything else under "…". */
 export function AvalonCardBar(props: {

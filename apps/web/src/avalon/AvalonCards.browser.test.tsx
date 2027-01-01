@@ -961,6 +961,54 @@ describe("a mail card's Edit", () => {
       edit: { subject: "Invoice for November" },
     });
   });
+
+  it("opened from Notifications, shows what was saved, and a refusal brings the newer card", async () => {
+    setup();
+    // The chat isn't this reader's, so no stream brings the card's changes here.
+    const hostHolds = (widget: AvalonWidget) =>
+      state.asks.set("ask-mail", { chatId: "cos-owner", widget });
+    const to = ["accounts@orbitdental.example"];
+    const edited = { personId: "rhea", name: "Rhea Kapoor" };
+    hostHolds(mail({ send: { to: [] } }));
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonAskDialog
+          askId={"ask-mail" as never}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          viewerPersonId={AvalonPersonId.make("rhea")}
+          chats={[]}
+          label="Send this email from Gmail?"
+          open
+          onOpenChange={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await pressMore("Edit");
+    await userEvent.type(page.getByLabelText("To"), to[0]!);
+    hostHolds(mail({ revision: 3, send: { to, edited } }));
+    await pressMore("Save");
+    await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog").getByText(to[0]!)).toBeVisible();
+    await expect.element(page.getByText("Edited by you")).toBeVisible();
+
+    // Meera changes the card meanwhile: the words typed here stay, over the card as it is now.
+    await pressMore("Edit");
+    await userEvent.type(page.getByLabelText("Subject"), " for November");
+    hostHolds(mail({ revision: 4, send: { to, edited, from: BILLING, account: BILLING } }));
+    state.saveAnswers.push({
+      reason: "widget_changed",
+      message: "This card changed or was answered. Look at it again.",
+    });
+    await pressMore("Save");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(fromLine().last()).toHaveTextContent(BILLING);
+    hostHolds(mail({ revision: 5, send: { to, edited, subject: "Invoice for November" } }));
+    await pressMore("Save");
+    expect(state.saved.map((one) => one.revision)).toEqual([2, 3, 4]);
+    await expect.element(page.getByText("Invoice for November")).toBeVisible();
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 // Chief of staff asked Rhea whether to close a task, and marks it done if nobody answers.

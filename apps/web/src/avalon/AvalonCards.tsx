@@ -286,7 +286,7 @@ export const AvalonCard = memo(function AvalonCard(props: {
   /** The viewer may only read this chat: a draft's card offers no Send to. */
   readonly readOnly?: boolean;
   /** After a tap here: a card read in place gets no newer card on this chat's stream. */
-  readonly onTapped?: () => void;
+  readonly onTapped?: () => void | Promise<void>;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
   readonly direct?: boolean | undefined;
   /** Files a mail card opens itself (`avalonMailedPapers`). */
@@ -1022,7 +1022,7 @@ function AvalonChoiceCard(props: {
   readonly viewerPersonId: AvalonPersonId | null;
   /** Whether the viewer is owner-level, for a settled card's Undo; undefined until known. */
   readonly ownerLevel: boolean | undefined;
-  readonly onTapped?: (() => void) | undefined;
+  readonly onTapped?: (() => void | Promise<void>) | undefined;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
   readonly chatId: AvalonChatId | null;
@@ -1125,10 +1125,7 @@ function AvalonChoiceCard(props: {
         saveEdited,
         sendEdited: async (args) => {
           const result = await sendEdited(args);
-          if (AsyncResult.isSuccess(result)) {
-            updateReview({ sentRevision: choice.revision });
-            props.onTapped?.();
-          }
+          if (AsyncResult.isSuccess(result)) updateReview({ sentRevision: choice.revision });
           return result;
         },
       },
@@ -1136,13 +1133,13 @@ function AvalonChoiceCard(props: {
         pending: setPending,
         lastStatus: (next) => {
           setLastStatus(next);
-          if (next?.behind) props.onTapped?.();
+          if (next?.behind) void props.onTapped?.();
           if (!next?.holding) return;
           if (choice.send !== null) {
             avalonSendEditHold(heldKey, null);
             updateReview({ editing: null, feedback: "" });
           }
-          props.onTapped?.();
+          void props.onTapped?.();
         },
         switching: setSwitching,
         switchProblem: setSwitchProblem,
@@ -1152,6 +1149,7 @@ function AvalonChoiceCard(props: {
         ticked: setTicked,
         off: setOff,
       },
+      reread: props.onTapped,
     });
   const openPublished = useOpenPublished({ environmentId, orgId: choice.orgId });
   const published = lastStatus?.holding === true ? choice.outcome?.space : null;
@@ -1222,7 +1220,7 @@ function AvalonChoiceCard(props: {
           }
         : { revision, optionId: button.id, notice: null, holding: true },
     );
-    props.onTapped?.();
+    void props.onTapped?.();
   };
   const dismissible =
     sendTapOwner === null && canAct && avalonChoiceDismissible(choice, phase, props.viewerPersonId);
