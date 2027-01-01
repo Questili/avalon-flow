@@ -1,6 +1,17 @@
 import type { C, CList } from "./lang.ts";
 import { isPast } from "./service/shapes.ts";
-import { type Asker, canHave, usualSort } from "./sight.ts";
+import { allReads, type Asker, canHave, usualSort } from "./sight.ts";
+
+/**
+ * Whether a list is only what is finished. One that asks more of a finished record may be work
+ * still to do, such as the accepted quotes that have no invoice yet.
+ */
+export const isHistory = (c: C, list: CList): boolean =>
+  isPast(c, list) &&
+  allReads(c, list.where!, list.kind).every(
+    ({ name, steps }) =>
+      steps.length === 0 && ["stage", "stage_since", "today", "now"].includes(name),
+  );
 
 /**
  * How a list comes where nobody chose: in its own order, or what is finished with the newest first.
@@ -16,5 +27,5 @@ export const usualOrder = (
     const name = usualSort(c, who, list);
     return name === undefined ? undefined : { name, down: list.down === true };
   }
-  return isPast(c, list) && canHave(c, who, list.kind, "stage") ? "newest step" : undefined;
+  return isHistory(c, list) && canHave(c, who, list.kind, "stage") ? "newest step" : undefined;
 };

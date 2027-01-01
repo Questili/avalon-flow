@@ -35,6 +35,7 @@ import { inTurn } from "../store/readTurns.ts";
 import { fullCheck } from "../checker/full.ts";
 import { compileSources } from "../company.ts";
 import { throughKey } from "../keyRole.ts";
+import { usualOrder } from "../listOrder.ts";
 import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
@@ -1954,6 +1955,45 @@ it("knows the move that opens each ready-made record again, and takes no other f
     receipts: undefined,
     statements: undefined,
   });
+});
+
+it("never takes a step that goes on, such as a refund, for the one that opens a record again", () => {
+  const orders = (moves: string) => {
+    const body = `space: shop
+name: Shop
+kinds:
+  orders:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { open: {}, paid: {}, refunded: {} }
+    moves: { pay: { from: [open], to: paid }, ${moves} }
+    done: "stage = 'paid'"
+`;
+    const { c, problems } = compileSources([{ space: "shop", body }]);
+    assert.deepEqual(problems, []);
+    return reopenerOf(c, c.kinds.orders!);
+  };
+  const refund = "refund: { from: [paid], to: refunded }";
+  assert.isUndefined(orders(refund));
+  assert.strictEqual(orders(`${refund}, unpay: { from: [paid], to: open }`), "unpay");
+  assert.strictEqual(orders(`${refund}, unpay: { from: [paid], to: previous }`), "unpay");
+});
+
+it("puts only what is finished newest first, and leaves work still to do in its own order", () => {
+  const { c } = compileSources(sources);
+  const newest = c.lists.filter(
+    (list) => usualOrder(c, { owner: true, roles: [] }, list) === "newest step",
+  );
+  assert.sameMembers(
+    newest.map((list) => list.id),
+    [
+      "plans__home.past_numbers",
+      "projects__home.past",
+      "spending__home.cancelled",
+      "tasks__home.done",
+      "tasks__home.dropped",
+    ],
+  );
 });
 
 it.effect("says who got to a record first, only to someone who may know it", () =>

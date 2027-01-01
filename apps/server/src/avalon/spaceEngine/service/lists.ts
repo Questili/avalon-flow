@@ -13,6 +13,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
 import { goesByOf } from "../build/goesBy.ts";
 import { isStarter } from "../starters/starters.ts";
+import { isHistory } from "../listOrder.ts";
 import { knows } from "../sight.ts";
 import type { Behind, Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -721,7 +722,7 @@ export const listBlock = (
           : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
       ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
-      ...(spec.list && isPast(c, spec.list) ? { past: true as const } : {}),
+      ...(spec.list && isHistory(c, spec.list) ? { past: true as const } : {}),
       ...(spec.later && answer.count > 0 ? { later: true as const } : {}),
     };
   };

@@ -324,7 +324,7 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
-  /** Every record it can hold is finished. */
+  /** It is only what is finished, with nothing in it still to do. */
   past: Schema.optional(Schema.Literal(true)),
   /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
   later: Schema.optional(Schema.Literal(true)),
