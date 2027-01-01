@@ -244,7 +244,7 @@ const make = Effect.gen(function* () {
     const isWhole = got.whole && done.idless === 0;
     const now = yield* Clock.currentTimeMillis;
     yield* sql`UPDATE avalon_engine_syncs SET why = ${isWhole ? null : "partial"}, tries = 0,
-        filled_at = COALESCE(filled_at, ${now}), last_json = ${encodeLast(done.last)},
+        filled_at = COALESCE(filled_at, ${done.filled ? now : null}), last_json = ${encodeLast(done.last)},
         read_at = ${isWhole ? readAt : sync.readAt}, as_of = ${isWhole ? (got.asOf ?? null) : sync.asOf},
         label = ${got.label}, next_at = ${now + sync.plan.every * MINUTE_MS}
       WHERE org_id = ${orgId} AND sync_id = ${sync.syncId} AND state = 'on'

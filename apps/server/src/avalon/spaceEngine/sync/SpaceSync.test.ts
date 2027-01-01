@@ -288,6 +288,43 @@ describe("SpaceSync", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("what people had stays until something the service lists is really here", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const all = [1, 2].map((n) => crate(n));
+      const mine = ["Crate 2", "Example A"];
+      // Rows without the id it was told to go by.
+      yard.state.rows = all.map(({ id: _, ...row }) => row);
+      const syncId = yield* began();
+      assert.deepStrictEqual(yield* names, mine);
+      assert.strictEqual((yield* lineFor()).line.why, "partial");
+      // A whole list with nothing in it.
+      yard.state.rows = [];
+      yield* later(15);
+      assert.deepStrictEqual(yield* names, mine);
+      // Rows of which not one can be kept: each has to have a name.
+      yard.state.rows = all.map((row) => ({ ...row, title: null }));
+      yield* later(15);
+      assert.deepStrictEqual(yield* names, mine);
+      assert.strictEqual((yield* lineFor()).line.leftCount, 2);
+      const sync = yield* SpaceSync.SpaceSync;
+      const { kinds, syncs } = yield* sync.list(as("rhea"), { orgId, space: "yard" });
+      assert.strictEqual(kinds.find((one) => one.kind === "crates")?.records, 2);
+      assert.deepInclude(syncs[0]!, { here: 0, away: 0 });
+
+      // The first that are really here are still the first, and take their place.
+      yard.state.rows = all;
+      yield* later(15);
+      assert.deepStrictEqual(yield* names, ["Crate 1", "Crate 2"]);
+      const sql = yield* SqlClient.SqlClient;
+      const roads = yield* sql<{ via: string }>`SELECT DISTINCT via FROM avalon_engine_changes
+        WHERE via LIKE ${`%${syncId}%`} ORDER BY via`;
+      assert.isFalse(roads.some((one) => one.via.startsWith("sync:")));
+      yield* sync.turn(as("rhea"), { orgId, syncId, to: "removed" });
+      assert.deepStrictEqual(yield* names, mine);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a value that can't be kept is left blank and named, never as it was", () =>
     Effect.gen(function* () {
       yield* seed;
