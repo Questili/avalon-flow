@@ -3989,6 +3989,7 @@ describe("AvalonConnections sending", () => {
               label: "Invoice INV/69-70/001 · Total ₹1,18,000.00",
               bytes: PDF(1).length,
               sha256: sha256Hex(PDF(1)),
+              docKey: "DOC-1",
               // The company has no bank details: the card says the invoice can't say how to pay.
               bankMissing: true,
             },
@@ -5162,6 +5163,28 @@ describe("AvalonConnections accounts", () => {
           .pipe(Effect.flip);
         assert.include(tooBig.message, "Outlook takes a mail of up to 4 MB as it is sent");
         assert.strictEqual(heavy.send?.account, WORK_MAIL);
+        // Moved to another provider, the title names the one it now goes from, its mark kept.
+        yield* connections.call(scope, {
+          connection: WORK_MAIL,
+          tool: "mail_send",
+          arguments: {
+            from: WORK_MAIL,
+            to: ["raj@client2.example"],
+            subject: "Terms",
+            body: "As agreed.",
+          },
+        });
+        const moving = cards.at(-1)!;
+        assert.match(moving.question, /^Send this email from Gmail\? Drafted after reading /);
+        yield* connections.setSendFrom(
+          owner,
+          { orgId, widgetId: moving.widgetId, revision: 1, choice: outlookFrom.id },
+          rewrite,
+        );
+        const [titled] = yield* (yield* SqlClient.SqlClient)<{ question: string }>`SELECT
+          json_extract(state_json, '$.question') AS question FROM avalon_widgets
+          WHERE widget_id = ${moving.widgetId}`;
+        assert.strictEqual(titled?.question, moving.question.replace("Gmail", "Outlook"));
         const search = (connection: string) =>
           connections
             .call(scope, { connection, tool: "mail_search", arguments: { query: "invoice" } })

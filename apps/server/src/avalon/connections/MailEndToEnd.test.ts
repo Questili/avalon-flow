@@ -1043,7 +1043,7 @@ function rewriteIn(sql: SqlClient.SqlClient): SaveCards["rewrite"] {
           WHERE widget_id = ${card.widgetId} AND revision = ${card.revision}`.pipe(Effect.orDie);
       if (row === undefined)
         return yield* new AvalonChatError({ reason: "widget_changed", message: "Changed." });
-      const state = { ...JSON.parse(row.state), detail: card.detail, send: card.send };
+      const state = { ...JSON.parse(row.state), ...card };
       yield* sql`UPDATE avalon_widgets SET state_json = ${JSON.stringify(state)},
             revision = revision + 1
           WHERE widget_id = ${card.widgetId}`.pipe(Effect.orDie);
@@ -11714,12 +11714,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* fs.writeFile(path, data);
           return path;
         });
-      /** A file Avalon files in the company's Company folder (`org`'s, by default this one's). */
-      const put = (name: string, data: Uint8Array, org = orgId) =>
+      /** A file Avalon files in a top folder of `org`'s, by default this one's Company. */
+      const put = (name: string, data: Uint8Array, org = orgId, role = "company") =>
         Effect.gen(function* () {
           const top = yield* files.list(org, system, {});
-          const company = top.items.find((one) => one.role === "company")!;
-          const parent = yield* files.own.chainOf(org, company.id);
+          const folder = top.items.find((one) => one.role === role)!;
+          const parent = yield* files.own.chainOf(org, folder.id);
           const content = yield* files.own.keepStoreFile(org, yield* source(data));
           return yield* files.own.lockedChange(
             org,
@@ -11760,9 +11760,15 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* wake({ person: owner });
           yield* callTool(ACCOUNTS, "mail_send", deck(id));
           const card = cards.at(-1)!;
-          // The card names the file and its size before anyone confirms.
+          // Before anyone confirms, the card names the file, its folder and size, and can open it.
           assert.deepStrictEqual(card.send?.attachments, [
-            { name: "Lumen deck.pdf", label: null, bytes: bytes.length, sha256: sha256Hex(bytes) },
+            {
+              name: "Lumen deck.pdf",
+              label: "Company",
+              bytes: bytes.length,
+              sha256: sha256Hex(bytes),
+              fileId: id,
+            },
           ]);
           assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
           assert.lengthOf(fake.sent(), 1);
@@ -11828,7 +11834,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     );
 
     it.effect(
-      "in the Bin, removed or unreadable since the card, each says why and nothing goes",
+      "in Trash, removed or unreadable since the card, each says why and nothing goes",
       () =>
         setUp((fake, cards) =>
           Effect.gen(function* () {
@@ -11857,7 +11863,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             WHERE org_id = ${orgId} AND file_id = ${unread}`;
             assert.deepStrictEqual(told(yield* tap(one.widgetId, owner)), [
               "stale",
-              "Old deck.pdf is in the Bin now, so nothing was sent. Restore it and ask again to send it.",
+              "Old deck.pdf is in Trash now, so nothing was sent. Restore it and ask again to send it.",
               undefined,
             ]);
             assert.deepStrictEqual(told(yield* tap(two.widgetId, owner)), [
@@ -11865,7 +11871,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               "Draft deck.pdf isn't open to the person confirming any more, so nothing was sent.",
               undefined,
             ]);
-            // Live, but its stored bytes are missing: not the Bin.
+            // Live, but its stored bytes are missing: not Trash.
             assert.deepStrictEqual(told(yield* tap(three.widgetId, owner)), [
               "stale",
               "Notes.pdf can't be read from Files now, so nothing was sent.",
@@ -11880,6 +11886,29 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             assert.lengthOf(fake.sent(), 0);
           }),
         ),
+    );
+
+    it.effect("two files of one name say which is which, and each opens as itself", () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const { put } = yield* withFiles;
+          const ours = yield* put("terms.pdf", pdf("ours"));
+          const theirs = yield* put("terms.pdf", pdf("them"), orgId, "clients");
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* wake({ person: owner });
+          yield* callTool(ACCOUNTS, "mail_send", { ...deck(ours), attachments: [ours, theirs] });
+          const shown = cards.at(-1)!.send!.attachments;
+          assert.deepStrictEqual(
+            shown.map((one) => [one.name, one.fileId]),
+            [
+              ["terms.pdf", ours],
+              ["terms.pdf", theirs],
+            ],
+          );
+          assert.match(shown[0]!.label ?? "", /^Company · \d/);
+          assert.match(shown[1]!.label ?? "", /^Clients · \d/);
+        }),
+      ),
     );
 
     it.effect("a file changed since the card comes back on a new card with its new bytes", () =>

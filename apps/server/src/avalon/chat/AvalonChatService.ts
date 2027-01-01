@@ -643,6 +643,8 @@ export type AvalonChatServiceShape = {
     readonly orgId: AvalonOrgId;
     readonly widgetId: AvalonWidgetId;
     readonly revision: number;
+    /** When the sender changed; otherwise the card keeps its own. */
+    readonly question?: string;
     readonly detail: string;
     readonly send: AvalonSendCard;
   }) => Effect.Effect<AvalonWidget, ServiceError>;
@@ -6049,7 +6051,12 @@ const make = Effect.gen(function* () {
       const widget = yield* repo.updateWidget({
         ...existing,
         audience: "owner",
-        state: { ...card, detail: input.detail, send: input.send },
+        state: {
+          ...card,
+          question: input.question ?? card.question,
+          detail: input.detail,
+          send: input.send,
+        },
         expectedRevision: existing.revision,
         updatedAt: existing.updatedAt,
       });

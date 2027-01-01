@@ -1415,6 +1415,23 @@ describe("choice cards", () => {
     expect(mail({ attachments: [{ ...file, bankMissing: true }] }).send?.noBank).toBe(
       AVALON_SEND_COPY.noBank,
     );
+    // Two files of one name are two rows, each opening its own; a card from before opens neither.
+    const terms = { name: "terms.pdf", label: null, bytes: 605 };
+    expect(
+      mail({
+        attachments: [
+          { ...terms, fileId: "F-9173812662" },
+          { ...terms, fileId: "F-5672077106" },
+          { ...file, docKey: "DOC-1" },
+          terms,
+        ],
+      }).send?.attachments.map((one) => [one.key, one.opens]),
+    ).toEqual([
+      ["0 terms.pdf", { kind: "file", id: "F-9173812662" }],
+      ["1 terms.pdf", { kind: "file", id: "F-5672077106" }],
+      ["2 INV-26-27-005.pdf", { kind: "doc", key: "DOC-1" }],
+      ["3 terms.pdf", null],
+    ]);
 
     const started = avalonSendEditStart(open)!;
     expect(started).toEqual({

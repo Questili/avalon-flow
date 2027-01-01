@@ -8218,6 +8218,7 @@
   "2b7ebfc4e4112798": "Suite plus bas",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " élément"], "other": [["count"], " éléments"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " champ"], "other": [["count"], " champs"] }]],
+  "b21ce8c50e1e548e": "Cette ancienne carte ne peut pas ouvrir son fichier. Cherchez-le dans Fichiers ou redemandez l’e-mail.",
   "f3541a4ed60d9073": "S'il n'est pas parti, une copie non envoyée se trouve peut-être encore dans les brouillons de la boîte ; supprimez-la là-bas pour qu'elle ne parte pas par erreur.",
   "75b52e7f68bb0432": [
     ["day", "select", { "other": ["Ce mail est parti le ", ["time"], " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."], "today": ["Ce mail est parti à ", ["time"], " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."] }]
@@ -9539,6 +9540,7 @@
   "f31e022fe6dd7599": "Envoyer avec les modifications",
   "bf06dfd946a10343": "Fichier",
   "d14b5d3d910e7873": "Ouvre cette version du fichier.",
+  "4986002f46e06b2f": ["Pièce jointe : ", ["name"]],
   "6af877e8802bedbb": ["(affiché comme « ", ["unicode"], " »)"],
   "9733eb832d61bbbe": "Autoriser cet hôte pour chaque visuel ?",
   "4c561940b9da6f75": "Le visuel l’a demandé de lui-même ; personne n’a vérifié cet hôte. Une fois autorisé, chaque visuel de cet espace de travail pourra charger des ressources depuis cet hôte et lui envoyer ce qu’il affiche. N’autorisez qu’un hôte de confiance. Vous pourrez le retirer ensuite dans Paramètres, sous Connexions.",

@@ -147,6 +147,7 @@ import { AvalonFoldText } from "./AvalonFold";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
+import { AvalonSendFiles } from "./AvalonSendFiles";
 import { AVALON_BILLS_PATH } from "./avalonPlaceSearch";
 import { useAvalonRecordLink } from "./engine/avalonEngineHooks";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -156,7 +157,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { avalonCardStopOptions } from "@t3tools/client-runtime/avalon/avalonStopDialog";
-import { ChevronDownIcon, DownloadIcon, FileTextIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon } from "lucide-react";
 import {
   Menu,
   MenuGroup,
@@ -1353,6 +1354,7 @@ function AvalonChoiceCard(props: {
               <AvalonSendDetail
                 send={choice.send}
                 papers={props.papers ?? []}
+                orgId={choice.orgId}
                 environmentId={environmentId}
                 edited={edited}
                 editor={
@@ -1838,6 +1840,7 @@ function AddressPieces(props: { readonly value: string }) {
 function AvalonSendDetail(props: {
   readonly send: NonNullable<AvalonChoiceCardView["send"]>;
   readonly papers: ReadonlyArray<AvalonDocFile>;
+  readonly orgId: AvalonOrgId;
   readonly environmentId: EnvironmentId;
   /** "Edited by you" while the words shown are a person's saved edit. */
   readonly edited: string | null;
@@ -1850,7 +1853,6 @@ function AvalonSendDetail(props: {
   } | null;
 }) {
   const { send, pickFrom } = props;
-  const here = useAvalonOpenHere();
   const current = send.fromChoices.find((one) => one.current)?.id ?? "";
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
@@ -1934,37 +1936,12 @@ function AvalonSendDetail(props: {
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>
       )}
-      {send.attachments.length === 0 ? null : (
-        <ul className="flex flex-col gap-1">
-          {send.attachments.map((file) => {
-            const paper = props.papers.find((one) => one.sha256 === file.sha256);
-            return (
-              <li key={file.name} className="flex items-start gap-2 text-xs">
-                <FileTextIcon
-                  aria-hidden
-                  className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0">
-                  {paper === undefined ? (
-                    <span className="break-words text-foreground">{file.name}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => here.file(avalonDocPreviewFile(props.environmentId, paper))}
-                      className="rounded-sm text-start break-words text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    >
-                      {file.name}
-                    </button>
-                  )}
-                  {file.detail === "" ? null : (
-                    <span className="block text-muted-foreground">{file.detail}</span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <AvalonSendFiles
+        files={send.attachments}
+        papers={props.papers}
+        orgId={props.orgId}
+        environmentId={props.environmentId}
+      />
       {send.noBank === null ? null : (
         <p className="text-xs text-warning-foreground">{send.noBank}</p>
       )}

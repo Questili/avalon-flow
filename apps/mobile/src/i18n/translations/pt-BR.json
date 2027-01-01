@@ -8162,6 +8162,7 @@
   "2b7ebfc4e4112798": "Há mais abaixo",
   "de3f2fa2c1500ee8": [["count", "plural", { "one": [["count"], " item"], "other": [["count"], " itens"] }]],
   "812339636e6dee60": [["count", "plural", { "one": [["count"], " campo"], "other": [["count"], " campos"] }]],
+  "b21ce8c50e1e548e": "Este cartão antigo não consegue abrir o arquivo. Procure-o em Arquivos ou peça o e-mail de novo.",
   "f3541a4ed60d9073": "Se não saiu, uma cópia não enviada pode ainda estar nos rascunhos da caixa de correio; apague-a lá para que não saia por engano.",
   "75b52e7f68bb0432": [["day", "select", { "other": ["Este e-mail saiu em ", ["time"], " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."], "today": ["Este e-mail saiu às ", ["time"], " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."] }]],
   "12fc5a5e45b8a917": [
@@ -9472,6 +9473,7 @@
   "f31e022fe6dd7599": "Enviar com alterações",
   "bf06dfd946a10343": "Arquivo",
   "d14b5d3d910e7873": "Abre esta versão do arquivo.",
+  "4986002f46e06b2f": ["Anexo: ", ["name"]],
   "6af877e8802bedbb": ["(exibido como “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Permitir este host para todos os visuais?",
   "4c561940b9da6f75": "O visual pediu isso por conta própria; ninguém verificou o host. Depois de permitido, qualquer visual neste workspace poderá carregar dele e enviar o que exibir. Permita apenas um host de confiança. Você pode removê-lo depois em Configurações, em Conexões.",

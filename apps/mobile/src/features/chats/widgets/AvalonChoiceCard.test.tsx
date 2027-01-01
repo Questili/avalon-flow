@@ -14,6 +14,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const harness = vi.hoisted(() => ({
   /** Files picked for cards, by draft key, and where each upload stands, by upload key. */
+  went: [] as Array<{ readonly name: string; readonly params: object }>,
   drafts: {} as Record<string, { readonly attachments: ReadonlyArray<unknown> }>,
   uploads: {} as Record<string, unknown>,
   /** Hosts this phone knows, by environment; a card offers a file only where its host is known. */
@@ -345,7 +346,12 @@ vi.mock("../components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null 
 vi.mock("../components/AvalonAttachmentImage", () => ({ AvalonAttachmentImage: () => null }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: () => {}, addListener: () => () => {} }),
+  StackActions: { push: (name: string, params: object) => ({ name, params }) },
+  useNavigation: () => ({
+    navigate: (name: string, params: object) => harness.went.push({ name, params }),
+    dispatch: (to: { name: string; params: object }) => harness.went.push(to),
+    addListener: () => () => {},
+  }),
 }));
 vi.mock("../../../native/SelectableMarkdownText", () => ({
   SelectableMarkdownText: ({ markdown }: Props) => <span>{markdown as string}</span>,
@@ -865,31 +871,32 @@ it("an ask shown twice and answered on both at once sends once, and neither copy
   expect(sends().map((one) => one.dataset.loading)).toEqual(["no"]);
 });
 
-it("a mail's file is a named preview button outside the card's group, or says it has no preview", () => {
+it("a mail's file is a named preview button outside the card's group, or says why it can't open", () => {
   using screen = setup();
-  const mail = oneAsk(undefined, {
-    question: "Send the invoice to Orbit Dental?",
-    options: [
-      { optionId: "send", label: "Send", kind: "yes" },
-      { optionId: "hold", label: "Not now", kind: "no" },
-    ],
-    send: {
-      service: "Gmail",
-      action: "email",
-      account: "rhea@ambermill.example",
-      from: "rhea@ambermill.example",
-      to: ["anita@orbitdental.example"],
-      cc: [],
-      subject: "Invoice",
-      body: "Attached.",
-      attachments: [{ name: "INV-004.pdf", label: null, bytes: 2048, sha256: "a1" }],
-      outcome: null,
-    },
-  });
-  const show = (papers: ReadonlyArray<unknown>) =>
+  const mail = (file: object = {}) =>
+    oneAsk(undefined, {
+      question: "Send the invoice to Orbit Dental?",
+      options: [
+        { optionId: "send", label: "Send", kind: "yes" },
+        { optionId: "hold", label: "Not now", kind: "no" },
+      ],
+      send: {
+        service: "Gmail",
+        action: "email",
+        account: "rhea@ambermill.example",
+        from: "rhea@ambermill.example",
+        to: ["anita@orbitdental.example"],
+        cc: [],
+        subject: "Invoice",
+        body: "Attached.",
+        attachments: [{ name: "INV-004.pdf", label: null, bytes: 2048, sha256: "a1", ...file }],
+        outcome: null,
+      },
+    });
+  const show = (papers: ReadonlyArray<unknown>, file?: object) =>
     screen.render(
       <AvalonWidgetView
-        widget={mail}
+        widget={mail(file)}
         environmentId={ENV}
         viewerPersonId={"rhea" as AvalonPersonId}
         onOpenLink={() => {}}
@@ -902,10 +909,22 @@ it("a mail's file is a named preview button outside the card's group, or says it
   expect(preview()?.getAttribute("aria-label")).toBe("Preview INV-004.pdf, 2 KB");
   // A grouped view is one stop for a screen reader, which would hide the button inside it.
   expect(preview()?.closest("[data-grouped]")).toBeNull();
-  expect(screen.text("Preview unavailable")).toBeNull();
+  const why =
+    "This older card can't open its file. Look for it in Files, or ask for the email again.";
+  expect(screen.text(why)).toBeNull();
   show([]);
   expect(preview()).toBeNull();
-  expect(screen.text("Preview unavailable")).not.toBeNull();
+  expect(screen.text(why)).not.toBeNull();
+  // One not made in this turn opens on its own screen: a file in Files, or a document by its key.
+  harness.went = [];
+  show([], { fileId: "F-9173812662" });
+  act(() => (preview() as HTMLElement).click());
+  show([], { docKey: "DOC-1" });
+  act(() => (preview() as HTMLElement).click());
+  expect(harness.went).toMatchObject([
+    { name: "AvalonFile", params: { file: "F-9173812662", name: "INV-004.pdf" } },
+    { name: "AvalonDoc", params: { doc: "DOC-1" } },
+  ]);
 });
 
 it("a card this build can't read says to update, never a blank card or ask sheet", () => {
