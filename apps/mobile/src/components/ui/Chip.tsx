@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { withUniwind } from "uniwind";
 
+import { useAvalonPress } from "../../lib/avalonPress";
 import { cn } from "../../lib/cn";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { AppText } from "./AppText";
@@ -32,6 +33,7 @@ export function Chip(props: {
   readonly whole?: boolean;
 }) {
   const small = props.size === "small";
+  const onPress = useAvalonPress(props.onPress);
   const layout = cn(
     "flex-row items-center gap-1.5 rounded-2xl px-3",
     small ? "py-1" : "min-h-8 py-1.5",
@@ -80,13 +82,13 @@ export function Chip(props: {
         {content}
       </View>
     );
-  return props.onPress ? (
+  return onPress ? (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.disabled) }}
       disabled={props.disabled}
-      onPress={props.onPress}
+      onPress={onPress}
       // A small chip draws about 24 tall: the slop makes its touch area 44.
       hitSlop={small ? { top: 11, bottom: 11, left: 6, right: 6 } : 6}
       className={props.disabled ? "opacity-45" : "active:opacity-70"}

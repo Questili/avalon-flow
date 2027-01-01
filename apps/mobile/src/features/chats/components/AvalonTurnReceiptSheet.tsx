@@ -21,6 +21,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonCardPresses } from "../widgets/AvalonCardPresses";
 import { useAvalonOpenTarget } from "./AvalonMessageText";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useAvalonBottomInset } from "./AvalonScrollView";
@@ -115,7 +116,10 @@ export function AvalonTurnReceiptSheet(props: {
                     </View>
                   </RowPressable>
                   {row.undo === "undo" && canUndo ? (
-                    <View className="flex-row items-center gap-3 px-4 pb-3">
+                    <AvalonCardPresses
+                      row={row.id}
+                      className="flex-row items-center gap-3 px-4 pb-3"
+                    >
                       <Button
                         tone="outline"
                         size="compact"
@@ -136,7 +140,7 @@ export function AvalonTurnReceiptSheet(props: {
                           {refused.text}
                         </Text>
                       ) : null}
-                    </View>
+                    </AvalonCardPresses>
                   ) : null}
                 </View>
               );

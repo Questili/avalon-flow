@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { AvalonFoldText } from "./AvalonFold";
 import {
   AVALON_ASK_FOR_COPY,
@@ -113,16 +114,14 @@ export function AvalonAskShows(props: {
           </p>
         ) : (
           <AvalonFoldText key={key} text={block.text} fold={props.fold}>
-            {(shown) => (
-              <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
-            )}
+            {(shown) => <p className="whitespace-pre-line text-foreground">{shown}</p>}
           </AvalonFoldText>
         );
       case "table":
         return <AvalonAskFacts key={key} rows={block.rows} />;
       case "fallback":
         return (
-          <p key={key} className="whitespace-pre-line text-xs text-muted-foreground">
+          <p key={key} className="whitespace-pre-line text-foreground">
             {block.text}
           </p>
         );
@@ -138,11 +137,11 @@ function AvalonAskFacts(props: {
   }>;
 }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
       {props.rows.map((row) => (
         <Fragment key={row.label}>
           <dt className="text-muted-foreground">{row.label}</dt>
-          <dd className="text-end font-medium text-foreground tabular-nums">
+          <dd className="font-medium text-foreground tabular-nums">
             {row.was === null ? null : (
               <>
                 <del className="font-normal text-muted-foreground">{row.was}</del>{" "}
@@ -244,6 +243,8 @@ function AvalonAskField(props: {
 
 /** The "Something else" box, opened under the buttons: the words, then Cancel and Send. */
 export function AvalonAskWordsBox(props: {
+  /** Names the question on screen, as the card's own bar does. */
+  readonly shows: string;
   readonly label: string;
   readonly value: string;
   readonly sending: boolean;
@@ -270,7 +271,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </p>
       )}
-      <div className="flex justify-end gap-1.5">
+      <AvalonCardPresses row={props.shows} className="flex justify-end gap-1.5">
         <Button variant="ghost" size="sm" disabled={props.sending} onClick={props.onCancel}>
           {AVALON_ASK_WORDS_COPY.cancel}
         </Button>
@@ -282,7 +283,7 @@ export function AvalonAskWordsBox(props: {
         >
           {AVALON_ASK_WORDS_COPY.send}
         </Button>
-      </div>
+      </AvalonCardPresses>
     </div>
   );
 }

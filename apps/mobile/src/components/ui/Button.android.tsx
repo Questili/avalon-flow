@@ -19,6 +19,7 @@ import { useScaledTextRole } from "../../features/settings/appearance/useScaledT
 import type { ButtonProps } from "./Button";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { avalonButtonLook } from "../../lib/avalonButtonLook";
+import { useAvalonPress } from "../../lib/avalonPress";
 
 export function Button(props: ButtonProps) {
   const gt = useGT();
@@ -77,7 +78,7 @@ export function Button(props: ButtonProps) {
         >
           <Component
             enabled={!props.disabled && !props.loading}
-            onClick={props.onPress}
+            onClick={useAvalonPress(props.onPress)}
             contentPadding={avalonLook.contentPadding}
             modifiers={[
               defaultMinSize({ minHeight: avalonLook.minHeight }),

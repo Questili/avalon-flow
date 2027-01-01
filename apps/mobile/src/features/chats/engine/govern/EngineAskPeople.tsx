@@ -24,6 +24,7 @@ import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { AvalonPeoplePicker } from "../../components/AvalonPeoplePicker";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
+import { AvalonCardPresses } from "../../widgets/AvalonCardPresses";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
@@ -179,10 +180,10 @@ export function EngineAskPeople(props: {
         {note}
       </View>
       {roles}
-      <View className="gap-3">
+      <AvalonCardPresses row="access" className="gap-3">
         {now}
         {later}
-      </View>
+      </AvalonCardPresses>
       {found === undefined ? null : (
         <Sheet title={gt`Give ${{ role: found.name }}`} open onClose={() => setFinding(null)}>
           <SheetScrollView

@@ -3,6 +3,7 @@ import { SymbolView, type AppSymbolName } from "./AppSymbol";
 import { Pressable } from "react-native";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { AppText } from "./AppText";
+import { useAvalonPress } from "../../lib/avalonPress";
 import { cn } from "../../lib/cn";
 
 export interface ButtonProps {
@@ -43,7 +44,7 @@ export function Button(props: ButtonProps) {
       accessibilityState={{ disabled, busy: Boolean(props.loading) }}
       disabled={disabled}
       hitSlop={props.size === "compact" ? 2 : undefined}
-      onPress={props.onPress}
+      onPress={useAvalonPress(props.onPress)}
       className={cn(
         "flex-row items-center justify-center gap-2 rounded-full active:opacity-70",
         props.size === "compact" ? "min-h-10 px-5" : "min-h-[44px] px-6 android:min-h-[48px]",

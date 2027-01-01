@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
+import { AvalonCardPresses } from "../widgets/AvalonCardPresses";
 import { useAvalonTextGrows } from "./avalonTextGrows";
 
 // Drawn as text, not a native symbol: each tone has its own shape as well as its colour.
@@ -98,7 +99,11 @@ export function AvalonReceiptLine(props: {
             {line}
           </View>
         )}
-        {props.action}
+        {props.action == null ? null : (
+          <AvalonCardPresses row={props.status} className="flex-row flex-wrap items-center gap-2">
+            {props.action}
+          </AvalonCardPresses>
+        )}
       </View>
       {props.notice}
       {expanded && opens ? props.children : null}

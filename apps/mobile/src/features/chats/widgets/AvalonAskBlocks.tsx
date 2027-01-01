@@ -26,6 +26,7 @@ import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import { avalonAskKeyboard } from "../components/avalonKeyboardTypes";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonCardField } from "./AvalonCardField";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 export const AVALON_ASK_PHONE_COPY = {
   ...AVALON_ASK_FOR_COPY,
@@ -109,7 +110,7 @@ export function AvalonAskShows(props: {
         ) : (
           <AvalonFoldText key={key} text={block.text} fold={props.fold}>
             {(shown) => (
-              <Text textRole="footnote" className="text-foreground-secondary">
+              <Text textRole="body" className="text-foreground">
                 {shown}
               </Text>
             )}
@@ -119,7 +120,7 @@ export function AvalonAskShows(props: {
         return <AvalonAskFacts key={key} rows={block.rows} />;
       case "fallback":
         return (
-          <Text key={key} textRole="footnote" className="text-foreground-secondary">
+          <Text key={key} textRole="body" className="text-foreground">
             {block.text}
           </Text>
         );
@@ -136,7 +137,7 @@ function AvalonAskFacts(props: {
 }) {
   const grows = useAvalonTextGrows();
   return (
-    <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
+    <View className="gap-2">
       {props.rows.map((row, index) => {
         // A change takes two values, so its label gets a line of its own rather than a sliver.
         const stacked = grows || row.was !== null;
@@ -156,21 +157,18 @@ function AvalonAskFacts(props: {
           >
             <Text
               textRole="footnote"
-              className={cn("min-w-0 text-foreground-muted", !stacked && "flex-1")}
+              className={cn("text-foreground-muted", !stacked && "w-2/5 shrink-0")}
             >
               {row.label}
             </Text>
             <Text
-              textRole="footnote"
-              className={cn(
-                "font-t3-medium text-foreground",
-                stacked ? "text-left" : "shrink text-right",
-              )}
+              textRole="body"
+              className={cn("font-t3-medium text-foreground", !stacked && "min-w-0 flex-1")}
               style={TABULAR}
             >
               {row.was === null ? null : (
                 <Text
-                  textRole="footnote"
+                  textRole="body"
                   className="font-t3-regular text-foreground-muted line-through"
                 >
                   {row.was}{" "}
@@ -257,6 +255,8 @@ export function AvalonAskInputs(props: {
 
 /** The "Something else" box, opened under the buttons: the words, then Cancel and Send. */
 export function AvalonAskWordsBox(props: {
+  /** Names the question on screen, as the card's own bar does. */
+  readonly shows: string;
   readonly label: string;
   readonly value: string;
   readonly sending: boolean;
@@ -288,7 +288,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </Text>
       )}
-      <View className="flex-row items-center justify-end gap-2">
+      <AvalonCardPresses row={props.shows} className="flex-row items-center justify-end gap-2">
         <Button
           label={AVALON_ASK_WORDS_COPY.cancel}
           tone="text"
@@ -304,7 +304,7 @@ export function AvalonAskWordsBox(props: {
           disabled={props.value.trim() === "" || tooLong !== null}
           onPress={props.onSend}
         />
-      </View>
+      </AvalonCardPresses>
     </View>
   );
 }

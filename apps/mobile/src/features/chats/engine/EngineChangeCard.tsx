@@ -25,6 +25,7 @@ import { AvalonBadge } from "../components/AvalonMarks";
 import { Menu } from "../components/AvalonMenu";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { AvalonCardPresses } from "../widgets/AvalonCardPresses";
 import { EngineNeedRow } from "./EngineNeedRow";
 
 /** The ways out of a change that waits; a new Space has its own on its page. */
@@ -102,12 +103,14 @@ function ChangeGroup({ group }: { readonly group: AvalonChangeGroup }) {
     >
       <EngineChangeLines lines={open ? group.lines : first} />
       {rest === 0 ? null : (
-        <ListActionRow
-          tone="accent"
-          icon={open ? "chevron.up" : "chevron.down"}
-          label={open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
-          onPress={() => setOpen(!open)}
-        />
+        <AvalonCardPresses row={open ? "whole" : "start"}>
+          <ListActionRow
+            tone="accent"
+            icon={open ? "chevron.up" : "chevron.down"}
+            label={open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
+            onPress={() => setOpen(!open)}
+          />
+        </AvalonCardPresses>
       )}
     </ListSection>
   );
@@ -134,15 +137,19 @@ function EngineChangeBar(props: {
   readonly ready?: boolean;
   readonly checking?: boolean;
   readonly onWhy?: (() => void) | undefined;
+  /** Names the act that stands first in the row, and what it acts on; null with none. */
+  readonly act: string | null;
   /** The act. */
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { outs, onWhy, blocked } = props;
+  const starts = outs?.starter === true && props.checking !== true;
+  const row = [props.act, starts && (outs.onKeep ? "keep" : "close")].join("\n");
   if (outs && (outs.starter || props.checking))
     return (
-      <View className="gap-2">
+      <AvalonCardPresses row={row} className="gap-2">
         {props.children}
         {!props.checking && outs.onKeep ? (
           <Button tone="outline" label={m(COPY.keep)} disabled={blocked} onPress={outs.onKeep} />
@@ -154,7 +161,7 @@ function EngineChangeBar(props: {
         {!props.checking && outs.onAsk ? (
           <Button tone="text" label={m(COPY.workOut)} disabled={blocked} onPress={outs.onAsk} />
         ) : null}
-      </View>
+      </AvalonCardPresses>
     );
   const attributes = { disabled: blocked };
   const actions = [
@@ -173,7 +180,7 @@ function EngineChangeBar(props: {
         ]),
   ];
   return (
-    <View className="flex-row flex-wrap items-center gap-2">
+    <AvalonCardPresses row={row} className="flex-row flex-wrap items-center gap-2">
       {props.children}
       {outs === null ? null : (
         <>
@@ -205,7 +212,7 @@ function EngineChangeBar(props: {
           )}
         </>
       )}
-    </View>
+    </AvalonCardPresses>
   );
 }
 
@@ -231,6 +238,7 @@ export function EngineChangeWaits(props: {
         {online && checked !== undefined ? <Progress value={checked} label={props.say} /> : null}
       </View>
       <EngineChangeBar
+        act={act?.label ?? null}
         checking={checked !== undefined}
         outs={props.outs}
         blocked={props.busy || !online}
@@ -324,6 +332,7 @@ export function EnginePublish(props: {
       )}
       <EngineChangeBar
         ready
+        act={`${card.checkId} ${act}`}
         outs={outs}
         blocked={busy || !online}
         onWhy={mayPublish && why === null ? () => setWhy("") : undefined}

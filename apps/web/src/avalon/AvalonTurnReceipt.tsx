@@ -23,6 +23,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 
@@ -125,7 +126,7 @@ function AvalonTurnReceiptList(props: {
               ) : null}
             </div>
             {row.undo === "undo" && canUndo ? (
-              <div className="shrink-0">
+              <AvalonCardPresses row={row.id} className="shrink-0">
                 <Button
                   size="xs"
                   variant="outline"
@@ -136,7 +137,7 @@ function AvalonTurnReceiptList(props: {
                 >
                   {busy === row.id ? AVALON_AGENT_CHANGES.undoing : AVALON_AGENT_CHANGES.undo}
                 </Button>
-              </div>
+              </AvalonCardPresses>
             ) : null}
           </li>
         );

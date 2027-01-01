@@ -42,6 +42,8 @@ const harness = vi.hoisted(() => ({
   atomValues: new Map<object, unknown>(),
   atomListeners: new Set<() => void>(),
   atomVersion: 0,
+  /** Android's button is a native one, which React Native can't keep a touch from. */
+  android: false,
   /** What `avalon.asks.get` gives this reader, by ask id; any other id reads as a line. */
   asks: new Map<string, AvalonWidget>(),
   askReads: [] as Array<string>,
@@ -55,6 +57,8 @@ const harness = vi.hoisted(() => ({
   /** While set, every tap waits for it: a send held on its way. */
   hold: null as Promise<void> | null,
   /** The last scroll view drawn's own props, to tell it its size and scroll it. */
+  /** The row of buttons kept the touch now down, so nothing in it hears the finger let go. */
+  kept: false,
   scroller: null as Record<string, (...args: Array<never>) => void> | null,
 }));
 
@@ -69,10 +73,23 @@ vi.mock("react-native", () => {
       accessible,
       ref,
       className,
+      onStartShouldSetResponderCapture: takes,
+      onResponderRelease: released,
     }: Props) => {
       const Tag = tag;
       return (
         <Tag
+          // A finger comes down and lets go (`touch` below); a screen reader's press is only a click.
+          // A view that takes the touch for itself leaves none for what is in it.
+          onMouseDownCapture={(event) => {
+            if (takes === undefined) return;
+            harness.kept = (takes as (event: unknown) => boolean)(event) && !harness.android;
+          }}
+          onClickCapture={(event) => {
+            if (event.detail === 0 || released === undefined || !harness.kept) return;
+            event.stopPropagation();
+            (released as () => void)();
+          }}
           ref={ref as Ref<HTMLDivElement>}
           data-class={className as string | undefined}
           data-grouped={accessible === true ? "yes" : undefined}
@@ -269,21 +286,24 @@ vi.mock("../../../components/ui/AppText", async () => ({
     </span>
   ),
 }));
-vi.mock("../../../components/ui/Button", () => ({
-  Button: (props: Props) => (
-    <button
-      type="button"
-      aria-label={(props.accessibilityLabel ?? props.label) as string}
-      aria-description={props.accessibilityHint as string | undefined}
-      data-tone={props.tone as string}
-      data-loading={props.loading === true ? "yes" : "no"}
-      disabled={props.disabled === true}
-      onClick={props.onPress as () => void}
-    >
-      {props.label as string}
-    </button>
-  ),
-}));
+vi.mock("../../../components/ui/Button", async () => {
+  const { useAvalonPress } = await import("../../../lib/avalonPress");
+  return {
+    Button: (props: Props) => (
+      <button
+        type="button"
+        aria-label={(props.accessibilityLabel ?? props.label) as string}
+        aria-description={props.accessibilityHint as string | undefined}
+        data-tone={props.tone as string}
+        data-loading={props.loading === true ? "yes" : "no"}
+        disabled={props.disabled === true}
+        onClick={useAvalonPress(props.onPress as () => void)}
+      >
+        {props.label as string}
+      </button>
+    ),
+  };
+});
 vi.mock("../../../components/ui/ScreenScrollView", () => ({
   ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
@@ -344,9 +364,11 @@ vi.mock("../../../state/use-composer-drafts", () => ({
 vi.mock("../components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }));
 vi.mock("../components/AvalonAttachmentImage", () => ({ AvalonAttachmentImage: () => null }));
 vi.mock("expo-image", () => ({ Image: () => null }));
-vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: () => {}, addListener: () => () => {} }),
-}));
+vi.mock("@react-navigation/native", () => {
+  // One object for the screen's life, as the real one is: a new one would read as leaving the chat.
+  const navigation = { navigate: () => {}, addListener: () => () => {} };
+  return { useNavigation: () => navigation };
+});
 vi.mock("../../../native/SelectableMarkdownText", () => ({
   SelectableMarkdownText: ({ markdown }: Props) => <span>{markdown as string}</span>,
 }));
@@ -571,6 +593,7 @@ function setup() {
     [Symbol.dispose]() {
       act(() => root.unmount());
       container.remove();
+      harness.android = false;
     },
   };
 }
@@ -676,6 +699,7 @@ it("a Reply in words box says when its words are too long to send", () => {
   using screen = setup();
   screen.render(
     <AvalonAskWordsBox
+      shows="1"
       label="Your answer"
       value={"x".repeat(1_000_001)}
       sending={false}
@@ -1045,13 +1069,9 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
   expect(field("To")).toBeNull();
-  expect(screen.buttons().map((one) => one.textContent)).toEqual([
-    "Read the whole email",
-    "Send",
-    "No",
-  ]);
-  expect(screen.rows().map((one) => one.textContent)).toEqual(["Edit"]);
-  act(() => screen.rows()[0]!.click());
+  expect(screen.text("Read the whole email")?.closest('[role="button"]')).toBeTruthy();
+  expect(screen.buttons().map((one) => one.textContent)).toEqual(["Send", "Edit", "No"]);
+  act(() => screen.button("Edit").click());
   // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
   for (const name of ["Mail message", "To"]) {
     act(() => field(name).focus());
@@ -1073,11 +1093,166 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
     // The mail on its way goes to the address typed, and the inline fields stay above Send with edits while it sends.
     expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
     expect(before(field("To"), screen.button("Send with edits"))).toBe(true);
-    expect(screen.rows().map((one) => one.textContent)).toContain("Discard edits");
+    expect(screen.buttons().map((one) => one.textContent)).toContain("Discard edits");
   } finally {
     harness.hold = null;
     await act(async () => release());
   }
+});
+
+/** A finger on `button`, down at `began` by the touch's own clock, and the same finger let go. */
+const finger = (button: HTMLElement) => ({
+  down: (began: number) =>
+    act(async () => {
+      const event = new MouseEvent("mousedown", { bubbles: true });
+      button.dispatchEvent(Object.assign(event, { timestamp: began }));
+    }),
+  up: () =>
+    act(async () => {
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    }),
+});
+const invoiceMail = (change: Record<string, unknown> = {}, subject = "Invoice") =>
+  oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now", kind: "no" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: ["anita@orbitdental.example"],
+      cc: [],
+      subject,
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    },
+    ...change,
+  });
+
+/** Each tap test starts long after the one before: cards share when one of them last left. */
+let now = 50_000;
+it.each(
+  (["Discard edits", "Save", "Edit"] as const).flatMap((first) =>
+    [120, 300, 450].flatMap((gap) => [
+      [first, gap, "iPhone"] as const,
+      [first, gap, "Android"] as const,
+    ]),
+  ),
+)(
+  "a second tap on %s, %i ms after the first, does nothing wherever it lands on %s",
+  async (first, gap, phone) => {
+    harness.android = phone === "Android";
+    now += 50_000;
+    using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    using screen = setup();
+    screen.render(card(invoiceMail(), "rhea", true));
+    const tap = async (name: string) => {
+      const touch = finger(screen.button(name));
+      await touch.down(now);
+      await touch.up();
+    };
+    now += 5000;
+    if (first !== "Edit") {
+      await tap("Edit");
+      now += 5000;
+    }
+    if (first === "Save") {
+      const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      const subject = screen.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Subject"]',
+      )!;
+      act(() => {
+        typed.call(subject, "Invoice for November");
+        subject.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      now += 5000;
+    }
+    await tap(first);
+    const row = first === "Edit" ? ["Send", "Save", "Discard edits"] : ["Send", "Edit", "No"];
+    const shown = () => screen.buttons().map((one) => one.textContent);
+    expect(shown()).toEqual(expect.arrayContaining(row));
+    const posted = harness.posted.length;
+    now += gap;
+    for (const name of row) await tap(name);
+    expect(shown()).toEqual(expect.arrayContaining(row));
+    expect(harness.posted).toHaveLength(posted);
+    // TalkBack's press is no touch, and a finger's counts once the buttons have stood.
+    if (gap === 120) await act(async () => screen.button("Send").click());
+    else {
+      now += 500;
+      await tap("Send");
+    }
+    expect(harness.posted).toHaveLength(posted + 1);
+  },
+);
+
+it.each(["iPhone", "Android"])(
+  "a tap on Send on %s sends nothing when the mail changes before the finger lets go",
+  async (phone) => {
+    harness.android = phone === "Android";
+    now += 50_000;
+    using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    using screen = setup();
+    screen.render(card(invoiceMail(), "rhea", true));
+    now += 5000;
+    const touch = finger(screen.button("Send"));
+    await touch.down(now);
+    now += 400;
+    const changed = { ...invoiceMail({}, "Another invoice"), revision: 2 };
+    screen.render(card(changed, "rhea", true));
+    // However long the finger stays: it came down on the mail from before.
+    now += 3000;
+    await touch.up();
+    expect(harness.posted).toEqual([]);
+    await touch.down(now);
+    await touch.up();
+    expect(harness.posted).toMatchObject([{ revision: 2 }]);
+  },
+);
+
+it.each(["iPhone", "Android"])(
+  "a second tap on %s that a busy app hears of late counts from when the finger came down",
+  async (phone) => {
+    harness.android = phone === "Android";
+    now += 50_000;
+    using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    using screen = setup();
+    screen.render(card(invoiceMail(), "rhea", true));
+    now += 5000;
+    await act(async () => screen.button("Edit").click());
+    now += 5000;
+    const discard = finger(screen.button("Discard edits"));
+    await discard.down(now);
+    await discard.up();
+    const second = now + 200;
+    now += 650;
+    const send = finger(screen.button("Send"));
+    await send.down(second);
+    await send.up();
+    expect(harness.posted).toEqual([]);
+  },
+);
+
+it("a scroll that starts on a card's button doesn't hold the next card, though that one leaves", async () => {
+  now += 50_000;
+  using _clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  using screen = setup();
+  const beside = <div key="beside">{card(invoiceMail(), "rhea", true)}</div>;
+  screen.render([<div key="above">{card(invoiceMail(), "rhea", true)}</div>, beside]);
+  now += 5000;
+  await finger(screen.button("Send")).down(now);
+  now += 200;
+  screen.render([beside]);
+  now += 100;
+  const touch = finger(screen.button("Send"));
+  await touch.down(now);
+  await touch.up();
+  expect(harness.posted).toHaveLength(1);
 });
 
 it("a mail with nobody in To: Send opens its editor at To, says so there, and sends nothing", async () => {

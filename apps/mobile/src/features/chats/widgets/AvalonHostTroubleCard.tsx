@@ -29,6 +29,7 @@ import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "../state/avalonClient";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 const ON_PHONE: ReadonlySet<AvalonTroubleAction> = new Set([
   "free_space",
@@ -166,7 +167,10 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         </Text>
       )}
       {actions.length === 0 ? null : (
-        <View className="flex-row flex-wrap gap-2 pt-1">
+        <AvalonCardPresses
+          row={actions.map((one) => one.action).join(" ")}
+          className="flex-row flex-wrap gap-2 pt-1"
+        >
           {actions.map((action, index) => (
             <Button
               key={action.action}
@@ -178,7 +182,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
               onPress={() => tap(action.action)}
             />
           ))}
-        </View>
+        </AvalonCardPresses>
       )}
     </View>
   );

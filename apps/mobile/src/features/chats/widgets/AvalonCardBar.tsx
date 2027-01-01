@@ -1,4 +1,7 @@
-import type { AvalonCardBar as AvalonCardBarView } from "@t3tools/client-runtime/avalon/avalonCardBar";
+import {
+  type AvalonCardBar as AvalonCardBarView,
+  avalonCardBarRow,
+} from "@t3tools/client-runtime/avalon/avalonCardBar";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -7,12 +10,18 @@ import { Button } from "../../../components/ui/Button";
 import { avalonHaptics } from "../avalonHaptics";
 import { AvalonMoreMenu } from "../components/AvalonMoreMenu";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 const TONES = { main: "primary", plain: "outline", quiet: "quiet" } as const;
 
 /** A card's buttons, the act first, and everything else under "…". */
 export function AvalonCardBar(props: {
   readonly bar: AvalonCardBarView;
+  /**
+   * Names what the card shows: its revision, and any state of its own that changes what a press
+   * does. Another name, and the buttons wait again before they take a press.
+   */
+  readonly shows: string;
   /** The tap on its way, which holds the rest. */
   readonly pending: string | null;
   readonly disabled?: boolean;
@@ -32,23 +41,27 @@ export function AvalonCardBar(props: {
           {line}
         </Text>
       ))}
-      <View className="flex-row flex-wrap items-center gap-2">
+      <AvalonCardPresses
+        row={avalonCardBarRow(bar, props.shows)}
+        className="flex-row flex-wrap items-center gap-2"
+      >
         {bar.buttons.map((button) => (
-          <Button
-            key={button.id}
-            label={button.label}
-            accessibilityLabel={button.name ?? button.label}
-            {...(button.hint === undefined ? {} : { accessibilityHint: button.hint })}
-            tone={TONES[button.tone]}
-            size="compact"
-            loading={pending === button.id}
-            disabled={held || button.disabled === true}
-            onPress={() => {
-              if (button.tone === "main") avalonHaptics.confirm();
-              else avalonHaptics.selection();
-              props.onPress(button.id);
-            }}
-          />
+          <View key={button.id} className={button.apart === true ? "ml-auto" : undefined}>
+            <Button
+              label={button.label}
+              accessibilityLabel={button.name ?? button.label}
+              {...(button.hint === undefined ? {} : { accessibilityHint: button.hint })}
+              tone={TONES[button.tone]}
+              size="compact"
+              loading={pending === button.id}
+              disabled={held || button.disabled === true}
+              onPress={() => {
+                if (button.tone === "main") avalonHaptics.confirm();
+                else avalonHaptics.selection();
+                props.onPress(button.id);
+              }}
+            />
+          </View>
         ))}
         {props.children}
         {bar.rows.length === 0 && askedBy === null ? null : (
@@ -77,7 +90,7 @@ export function AvalonCardBar(props: {
             }}
           />
         )}
-      </View>
+      </AvalonCardPresses>
     </View>
   );
 }

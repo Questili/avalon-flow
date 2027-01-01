@@ -14,6 +14,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { useAvalonBillCardKeep } from "../state/useAvalonBills";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 
 /**
  * Bills added in chat: the host's sentence, its totals by currency and the bills that need the
@@ -78,7 +79,7 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
         )}
       </View>
       {buttons.keep === null && !buttons.review ? null : (
-        <View className="gap-2">
+        <AvalonCardPresses row={buttons.keep ?? "review"} className="gap-2">
           {buttons.keep === null ? null : (
             <Button
               tone="primary"
@@ -112,7 +113,7 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
               }
             />
           ) : null}
-        </View>
+        </AvalonCardPresses>
       )}
     </View>
   );

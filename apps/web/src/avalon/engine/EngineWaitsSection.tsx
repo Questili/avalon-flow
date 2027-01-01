@@ -23,6 +23,7 @@ import { lazy, Suspense, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { AvalonCardPresses } from "../AvalonCardPresses";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonHookApp } from "../avalonHookApp";
 import { AvalonNoticeMark } from "../AvalonNoticeMark";
@@ -230,16 +231,18 @@ export function EngineWaits(
                 </Link>
                 {step === undefined ? null : (
                   <span className="shrink-0 px-4 pb-3 sm:ps-0 sm:pe-3 sm:pb-0" data-avalon-tick="">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${step.label}: ${item.title}`}
-                      disabled={step.busy}
-                      aria-busy={step.busy}
-                      onClick={() => void press(item, step.press)}
-                    >
-                      <AvalonPendingLabel pending={step.busy}>{step.label}</AvalonPendingLabel>
-                    </Button>
+                    <AvalonCardPresses row={step.label} className="contents">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${step.label}: ${item.title}`}
+                        disabled={step.busy}
+                        aria-busy={step.busy}
+                        onClick={() => void press(item, step.press)}
+                      >
+                        <AvalonPendingLabel pending={step.busy}>{step.label}</AvalonPendingLabel>
+                      </Button>
+                    </AvalonCardPresses>
                   </span>
                 )}
               </li>

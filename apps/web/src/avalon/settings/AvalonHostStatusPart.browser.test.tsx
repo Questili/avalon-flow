@@ -1,3 +1,4 @@
+import "../avalonButtonsStood.testkit";
 import { AuthSessionState } from "@t3tools/contracts/auth";
 import type { AvalonWidget } from "@t3tools/contracts/avalonChat";
 import type {

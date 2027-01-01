@@ -451,6 +451,25 @@ async function byName(
   return [];
 }
 
+/**
+ * Waits until the control and its row have stood as they are for a moment, as a person sees a button
+ * before pressing it: a card takes no press on buttons that only just came.
+ */
+async function stood(locator: Locator) {
+  const seen = async () =>
+    JSON.stringify([
+      await locator.boundingBox({ timeout: 10_000 }),
+      await locator.locator("..").textContent({ timeout: 10_000 }),
+    ]);
+  const until = Date.now() + 10_000;
+  for (let last = await seen(); Date.now() < until;) {
+    await sleep(600);
+    const now = await seen();
+    if (now === last) return;
+    last = now;
+  }
+}
+
 /** Clicks the one visible control with this accessible name (`--role`/`--nth` when several). */
 export async function click(
   session: WebSession,
@@ -468,6 +487,7 @@ export async function click(
     );
   const target = found[(options.nth ?? 1) - 1];
   if (target === undefined) throw new VerifyError(`--nth ${options.nth} is past ${found.length}`);
+  await stood(target.locator);
   if (storedView(session.viewFile).touch === true) await tap(session.page, target.locator);
   else await target.locator.click({ timeout: 10_000 });
   await settle(session.page);

@@ -1,6 +1,7 @@
 import {
   AVALON_CARD_BAR_COPY,
   type AvalonCardBar as AvalonCardBarView,
+  avalonCardBarRow,
 } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import { useMessages } from "gt-react";
 import { EllipsisIcon, UserIcon } from "lucide-react";
@@ -9,6 +10,7 @@ import type { ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { ACTION_ICONS } from "./avalonActionIcons";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { AvalonPendingLabel } from "./AvalonPendingLabel";
 
 const TONES = { main: "default", plain: "outline", quiet: "ghost-muted" } as const;
@@ -16,6 +18,11 @@ const TONES = { main: "default", plain: "outline", quiet: "ghost-muted" } as con
 /** A card's buttons, the act first, and everything else under "…". */
 export function AvalonCardBar(props: {
   readonly bar: AvalonCardBarView;
+  /**
+   * Names what the card shows: its revision, and any state of its own that changes what a press
+   * does. Another name, and the buttons wait again before they take a press.
+   */
+  readonly shows: string;
   /** The tap on its way, which holds the rest. */
   readonly pending: string | null;
   readonly disabled?: boolean;
@@ -40,12 +47,16 @@ export function AvalonCardBar(props: {
           {line}
         </p>
       ))}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <AvalonCardPresses
+        row={avalonCardBarRow(bar, props.shows)}
+        className="flex flex-wrap items-center gap-1.5"
+      >
         {bar.buttons.map((button) => (
           <Button
             key={button.id}
             variant={TONES[button.tone]}
             size={size}
+            className={button.apart === true ? "ms-auto" : undefined}
             aria-label={button.name}
             title={button.hint}
             aria-busy={pending === button.id}
@@ -93,7 +104,7 @@ export function AvalonCardBar(props: {
             </MenuPopup>
           </Menu>
         )}
-      </div>
+      </AvalonCardPresses>
     </div>
   );
 }

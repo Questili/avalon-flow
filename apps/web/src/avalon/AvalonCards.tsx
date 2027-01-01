@@ -188,6 +188,7 @@ import {
   useAvalonAskViewer,
 } from "./AvalonAskBlocks";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonCardPresses } from "./AvalonCardPresses";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
 import { useOpenPublished } from "./engine/engineSettingsDraft";
@@ -225,7 +226,6 @@ const DOC_FACE =
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
-  readonly borderless?: boolean;
   readonly label?: string;
   readonly children: ReactNode;
 }) {
@@ -234,10 +234,7 @@ export function CardFrame(props: {
       ref={keepCardFocus}
       tabIndex={-1}
       aria-label={props.label}
-      className={cn(
-        "flex w-full flex-col gap-3 rounded-xl bg-card px-4 py-3.5 text-sm",
-        !props.borderless && "border border-border",
-      )}
+      className="flex w-full flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-sm"
     >
       {props.eyebrow === undefined ? null : (
         <p className="text-xs font-medium text-muted-foreground">{props.eyebrow}</p>
@@ -462,7 +459,7 @@ function AvalonTaskControls({
       ) : c.mode === "cancel" ? (
         <p className="text-xs text-foreground">{c.question}</p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <AvalonCardPresses row={c.mode ?? "ways in"} className="flex flex-wrap items-center gap-2">
         {c.mode === null ? (
           <>
             {c.canSteer ? (
@@ -492,7 +489,7 @@ function AvalonTaskControls({
             </Button>
           </>
         )}
-      </div>
+      </AvalonCardPresses>
       {c.notice ? (
         <p role="status" className="text-xs text-muted-foreground">
           {c.notice}
@@ -829,7 +826,10 @@ function AvalonDocCard(props: {
           {problem}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+      <AvalonCardPresses
+        row={[doc.version, draft !== null, draft?.sendTo, file !== null].join(" ")}
+        className="flex flex-wrap items-center gap-2 empty:hidden"
+      >
         {draft === null ? null : (
           <Button size="xs" variant="outline" disabled={copying} onClick={() => copyDraft(draft)}>
             {copying ? AVALON_DOCS.copying : AVALON_DOCS.copyText}
@@ -876,7 +876,7 @@ function AvalonDocCard(props: {
             {AVALON_DOCS.changes}
           </Button>
         )}
-      </div>
+      </AvalonCardPresses>
     </CardFrame>
   );
 }
@@ -921,7 +921,7 @@ function AvalonBillBatchCard(props: {
       )}
       {buttons.keep === null && !buttons.review ? null : (
         <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap gap-2">
+          <AvalonCardPresses row={buttons.keep ?? "review"} className="flex flex-wrap gap-2">
             {buttons.keep === null ? null : (
               <Button
                 disabled={keep.busy || keep.stale}
@@ -945,7 +945,7 @@ function AvalonBillBatchCard(props: {
                 {AVALON_BILLS.review}
               </Button>
             ) : null}
-          </div>
+          </AvalonCardPresses>
           {buttons.keep === null || keep.problem === null ? null : (
             <p role="alert" className="text-xs text-destructive-foreground">
               {keep.problem}
@@ -1325,10 +1325,7 @@ function AvalonChoiceCard(props: {
           )
         }
       >
-        <CardFrame
-          borderless
-          label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
-        >
+        <CardFrame label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}>
           <div className="contents">
             {blocks === null ||
             !avalonAskForShown(
@@ -1391,7 +1388,7 @@ function AvalonChoiceCard(props: {
             ) : choice.detail === null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
-                  <p className="whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                  <p className="whitespace-pre-wrap wrap-anywhere text-foreground">
                     <AvalonShownParts parts={avalonMarkedParts(shown)} />
                   </p>
                 )}
@@ -1456,6 +1453,7 @@ function AvalonChoiceCard(props: {
                   />
                   <AvalonCardBar
                     bar={bar}
+                    shows={String(choice.revision)}
                     pending={
                       editBusy === "sending"
                         ? (yes?.id ?? null)
@@ -1489,6 +1487,7 @@ function AvalonChoiceCard(props: {
                   </AvalonCardBar>
                   {blocks === null || wordsOnTap === null || !wordsOpen ? null : (
                     <AvalonAskWordsBox
+                      shows={String(choice.revision)}
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}
@@ -1658,7 +1657,7 @@ function AvalonSendLines(props: {
   if (props.lines.length === 0) return null;
   const picked = (label: string) => label === "From" && props.fromAction != null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className={cn("text-muted-foreground", picked(line.label) && "max-sm:col-span-2")}>
@@ -2024,9 +2023,11 @@ function AvalonChoiceDraft(props: {
           outsideMedia={avalonMessageOutsideMedia(props.choice)}
         />
         {draft.folds ? (
-          <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
-            {open ? AVALON_CHOICE_DRAFT_COPY.showLess : AVALON_CHOICE_DRAFT_COPY.showAll}
-          </Button>
+          <AvalonCardPresses row={open ? "whole" : "start"} className="contents">
+            <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
+              {open ? AVALON_CHOICE_DRAFT_COPY.showLess : AVALON_CHOICE_DRAFT_COPY.showAll}
+            </Button>
+          </AvalonCardPresses>
         ) : null}
       </div>
       {line(draft.after)}
@@ -2177,6 +2178,7 @@ function AvalonDeferralCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonDeferralBar(deferral.actions)}
+          shows={String(deferral.revision)}
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}
@@ -2254,6 +2256,7 @@ function AvalonMailRuleCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonQuestionBar(card.actions, false, m)}
+          shows={String(card.revision)}
           pending={pending}
           disabled={status?.holding === true}
           onPress={(id) => void press(id as AvalonMailRuleCardAction)}

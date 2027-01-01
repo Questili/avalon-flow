@@ -16,6 +16,7 @@ import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Toggle } from "../../components/ui/toggle";
+import { AvalonCardPresses } from "../AvalonCardPresses";
 import { AvalonPeoplePickerButton } from "../AvalonPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
@@ -169,10 +170,13 @@ export function EngineAskPeople(props: {
         <p className="text-pretty text-sm text-muted-foreground">{note}</p>
       </div>
       {roles}
-      <div className="flex flex-wrap gap-2 border-t border-border/70 pt-4">
+      <AvalonCardPresses
+        row="access"
+        className="flex flex-wrap gap-2 border-t border-border/70 pt-4"
+      >
         {now}
         {later}
-      </div>
+      </AvalonCardPresses>
     </SpaceSurface>
   );
 }

@@ -33,6 +33,9 @@ import { AvalonSystemRow } from "./AvalonMessageRows";
 import { AvalonAskDialog, AvalonWaitingAsk } from "./AvalonWaitingAsk";
 
 const POSTED = Date.parse("2026-11-19T09:00:00.000Z");
+/** How long ago a card's buttons seem to have come: a while, except where a second press is the subject. */
+let stood = 1000;
+const pageClock = performance.now.bind(performance);
 const state = vi.hoisted(() => ({
   /** Whether this session may send an edited mail; the card reads it as it would a grant. */
   canEdit: null as Atom.Writable<boolean> | null,
@@ -206,6 +209,8 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("./useAvalonClock"), () => ({ useNowMinuteMs: () => POSTED + 60_000 }) as never);
 
 function setup() {
+  stood = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => pageClock() - stood);
   appAtomRegistry.set(state.canEdit!, true);
   state.sent.length = 0;
   state.saved.length = 0;
@@ -559,11 +564,8 @@ it("a held call's claim can't speak as the card, no value reads reversed, and mo
   await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
 });
 
-/** Presses a row under the card's "…". */
-const pressMore = async (name: string) => {
-  await userEvent.click(page.getByRole("button", { name: "More" }));
-  await userEvent.click(page.getByRole("menuitem", { name }));
-};
+/** Presses one of the card's own buttons. */
+const press = (name: string) => userEvent.click(page.getByRole("button", { name, exact: true }));
 
 /** The From line, as the card's term and its value. */
 const fromLine = () => page.getByRole("definition").filter({ hasText: "ambermill.example" });
@@ -585,7 +587,7 @@ describe("a mail card's Edit", () => {
     );
     await using screen = await render(view());
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
-    await pressMore("Edit");
+    await press("Edit");
 
     const to = page.getByLabelText("To");
     await expect.element(to).toHaveValue("anita@orbitdental.example");
@@ -643,20 +645,20 @@ describe("a mail card's Edit", () => {
   it("saves or discards edits without sending, and isn't offered to one who can't send", async () => {
     setup();
     await using screen = await render(view());
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
-    await pressMore("Edit");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
 
     // Save keeps the words on the card for its Confirm; nothing is sent.
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await pressMore("Save");
-    await pressMore("Edit");
+    await press("Save");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     expect(state.saved).toEqual([
       {
@@ -675,7 +677,7 @@ describe("a mail card's Edit", () => {
     // Edit again before the saved card's update arrives: the saved words stay in place, and Discard
     // resets the card the save made, however late that update is.
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[1]).toEqual({
       orgId: "org-1",
@@ -690,10 +692,10 @@ describe("a mail card's Edit", () => {
       view(mail({ revision: 5, send: { subject: "Invoice for November", edited } })),
     );
     await expect.element(screen.getByText("Edited by you")).toBeVisible();
-    await pressMore("Edit");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     expect(state.saved[2]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -704,7 +706,7 @@ describe("a mail card's Edit", () => {
     // Hiding the tab saves the words and the editor stays. The save's answer lands before the
     // card's update does, and Discard edits still puts the draft back on the saved card.
     await screen.rerender(view(mail({ revision: 6 })));
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), ", again");
     {
       using _hidden = hideTab();
@@ -713,7 +715,7 @@ describe("a mail card's Edit", () => {
     expect(state.saved[3]).toMatchObject({ revision: 6, edit: { subject: "Invoice, again" } });
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice, again");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     expect(state.saved[4]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -725,6 +727,111 @@ describe("a mail card's Edit", () => {
     appAtomRegistry.set(state.canEdit!, false);
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
+  });
+
+  describe("a second press", () => {
+    /** Now, as the page stamps a press. */
+    const atOnce = () => new PointerEvent("pointerdown").timeStamp;
+    /** A press by a finger or a mouse that began at `at`, wherever on the card it lands. */
+    const pressAt = (button: Element, at: number) => {
+      for (const event of [
+        new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+      ]) {
+        Object.defineProperty(event, "timeStamp", { value: at });
+        button.dispatchEvent(event);
+      }
+    };
+    /** From here to the test's end the buttons came when they came. */
+    const asItIs = () => {
+      stood = 0;
+      return { [Symbol.dispose]: () => void (stood = 1000) };
+    };
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const nothingWent = () => {
+      expect(state.sent).toHaveLength(0);
+      expect(state.acted).toHaveLength(0);
+    };
+
+    it.each(
+      (["Discard edits", "Save", "Edit"] as const).flatMap((first) =>
+        [120, 300, 450].map((gap) => [first, gap] as const),
+      ),
+    )("on %s, %i ms after the first, does nothing wherever it lands", async (first, gap) => {
+      setup();
+      await using _screen = await render(view());
+      if (first !== "Edit") {
+        await press("Edit");
+        // Typing changes what Send says, not which button it is: the press right after counts.
+        stood = 0;
+        await userEvent.type(page.getByLabelText("Subject"), "!");
+      }
+      using _clock = asItIs();
+      const at = atOnce();
+      pressAt(button(first).element(), at);
+      const opens = first === "Edit";
+      await expect.element(button(opens ? "Discard edits" : "Edit")).toBeVisible();
+      const saves = state.saved.length;
+      for (const name of opens ? ["Send", "Save", "Discard edits"] : ["Send", "Edit", "No"]) {
+        pressAt(button(name).element(), at + gap);
+        await expect.element(button(opens ? "Discard edits" : "Edit")).toBeVisible();
+      }
+      nothingWent();
+      expect(state.saved).toHaveLength(saves);
+      // Once they have stood, one press is enough.
+      stood = 1000;
+      pressAt(button("Send").element(), at + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
+    it("doesn't answer a mail that changed just before, though its buttons are the same", async () => {
+      setup();
+      await using screen = await render(view());
+      using _clock = asItIs();
+      const at = atOnce();
+      await screen.rerender(view(mail({ revision: 3, send: { subject: "Another invoice" } })));
+      pressAt(button("Send").element(), at + 450);
+      nothingWent();
+      stood = 1000;
+      pressAt(button("Send").element(), at + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
+    it("doesn't answer a mail that changed while Space was held on Send", async () => {
+      setup();
+      await using screen = await render(view());
+      (button("Send").element() as HTMLElement).focus();
+      await userEvent.keyboard("[Space>]");
+      using _clock = asItIs();
+      await screen.rerender(view(mail({ revision: 3, send: { subject: "Another invoice" } })));
+      await userEvent.keyboard("[/Space]");
+      nothingWent();
+      stood = 1000;
+      pressAt(button("Send").element(), atOnce() + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
+    it("takes a screen reader's press at once and a key once, however long it is held", async () => {
+      setup();
+      await using screen = await render(view());
+      using _clock = asItIs();
+      await screen.rerender(view(mail({ revision: 3 })));
+      await expect.element(button("Edit")).toBeVisible();
+      (button("Edit").element() as HTMLElement).click();
+      await expect.element(button("Discard edits")).toBeVisible();
+      const held = new KeyboardEvent("keydown", {
+        key: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(held, "timeStamp", { value: atOnce() + 5000 });
+      button("Send").element().dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      nothingWent();
+      // The buttons are never turned off while they wait, so the keyboard keeps its place.
+      await expect.element(button("Send")).toBeEnabled();
+    });
   });
 
   it("holds Send and Send with edits for the tick while an earlier try may have gone, then carries it", async () => {
@@ -745,7 +852,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(tick).not.toBeChecked();
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
@@ -781,7 +888,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(fromLine().first()).toHaveTextContent(`Ambermill Billing <${BILLING}>`);
     await expect.element(screen.getByText("Account", { exact: true })).toBeVisible();
-    await pressMore("Edit");
+    await press("Edit");
     await expect
       .element(page.getByLabelText("Quoted message"))
       .toHaveTextContent("On Mon, Anita wrote: > Could you resend the invoice?");
@@ -805,7 +912,7 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
@@ -841,7 +948,7 @@ describe("a mail card's Edit", () => {
     });
     {
       await using _left = await render(view());
-      await pressMore("Edit");
+      await press("Edit");
       await userEvent.type(page.getByLabelText("Subject"), " for November");
     }
     expect(state.saved).toEqual([
@@ -862,7 +969,7 @@ describe("a mail card's Edit", () => {
       .toHaveTextContent("This card changed or was answered. Look at it again.");
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     expect(state.saved).toHaveLength(1);
-    await pressMore("Save");
+    await press("Save");
     expect(state.saved[1]).toMatchObject({
       revision: 3,
       edit: { subject: "Invoice for November" },
@@ -907,27 +1014,27 @@ describe("a mail card's Edit", () => {
         />
       </AppAtomRegistryProvider>,
     );
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("To"), to[0]!);
     hostHolds(mail({ revision: 3, send: { to, edited } }));
-    await pressMore("Save");
+    await press("Save");
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog").getByText(to[0]!)).toBeVisible();
     await expect.element(page.getByText("Edited by you")).toBeVisible();
 
     // Meera changes the card meanwhile: the words typed here stay, over the card as it is now.
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     hostHolds(mail({ revision: 4, send: { to, edited, from: BILLING, account: BILLING } }));
     state.saveAnswers.push({
       reason: "widget_changed",
       message: "This card changed or was answered. Look at it again.",
     });
-    await pressMore("Save");
+    await press("Save");
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     hostHolds(mail({ revision: 5, send: { to, edited, subject: "Invoice for November" } }));
-    await pressMore("Save");
+    await press("Save");
     expect(state.saved.map((one) => one.revision)).toEqual([2, 3, 4]);
     await expect.element(page.getByText("Invoice for November")).toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
@@ -1337,6 +1444,7 @@ describe("an ask card", () => {
   it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
     await using screen = await render(
       <AvalonAskWordsBox
+        shows="1"
         label="Your answer"
         value={`x${" ".repeat(1_000_000)}`}
         sending={false}

@@ -1,3 +1,4 @@
+import "./avalonButtonsStood.testkit";
 import { avalonTurnReceiptLine } from "@t3tools/client-runtime/avalon/avalonTurnReceipt";
 import { AvalonAgentId, type AvalonTurnChanges } from "@t3tools/contracts/avalonChat";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";

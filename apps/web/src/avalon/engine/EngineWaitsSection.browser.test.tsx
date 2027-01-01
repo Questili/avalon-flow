@@ -1,3 +1,4 @@
+import "../avalonButtonsStood.testkit";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonWaitCalls } from "@t3tools/client-runtime/avalon/engine/waitSteps";
 import { avalonSpaceWaitRows } from "@t3tools/client-runtime/avalon/engine/waits";

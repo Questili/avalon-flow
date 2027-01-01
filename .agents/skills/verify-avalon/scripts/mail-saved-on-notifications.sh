@@ -10,11 +10,9 @@ kv as meera web open home >/dev/null
 kv as meera web wait "$SUBJECT" >/dev/null || fail "the mail isn't on Meera's Notifications"
 open_card() { kv as meera web click --name "To $FIRST $SUBJECT" >/dev/null; }
 open_card || fail "the mail's row doesn't open its card"
-kv as meera web click --name More >/dev/null
-kv as meera web click --name Edit --role menuitem >/dev/null
+kv as meera web click --name Edit >/dev/null
 kv as meera web type --name To "$SAVED" >/dev/null
-kv as meera web click --name More >/dev/null
-kv as meera web click --name Save --role menuitem >/dev/null
+kv as meera web click --name Save >/dev/null
 saved_shown() { [[ "$(kv as meera web snapshot)" == *"Edited by you"*"To: $SAVED"* ]]; }
 eventually saved_shown || fail "the card on Notifications doesn't show the address Meera saved"
 card="$(keep card.txt kv as meera web snapshot)"

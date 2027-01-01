@@ -1,3 +1,4 @@
+import "../../avalonButtonsStood.testkit";
 import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type {
   AvalonEngineDraftView,
