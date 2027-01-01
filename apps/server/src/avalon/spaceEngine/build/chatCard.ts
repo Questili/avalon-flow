@@ -273,6 +273,11 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
       yield* again(card.draftId);
       continue;
     }
+    // Written again since it was read above, it answers to another check and stays.
+    const same = yield* sql`SELECT 1 FROM avalon_card_plans
+      WHERE org_id = ${orgId} AND widget_id = ${card.id}
+        AND json_extract(plan_json, '$.checkId') = ${card.checkId}`;
+    if (same.length === 0) continue;
     yield* chat.closeReplaced({
       orgId,
       widgetId: AvalonWidgetId.make(card.id),

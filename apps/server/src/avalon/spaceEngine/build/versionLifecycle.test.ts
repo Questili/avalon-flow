@@ -1739,13 +1739,37 @@ it.effect("a card tapped after more names came into use is written again, not pu
       });
       return card;
     });
-    const closed = yield* Queue.unbounded<string>();
+    const closed = yield* Queue.unbounded<string | undefined>();
     const redrawn = yield* Queue.unbounded<string | null>();
+    // A look over the open cards that began before the tap, and judges its card after the redraw.
+    const late: {
+      began?: Deferred.Deferred<void>;
+      drawn?: Deferred.Deferred<void>;
+      next?: Deferred.Deferred<void>;
+    } = {};
+    const host: typeof build = {
+      ...build,
+      cardStands: Effect.fnUntraced(function* (...card) {
+        const { began, drawn, next } = late;
+        if (began && drawn) {
+          delete late.began;
+          yield* Deferred.succeed(began, undefined);
+          yield* Deferred.await(drawn);
+        } else if (next) yield* Deferred.succeed(next, undefined);
+        return yield* build.cardStands(...card);
+      }),
+      recheck: (...draft) =>
+        build
+          .recheck(...draft)
+          .pipe(
+            Effect.tap(() => (late.drawn ? Deferred.succeed(late.drawn, undefined) : Effect.void)),
+          ),
+    };
     yield* ask("older", `${ORDERS_V1}# Older.\n`);
     yield* followPublishCards(orgId, {
-      closeReplaced: ({ widgetId }) =>
+      closeReplaced: ({ widgetId, outcome }) =>
         sql`UPDATE avalon_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
-          Effect.andThen(Queue.offer(closed, widgetId)),
+          Effect.andThen(Queue.offer(closed, outcome?.text)),
           Effect.asVoid,
           Effect.orDie,
         ),
@@ -1757,9 +1781,9 @@ it.effect("a card tapped after more names came into use is written again, not pu
           Effect.orDie,
         );
       },
-    }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
+    }).pipe(Effect.provideService(SpaceBuildHost, host), Effect.forkChild);
     const before = yield* ask("swap", swapped);
-    assert.strictEqual(yield* Queue.take(closed), "older");
+    assert.include(yield* Queue.take(closed), "changed after this card");
     assert.notInclude(before.lines.join("\n"), "instead of");
 
     const order = (name: string) =>
@@ -1785,10 +1809,17 @@ it.effect("a card tapped after more names came into use is written again, not pu
       );
     });
     yield* order("Signs");
+    const [began, next] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+    Object.assign(late, { began, next, drawn: yield* Deferred.make<void>() });
+    yield* build.draftSave(rhea, { space: "clients", body: CLIENTS });
+    yield* Deferred.await(began);
     const refused = yield* Effect.flip(tap);
-    assert.include(refused.message, "being written again");
+    assert.include(refused.message, "Read the card again");
     assert.strictEqual(yield* live, 1);
     assert.include(yield* Queue.take(redrawn), "1 order will say “Closed” instead of “Open”.");
+
+    // The next look finds it still open, so that one didn't close it.
+    assert.isUndefined(yield* Effect.raceFirst(Queue.take(closed), Deferred.await(next)));
 
     // One more order at the same step is no other name, so the card still answers.
     yield* order("Menus");

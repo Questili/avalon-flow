@@ -189,7 +189,7 @@ const CHECKING_AGAIN = new AvalonChatError({
 const OUTGROWN = new AvalonChatError({
   reason: "unavailable",
   message:
-    "More records now show a name this changes, so nothing changed yet. The card is being written again: read it, then tap.",
+    "More records now show a name this changes, so nothing changed yet. Read the card again, then tap.",
 });
 
 /** Saved by this person, and by this very turn when an agent acts for them. */
