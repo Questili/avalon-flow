@@ -82,7 +82,7 @@ export const OUTSIDE_MEDIA_REASONS = {
   notImage: "This address did not return a picture.",
   tooManyRedirects: "This address redirected too many times.",
   unreachable: "Avalon Flow could not load media from this address.",
-  timedOut: "The outside server took too long to answer.",
+  timedOut: "The website took too long to answer.",
 } as const;
 
 const SNIFF_CACHE_MAX = 512;

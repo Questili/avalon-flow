@@ -1619,7 +1619,7 @@ export const make = Effect.gen(function* () {
     if (!session.scopes.includes(AuthAccessWriteScope))
       return yield* new AvalonChatError({
         reason: "not_allowed",
-        message: "This session cannot let devices back in.",
+        message: "This device can't let other devices back in.",
       });
     // Who may, whose device, and the lift: one transaction, so a sign-out or a change of access
     // that lands meanwhile is seen before anything is written.

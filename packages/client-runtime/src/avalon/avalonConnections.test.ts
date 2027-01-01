@@ -407,7 +407,7 @@ describe("avalonSignInCheck", () => {
       { service: "sentry" as const, org: "my org" },
       "Use the organization's short name, as in its address.",
     ],
-    [{ service: "zoho_books" as const }, "Paste the server address Zoho Books gave you."],
+    [{ service: "zoho_books" as const }, "Paste the address Zoho Books gave you."],
     [
       { service: "zoho_books" as const, secretUrl: "http://x.zohomcp.com/mcp" },
       "The address should start with https://.",

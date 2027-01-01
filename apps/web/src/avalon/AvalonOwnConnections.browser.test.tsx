@@ -194,7 +194,7 @@ describe("Your own connections", () => {
     await userEvent.click(page.getByRole("button", { name: "Add a connection" }));
     await userEvent.click(page.getByRole("combobox", { name: "Service" }));
     await userEvent.click(page.getByRole("option", { name: "Another service", exact: true }));
-    await userEvent.type(page.getByLabelText("Server address"), "https://mcp.notes.example/mcp");
+    await userEvent.type(page.getByLabelText("Service address"), "https://mcp.notes.example/mcp");
     await userEvent.type(page.getByLabelText("Name"), "Notes (Zoya)");
     await userEvent.click(page.getByRole("button", { name: "Connect" }));
     expect(host.added).toHaveLength(1);
