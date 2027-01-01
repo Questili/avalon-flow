@@ -1593,7 +1593,7 @@ export const AvalonMessagesSendInput = Schema.Struct({
   ),
   replyTo: Schema.optional(AvalonMessageId),
   /** Who wrote it, where the app knew: refused on anyone else's session. Absent from older apps. */
-  author: Schema.optional(AvalonPersonId),
+  writtenAs: Schema.optional(AvalonPersonId),
   /**
    * Doc sections the message is about; the host quotes their text to the agent. A teammate points
    * only at docs everyone in the chat reads.

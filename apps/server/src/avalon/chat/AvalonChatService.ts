@@ -3331,8 +3331,8 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.mapError(() => invalidState));
     // A browser that changed hands can still hold the last person's words as it reconnects.
     if (
-      input.author !== undefined &&
-      (identity._tag !== "person" || input.author !== identity.personId)
+      input.writtenAs !== undefined &&
+      (identity._tag !== "person" || input.writtenAs !== identity.personId)
     )
       return yield* notItsAuthor;
     const member = yield* memberFor(identity, request.chatId);

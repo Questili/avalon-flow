@@ -736,10 +736,10 @@ describe("AvalonChatService", () => {
       };
       const someoneElse = decodeAvalonPersonId("zoya");
       assert.include(
-        yield* service.send(person, { ...send, author: someoneElse }).pipe(Effect.flip),
+        yield* service.send(person, { ...send, writtenAs: someoneElse }).pipe(Effect.flip),
         { reason: "not_allowed" },
       );
-      const sent = yield* service.send(person, { ...send, author: person.personId });
+      const sent = yield* service.send(person, { ...send, writtenAs: person.personId });
       assert.strictEqual(sent.body, send.body);
     }).pipe(Effect.provide(attachmentLayer)),
   );
