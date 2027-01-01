@@ -74,6 +74,7 @@ import {
   AppState,
   Platform,
   StyleSheet,
+  TextInput,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -1212,6 +1213,7 @@ function AvalonChatFeed(props: {
   );
   const [listHeight, setListHeight] = useState(0);
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  const feedRef = useRef<ComponentRef<typeof View>>(null);
   const topSlotRef = useRef<ComponentRef<typeof View>>(null);
   const [editing, setEditing] = useState<AvalonMessage | null>(null);
   const onComposerLayout = (event: LayoutChangeEvent) => {
@@ -1245,6 +1247,7 @@ function AvalonChatFeed(props: {
   const keyboardSince = useRef<number | null>(null);
   // The field being typed in, in a card (`showRevealed`).
   const revealed = useRef<ComponentRef<typeof View>>(null);
+  const revealedFor = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput> | null>(null);
   const keyboardMoving = () => avalonKeyboardMoving(keyboardSince.current, Date.now());
   // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
   const keyboardDragged = useSharedValue(false);
@@ -1560,6 +1563,8 @@ function AvalonChatFeed(props: {
   // The keyboard scroll view puts the offset back whenever the keyboard rises or changes height,
   // so this runs after each of those, not only on focus.
   const showRevealed = () => {
+    // The keyboard may be up for another field, even one in a sheet over the chat.
+    if (revealedFor.current !== TextInput.State.currentlyFocusedInput()) return;
     const target = revealed.current;
     const between = (ceiling: number, floor: number) =>
       target?.measureInWindow((_x, top, _w, height) => {
@@ -1567,7 +1572,8 @@ function AvalonChatFeed(props: {
         const overshoot = top + height + 12 - floor;
         // Down from under the header only as far as its foot stays above the composer.
         const by = overshoot > 0 ? overshoot : Math.max(overshoot, Math.min(0, top - 12 - ceiling));
-        if (list === null || by === 0) return;
+        // A field gone with its card measures as nothing.
+        if (list === null || height === 0 || Math.abs(by) < 1) return;
         // Let go of the end first, or the feed's pin to it puts the field back under the header.
         if (by < 0) leftEndByHand();
         void list.scrollToOffset({
@@ -1576,7 +1582,9 @@ function AvalonChatFeed(props: {
         });
       });
     overlayRef.current?.measureInWindow((_x, floor) => {
-      if (topSlotRef.current === null) return between(barSpace, floor);
+      // Android's header is above the feed, not over it, so the feed starts below the window's top.
+      if (topSlotRef.current === null)
+        return feedRef.current?.measureInWindow((_fx, top) => between(top + barSpace, floor));
       topSlotRef.current.measureInWindow((_sx, top, _w, height) => between(top + height, floor));
     });
   };
@@ -1605,6 +1613,7 @@ function AvalonChatFeed(props: {
   }, []);
   const reveal = (target: ComponentRef<typeof View>) => {
     revealed.current = target;
+    revealedFor.current = TextInput.State.currentlyFocusedInput();
     if (KeyboardController.isVisible() && !keyboardMoving()) showRevealed();
   };
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -2335,7 +2344,7 @@ function AvalonChatFeed(props: {
   const receiptMessage = receiptRow?.type === "message" ? receiptRow.message : null;
 
   const content = (
-    <View className="flex-1">
+    <View ref={feedRef} collapsable={false} className="flex-1">
       {!hasTopSlot ? null : (
         <View ref={topSlotRef} collapsable={false} style={{ paddingTop: barSpace }}>
           {standIn === null ? null : (

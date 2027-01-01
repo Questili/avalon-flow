@@ -14,7 +14,7 @@ import * as Exit from "effect/Exit";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -61,6 +61,11 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
       command: (_input: unknown): Promise<unknown> => new Promise(() => {}),
       markRead: (_seq: number): unknown => null,
       pages: [] as Array<number>,
+      /** The field with the cursor, how a card's field asks to be seen, and what the feed did. */
+      focused: null as object | null,
+      reveal: null as ((target: unknown) => void) | null,
+      keyboardShown: new Set<() => void>(),
+      offsets: [] as Array<number>,
       readPage: (): Promise<unknown> => new Promise(() => {}),
     },
     box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
@@ -80,8 +85,9 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
   };
 });
 
-vi.mock("react-native", () =>
-  stub({
+vi.mock("react-native", async () => {
+  const { useImperativeHandle } = await import("react");
+  return stub({
     AppState: { addEventListener: () => ({ remove: () => {} }) },
     BackHandler: {
       addEventListener: (_event: string, onBack: () => boolean) => {
@@ -100,10 +106,18 @@ vi.mock("react-native", () =>
       flatten: <T,>(style: T) => style,
       hairlineWidth: 1,
     },
-    View: box,
+    TextInput: { State: { currentlyFocusedInput: () => phone.focused } },
+    // The composer, which says when it was laid out, starts at 600; what is pinned at the top ends at 100.
+    View: ({ children, ref, onLayout }: Props) => {
+      useImperativeHandle(ref as Ref<unknown>, () => ({
+        measureInWindow: (say: (...at: ReadonlyArray<number>) => void) =>
+          say(0, onLayout === undefined ? 0 : 600, 390, 100),
+      }));
+      return <div>{children}</div>;
+    },
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
-  }),
-);
+  });
+});
 vi.mock("@legendapp/list/keyboard", async () => {
   const { useImperativeHandle } = await import("react");
   return {
@@ -119,6 +133,7 @@ vi.mock("@legendapp/list/keyboard", async () => {
         getState: () => ({
           listen: () => () => {},
           isAtEnd: phone.atEnd,
+          scroll: 1000,
           // A short feed is padded above its rows to fill the list.
           contentLength: Math.max(300, (props.data.length - 1) * 100 + phone.lastRow),
           scrollLength: 300,
@@ -129,7 +144,8 @@ vi.mock("@legendapp/list/keyboard", async () => {
           phone.scrolledTo.push(index);
           await phone.settled();
         },
-        scrollToOffset: async () => {},
+        scrollToOffset: async ({ offset }: { readonly offset: number }) =>
+          void phone.offsets.push(offset),
       }));
       return props.data.map((item, index) => (
         <div key={item.key}>{props.renderItem({ item, index })}</div>
@@ -237,7 +253,13 @@ vi.mock("react-native-gesture-handler", () => stub());
 vi.mock("../../lib/avalonOnly", () => ({ AVALON_ONLY: true }));
 vi.mock("react-native-keyboard-controller", () =>
   stub({
-    KeyboardEvents: { addListener: () => ({ remove: () => {} }) },
+    KeyboardController: { isVisible: () => false },
+    KeyboardEvents: {
+      addListener: (event: string, listener: () => void) => {
+        if (event === "keyboardDidShow") phone.keyboardShown.add(listener);
+        return { remove: () => void phone.keyboardShown.delete(listener) };
+      },
+    },
     KeyboardStickyView: box,
   }),
 );
@@ -284,7 +306,7 @@ vi.mock("../../components/ui/FilePreviewGallery", () => stub());
 vi.mock("../../components/ui/FilePreviewModal", () => stub());
 vi.mock("../../components/ui/LoadingStrip", () => stub());
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
-vi.mock("../../components/ui/useBarInset", () => stub());
+vi.mock("../../components/ui/useBarInset", () => stub({ useContentTopInset: () => 100 }));
 vi.mock("../../lib/appState", async () => {
   const { useSyncExternalStore } = await import("react");
   const isAppActive = () => phone.active;
@@ -435,7 +457,12 @@ vi.mock("./widgets/AvalonCardGroup", () => stub());
 vi.mock("./widgets/AvalonVisual", () => stub());
 vi.mock("./widgets/AvalonWidgetView", () => stub());
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
-vi.mock("./components/avalonFeedReveal", () => ({ AvalonFeedReveal: box }));
+vi.mock("./components/avalonFeedReveal", () => ({
+  AvalonFeedReveal: ({ children, value }: Props) => {
+    phone.reveal = value as typeof phone.reveal;
+    return children;
+  },
+}));
 vi.mock("./state/useAvalonStop", () => ({
   useAvalonPauseNow: () => null,
   useAvalonStopLine: () => null,
@@ -599,6 +626,24 @@ describe("what an open chat counts as read", () => {
     await act(async () => settle());
     expect(phone.pinned).toBe(false);
     expect(phone.marked).toEqual([]);
+  });
+
+  it("scrolls to a card's field while it has the cursor, never back to one that was left", async () => {
+    Object.assign(phone, { atEnd: true, focused: { field: "To" } });
+    await using _chat = await openChat(seqs(1, 9));
+    const keyboard = () => act(async () => phone.keyboardShown.forEach((shown) => shown()));
+    // Under the header, which ends at 100.
+    const to = {
+      measureInWindow: (say: (...at: ReadonlyArray<number>) => void) => say(0, 40, 300, 44),
+    };
+    phone.offsets.length = 0;
+    await act(async () => phone.reveal!(to));
+    await keyboard();
+    expect(phone.offsets).toEqual([1000 - 72]);
+    // The keyboard opens again, for Search or a field in a sheet.
+    phone.focused = { field: "Search" };
+    await keyboard();
+    expect(phone.offsets).toEqual([1000 - 72]);
   });
 
   it("nothing while a tapped quote is read back for, and says when it is gone", async () => {

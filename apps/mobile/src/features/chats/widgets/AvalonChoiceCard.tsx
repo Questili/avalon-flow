@@ -72,6 +72,7 @@ import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { AvalonFeedReveal } from "../components/avalonFeedReveal";
+import { avalonKeyboardUp } from "../components/avalonKeyboardUp";
 import { AvalonOutsideMediaPlaceContext } from "../components/avalonOutsidePlace";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { AvalonFilingUndo } from "./AvalonFilingUndo";
@@ -846,8 +847,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const toArea = useRef<ComponentRef<typeof View>>(null);
   const reveal = use(AvalonFeedReveal);
   const showTo = () => {
-    toField.current?.focus();
-    // The cursor may be in To already, where focusing again brings nothing into view.
+    // With the cursor in To already, focusing again brings back neither the keyboard nor the field.
+    if (toField.current?.isFocused()) avalonKeyboardUp();
+    else toField.current?.focus();
     if (toArea.current !== null) reveal(toArea.current);
   };
   const yes = choice.options.find((option) => option.kind === "yes");

@@ -11,6 +11,7 @@ import { TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AvalonFeedReveal } from "../components/avalonFeedReveal";
+import { avalonKeyboardUp } from "../components/avalonKeyboardUp";
 
 /** A labelled field on a card, kept above the keyboard while it is typed in and grows. */
 export function AvalonCardField({
@@ -47,6 +48,7 @@ export function AvalonCardField({
         onFocus={() => {
           setTyping(true);
           show();
+          avalonKeyboardUp();
         }}
         onBlur={() => setTyping(false)}
         className={inputClassName}
