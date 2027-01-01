@@ -216,9 +216,7 @@ export function avalonAskRefStatus(message: Pick<AvalonMessage, "askRef">): stri
   if (ended === undefined) return null;
   if (ended.stale === true) return AVALON_ASK_TOLD_COPY.stale;
   if (ended.ending === "expired")
-    return AVALON_ASK_TOLD_COPY.expired(
-      formatAvalonWhen(Date.parse(ended.at), "day", { zone: "UTC" }),
-    );
+    return AVALON_ASK_TOLD_COPY.expired(formatAvalonWhen(Date.parse(ended.at), "day"));
   return AVALON_ASK_TOLD_COPY[ended.ending];
 }
 

@@ -194,7 +194,7 @@ describe("avalonAskView", () => {
     expect(avalonAskRefStatus(line({ ending: "replaced", at: "2026-11-30T08:00:00.000Z" }))).toBe(
       "Replaced by a newer question",
     );
-    expect(avalonAskRefStatus(line({ ending: "expired", at: "2026-12-09T23:00:00.000Z" }))).toMatch(
+    expect(avalonAskRefStatus(line({ ending: "expired", at: "2026-12-09T12:00:00.000Z" }))).toMatch(
       /^No answer by .*(9.*Dec|Dec.*9)/,
     );
   });

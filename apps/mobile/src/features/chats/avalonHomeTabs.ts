@@ -129,23 +129,26 @@ export function avalonDockBadgeCacheKey(
 export function avalonBellBarAction(input: {
   readonly workTarget: AvalonWorkTarget;
   readonly needs: number;
+  /** Part of what needs them couldn't be read: a dot, never too low a number. */
+  readonly needsFailed?: boolean;
   readonly news: boolean;
   readonly bellLabel: string;
   readonly needYouLabel: (count: string) => string;
   readonly newUpdatesLabel: string;
   readonly onOpen: (target: AvalonWorkTarget) => void;
 }): AvalonBarAction {
-  const needing = avalonAttentionBadge(input.needs);
+  const needing = input.needsFailed === true ? null : avalonAttentionBadge(input.needs);
+  const news = input.news || (needing === null && input.needs > 0);
   return {
     accessibilityLabel:
       needing !== null
         ? `${input.bellLabel}, ${input.needYouLabel(needing)}`
-        : input.news
+        : news
           ? `${input.bellLabel}, ${input.newUpdatesLabel}`
           : input.bellLabel,
     icon: "bell",
     primary: true,
     onPress: () => input.onOpen(input.workTarget),
-    ...(needing !== null ? { count: needing } : input.news ? { count: "" } : {}),
+    ...(needing !== null ? { count: needing } : news ? { count: "" } : {}),
   };
 }

@@ -592,7 +592,11 @@ function AvalonWaitingBody({
                 );
               const filters =
                 waitingTotal === 0 && othersCount === 0 && !hasNews ? null : (
-                  <AvalonHomeFilters filter={filter} needs={waitingTotal} onPick={setFilter} />
+                  <AvalonHomeFilters
+                    filter={filter}
+                    needs={openState.failed ? 0 : waitingTotal}
+                    onPick={setFilter}
+                  />
                 );
               const openFallback =
                 filter === "news" || openState.pending === null ? null : openState.pending ===
@@ -613,7 +617,8 @@ function AvalonWaitingBody({
                   <>
                     {filters}
                     {dismissFeedback}
-                    {othersSection === null && newsSection === null && openFallback !== null ? (
+                    {openFallback !== null &&
+                    (openState.failed || (othersSection === null && newsSection === null)) ? (
                       openFallback
                     ) : othersSection === null && newsSection === null ? (
                       <EmptyState
@@ -670,6 +675,7 @@ function AvalonWaitingBody({
                 <>
                   {filters}
                   {dismissFeedback}
+                  {openState.failed ? openFallback : null}
                   {othersSection === null && newsSection === null ? null : (
                     <AvalonHomeHeading title={m(AVALON_HOME.needsYou)} />
                   )}

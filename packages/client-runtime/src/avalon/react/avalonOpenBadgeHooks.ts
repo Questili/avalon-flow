@@ -20,11 +20,18 @@ export function avalonOpenState(
   result: AsyncResult.AsyncResult<AvalonOpenRead, unknown>,
 ) {
   if (!supported)
-    return { value: undefined, result: undefined, pending: null as "loading" | "failed" | null };
+    return {
+      value: undefined,
+      result: undefined,
+      pending: null as "loading" | "failed" | null,
+      failed: false,
+    };
   const value = Option.getOrNull(AsyncResult.value(result));
   const pending =
     value !== null ? null : result._tag === "Failure" && !result.waiting ? "failed" : "loading";
-  return { value, result, pending } as const;
+  // Stays while it is tried again, so no screen looks whole for a moment.
+  const failed = value === null && result._tag === "Failure";
+  return { value, result, pending, failed } as const;
 }
 
 /** What waits on the viewer, for the badges and Home. */
@@ -59,8 +66,12 @@ export function makeAvalonOpenBadgeHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return avalonInboxScreenWithOpen(state, target?.orgId ?? null, useAvalonOpen(target));
   }
 
-  function useAvalonOpenSpaceWaits(target: AvalonScreenTarget | null): AvalonOpenSpaceWaitsSummary {
-    return avalonOpenSpaceWaitsSummary(useAvalonOpen(target));
+  /** With `failed`, none of these were read, so a count with them left out is too low. */
+  function useAvalonOpenSpaceWaits(
+    target: AvalonScreenTarget | null,
+  ): AvalonOpenSpaceWaitsSummary & { readonly failed: boolean } {
+    const { value, failed } = useAvalonOpenState(target);
+    return { ...avalonOpenSpaceWaitsSummary(value), failed };
   }
 
   return { useAvalonOpen, useAvalonOpenState, useAvalonInboxShown, useAvalonOpenSpaceWaits };

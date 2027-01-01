@@ -208,6 +208,7 @@ function useAvalonWaitingView(
     waiting,
     spaceWaits,
     openPending: open.pending,
+    openFailed: open.failed,
     waitingTotal,
     orderedWaitsFor,
     chats,
@@ -317,6 +318,7 @@ function AvalonWaitingContent(props: {
     waiting,
     spaceWaits,
     openPending,
+    openFailed,
     waitingTotal,
     orderedWaitsFor,
     chats,
@@ -397,13 +399,13 @@ function AvalonWaitingContent(props: {
             {AVALON_HOME_FILTERS.map(({ id, label }) => (
               <Toggle key={id} value={id}>
                 {m(label)}
-                {id === "needsYou" && waitingTotal > 0 ? (
+                {id === "needsYou" && waitingTotal > 0 && !openFailed ? (
                   <span className="text-xs tabular-nums">{waitingTotal}</span>
                 ) : null}
               </Toggle>
             ))}
           </ToggleGroup>
-          {filteredOut && filter !== "news" && openFallback !== null ? (
+          {(filteredOut || openFailed) && filter !== "news" && openFallback !== null ? (
             openFallback
           ) : filteredOut ? (
             <Empty size="compact">
