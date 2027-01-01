@@ -17,7 +17,7 @@ const Key = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Tool = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
 const At = NonNegativeInt;
 
-export const AVALON_SYNC_EVERY = { least: 5, usual: 15, most: 24 * 60 } as const;
+const AVALON_SYNC_EVERY = { least: 5, usual: 15, most: 24 * 60 } as const;
 
 /** What the tool is asked with each time, beside the page. */
 export const AvalonEngineSyncAsk = Schema.Record(

@@ -97,7 +97,7 @@ export class SpaceSync extends Context.Service<
 
 /** How many services are read at the same time, for every company on this host. */
 const TOGETHER = 3;
-const DUE_AT_ONCE = 50;
+const DUE_ROWS = 50;
 /** Nobody asks for it to be read again sooner than this. */
 const ASKED_APART_MS = MINUTE_MS;
 /** A list not read whole by now isn't going to be. */
@@ -268,7 +268,7 @@ const make = Effect.gen(function* () {
     return fiber;
   });
   const begin = Effect.gen(function* () {
-    const due = yield* syncsDue(yield* Clock.currentTimeMillis, DUE_AT_ONCE);
+    const due = yield* syncsDue(yield* Clock.currentTimeMillis, DUE_ROWS);
     return yield* Effect.forEach(due, start);
   }).pipe(withSql);
   if (Option.isSome(scheduler))
