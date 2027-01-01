@@ -829,7 +829,10 @@ function EditDialog(props: {
           </AvalonSettingsField>
         </div>
       )}
-      <AvalonSettingsField label={m(AVALON_SCHEDULED.editWords)}>
+      <AvalonSettingsField
+        label={m(AVALON_SCHEDULED.editWords)}
+        help={at === null ? m(AVALON_SCHEDULED.editWhenInChat) : undefined}
+      >
         {(ids) => (
           <Textarea
             id={ids.control}

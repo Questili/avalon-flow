@@ -9031,6 +9031,7 @@
   "b8280dcc9dac7ca8": "Titre",
   "2949f9da9af3f590": "Texte",
   "9af30506fb3e6f7c": "Heure",
+  "eba87a0b277a5195": "Pour changer les jours ou les heures, dites-le à l’agent dans le chat.",
   "d64f5617a6772336": "Choisissez au moins un jour.",
   "56eb21062dc791fd": "Donnez-lui un titre.",
   "a3bf3383fd174587": "Indiquez ce qu’il doit dire ou faire.",
@@ -9516,23 +9517,14 @@
   "f0c2a92012694eac": ["Déconnecter la boîte mail de ", ["name"], " ?"],
   "a6ac762b54fe2ac3": ["Déconnecter la boîte mail de ", ["name"], ", ", ["address"], " ?"],
   "0a3f38f870730718": "Avalon Flow cessera de lire et d'envoyer des mails avec cette boîte. Seule cette personne peut la reconnecter.",
-  "7f618511a1e15639": [
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous, et vous seul pouvez envoyer depuis elle.", "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous, et vous seul pouvez envoyer depuis elles." }]],
+  "80ae367a50518419": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents ne la lisent que lorsqu’ils travaillent pour vous et ne vous parlent de ses e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil.",
-        "other": "Vos agents ne les lisent que lorsqu’ils travaillent pour vous et ne vous parlent de leurs e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil."
-      }
-    ]
-  ],
-  "87c0a383ed6a449e": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Les agents ne la lisent que dans vos chats directs avec eux et ne vous parlent de ses e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
-        "other": "Les agents ne les lisent que dans vos chats directs avec eux et ne vous parlent de leurs e-mails que si vous le demandez, une fois ou chaque fois qu’arrive un e-mail que vous décrivez. Si quelqu’un d’autre a besoin d’un élément, « Autoriser une fois » partage une recherche ou un fil. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
+        "=1": "Les agents ne la lisent que dans vos chats directs avec eux. Vous seul pouvez envoyer, et les propriétaires voient son adresse, jamais vos e-mails.",
+        "other": "Les agents ne les lisent que dans vos chats directs avec eux. Vous seul pouvez envoyer, et les propriétaires voient leurs adresses, jamais vos e-mails."
       }
     ]
   ],
@@ -9955,6 +9947,15 @@
   "b3454675d2bde5f7": "Facture",
   "236089fd38075728": "Cette règle ne peut pas s'exécuter",
   "c36edd4ab93edc3a": "Modifiez cette règle pour choisir une autre condition, ou supprimez-la.",
+  "a557cb3327f20a26": "Avalon Flow peut surveiller vos e-mails",
+  "7b38241eddd13d30": "Dites à un agent de quoi vous voulez être informé, et il vous préviendra dès lors. Par exemple : « Préviens-moi quand la banque écrit. »",
+  "444c45612268a4a1": "Le dire à un agent",
+  "058699ce7ebcada2": "Garde un œil sur mes e-mails et préviens-moi pour",
+  "0e60f43d8f4590c8": "Avalon Flow surveille vos e-mails",
+  "059a71071a649a4f": ["Vous avez demandé à être informé de : ", ["what"]],
+  "1e907f351a5491cd": "La surveillance de vos e-mails est en pause",
+  "3f908ad949330332": "Relancez-la dans Planifié.",
+  "5666423f3a555d57": "Ouvrir Planifié",
   "e74bb16207ac0d9b": [["typed"], " peut désigner : ", ["names"], ". Utilisez le nom complet."],
   "a2b3b07fee6894bf": "Les agents peuvent utiliser ce compte pour toute votre équipe, même quand personne n'est en ligne. Choisissez un compte qui autorise les deux.",
   "1551d30392707c7d": "Envoyer dans un chat",

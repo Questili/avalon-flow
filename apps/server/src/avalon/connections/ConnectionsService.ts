@@ -3691,6 +3691,7 @@ const make = Effect.gen(function* () {
         label: signInPreset(service)?.label ?? service,
         ready: ready.has(service),
       })),
+      hearsNewMail: true,
       signInAddress,
       keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),

@@ -62,7 +62,7 @@ export function AvalonScheduledEditView(props: {
           </ListSection>
         </>
       )}
-      <ListSection>
+      <ListSection {...(draft.at === null ? { footer: m(AVALON_SCHEDULED.editWhenInChat) } : {})}>
         <AvalonWorkTextField
           label={m(AVALON_SCHEDULED.editWords)}
           value={draft.words}

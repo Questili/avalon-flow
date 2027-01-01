@@ -8964,6 +8964,7 @@
   "b8280dcc9dac7ca8": "Título",
   "2949f9da9af3f590": "Texto",
   "9af30506fb3e6f7c": "Horário",
+  "eba87a0b277a5195": "Para mudar os dias ou os horários, diga ao agente no chat.",
   "d64f5617a6772336": "Escolha pelo menos um dia.",
   "56eb21062dc791fd": "Dê um título.",
   "a3bf3383fd174587": "Diga o que deve dizer ou fazer.",
@@ -9449,25 +9450,9 @@
   "f0c2a92012694eac": ["Desconectar a caixa de entrada de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Desconectar a caixa de entrada de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "O Avalon Flow vai parar de ler e enviar e-mails por esta caixa de entrada. Só essa pessoa pode conectá-la de novo.",
-  "7f618511a1e15639": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Seus agentes só o leem quando trabalham para você e só falam com você sobre os e-mails dele quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
-        "other": "Seus agentes só os leem quando trabalham para você e só falam com você sobre os e-mails deles quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
-      }
-    ]
-  ],
-  "87c0a383ed6a449e": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Os agentes só o leem nos seus chats diretos com eles e só falam com você sobre os e-mails dele quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
-        "other": "Os agentes só os leem nos seus chats diretos com eles e só falam com você sobre os e-mails deles quando você pede, uma vez ou sempre que chegar um e-mail como o que você descrever. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
-      }
-    ]
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Seus agentes só o leem quando trabalham para você, e só você pode enviar por ele.", "other": "Seus agentes só os leem quando trabalham para você, e só você pode enviar por eles." }]],
+  "80ae367a50518419": [
+    ["count", "plural", { "=1": "Os agentes só o leem nos seus chats diretos com eles. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.", "other": "Os agentes só os leem nos seus chats diretos com eles. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails." }]
   ],
   "7d8ac13078cd7c4e": "O Avalon Flow para de ler este endereço e não consegue rascunhar nem enviar por ele. Você pode reconectar depois.",
   "0d6b14541e650eb4": "nothing",
@@ -9888,6 +9873,15 @@
   "b3454675d2bde5f7": "Conta",
   "236089fd38075728": "Esta regra não pode ser executada",
   "c36edd4ab93edc3a": "Edite esta regra para escolher outra condição ou remova-a.",
+  "a557cb3327f20a26": "O Avalon Flow pode ficar de olho nos seus e-mails",
+  "7b38241eddd13d30": "Diga a um agente do que você quer saber, e ele avisa você a partir daí. Por exemplo: “Me avise quando o banco escrever.”",
+  "444c45612268a4a1": "Dizer a um agente",
+  "058699ce7ebcada2": "Fique de olho nos meus e-mails e me avise sobre",
+  "0e60f43d8f4590c8": "O Avalon Flow está de olho nos seus e-mails",
+  "059a71071a649a4f": ["Você pediu para saber de: ", ["what"]],
+  "1e907f351a5491cd": "O acompanhamento dos seus e-mails está pausado",
+  "3f908ad949330332": "Inicie de novo em Agendado.",
+  "5666423f3a555d57": "Abrir Agendado",
   "e74bb16207ac0d9b": [["typed"], " pode ser: ", ["names"], ". Use o nome completo."],
   "a2b3b07fee6894bf": "Os agentes podem usar esta conta para toda a sua equipe, mesmo quando ninguém está online. Escolha uma conta que permita ambas as coisas.",
   "1551d30392707c7d": "Enviar para um chat",

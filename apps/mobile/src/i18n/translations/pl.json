@@ -9691,6 +9691,7 @@
   "b8280dcc9dac7ca8": "Tytuł",
   "2949f9da9af3f590": "Treść",
   "9af30506fb3e6f7c": "Godzina",
+  "eba87a0b277a5195": "Aby zmienić dni lub godziny, powiedz o tym agentowi na czacie.",
   "d64f5617a6772336": "Wybierz co najmniej jeden dzień.",
   "56eb21062dc791fd": "Nadaj tytuł.",
   "a3bf3383fd174587": "Napisz, co ma powiedzieć lub zrobić.",
@@ -10176,24 +10177,12 @@
   "f0c2a92012694eac": ["Odłączyć skrzynkę użytkownika ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Odłączyć skrzynkę użytkownika ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow przestanie czytać i wysyłać pocztę z tej skrzynki. Tylko ta osoba może połączyć ją ponownie.",
-  "7f618511a1e15639": [
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują dla ciebie, i tylko ty możesz z niej wysyłać.", "other": "Twoi agenci czytają je tylko wtedy, gdy pracują dla ciebie, i tylko ty możesz z nich wysyłać." }]],
+  "80ae367a50518419": [
     [
       "count",
       "plural",
-      {
-        "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują dla ciebie, a o poczcie z niej mówią ci tylko wtedy, gdy o to poprosisz: raz albo za każdym razem, gdy przyjdzie opisana przez ciebie wiadomość. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek.",
-        "other": "Twoi agenci czytają je tylko wtedy, gdy pracują dla ciebie, a o poczcie z nich mówią ci tylko wtedy, gdy o to poprosisz: raz albo za każdym razem, gdy przyjdzie opisana przez ciebie wiadomość. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek."
-      }
-    ]
-  ],
-  "87c0a383ed6a449e": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agenci czytają ją tylko na twoich bezpośrednich czatach z nimi, a o poczcie z niej mówią ci tylko wtedy, gdy o to poprosisz: raz albo za każdym razem, gdy przyjdzie opisana przez ciebie wiadomość. Jeśli ktoś inny potrzebuje czegoś z niej, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą jej adres, nigdy twoją pocztę.",
-        "other": "Agenci czytają je tylko na twoich bezpośrednich czatach z nimi, a o poczcie z nich mówią ci tylko wtedy, gdy o to poprosisz: raz albo za każdym razem, gdy przyjdzie opisana przez ciebie wiadomość. Jeśli ktoś inny potrzebuje czegoś z nich, „Zezwól raz” udostępnia jedno wyszukiwanie lub wątek. Tylko ty możesz wysyłać, a właściciele widzą ich adresy, nigdy twoją pocztę."
-      }
+      { "=1": "Agenci czytają ją tylko na twoich bezpośrednich czatach z nimi. Tylko ty możesz wysyłać, a właściciele widzą jej adres, nigdy twoją pocztę.", "other": "Agenci czytają je tylko na twoich bezpośrednich czatach z nimi. Tylko ty możesz wysyłać, a właściciele widzą ich adresy, nigdy twoją pocztę." }
     ]
   ],
   "7d8ac13078cd7c4e": "Avalon Flow przestanie ją czytać i nie będzie mógł tworzyć z niej szkiców ani wysyłać wiadomości. Możesz połączyć ją ponownie później.",
@@ -10615,6 +10604,15 @@
   "b3454675d2bde5f7": "Rachunek",
   "236089fd38075728": "Ta reguła nie może działać",
   "c36edd4ab93edc3a": "Edytuj tę regułę, aby wybrać inny warunek, lub ją usuń.",
+  "a557cb3327f20a26": "Avalon Flow może śledzić twoją pocztę",
+  "7b38241eddd13d30": "Powiedz agentowi, o czym chcesz wiedzieć, a od tej pory będzie ci o tym mówić. Na przykład: „Daj mi znać, gdy napisze bank”.",
+  "444c45612268a4a1": "Powiedz agentowi",
+  "058699ce7ebcada2": "Miej oko na moją pocztę i daj mi znać, gdy przyjdzie",
+  "0e60f43d8f4590c8": "Avalon Flow śledzi twoją pocztę",
+  "059a71071a649a4f": ["Chcesz wiedzieć o: ", ["what"]],
+  "1e907f351a5491cd": "Śledzenie twojej poczty jest wstrzymane",
+  "3f908ad949330332": "Uruchom je ponownie w Zaplanowanych.",
+  "5666423f3a555d57": "Otwórz Zaplanowane",
   "e74bb16207ac0d9b": [["typed"], " może oznaczać: ", ["names"], ". Użyj pełnej nazwy."],
   "a2b3b07fee6894bf": "Agenci mogą używać tego konta dla całego zespołu, nawet gdy nikt nie jest online. Wybierz konto, które na oba te zastosowania pozwala.",
   "1551d30392707c7d": "Wyślij na czat",

@@ -67,6 +67,8 @@ export const AVALON_SCHEDULED = {
   editWords: msg("Words"),
   editTime: msg("Time"),
   editDays: msg("Days"),
+  /** For one that new mail starts: the words alone don't move these. */
+  editWhenInChat: msg("To change its days or hours, tell the agent in chat."),
   editNoDays: msg("Pick at least one day."),
   editNoTitle: msg("Give it a title."),
   editNoWords: msg("Say what it should say or do."),
