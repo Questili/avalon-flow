@@ -178,7 +178,7 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
           aria-busy={checking === "reload"}
           aria-disabled={busy}
           // The small file can be out of reach where the app is not, so the person may insist.
-          onClick={() => (unreachable ? reloadPage() : void reload("reload"))}
+          onClick={() => (unreachable && !busy ? reloadPage() : void reload("reload"))}
         >
           {checking === "reload" ? <Spinner aria-hidden role="presentation" /> : null}
           <T>Reload app</T>
