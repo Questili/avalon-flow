@@ -257,6 +257,8 @@ export interface AvalonPanelLook {
   readonly lead: AvalonFigureLook | null;
   /** In the definition's order. `avalonPanelShown` picks which a page starts with. */
   readonly rest: ReadonlyArray<AvalonFigureLook>;
+  /** Those that come to nothing: only the page's menu shows them. */
+  readonly none: ReadonlyArray<AvalonFigureLook>;
   readonly charts: ReadonlyArray<AvalonBarsLook>;
   /** One quiet line above it all, on how fresh it is: "Last changed by Rhea · 4 minutes ago". */
   readonly fresh: string | null;
