@@ -1957,8 +1957,9 @@ export const make = Effect.gen(function* () {
     watched: ReadonlyMap<string, { readonly repo: string }>,
   ) {
     const rows = yield* sql<{ repo: string; at: number }>`SELECT repo, MAX(at) AS at
-      FROM avalon_github_handled WHERE org_id = ${orgId} AND outcome IN ('woke', ${FIRST_REVIEW_HEAD})
-        AND substr(trigger_key, 1, 7) = 'review:' AND at > ${now - REVIEWED_KEPT_MS}
+      FROM avalon_github_handled WHERE org_id = ${orgId} AND at > ${now - REVIEWED_KEPT_MS}
+        AND ((substr(trigger_key, 1, 7) = 'review:' AND outcome IN ('woke', ${FIRST_REVIEW_HEAD}))
+          OR (substr(trigger_key, 1, 6) = 'draft:' AND outcome = 'seen'))
       GROUP BY repo ORDER BY repo`;
     return rows.flatMap((row) => {
       const entry = watched.get(row.repo);
@@ -1969,7 +1970,10 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  /** Reviewed open PRs whose head has no key yet and has been still long enough: one list call. */
+  /**
+   * In one list call: reviewed open PRs whose head has no key yet and has been still long enough,
+   * and drafts that are ready now, which GitHub puts in no one's events or notifications.
+   */
   const movedHeads = Effect.fn("AvalonGitHubWatch.movedHeads")(function* (
     orgId: AvalonOrgId,
     repo: string,
@@ -1979,7 +1983,9 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(open)) return [];
     const rows = yield* sql<{ number: number; key: string; outcome: string; at: number }>`SELECT
         number, trigger_key AS key, outcome, at FROM avalon_github_handled
-      WHERE org_id = ${orgId} AND repo = ${repo.toLowerCase()} AND substr(trigger_key, 1, 7) = 'review:'
+      WHERE org_id = ${orgId} AND repo = ${repo.toLowerCase()}
+        AND (substr(trigger_key, 1, 7) = 'review:'
+          OR (substr(trigger_key, 1, 6) = 'draft:' AND outcome = 'seen'))
       ORDER BY number, at`;
     const keys = new Set(rows.map((row) => row.key));
     const reviewed = new Set(
@@ -1987,7 +1993,10 @@ export const make = Effect.gen(function* () {
         .filter((row) => row.outcome === "woke" || row.outcome === FIRST_REVIEW_HEAD)
         .map((row) => row.number),
     );
-    const listed = open.value.pulls.filter((pull) => reviewed.has(pull.number));
+    const waiting = (number: number) => keys.has(`draft:${repo.toLowerCase()}#${number}`);
+    const listed = open.value.pulls.filter(
+      (pull) => reviewed.has(pull.number) || waiting(pull.number),
+    );
     if (listed.length === 0 && !open.value.hasNextPage)
       listedIdle.set(`${orgId}:${repo.toLowerCase()}`, {
         at: Math.max(0, ...rows.map((row) => row.at)),
@@ -1998,7 +2007,7 @@ export const make = Effect.gen(function* () {
         (pull) =>
           !pull.draft &&
           !keys.has(headKey(repo, pull.number, pull.headSha)) &&
-          now - parsed(pull.updatedAt) >= STILL_MS,
+          (waiting(pull.number) || now - parsed(pull.updatedAt) >= STILL_MS),
       )
       .map((pull) => pull.number);
   });
@@ -2328,6 +2337,9 @@ export const make = Effect.gen(function* () {
         VALUES (${orgId}, ${seenKey(comment)}, ${current.repo.toLowerCase()}, ${current.number}, NULL, 'seen', ${now})
         ON CONFLICT DO NOTHING`;
     if (held.size > 0) tally.pages = pages;
+    if (draft !== undefined && !current.draft)
+      yield* sql`UPDATE avalon_github_handled SET outcome = 'ready'
+        WHERE org_id = ${orgId} AND trigger_key = ${`draft:${at}`} AND outcome = 'seen'`;
     return tally;
   });
 

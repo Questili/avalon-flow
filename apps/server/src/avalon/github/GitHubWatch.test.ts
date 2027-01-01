@@ -1194,7 +1194,7 @@ describe("AvalonGitHubWatch", () => {
           association: "MEMBER",
           body: "any news?",
         });
-        github.ready({ repo: REPO, number: draft, actor: "teammate-a" });
+        github.ready({ repo: REPO, number: draft });
         yield* look(github);
         assert.deepStrictEqual(
           (yield* events).map((trigger) => [trigger.kind, trigger.number]).toSorted(),
@@ -3584,6 +3584,36 @@ describe("REST 512 KB output cap handling", () => {
         reviews.map((wake) => wake.kind),
         ["review"],
       );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a draft made ready is read once more, and reviewed unless an agent opened it", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const open = (body: string) =>
+        github.openItem({
+          repo: REPO,
+          pull: true,
+          draft: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title: "Add a hello script",
+          body,
+        });
+      const his = open("Closes #1");
+      const agents = open(signed("Closes #2", "Tech lead"));
+      yield* look(github, 10);
+      for (const number of [his, agents]) github.ready({ repo: REPO, number });
+      yield* look(github);
+      assert.deepStrictEqual(
+        (yield* events).map((trigger) => [trigger.kind, trigger.number]),
+        [["review", his]],
+      );
+      github.world.calls.length = 0;
+      yield* look(github);
+      for (const number of [his, agents])
+        assert.notInclude(github.world.calls, `GET repos/${REPO}/issues/${number}`);
     }).pipe(Effect.provide(layer));
   });
 
