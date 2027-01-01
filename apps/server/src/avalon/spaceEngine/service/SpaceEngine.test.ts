@@ -1190,7 +1190,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       // On a draft it counts for nothing yet, so its own form says nothing of it.
       const edit = draft.about!.can.find((one) => one.id === "edit");
       assert.include(
-        edit?.asks.map((one) => one.name),
+        edit!.asks.map((one) => one.name),
         "issued",
       );
       assert.isUndefined(happened(edit, "issued"));
