@@ -82,7 +82,11 @@ function Question(props: {
         <AlertDialogClose disabled={props.busy} render={<Button variant="outline" />}>
           {m(AVALON_WORDS_ASK_COPY.cancel)}
         </AlertDialogClose>
-        <Button disabled={props.blocked} aria-busy={props.busy} onClick={props.onGoOn}>
+        <Button
+          disabled={props.blocked || props.busy}
+          aria-busy={props.busy}
+          onClick={props.onGoOn}
+        >
           {m(AVALON_WORDS_ASK_COPY.goOn)}
         </Button>
       </AlertDialogFooter>
