@@ -40,6 +40,7 @@ import { SpaceViews } from "../views/SpaceViews.ts";
 import type { Unit } from "./sift.ts";
 import { heldRecords } from "./held.ts";
 import { rememberMany, readMany, undoMany } from "./batches.ts";
+import { isBeforeNumber, isNumbered } from "../service/happened.ts";
 import { commandsOf, countedKinds, noUndo, staysFor, unitFor, type Picked } from "./units.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -89,6 +90,7 @@ const make = Effect.gen(function* () {
 
   const inList = Effect.fn("SpaceMany.inList")(function* (
     asker: SpaceAsker,
+    { c }: Company,
     pick: Extract<AvalonEngineManyPick, { readonly _tag: "list" }>,
   ) {
     const { _tag, without, ...place } = pick;
@@ -108,8 +110,12 @@ const make = Effect.gen(function* () {
       // A Space published meanwhile starts the list over.
       if (cursor !== undefined && found.has(block.rows[0]?.id ?? ""))
         return yield* invalid("The list changed while it was read. Try again.");
-      for (const { id, kind, title, rev, stage } of block.rows)
-        found.set(id, { id, kind, title, rev, stage });
+      for (const { id, kind, title, rev, stage, cells, numbered } of block.rows) {
+        const at = stage ?? cells.stage;
+        const getsNumber =
+          at === undefined ? undefined : !numbered && isBeforeNumber(c.kinds[kind]!, at);
+        found.set(id, { id, kind, title, rev, stage, getsNumber });
+      }
       cursor = block.next;
       count = block.count;
     } while (cursor !== undefined && count > 0);
@@ -124,7 +130,8 @@ const make = Effect.gen(function* () {
     company: Company,
     pick: AvalonEngineManyPick,
   ) {
-    if (pick._tag === "list") return { picked: yield* inList(asker, pick), from: undefined };
+    if (pick._tag === "list")
+      return { picked: yield* inList(asker, company, pick), from: undefined };
     if (pick._tag === "person") {
       const picked = yield* heldBy(asker, company, pick.person);
       if (picked.length > AVALON_ENGINE_MANY_MAX) return yield* tooMany;
@@ -142,6 +149,9 @@ const make = Effect.gen(function* () {
         title: "",
         rev: row.rev,
         stage: row.stage ?? undefined,
+        getsNumber:
+          isBeforeNumber(company.c.kinds[kind]!, row.stage) &&
+          !isNumbered(company.c.kinds[kind]!, row),
       });
     return {
       picked: ids.map((id) => known.get(id) ?? { id, kind, title: "", rev: 0 }),
@@ -419,6 +429,8 @@ const make = Effect.gen(function* () {
               {
                 edits: Object.keys(kind.fields),
                 own: true,
+                // Of a mixed group the question is for those that get one.
+                numbered: picked.every((one) => one.getsNumber === false),
               },
             )
           : [];

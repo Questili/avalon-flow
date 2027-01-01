@@ -1117,7 +1117,7 @@ const moveDoable = (
   asking: Asking,
   kind: CKind,
   id: string,
-  row?: RawRow,
+  { row, numbered }: { readonly row?: RawRow; readonly numbered?: boolean } = {},
 ): AvalonEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
@@ -1166,7 +1166,9 @@ const moveDoable = (
       const start = startsWith(begin(field), asking);
       const asked = formField(asking, kind.name, name, isNeeded, start, null);
       if (name !== goesOutAt(kind, id)) return asked;
-      const number = numberYear(kind, id, asking.today, asking.details, row?.cells);
+      const number = numbered
+        ? undefined
+        : numberYear(kind, id, asking.today, asking.details, row?.cells);
       return {
         ...asked,
         happened: {
@@ -1197,6 +1199,8 @@ export const recordDoables = (
     readonly first?: ReadonlyArray<string>;
     readonly edits: ReadonlyArray<string>;
     readonly row?: RawRow;
+    /** For several at once: none of them gets a number any more. */
+    readonly numbered?: boolean;
     /** For the record's own page: removing one is offered there, and in a list only for an entry in a ledger. */
     readonly own?: boolean;
   },
@@ -1216,7 +1220,7 @@ export const recordDoables = (
       ...written.filter(goesBack),
     ]),
   ];
-  const can = moves.flatMap((move) => moveDoable(asking, kind, move, options.row) ?? []);
+  const can = moves.flatMap((move) => moveDoable(asking, kind, move, options) ?? []);
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) =>

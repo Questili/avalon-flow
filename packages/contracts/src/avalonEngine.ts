@@ -230,6 +230,8 @@ export const AvalonEngineRow = Schema.Struct({
   done: Schema.optional(Schema.Boolean),
   /** The day it was waited for has passed and it isn't done. */
   late: Schema.optional(Schema.Boolean),
+  /** It keeps the number it has, so its own step's `happened.number` isn't for it. */
+  numbered: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEngineRow = typeof AvalonEngineRow.Type;
 

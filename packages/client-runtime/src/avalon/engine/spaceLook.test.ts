@@ -55,6 +55,29 @@ describe("a Space's page at first sight", () => {
     value,
     ...more,
   });
+
+  it("says no year for a row that keeps the number it has", () => {
+    const happened = { counts: true as const, number: { year: "2026-27", starts: 4 } };
+    const asks = [
+      {
+        name: "issued",
+        label: "Issued on",
+        type: { _tag: "date", time: false },
+        need: true,
+        happened,
+      },
+    ] as const;
+    const issue = { id: "issue", kind: mine!.kind, label: "Issue", asks, confirm: true };
+    const row = { ...mine!.rows[0]!, can: ["issue"] };
+    const rows = [row, { ...row, id: `${row.kind}:900`, numbered: true as const }];
+    const look = spaceLook({ ...sample, blocks: [{ ...mine!, can: [issue], rows }] }, context);
+    const list = look.blocks.find((one): one is AvalonListLook => one._tag === "list")!;
+    expect(list.rows.map((one) => one.can[0]?.asks[0]?.happened)).toEqual([
+      happened,
+      { counts: true },
+    ]);
+  });
+
   const pageOf = (
     items: ReadonlyArray<AvalonEngineFigure>,
     ...rest: AvalonEnginePageView["blocks"]

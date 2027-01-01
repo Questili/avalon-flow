@@ -36,6 +36,7 @@ import {
   typeIn,
   type Lookup,
 } from "./shapes.ts";
+import { isNumbered } from "./happened.ts";
 import { firstOfSome, saysEveryStage } from "./stageSaid.ts";
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
 import { paidThemselves } from "./ownPaid.ts";
@@ -484,6 +485,7 @@ export const rowView = (
     ...(row.stage === null || cells.includes("stage") || !room.rights.reads(row.kind, "stage")
       ? {}
       : { stage: row.stage }),
+    ...(isNumbered(kind, row) ? { numbered: true as const } : {}),
     ...standing(room.c, row, room.who.id, room.now ?? `${room.today}T00:00`),
   };
 };

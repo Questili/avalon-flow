@@ -12,6 +12,7 @@ import {
   AvalonEngineListBlock,
   AvalonEnginePageView,
 } from "@t3tools/contracts/avalonEngine";
+import type { AvalonEngineManyPick } from "@t3tools/contracts/avalonEngineMany";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -25,6 +26,7 @@ import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../../work/companyProfile.ts";
 import * as SpaceMany from "../many/SpaceMany.ts";
+import * as SpaceSearch from "../search/SpaceSearch.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import { factsOfProfile } from "./companyFacts.ts";
 import { numberYear } from "./happened.ts";
@@ -3527,6 +3529,54 @@ it.effect("says which year an invoice's number will carry, and numbers it as bef
     );
     assert.deepEqual(asks(yield* page("rhea", "invoices", note)), [its]);
 
+    // Voided and put back, a quote keeps its number, so its list and a group say nothing of a year.
+    const quotes = yield* act("rhea", [
+      { do: "add", kind: "quotes", as: "back", with: invoice },
+      { do: "add", kind: "quotes", as: "first", with: invoice },
+      { do: "add", kind: "quotes", as: "out", with: invoice },
+      { do: "move", id: "$out", by: "send", with: { dated: TODAY, valid_until: TODAY } },
+      { do: "move", id: "$back", by: "send", with: { dated: TODAY, valid_until: TODAY } },
+      { do: "move", id: "$back", by: "void" },
+      { do: "move", id: "$back", by: "restore" },
+    ]);
+    const back = idOf(quotes, "back");
+    const first = idOf(quotes, "first");
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const place = { space: "invoices", screen: "home" };
+    const { blocks } = yield* engine.page(as("rhea"), { orgId, ...place });
+    const list = blocks.find(
+      (one) => one._tag === "list" && one.rows.some(({ id }) => id === back),
+    )!;
+    assert.strictEqual(list._tag, "list");
+    if (list._tag !== "list") return;
+    const sends = (can: typeof list.can) =>
+      can
+        .find((one) => one.id === "send")
+        ?.asks.flatMap((one) => (one.name === "dated" ? [one.happened?.number] : []));
+    assert.deepEqual(sends(list.can), [its]);
+    const numberedRow = (id: string) => list.rows.find((one) => one.id === id)!.numbered;
+    assert.strictEqual(numberedRow(back), true);
+    assert.isUndefined(numberedRow(first));
+    const group = (chosen: AvalonEngineManyPick) =>
+      Effect.map(many.options(as("rhea"), { orgId, pick: chosen }), (one) => sends(one.can));
+    const all = { _tag: "list" as const, ...place, block: list.id };
+    assert.deepEqual(yield* group({ _tag: "some", ids: [back, idOf(quotes, "out")] }), [undefined]);
+    assert.deepEqual(yield* group({ ...all, without: [first] }), [undefined]);
+    assert.deepEqual(yield* group({ _tag: "some", ids: [back, first] }), [its]);
+    // Opened from search it says the same as on its page.
+    const search = yield* SpaceSearch.SpaceSearch;
+    const found = (record: string) =>
+      Effect.map(search.quickAdd(as("rhea"), { orgId, record, step: "send" }), ({ options }) =>
+        sends(options.map((one) => one.doable)),
+      );
+    assert.deepEqual(yield* found(first), [its]);
+    assert.deepEqual(yield* found(back), [undefined]);
+    const number = yield* title(back);
+    yield* act("rhea", [
+      { do: "move", id: back, by: "send", with: { dated: "2026-03-31", valid_until: TODAY } },
+    ]);
+    assert.strictEqual(yield* title(back), number);
+
     // The year said is the one `nextNumber` writes, and a number without one says nothing.
     const numbered = (pattern: string, year_start_month: number) => {
       const { c } = compileSources(
@@ -3545,7 +3595,7 @@ it.effect("says which year an invoice's number will carry, and numbers it as bef
     assert.isUndefined(numbered("INV-{000}", 4));
   }).pipe(
     Effect.provide(
-      SpaceMany.layer.pipe(
+      Layer.merge(SpaceMany.layer, SpaceSearch.layer).pipe(
         Layer.provideMerge(SpaceViews.layer),
         Layer.provideMerge(STORES.database),
       ),

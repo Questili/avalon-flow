@@ -19,6 +19,8 @@ export type Picked = {
   readonly rev: number;
   /** The step it is at, when it was read with it. */
   readonly stage?: string | undefined;
+  /** False when no step gives it a number any more: it keeps the one it has, or has gone out. */
+  readonly getsNumber?: boolean | undefined;
   /** For what a person looks after: the fields that say so, as they are now. */
   readonly held?: Readonly<Record<string, Raw>>;
 };

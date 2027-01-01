@@ -171,8 +171,24 @@ function stageLead(
   };
 }
 
-const doablesOf = (row: AvalonEngineRow, can: ReadonlyArray<AvalonEngineDoable>) =>
-  can.filter((one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id));
+/** A list's steps are written once for all its rows, and one that has its number gets no other. */
+const keepsNumber = (doable: AvalonEngineDoable): AvalonEngineDoable =>
+  doable.asks.some((one) => one.happened?.number !== undefined)
+    ? {
+        ...doable,
+        asks: doable.asks.map((one) => {
+          if (one.happened?.number === undefined) return one;
+          const { number: _number, ...happened } = one.happened;
+          return { ...one, happened };
+        }),
+      }
+    : doable;
+const doablesOf = (row: AvalonEngineRow, can: ReadonlyArray<AvalonEngineDoable>) => {
+  const own = can.filter(
+    (one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id),
+  );
+  return row.numbered === true ? own.map(keepsNumber) : own;
+};
 const oneTap = (doable: AvalonEngineDoable) =>
   !doable.confirm && doable.asks.length === 0 && doable.adds === undefined;
 
