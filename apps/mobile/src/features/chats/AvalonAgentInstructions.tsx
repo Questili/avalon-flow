@@ -114,7 +114,7 @@ export function AvalonAgentInstructions(props: {
       title={AVALON_AGENT_PAGE.instructions}
       trailing={
         editable && draft === null && loaded !== null ? (
-          <View className="flex-row items-center">
+          <View className="flex-row flex-wrap items-center">
             {body === "" ? null : (
               <Button
                 label={AVALON_AGENT_PAGE.clearInstructions}

@@ -61,6 +61,7 @@ import {
 } from "./state/useAvalonFiles";
 import { useAvalonRetry } from "./state/useAvalonReconnect";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 async function sharedFileDrafts(batch: AvalonSharedBatch) {
   // Loaded when saving: the copy needs the device's file system, which Files' other sheets don't.
@@ -345,6 +346,7 @@ function AvalonFilePicker(
     };
   },
 ) {
+  const grows = useAvalonTextGrows();
   const navigation = useNavigation();
   const m = useMessages();
   const { copy, moving, saving } = props;
@@ -494,7 +496,7 @@ function AvalonFilePicker(
     >
       <Text
         textRole="footnote"
-        numberOfLines={2}
+        numberOfLines={avalonLines(2, grows)}
         ellipsizeMode="middle"
         className="px-4 text-foreground-muted"
       >
@@ -632,14 +634,14 @@ function PickerRow(props: {
           {props.label}
         </Text>
         {props.ownersOnly === true ? (
-          <View className="flex-row items-center gap-1">
+          <View className="shrink flex-row items-center gap-1">
             <SymbolView
               name="lock"
               size={11}
               tintColorClassName="accent-icon-muted"
               type="monochrome"
             />
-            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+            <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
               {m(AVALON_FILES.ownersOnly)}
             </Text>
           </View>

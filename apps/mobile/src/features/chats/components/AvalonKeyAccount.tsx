@@ -6,7 +6,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 
 import { ProviderIcon } from "../../../components/ProviderIcon";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -21,6 +21,7 @@ import { serverEnvironment } from "../../../state/server";
 import type { SettingsTarget } from "../../settings/settings-environment-filter";
 import { AvalonAccountButton } from "./AvalonAccountButton";
 import { askAvalonDiscard, useAvalonAskBeforeDiscard } from "./AvalonWorkPieces";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** Shown above provider sign-in controls on the phone. */
 export function AvalonSignInNotice({ show }: { readonly show: boolean }) {
@@ -51,7 +52,8 @@ export function AvalonKeyAccount(props: {
   const [openedAt, setOpenedAt] = useState<number | null>(null);
   const runs = provider.enabled && provider.installed;
   const open = runs && openedAt === account.revision;
-  const stacked = useWindowDimensions().fontScale >= 1.5;
+  const stacked = useAvalonTextStacks();
+  const grows = useAvalonTextGrows();
 
   const name = provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
   const setUp = !provider.enabled
@@ -118,7 +120,7 @@ export function AvalonKeyAccount(props: {
             <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={22} />
           )}
           <View className="min-w-0 shrink grow gap-0.5">
-            <Text textRole="body" className="text-foreground" numberOfLines={1}>
+            <Text textRole="body" className="text-foreground" numberOfLines={avalonLines(1, grows)}>
               {props.underSignIn ? m(accountCopy.key) : name}
             </Text>
             {status === null ? null : (

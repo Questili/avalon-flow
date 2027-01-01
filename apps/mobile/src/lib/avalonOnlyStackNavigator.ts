@@ -9,6 +9,7 @@ import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
 import { withAvalonUpdateGate } from "../features/chats/AvalonUpdateScreen";
+import { withAvalonScreenBoundary } from "../features/chats/components/AvalonScreenBoundary";
 import { AvalonAiAccountsScreen } from "../features/chats/AvalonAiAccountsScreen";
 import { AVALON_SCREENS } from "../features/chats/routes";
 import { avalonLinkLanding } from "../features/chats/avalonLinkLanding";
@@ -69,7 +70,7 @@ export const createWorkspaceStackNavigator = <const Config extends StackConfig>(
   createPlatformStackNavigator(withAvalon(config));
 
 function withAvalon<Config extends StackConfig>(config: Config) {
-  const avalonScreens = withAvalonUpdateGate(AVALON_SCREENS);
+  const avalonScreens = withAvalonScreenBoundary(withAvalonUpdateGate(AVALON_SCREENS));
   const screens: Record<string, unknown> = {};
   for (const [name, screen] of Object.entries(config.screens)) {
     if (name === "SettingsLegal") Object.assign(screens, avalonScreens);
@@ -79,10 +80,15 @@ function withAvalon<Config extends StackConfig>(config: Config) {
   Object.assign(screens, { ...avalonScreens, ...screens });
   screens.Home = { ...(screens.Home as object), screen: AppHomeScreen };
   if (AVALON_ONLY) {
-    screens.SettingsProviderAccounts = {
-      ...(screens.SettingsProviderAccounts as object),
-      screen: AvalonAiAccountsScreen,
-    };
+    Object.assign(
+      screens,
+      withAvalonScreenBoundary({
+        SettingsProviderAccounts: {
+          ...(screens.SettingsProviderAccounts as object),
+          screen: AvalonAiAccountsScreen,
+        },
+      }),
+    );
     for (const name of ["SettingsEnvironmentNew", "ConnectionsNew"]) {
       const screen = screens[name] as { readonly options?: object } | undefined;
       if (screen === undefined) continue;

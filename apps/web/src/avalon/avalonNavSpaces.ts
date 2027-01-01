@@ -11,7 +11,7 @@ import { useAvalonOpenAgentChat, useAvalonTellAgent } from "./useAvalonOpenChat"
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
-export const { useAvalonSpaceAsk, useAvalonSpaceAskSends } =
+export const { useAvalonSpaceAsk, useAvalonSpaceAskSends, useAvalonSpaceAskWaits } =
   makeAvalonSpaceAskHooks(appAtomRegistry);
 
 /** The New Space dialog, and the ready-made one it opens on. */

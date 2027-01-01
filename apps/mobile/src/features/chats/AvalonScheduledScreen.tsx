@@ -77,6 +77,8 @@ import { useAvalonHostAt } from "./state/useAvalonHost";
 import { avalonScheduled } from "./state/avalonScheduled";
 import { avalonClient, refreshAvalonBriefs } from "./state/avalonClient";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { cn } from "../../lib/cn";
+import { useAvalonTextStacks } from "./components/avalonTextGrows";
 
 export type AvalonScheduledParams = {
   readonly environmentId: string;
@@ -627,6 +629,7 @@ export function AvalonScheduledItemView(props: {
   readonly onResume: () => void;
   readonly onDelete: () => void;
 }) {
+  const stacks = useAvalonTextStacks();
   const m = useMessages();
   const { item, words, runs } = props.detail;
   const status = avalonScheduledStatus(
@@ -764,15 +767,19 @@ export function AvalonScheduledItemView(props: {
           </View>
         ) : (
           runs.map((one) => (
-            <View key={one.at} className="flex-row gap-3 bg-grouped-card px-4 py-3">
-              <Text textRole="footnote" className="w-28 text-foreground-muted">
+            <View
+              key={one.at}
+              className={cn("bg-grouped-card px-4 py-3", stacks ? "gap-1" : "flex-row gap-3")}
+            >
+              <Text textRole="footnote" className={cn("text-foreground-muted", !stacks && "w-28")}>
                 {formatAvalonWhen(Date.parse(one.at), "dayTime", { zone: item.timeZone })}
               </Text>
               <Text
                 textRole="body"
-                className={`min-w-0 flex-1 ${
-                  one.outcome === "could_not_run" ? "text-danger-foreground" : "text-foreground"
-                }`}
+                className={cn(
+                  one.outcome === "could_not_run" ? "text-danger-foreground" : "text-foreground",
+                  !stacks && "min-w-0 flex-1",
+                )}
               >
                 {scheduledOutcome(one)}
               </Text>

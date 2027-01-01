@@ -59,6 +59,7 @@ import { avalonOneAtATime } from "./state/avalonOneAtATime";
 import { addToAvalonGroup, avalonGroupAddsProblem } from "./state/avalonGroupAdds";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonReinvited } from "./state/useAvalonWork";
+import { useAvalonTextGrows } from "./components/avalonTextGrows";
 
 export type AvalonGroupFormParams = {
   readonly environmentId: string;
@@ -419,6 +420,7 @@ function PickedRow(props: {
   readonly disabled: boolean;
   readonly onRemove: (key: string) => void;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const resolve = useMessages();
   const row = useRef<ScrollViewInstance>(null);
@@ -441,6 +443,7 @@ function PickedRow(props: {
         {props.picked.map((choice) => (
           <Chip
             key={choice.key}
+            whole={grows}
             label={choice.name}
             leading={<AvalonAvatar avatar={choice.avatar} size="mini" />}
             trailingIcon="xmark"

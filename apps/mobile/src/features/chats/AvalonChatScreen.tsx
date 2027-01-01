@@ -2169,6 +2169,11 @@ function AvalonChatFeed(props: {
         connected={props.connected}
         seenTyping={props.connected && avalonOtherPersonHere(props.members, props.viewer.personId)}
         bottomInset={composerInset}
+        room={
+          listHeight === 0
+            ? null
+            : listHeight - barOverlap - (keyboardVisible ? keyboardHeight - keyboardOffset : 0)
+        }
         onSend={jumpToEnd}
         onSending={markSent}
         sentAt={sentAt}
