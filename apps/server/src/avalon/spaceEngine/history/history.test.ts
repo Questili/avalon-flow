@@ -692,6 +692,91 @@ describe("SpaceHistory", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "a removed payment stays in the history for whoever could see it, and no one else",
+    () =>
+      Effect.gen(function* () {
+        const { client } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+        for (const [space, role] of [
+          ["invoices", "bookkeeper"],
+          ["clients", "sales"],
+        ] as const)
+          yield* store.setRoles(orgId, { space, person: "dev", roles: [role], by: "rhea" });
+        const rupees = (minor: number) => ({ minor, currency: "INR" });
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Retainer", client, typed_total: rupees(4_720_000) },
+          },
+        ]);
+        const inv = idOf(made, "inv");
+        yield* act("rhea", [{ do: "move", id: inv, by: "issue", with: { issued: TODAY } }]);
+        const pay = (minor: number) =>
+          act("dev", [
+            {
+              do: "add",
+              kind: "payments",
+              as: "pay",
+              with: {
+                invoice: inv,
+                how: "money received",
+                amount: rupees(minor),
+                paid_on: TODAY,
+              },
+            },
+          ]);
+        yield* act("dev", [{ do: "reverse", id: idOf(yield* pay(2_000_000), "pay") }]);
+
+        // Money names whoever made the last change, also when it took a record away.
+        for (const name of ["rhea", "dev"]) {
+          const { changed } = yield* engine.page(as(name), { orgId, space: "overview" });
+          assert.strictEqual(changed?.by?.name, "Dev", name);
+        }
+
+        yield* pay(2_200_000);
+        const trail = (name: string, record: string, kind: string) =>
+          Effect.map(engine.history(as(name), { orgId, record }), (page) =>
+            page.entries
+              .filter((entry) => entry.record.kind === kind)
+              .map(({ who, summary, record: of }) => [who?.name, summary, of.gone === true]),
+          );
+        for (const name of ["rhea", "dev"])
+          assert.deepEqual(yield* trail(name, inv, "payments"), [
+            ["Dev", "Added payment “Payment, 22 Dec 2026”, ₹22,000", false],
+            ["Dev", "Removed payment “Payment, 22 Dec 2026”, ₹20,000", true],
+            ["Dev", "Added payment “Payment, 22 Dec 2026”, ₹20,000", true],
+          ]);
+
+        const advance = (towards: string, hidden: "yes" | "no") =>
+          Effect.gen(function* () {
+            const added = yield* act("rhea", [
+              {
+                do: "add",
+                kind: "advances",
+                as: "advance",
+                with: { client, amount: rupees(900_000), paid_on: TODAY, towards, private: hidden },
+              },
+            ]);
+            yield* act("rhea", [{ do: "reverse", id: idOf(added, "advance") }]);
+          });
+        yield* advance("Open work", "no");
+        yield* advance("HIDDEN work", "yes");
+        const removed = (name: string) =>
+          Effect.map(trail(name, client, "advances"), (lines) =>
+            lines.map(([, summary]) => summary).filter((one) => String(one).startsWith("Removed")),
+          );
+        assert.deepEqual(yield* removed("rhea"), [
+          "Removed advance “HIDDEN work”, ₹9,000",
+          "Removed advance “Open work”, ₹9,000",
+        ]);
+        assert.deepEqual(yield* removed("dev"), ["Removed advance “Open work”, ₹9,000"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("names a coding agent's key only to whoever made it and to owners", () =>
     Effect.gen(function* () {
       const { project, task } = yield* seed;

@@ -20,6 +20,7 @@ import { whoFor } from "../service/chatRefs.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { buildHistoryEntry, collectHistoryRefs, parseVia } from "./describe.ts";
+import { removedRows } from "./removed.ts";
 import { resolveKeys, resolveWakeups } from "./service.ts";
 
 const PAGE = 200;
@@ -52,6 +53,8 @@ export type RecentAsk = {
   readonly kinds?: ReadonlyArray<string> | undefined;
   /** Gives up after so many looks at the log, where nothing they may read has come by. */
   readonly looks?: number | undefined;
+  /** Who did what to a record removed since, which otherwise only an owner hears of, and by no name. */
+  readonly withRemoved?: boolean | undefined;
   /** Nothing these agent turns did. */
   readonly except?: ReadonlyArray<string> | undefined;
   readonly limit: number;
@@ -143,6 +146,13 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       const rids = [...new Set(some.map((row) => row.rid))].filter((rid) => !held.has(rid));
       if (table === undefined || rids.length === 0) continue;
       for (const one of yield* viewer.rows(table.name, { rids })) held.set(one.rid, one.row);
+    }
+    if (ask.withRemoved === true) {
+      const rest = new Map(
+        log.flatMap(({ rid, id }) => (held.has(rid) ? [] : [[rid, id] as const])),
+      );
+      const removed = [...rest].map(([rid, id]) => ({ rid, id }));
+      for (const one of yield* removedRows(viewer, orgId, removed)) held.set(one.rid, one.row);
     }
     const seen = log.flatMap(({ kind, rid, was, became, ...change }) => {
       const row = held.get(rid);
@@ -268,6 +278,7 @@ export const lastChange = Effect.fn("SpaceHistory.last")(function* (
     upTo: seq,
     after: Math.max(0, seq - LOOKED_BACK.changes),
     looks: LOOKED_BACK.looks,
+    withRemoved: true,
     limit: 1,
   });
   const [entry] = items.map((one) => one.entry);
