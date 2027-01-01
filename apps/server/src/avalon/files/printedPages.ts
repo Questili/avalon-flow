@@ -5,6 +5,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+/** How an out-of-date PDF's refusal ends, for the agent: unless the mail comes back by itself. */
+export const MAKE_AGAIN = "Make the mail again to send it as it is now.";
+export const isPrintRefusal = (reason: string) => reason.endsWith(MAKE_AGAIN);
+
 /**
  * Which record's page a PDF is, known by its bytes, so a copy of it or one under another name is
  * known as well. Kept for every page printed, before it is filed or sent anywhere.
@@ -14,6 +18,17 @@ const PrintFacts = Schema.Struct({
   amount: Schema.NullOr(Schema.Struct({ label: Schema.String, value: Schema.String })),
   /** The records with money listed on it, such as payments, by kind. */
   listed: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  /** A bill with nothing left to pay by then. */
+  isPaid: Schema.Boolean,
+  /** A hash of each part of it that changes for its own reason, so a mail can say which did. */
+  parts: Schema.Struct({
+    /** What the record put there. */
+    record: Schema.String,
+    /** The company's own details. */
+    company: Schema.String,
+    /** How the company's pages look. */
+    look: Schema.String,
+  }),
 });
 export type PrintFacts = typeof PrintFacts.Type;
 const PrintFactsJson = Schema.fromJsonString(PrintFacts);

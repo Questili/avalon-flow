@@ -36,6 +36,7 @@ import {
 import { claimRelay, relayBlocked, relayDone, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { AvalonFiles } from "../files/AvalonFiles.ts";
+import { MAKE_AGAIN } from "../files/printedPages.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -818,7 +819,15 @@ const mailEntry = <K extends MailPlan["kind"]>(
       if (asked === undefined)
         return yield* refuse("Avalon Flow couldn't find what this card sends.");
       // A refusal that writes (a void file, an account moved) stands: the card says it went stale.
-      if (asked._tag === "stale") return { title: "Not sent", text: asked.reason };
+      // One that comes back by itself asks nothing of the person: its card says so once it has.
+      if (asked._tag === "stale")
+        return {
+          title: "Not sent",
+          text:
+            asked.outdated === undefined
+              ? asked.reason
+              : asked.reason.replace(MAKE_AGAIN, "").trimEnd(),
+        };
       if (asked._tag === "declined") return { title: "Not sent", text: "Nothing was sent." };
       return { title: "Confirmed", text: "Avalon Flow is sending it now." };
     }),

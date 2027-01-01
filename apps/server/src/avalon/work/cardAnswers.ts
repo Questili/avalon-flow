@@ -427,6 +427,20 @@ const showOutcome = Effect.fn("AvalonCardAnswers.outcome")(function* (
   yield* drawAgain(orgId, told ? fresh : undefined, now);
 });
 
+/** `showOutcome`, telling the agent of a mail that was to come back and is still owed its card. */
+const showSettled = Effect.fn("AvalonCardAnswers.settled")(function* (
+  ...args: Parameters<typeof showOutcome>
+) {
+  const [orgId, , , , { outdated }] = args;
+  if (outdated === undefined) return yield* showOutcome(...args);
+  const { notBack } = yield* AvalonConnections;
+  const tell = notBack(orgId, outdated.row.askId);
+  yield* showOutcome(...args).pipe(
+    Effect.tapCause(() => tell),
+    Effect.andThen(tell),
+  );
+});
+
 const drawAgain = Effect.fn("AvalonCardAnswers.drawAgain")(function* (
   orgId: AvalonOrgId,
   fresh: StaleAsk | undefined,
@@ -473,10 +487,10 @@ const sendAsked = Effect.fn("AvalonCardAnswers.send")(function* (
   const connections = yield* AvalonConnections;
   const widgetId = input.widget.widgetId;
   if (asked._tag === "stale")
-    return yield* showOutcome(input.orgId, widgetId, "failed", asked.reason, asked, input.now);
+    return yield* showSettled(input.orgId, widgetId, "failed", asked.reason, asked, input.now);
   yield* showOutcome(input.orgId, widgetId, "sending", null, {}, input.now);
   const done = yield* connections.sendAsk(input.orgId, asked.askId);
-  yield* showOutcome(input.orgId, widgetId, done.state, done.reason, done, input.now, done.answer);
+  yield* showSettled(input.orgId, widgetId, done.state, done.reason, done, input.now, done.answer);
 });
 
 /** After a Confirm on an ask's card: what the tap left its proposal as, sent or shown failed. */
@@ -495,7 +509,7 @@ export const resumeInterruptedSends = Effect.fn("AvalonCardAnswers.resume")(func
 ) {
   const outcomes = yield* (yield* AvalonConnections).interruptedSends(orgId, startedAt);
   for (const one of outcomes)
-    yield* showOutcome(orgId, one.widgetId, one.state, one.reason, one, startedAt, one.answer).pipe(
+    yield* showSettled(orgId, one.widgetId, one.state, one.reason, one, startedAt, one.answer).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Avalon couldn't reopen a cut-off send", { cause }),
       ),

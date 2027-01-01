@@ -9,10 +9,11 @@ import { readBody } from "../spaceEngine/build/body.ts";
 import { listed, roleWord } from "../spaceEngine/build/words.ts";
 import { compileSources } from "../spaceEngine/company.ts";
 import type { C, Node } from "../spaceEngine/lang.ts";
-import { asOffered, heldIn, withHeldRoles } from "../spaceEngine/roles.ts";
+import { asOffered, heldIn, withAlso, withHeldRoles } from "../spaceEngine/roles.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { topKind } from "../spaceEngine/sight.ts";
-import type { Source } from "../spaceEngine/types.ts";
+import { EVERYONE } from "../spaceEngine/store/held.ts";
+import type { Source, Who } from "../spaceEngine/types.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 
 const Kept = Schema.fromJsonString(
@@ -36,6 +37,27 @@ export const rolesKept = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, personId
       WHERE s.org_id = ${orgId})),
     'owner', ${sql.literal(isOwnerLevelSql("avalon_people"))},
     'clients', sees_clients, 'money', sees_money)`;
+
+/** How someone who has left read Spaces at the end. None while they are on the team. */
+export const readerThen = Effect.fn("AvalonPeople.readerThen")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [left] = yield* sql<{ kept: string | null }>`SELECT
+      json_extract(removed_access_json, '$.roles') AS kept FROM avalon_people
+    WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NOT NULL`;
+  if (left === undefined) return undefined;
+  const kept = Option.getOrUndefined(decodeKept(left.kept));
+  const { c } = yield* (yield* spaceStore()).company(orgId);
+  const everyone = yield* sql<{ space: string; role: string }>`SELECT space, role
+    FROM avalon_engine_roles WHERE org_id = ${orgId} AND person = ${EVERYONE}`;
+  const held = [
+    ...(kept?.held ?? []),
+    ...everyone.map(({ space, role }) => [space, role] as const),
+  ].map(([space, role]) => heldIn(space, role));
+  return { id: personId, owner: kept?.owner === 1, roles: withAlso(c, held) } satisfies Who;
+});
 
 /** All a role gives, down to the kinds it opens and every formula they rest on. */
 const givesOf = (c: C) => {

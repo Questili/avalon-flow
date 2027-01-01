@@ -67,6 +67,7 @@ import {
   heldCallIn,
   heldCallOutcome,
   heldCallText,
+  mailComingBack,
   mailOutcome,
 } from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
@@ -862,7 +863,7 @@ const make = Effect.gen(function* () {
       readonly replacedBy?: AvalonWidgetId;
       /** Ends it with no agent told: a retired agent's, or the host's own close. */
       readonly retiring?: true;
-      /** Report the settled send, not the Confirm that starts it. */
+      /** Report the settled send, not the Confirm that starts it or a mail on its way back. */
       readonly awaitSend?: true;
       /** Its event wakes no agent (`passiveAsk`): a Pulse pass offers what comes next. */
       readonly passive?: true;
@@ -1878,6 +1879,8 @@ const make = Effect.gen(function* () {
     }
     if (ran === undefined) yield* beginEnding(row, "answered");
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
+    const isMail = plan?.kind === "mail_send";
+    const comingBack = isMail ? yield* mailComingBack(row.orgId, row.widgetId) : undefined;
     // The agent is told its own words back, for the button and any field left as it stood.
     const asked = index >= 0 && !dismissed ? (yield* decodeButtons(row.buttons))[index] : undefined;
     const saved = {
@@ -1889,11 +1892,11 @@ const make = Effect.gen(function* () {
       ...(values === undefined
         ? {}
         : { values: yield* fieldsAsked(row.orgId, widget.messageId, values) }),
-      ...(ran === undefined ? {} : { outcome: ran.text }),
+      ...(ran === undefined ? {} : { outcome: comingBack ?? ran.text }),
     };
     const awaitSend =
-      plan?.kind === "mail_send" &&
-      (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
+      comingBack !== undefined ||
+      (isMail && (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending");
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {

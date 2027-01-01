@@ -403,11 +403,17 @@ same change number that finds its address of then. Only an owner's own tap chang
 
 ### A printed page on a mail
 
-A page printed from a record never goes out once the record would print something else, such as an
+Send refuses a page printed from a record once the record would print something else, such as an
 invoice after a payment. Each PDF is known by its bytes (`files/printedPages.ts`), so the one check
 before a mail leaves (`printedChanged` in `connections/Sending.ts`) holds for a copy or a file under
-another name as well. Anything new that files a printed page needs nothing of its own. A page a person uploaded, or an
-earlier version they brought back in Files, is what they meant to send and is left alone.
+another name as well. Anything new that files a printed page needs nothing of its own. A page a person
+uploaded, even one they downloaded here first, or an earlier version they brought back in Files, is
+what they meant to send and goes as it is.
+
+The refused mail comes back by itself on a new card. Its agent is told only when it can't, or it would
+make the mail a second time. Two cards in one chat to the same people with the same record or documents
+are one mail, whichever id attached them, and the newer replaces the older. Words a person saved on a
+card stand until that person writes to the agent again.
 
 ### The same question is searched once
 

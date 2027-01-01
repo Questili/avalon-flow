@@ -52,11 +52,14 @@ import {
   zoya,
 } from "../../questions/AvalonAsks.testkit.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
+import { rolesKept } from "../../people/rolesBack.ts";
+import { letterNote } from "./changed.ts";
 import {
   attachmentOf,
   PreparedJson,
   printedChanged,
   subjectClosed,
+  withPagesRemade,
 } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import {
@@ -388,6 +391,17 @@ const docCards = (chatId: AvalonChatId) =>
   ).pipe(Effect.map((rows) => rows.map((row) => readDocCard(row.state))));
 const agentLayer = () => LevelGate.layer.pipe(Layer.provideMerge(makeFullLayer()));
 
+/** The invoice's own mail, as its Email button drafts it. */
+const invoiceMail = Effect.fn("test.invoiceMail")(function* (record: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const { mail } = yield* SpacePrints.SpacePrints;
+  const { widgetId } = yield* mail([rhea], { orgId, space: "invoices", record });
+  const [asked] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
+    FROM avalon_connection_asks WHERE widget_id = ${widgetId}`;
+  const draft = decodePrepared(asked!.payload);
+  return draft._tag === "email" ? draft : assert.fail("no mail");
+});
+
 describe("a record's PDF from an agent", () => {
   it.effect(
     "shows an owner one card with the Space's file name, for what the record says now",
@@ -470,16 +484,7 @@ describe("a record's PDF from an agent", () => {
 
       // On a mail her page is held to what she may see of the project, not to an owner's page.
       const attached = yield* attachmentOf(orgId, card!.key);
-      const { mail } = yield* SpacePrints.SpacePrints;
-      const { widgetId } = yield* mail([rhea], {
-        orgId,
-        space: "invoices",
-        record: seeded.invoiceId,
-      });
-      const [asked] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
-        FROM avalon_connection_asks WHERE widget_id = ${widgetId}`;
-      const draft = decodePrepared(asked!.payload);
-      if (draft._tag !== "email") return assert.fail("no mail");
+      const draft = yield* invoiceMail(seeded.invoiceId);
       const hers = { ...draft, attachments: [attached] };
       assert.isNull(yield* printedChanged(orgId, hers, zoya.personId));
       yield* act(rhea, [
@@ -494,6 +499,133 @@ describe("a record's PDF from an agent", () => {
       assert.lengthOf(yield* docCards(groupId), 0);
     }).pipe(Effect.provide(agentLayer())),
   );
+
+  it.effect("holds a teammate's page with money on it to what it said, and keeps it hers", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const chat = (yield* (yield* AvalonChatService).createDirect(zoya, { orgId, agentId }))
+        .chatId;
+      yield* sql`INSERT INTO avalon_session_bindings (org_id, person_id, session_id, bound_at)
+        VALUES (${orgId}, ${zoya.personId}, 'zoya-phone', 0)`;
+      yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'files', ${rhea.personId}, 0)`;
+      const draft = yield* invoiceMail(seeded.invoiceId);
+      yield* sql`UPDATE avalon_people SET sees_money = 1
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const [space, role] of [
+        ["invoices", "biller"],
+        ["projects", "all_read"],
+        ["clients", "other_read"],
+      ] as const)
+        yield* store.setRoles(orgId, {
+          space,
+          person: zoya.personId,
+          roles: [role],
+          by: rhea.personId,
+        });
+      const { wrote } = yield* act(rhea, [
+        { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-20" } },
+        {
+          do: "add",
+          kind: "credit_notes",
+          with: { invoice: seeded.invoiceId, amount: 100000, reason: "One size dropped" },
+        },
+      ]);
+      const credit = wrote.at(-1)!.id;
+      const { stored } = yield* SpacePrints.SpacePrints;
+      type Changes = Extract<AvalonEngineCommand, { readonly do: "edit" }>["with"];
+      const hers: Array<{
+        readonly record: string;
+        readonly withIt: typeof draft;
+        readonly edit: Changes;
+        readonly was: Changes;
+      }> = [];
+      for (const { space, record, isWhole, edit, was } of [
+        // One nobody laid out leaves out what she can't open, so an owner's says more.
+        {
+          space: "projects",
+          record: seeded.projectId,
+          isWhole: false,
+          edit: { name: "Packaging again" },
+          was: { name: "Packaging refresh" },
+        },
+        // One laid out is made for her only when she may read all of it.
+        {
+          space: "invoices",
+          record: credit,
+          isWhole: true,
+          edit: { reason: "Two sizes dropped" },
+          was: { reason: "One size dropped" },
+        },
+      ]) {
+        const page = { orgId, space, record };
+        const [own, owners] = [yield* stored([zoya], page), yield* stored([rhea], page)];
+        assert.strictEqual(own.saysHash === owners.saysHash, isWhole, space);
+        const made = yield* asksForPdf(zoya, chat, { record });
+        const file = yield* attachmentOf(orgId, made.documents[0]!.key);
+        assert.strictEqual(file.entryRecordId, record);
+        assert.isUndefined(file.printed, "only an owner's page says what it said itself");
+        const withIt = { ...draft, attachments: [file] };
+        hers.push({ record, withIt, edit, was });
+        for (const { personId } of [zoya, rhea])
+          assert.isNull(yield* printedChanged(orgId, withIt, personId), space);
+        yield* act(rhea, [{ do: "edit", id: record, with: edit }]);
+        for (const { personId } of [zoya, rhea])
+          assert.include(yield* printedChanged(orgId, withIt, personId), "is out of date", space);
+        assert.isUndefined(
+          yield* withPagesRemade(orgId, withIt, rhea.personId),
+          "her page isn't swapped for an owner's",
+        );
+      }
+
+      // Each says again what hers says. She leaves: that alone makes neither old.
+      for (const { record, was } of hers) yield* act(rhea, [{ do: "edit", id: record, with: was }]);
+      yield* sql`UPDATE avalon_people SET removed_access_json = json_object('access', access,
+          'roles', ${rolesKept(sql, orgId, zoya.personId)}), sees_money = 0, removed_at = 1
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+      assert.isEmpty((yield* store.held(orgId)).filter((one) => one.person === zoya.personId));
+      for (const { record, withIt, edit } of hers) {
+        assert.isNull(yield* printedChanged(orgId, withIt, rhea.personId), record);
+        yield* act(rhea, [{ do: "edit", id: record, with: edit }]);
+        assert.include(yield* printedChanged(orgId, withIt, rhea.personId), "is out of date");
+      }
+    }).pipe(Effect.provide(agentLayer())),
+  );
+
+  it("says a letter's amount is old only when it is what was left to pay, written whole", () => {
+    const note = (owed: string | undefined, letter: string) =>
+      letterNote(
+        [
+          {
+            title: "INV/26-27/001",
+            noun: "invoice",
+            record: true,
+            company: false,
+            added: undefined,
+            now: { label: "Balance due", value: "₹12.00" },
+            owed,
+            isPaid: false,
+          },
+        ],
+        letter,
+      );
+    const isOld = (amount: string) =>
+      `The letter was written with ${amount}, so change it before you send.`;
+    assert.include(note("₹37,200.00", "Please pay ₹37,200 today."), isOld("₹37,200"));
+    assert.include(note("PKR 1,500", "PKR 1,500 is due."), isOld("PKR 1,500"));
+    for (const [owed, letter] of [
+      [undefined, "Your invoice total is ₹47,200. Please pay what is left."],
+      ["₹27.00", "INV/26-27/001 is due on 27 December 2026."],
+      ["₹2,026.00", "Due in 2026, or 2,026 days."],
+      ["₹27.00", "₹27,000, ₹27.50, ₹27 lakh and ₹127 are other amounts."],
+    ] as const)
+      assert.strictEqual(
+        note(owed, letter),
+        "INV/26-27/001 changed after the PDF was made. The PDF is updated: Balance due ₹12.00. Check that the letter still fits.",
+      );
+  });
 });
 
 describe("a page's own look", () => {

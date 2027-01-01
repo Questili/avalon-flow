@@ -24,7 +24,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import { avalonClaimText } from "@t3tools/shared/avalonShownText";
 import { capText, oneLine } from "../text.ts";
 import { chatReaders } from "../chat/messageLinks.ts";
-import { bytesCameFrom, printedAs, type PrintFacts } from "../files/printedPages.ts";
+import { bytesCameFrom, MAKE_AGAIN, printedAs, type PrintFacts } from "../files/printedPages.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
@@ -859,6 +859,36 @@ export const pageShown = (one: Attachment & { readonly entryRecordId: string }):
 });
 
 const PRINTED_DOC = /^print(?:-for-[^:]+)?:\d+:([^:]+:[^:]+):(.+)$/s;
+/** The record and page a doc is printed from, if it is. */
+const printedDoc = Effect.fnUntraced(function* (orgId: AvalonOrgId, docId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [doc] = yield* sql<{ origin: string | null }>`SELECT origin_key AS origin FROM avalon_docs
+    WHERE org_id = ${orgId} AND record_id = ${docId}`;
+  const made = PRINTED_DOC.exec(doc?.origin ?? "");
+  return made === null ? undefined : { record: made[1]!, page: made[2]! };
+});
+
+/** What the files on a mail are, whichever id attached each and at any version. */
+export const filesAreOf = Effect.fn("AvalonSending.filesAreOf")(function* (
+  orgId: AvalonOrgId,
+  { attachments }: Email,
+) {
+  const records = new Set<string>();
+  const documents = new Set<string>();
+  for (const one of attachments) {
+    const record =
+      one.entryRecordId ??
+      (yield* printedAs(orgId, one.sha256))[0]?.record ??
+      (one.fileId === undefined
+        ? yield* printedDoc(orgId, one.recordId)
+        : (yield* bytesCameFrom(orgId, one.fileId, one.sha256)).kept
+      )?.record;
+    if (record !== undefined) records.add(record);
+    documents.add(record ?? one.recordId);
+  }
+  return { records, documents, bytes: new Set(attachments.map((one) => one.sha256)) };
+});
+
 /**
  * Which record's page an attachment is, however it was attached: by its record, its doc or its id in
  * Files, or as a copy. Several only when records print the very same. None for any other file, and
@@ -867,6 +897,7 @@ const PRINTED_DOC = /^print(?:-for-[^:]+)?:\d+:([^:]+:[^:]+):(.+)$/s;
 const pagesOf = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment) {
   const { entryRecordId, fileId, name } = one;
   const known = (yield* printedAs(orgId, one.sha256)).map((page): HeldPage => ({ ...page, name }));
+  // Only an owner's page carries either (`PRINT_DOC`); a teammate's is known by its doc, below.
   if (entryRecordId !== null && (one.printed !== undefined || fileId !== undefined)) {
     const facts = known.find((page) => page.record === entryRecordId)?.facts;
     return [{ ...pageShown({ ...one, entryRecordId }), facts }];
@@ -883,12 +914,9 @@ const pagesOf = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment
     const { record, field, at } = kept;
     return [{ name, record, page, says: undefined, plain: false, since: { at, field } }];
   }
-  const sql = yield* SqlClient.SqlClient;
-  const [doc] = yield* sql<{ origin: string | null }>`SELECT origin_key AS origin FROM avalon_docs
-    WHERE org_id = ${orgId} AND record_id = ${one.recordId}`;
-  const made = PRINTED_DOC.exec(doc?.origin ?? "");
-  if (made === null) return [];
-  const [, record, page] = made as unknown as [string, string, string];
+  const made = yield* printedDoc(orgId, one.recordId);
+  if (made === undefined) return [];
+  const { record, page } = made;
   const held = { name, record, page, plain: one.plain === true };
   const now = Option.getOrUndefined(yield* attachmentOf(orgId, one.key).pipe(Effect.option));
   const own = known.find((each) => each.record === record && each.page === page);
@@ -931,9 +959,6 @@ export const outdatedPage = Effect.fn("AvalonSending.outdatedPage")(function* (
   return pages[0];
 });
 
-/** How an out-of-date PDF's refusal ends: the mail can come back once the PDF is made again. */
-const MAKE_AGAIN = "Make the mail again to send it as it is now.";
-export const isPrintRefusal = (reason: string) => reason.endsWith(MAKE_AGAIN);
 /**
  * Why a record's printed page may not go any more, or null: the page would say something else now,
  * as an invoice's does once a payment on it is recorded, though the invoice itself never changed.
@@ -969,6 +994,8 @@ export const withPagesRemade = Effect.fn("AvalonSending.withPagesRemade")(functi
   for (const [at, one] of mail.attachments.entries()) {
     const page = yield* outdatedPage(orgId, one, personId);
     if (page === undefined) continue;
+    // Made for a teammate, it isn't an owner's to replace: theirs may say more.
+    if (page.person !== undefined) return undefined;
     const { entryRev: _, ...rest } = one;
     const closed = yield* subjectClosed(orgId, {
       ...mail,

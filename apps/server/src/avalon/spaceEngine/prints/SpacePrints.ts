@@ -56,7 +56,7 @@ import {
 } from "../../connections/Sending.ts";
 import * as Operations from "../../operations/Operations.ts";
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
-import { keepPrinted, type PrintFacts } from "../../files/printedPages.ts";
+import { keepPrinted, printedAs, type PrintFacts } from "../../files/printedPages.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import type { Taken } from "../../gendocs/returnPath.ts";
@@ -78,9 +78,10 @@ import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { kindOfId } from "../engine.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { kindCarriesMoney, leadingAmount, recordTitle, systemWho } from "../service/chatRefs.ts";
+import { kindCarriesMoney, leadingAmount, systemWho } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
-import { finishes, mentioned, standing } from "../service/shapes.ts";
+import { readerThen } from "../../people/rolesBack.ts";
+import { finishes, mentioned, ownTitle, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import { numberFields } from "../serials.ts";
@@ -495,8 +496,12 @@ const make = Effect.gen(function* () {
     company,
     lists,
     built,
-  }: Effect.Success<ReturnType<typeof documentFor>>): PrintFacts => {
-    const { totals } = built.data;
+    logo,
+    look,
+  }: Effect.Success<ReturnType<typeof documentFor>>): Omit<PrintFacts, "isPaid"> => {
+    const { company: details, pay, sign, paper, printedOn: _, ...record } = built.data;
+    const { totals } = record;
+    const hash = (part: unknown) => sha256Hex(stableStringify(part));
     const stands = totals.findLast((one) => one.big) ?? totals.at(-1);
     return {
       amount: stands === undefined ? null : { label: stands.label, value: stands.value },
@@ -508,8 +513,29 @@ const make = Effect.gen(function* () {
             : [[kind, rows.map((one) => one.id)]];
         }),
       ),
+      parts: {
+        record: hash({ name: built.fileName, ...record }),
+        company: hash({ details, pay, sign, paper, logo: logo && sha256Hex(logo.bytes) }),
+        look: hash(look),
+      },
     };
   };
+
+  /** Whether it is a bill with nothing left to pay. */
+  const isPaidNow = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    { kind, row }: Effect.Success<ReturnType<typeof documentFor>>,
+  ) {
+    if (!printsBank(kind)) return false;
+    const done = yield* readDone({
+      orgId,
+      who: EVERYTHING,
+      moment: yield* momentOf(orgId),
+      kind: row.kind,
+      ids: [row.id],
+    });
+    return done.has(row.id);
+  });
 
   /** Whether what the page is made of changed since: the record, or one listed on it then or now. */
   const changedSince = Effect.fn("SpacePrints.changedSince")(function* (
@@ -567,11 +593,13 @@ const make = Effect.gen(function* () {
       return (yield* asker.store.record(asker.org, owner, record))?.rev === rev;
     return yield* Effect.gen(function* () {
       const personId = person === undefined ? undefined : AvalonPersonId.make(person);
+      // Someone leaving changes nothing on the page made for them.
       const as =
         personId === undefined
           ? owner
-          : (yield* engine.asker([{ _tag: "person", orgId: asker.orgId, personId }], asker.orgId))
-              .who;
+          : ((yield* readerThen(asker.orgId, personId)) ??
+            (yield* engine.asker([{ _tag: "person", orgId: asker.orgId, personId }], asker.orgId))
+              .who);
       const input = yield* inputOf(asker, held);
       const sheet = yield* documentFor(asker, as, input, plain ? null : undefined);
       if (since !== undefined) return !(yield* changedSince(asker.org, sheet, since));
@@ -630,21 +658,27 @@ const make = Effect.gen(function* () {
           many: false,
         };
       };
-      const isDone =
-        printsBank(kind) &&
-        (yield* readDone({
-          orgId,
-          who: EVERYTHING,
-          moment: yield* momentOf(orgId),
-          kind: row.kind,
-          ids: [row.id],
-        })).has(row.id);
+      const hasMoved = was !== undefined && was !== facts.amount?.value;
+      const title = built.data.serial ?? ownTitle(kind, row.cells);
+      const parts = old.facts?.parts;
       return {
-        title: cutLine(built.data.serial ?? recordTitle(kind, row), 60),
+        title: title === "" ? undefined : cutLine(title, 60),
+        noun: kindWords(row.kind, kind.d).one.toLowerCase(),
+        // A look can write the record's amounts another way, and then says nothing of the record.
+        record:
+          old.says === undefined ||
+          (parts !== undefined &&
+            parts.look === facts.parts.look &&
+            parts.record !== facts.parts.record),
+        company: parts !== undefined && parts.company !== facts.parts.company,
         added: addedOf(),
-        was,
-        now: facts.amount,
-        isPaid: isDone && was !== facts.amount?.value,
+        now: hasMoved ? facts.amount : null,
+        // Given anywhere on the page still, as an invoice's total is, it may be what the letter means.
+        owed:
+          hasMoved && printsBank(kind) && !stableStringify(built.data).includes(was)
+            ? was
+            : undefined,
+        isPaid: old.facts?.isPaid === false && (yield* isPaidNow(orgId, sheet)),
       } satisfies PageChange;
     },
     settled,
@@ -705,7 +739,7 @@ const make = Effect.gen(function* () {
       says: heldTo(sheet, plain !== undefined),
       plain: plain !== undefined,
       person: asker.who.owner ? undefined : asker.person.personId,
-      facts: factsOf(sheet),
+      facts: { ...factsOf(sheet), isPaid: yield* isPaidNow(input.orgId, sheet) },
     });
     const unchanged = check(sheet.row.rev);
     const kept = yield* keep(asker, input, sheet, pdf, unchanged).pipe(
@@ -996,37 +1030,53 @@ const make = Effect.gen(function* () {
         k.wakeup_id AS "madeBy", k.payload_json AS payload, w.state_json AS state
       FROM avalon_connection_asks k
       JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
-      WHERE k.org_id = ${asker.orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
+      WHERE k.org_id = ${asker.orgId} AND k.state = 'open'
+        AND (k.entry_record_id = ${row.id} OR EXISTS (
+          SELECT 1 FROM json_each(k.payload_json, '$.attachments') f
+            JOIN avalon_printed_pages p ON p.org_id = k.org_id
+              AND p.sha256 = json_extract(f.value, '$.sha256')
+          WHERE p.record_id = ${row.id} AND p.page = ${variant}))
         AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL AND ${isOwnersMail}
       ORDER BY k.proposed_at DESC, k.rowid DESC`;
     const found = rows.flatMap((one) => {
       const mail = Option.getOrUndefined(decodePrepared(one.payload));
       const send = Option.getOrUndefined(decodeCard(one.state))?.send;
-      if (mail?._tag !== "email" || send === undefined) return [];
-      const page = mail.attachments.find((file) => file.entryRecordId === row.id);
       const [by, printed] = one.madeBy.split(":");
       // An agent's mail with this record's page is this page too; another page printed here isn't.
       const isOther =
         by === MADE_BY_PRINT && one.madeBy.split(":").length > 2 && printed !== variant;
-      if (page === undefined || isOther) return [];
+      if (mail?._tag !== "email" || send === undefined || isOther) return [];
       return [
         {
           askId: one.askId,
           widgetId: AvalonWidgetId.make(one.widgetId),
           chatId: AvalonChatId.make(one.chatId),
-          page,
           send,
+          attachments: mail.attachments,
         },
       ];
     });
-    return yield* Effect.forEach(found, ({ page, ...one }) =>
+    const waiting = yield* Effect.forEach(found, ({ attachments, ...one }) =>
       Effect.gen(function* () {
-        const isOutdated =
-          page.entryRev !== row.rev ||
-          !(yield* saysTheSame(asker, pageShown({ ...page, entryRecordId: row.id })));
-        return { ...one, fileName: page.name, isOutdated } satisfies Waiting;
+        const page = attachments.find((file) => file.entryRecordId === row.id);
+        if (page !== undefined) {
+          const isOutdated =
+            page.entryRev !== row.rev ||
+            !(yield* saysTheSame(asker, pageShown({ ...page, entryRecordId: row.id })));
+          return [{ ...one, fileName: page.name, isOutdated } satisfies Waiting];
+        }
+        // Attached by its id in Files: this page while it says the same. An old one may be meant.
+        for (const { name, sha256 } of attachments) {
+          const held = (yield* printedAs(asker.orgId, sha256)).find(
+            (each) => each.record === row.id && each.page === variant,
+          );
+          if (held !== undefined && (yield* saysTheSame(asker, { ...held, name })))
+            return [{ ...one, fileName: name, isOutdated: false } satisfies Waiting];
+        }
+        return [];
       }),
     );
+    return waiting.flat();
   });
 
   const next: SpacePrints["Service"]["next"] = Effect.fn("SpacePrints.next")(

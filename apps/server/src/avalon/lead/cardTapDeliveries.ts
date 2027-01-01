@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { isPrintRefusal } from "../files/printedPages.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
 import { directKey } from "./LeadAccess.ts";
 
@@ -98,6 +99,21 @@ export const mailOutcome = Effect.fn("AvalonLeadDelivery.mailOutcome")(function*
       json_extract(payload_json, '$.confirmed.body') AS body, reason
     FROM latest`;
   return mail;
+});
+
+/**
+ * Why Confirm was refused on a mail that comes back by itself with its PDF made again. Its agent is
+ * told only if it doesn't (`notBack`), or it would make the mail a second time.
+ */
+export const mailComingBack = Effect.fn("AvalonLeadDelivery.mailComingBack")(function* (
+  orgId: AvalonOrgId,
+  widgetId: AvalonWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [mail] = yield* sql<{ reason: string }>`SELECT reason FROM avalon_connection_asks
+    WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND state = 'stale' AND owes_card = 1
+      AND reason IS NOT NULL`;
+  return mail !== undefined && isPrintRefusal(mail.reason) ? mail.reason : undefined;
 });
 
 /**
