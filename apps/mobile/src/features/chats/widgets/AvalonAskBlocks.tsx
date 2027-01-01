@@ -109,7 +109,7 @@ export function AvalonAskShows(props: {
         ) : (
           <AvalonFoldText key={key} text={block.text} fold={props.fold}>
             {(shown) => (
-              <Text textRole="footnote" className="text-foreground-secondary">
+              <Text textRole="body" className="text-foreground">
                 {shown}
               </Text>
             )}
@@ -119,7 +119,7 @@ export function AvalonAskShows(props: {
         return <AvalonAskFacts key={key} rows={block.rows} />;
       case "fallback":
         return (
-          <Text key={key} textRole="footnote" className="text-foreground-secondary">
+          <Text key={key} textRole="body" className="text-foreground">
             {block.text}
           </Text>
         );
@@ -136,7 +136,7 @@ function AvalonAskFacts(props: {
 }) {
   const grows = useAvalonTextGrows();
   return (
-    <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
+    <View className="gap-2">
       {props.rows.map((row, index) => {
         // A change takes two values, so its label gets a line of its own rather than a sliver.
         const stacked = grows || row.was !== null;
@@ -161,7 +161,7 @@ function AvalonAskFacts(props: {
               {row.label}
             </Text>
             <Text
-              textRole="footnote"
+              textRole="body"
               className={cn(
                 "font-t3-medium text-foreground",
                 stacked ? "text-left" : "shrink text-right",
@@ -170,7 +170,7 @@ function AvalonAskFacts(props: {
             >
               {row.was === null ? null : (
                 <Text
-                  textRole="footnote"
+                  textRole="body"
                   className="font-t3-regular text-foreground-muted line-through"
                 >
                   {row.was}{" "}

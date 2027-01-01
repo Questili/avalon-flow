@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a mail thread's date outside an Effect runtime.
-import { type AvalonCardBar, avalonQuestionBar } from "./avalonCardBar.ts";
+import { type AvalonCardBar, type AvalonCardButton, avalonQuestionBar } from "./avalonCardBar.ts";
 import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 import {
   avalonClaimText,
@@ -1536,14 +1536,14 @@ type AvalonChoiceSend<I, A> = (value: {
 
 const AVALON_SEND_EDITS = msg("Send with edits");
 
-/** The mail editor's rows under "…". Any other id is an answer's own, which may be any word. */
+/** The mail editor's own buttons. Any other id is an answer's own, which may be any word. */
 export const AVALON_SEND_EDIT_ROW = {
   edit: "avalon:edit",
   save: "avalon:save",
   discard: "avalon:discard",
 } as const;
 
-/** A card's options as its bar: a mail's yes sends the words on screen, and Edit sits under "…". */
+/** A card's options as its bar: a mail's yes sends the words on screen, and Edit sits beside it. */
 export function avalonChoiceBar(
   choice: Pick<AvalonChoiceCardView, "send" | "picks">,
   options: AvalonChoiceCardView["options"],
@@ -1579,27 +1579,22 @@ export function avalonChoiceBar(
     dismissible,
     resolve,
   );
+  const [send, ...refuse] = bar.buttons;
+  const own: ReadonlyArray<AvalonCardButton> =
+    controls !== null
+      ? [
+          { id: AVALON_SEND_EDIT_ROW.save, tone: "plain", ...controls.save },
+          { id: AVALON_SEND_EDIT_ROW.discard, tone: "quiet", ...controls.discard },
+        ]
+      : mail.editable
+        ? [{ id: AVALON_SEND_EDIT_ROW.edit, tone: "plain", label: AVALON_SEND_EDIT_COPY.edit }]
+        : [];
   return {
-    ...bar,
     // The card's own facts say it already; a line stays as its button's hint.
     lines: [],
-    rows: [
-      ...(controls !== null
-        ? [
-            { id: AVALON_SEND_EDIT_ROW.save, icon: "save" as const, ...controls.save },
-            { id: AVALON_SEND_EDIT_ROW.discard, icon: "remove" as const, ...controls.discard },
-          ]
-        : mail.editable
-          ? [
-              {
-                id: AVALON_SEND_EDIT_ROW.edit,
-                icon: "edit" as const,
-                label: AVALON_SEND_EDIT_COPY.edit,
-              },
-            ]
-          : []),
-      ...bar.rows,
-    ],
+    // While the words are open Discard is the way out, and it brings the refusal back.
+    buttons: send === undefined ? own : [send, ...own, ...(controls === null ? refuse : [])],
+    rows: bar.rows,
   };
 }
 

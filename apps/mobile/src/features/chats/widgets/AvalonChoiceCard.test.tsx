@@ -1047,10 +1047,10 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
   expect(screen.buttons().map((one) => one.textContent)).toEqual([
     "Read the whole email",
     "Send",
+    "Edit",
     "No",
   ]);
-  expect(screen.rows().map((one) => one.textContent)).toEqual(["Edit"]);
-  act(() => screen.rows()[0]!.click());
+  act(() => screen.button("Edit").click());
   // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
   for (const name of ["Mail message", "To"]) {
     act(() => field(name).focus());
@@ -1072,7 +1072,7 @@ it("a mail opens to read; edited, Send sends the edits, with its fields above th
     // The mail on its way goes to the address typed, and the inline fields stay above Send with edits while it sends.
     expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
     expect(before(field("To"), screen.button("Send with edits"))).toBe(true);
-    expect(screen.rows().map((one) => one.textContent)).toContain("Discard edits");
+    expect(screen.buttons().map((one) => one.textContent)).toContain("Discard edits");
   } finally {
     harness.hold = null;
     await act(async () => release());

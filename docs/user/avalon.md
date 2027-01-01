@@ -622,8 +622,8 @@ keeps the card open without sending until the account is signed in again under
 
 The card shows exactly what will be sent, from which account, to whom. One **Send** sends it
 once; **No** drops it. Only an owner can choose. To fix a mail's words yourself,
-choose **Edit** under **…**, change To, Cc, Subject or the message on the card, then **Send with edits** sends it as you left it, with
-no new draft from the agent. Under **…**, **Save** keeps your words on the card without sending, marked as
+choose **Edit**, change To, Cc, Subject or the message on the card, then **Send with edits** sends it as you left it, with
+no new draft from the agent. **Save** keeps your words on the card without sending, marked as
 edited by you, and its **Send** then sends them; leaving the chat or the app with changes saves
 them too. If the card changed meanwhile, your words stay on that device until the page is reloaded
 or the app restarts, and show again on the card for you to check and save. **Discard edits** puts

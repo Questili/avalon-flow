@@ -223,7 +223,6 @@ const DOC_FACE =
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
-  readonly borderless?: boolean;
   readonly label?: string;
   readonly children: ReactNode;
 }) {
@@ -232,10 +231,7 @@ export function CardFrame(props: {
       ref={keepCardFocus}
       tabIndex={-1}
       aria-label={props.label}
-      className={cn(
-        "flex w-full flex-col gap-3 rounded-xl bg-card px-4 py-3.5 text-sm",
-        !props.borderless && "border border-border",
-      )}
+      className="flex w-full flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-sm"
     >
       {props.eyebrow === undefined ? null : (
         <p className="text-xs font-medium text-muted-foreground">{props.eyebrow}</p>
@@ -1322,10 +1318,7 @@ function AvalonChoiceCard(props: {
           )
         }
       >
-        <CardFrame
-          borderless
-          label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
-        >
+        <CardFrame label={avalonChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}>
           <div className="contents">
             {blocks === null ||
             !avalonAskForShown(
@@ -1388,7 +1381,7 @@ function AvalonChoiceCard(props: {
             ) : choice.detail === null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
-                  <p className="whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                  <p className="whitespace-pre-wrap wrap-anywhere text-foreground">
                     <AvalonShownParts parts={avalonMarkedParts(shown)} />
                   </p>
                 )}
@@ -1633,7 +1626,7 @@ function AvalonSendLines(props: {
   if (props.lines.length === 0) return null;
   const picked = (label: string) => label === "From" && props.fromAction != null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className={cn("text-muted-foreground", picked(line.label) && "max-sm:col-span-2")}>

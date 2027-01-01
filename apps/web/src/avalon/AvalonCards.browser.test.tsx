@@ -559,11 +559,8 @@ it("a held call's claim can't speak as the card, no value reads reversed, and mo
   await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
 });
 
-/** Presses a row under the card's "…". */
-const pressMore = async (name: string) => {
-  await userEvent.click(page.getByRole("button", { name: "More" }));
-  await userEvent.click(page.getByRole("menuitem", { name }));
-};
+/** Presses one of the card's own buttons. */
+const press = (name: string) => userEvent.click(page.getByRole("button", { name, exact: true }));
 
 /** The From line, as the card's term and its value. */
 const fromLine = () => page.getByRole("definition").filter({ hasText: "ambermill.example" });
@@ -585,7 +582,7 @@ describe("a mail card's Edit", () => {
     );
     await using screen = await render(view());
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
-    await pressMore("Edit");
+    await press("Edit");
 
     const to = page.getByLabelText("To");
     await expect.element(to).toHaveValue("anita@orbitdental.example");
@@ -643,20 +640,20 @@ describe("a mail card's Edit", () => {
   it("saves or discards edits without sending, and isn't offered to one who can't send", async () => {
     setup();
     await using screen = await render(view());
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
-    await pressMore("Edit");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
 
     // Save keeps the words on the card for its Confirm; nothing is sent.
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await pressMore("Save");
-    await pressMore("Edit");
+    await press("Save");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     expect(state.saved).toEqual([
       {
@@ -675,7 +672,7 @@ describe("a mail card's Edit", () => {
     // Edit again before the saved card's update arrives: the saved words stay in place, and Discard
     // resets the card the save made, however late that update is.
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[1]).toEqual({
       orgId: "org-1",
@@ -690,10 +687,10 @@ describe("a mail card's Edit", () => {
       view(mail({ revision: 5, send: { subject: "Invoice for November", edited } })),
     );
     await expect.element(screen.getByText("Edited by you")).toBeVisible();
-    await pressMore("Edit");
+    await press("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     expect(state.saved[2]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -704,7 +701,7 @@ describe("a mail card's Edit", () => {
     // Hiding the tab saves the words and the editor stays. The save's answer lands before the
     // card's update does, and Discard edits still puts the draft back on the saved card.
     await screen.rerender(view(mail({ revision: 6 })));
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.type(page.getByLabelText("Subject"), ", again");
     {
       using _hidden = hideTab();
@@ -713,7 +710,7 @@ describe("a mail card's Edit", () => {
     expect(state.saved[3]).toMatchObject({ revision: 6, edit: { subject: "Invoice, again" } });
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice, again");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await pressMore("Discard edits");
+    await press("Discard edits");
     expect(state.saved[4]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -745,7 +742,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(tick).not.toBeChecked();
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
@@ -781,7 +778,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(fromLine().first()).toHaveTextContent(`Ambermill Billing <${BILLING}>`);
     await expect.element(screen.getByText("Account", { exact: true })).toBeVisible();
-    await pressMore("Edit");
+    await press("Edit");
     await expect
       .element(page.getByLabelText("Quoted message"))
       .toHaveTextContent("On Mon, Anita wrote: > Could you resend the invoice?");
@@ -805,7 +802,7 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
-    await pressMore("Edit");
+    await press("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
@@ -841,7 +838,7 @@ describe("a mail card's Edit", () => {
     });
     {
       await using _left = await render(view());
-      await pressMore("Edit");
+      await press("Edit");
       await userEvent.type(page.getByLabelText("Subject"), " for November");
     }
     expect(state.saved).toEqual([
@@ -862,7 +859,7 @@ describe("a mail card's Edit", () => {
       .toHaveTextContent("This card changed or was answered. Look at it again.");
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     expect(state.saved).toHaveLength(1);
-    await pressMore("Save");
+    await press("Save");
     expect(state.saved[1]).toMatchObject({
       revision: 3,
       edit: { subject: "Invoice for November" },

@@ -113,16 +113,14 @@ export function AvalonAskShows(props: {
           </p>
         ) : (
           <AvalonFoldText key={key} text={block.text} fold={props.fold}>
-            {(shown) => (
-              <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
-            )}
+            {(shown) => <p className="whitespace-pre-line text-foreground">{shown}</p>}
           </AvalonFoldText>
         );
       case "table":
         return <AvalonAskFacts key={key} rows={block.rows} />;
       case "fallback":
         return (
-          <p key={key} className="whitespace-pre-line text-xs text-muted-foreground">
+          <p key={key} className="whitespace-pre-line text-foreground">
             {block.text}
           </p>
         );
@@ -138,11 +136,11 @@ function AvalonAskFacts(props: {
   }>;
 }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
       {props.rows.map((row) => (
         <Fragment key={row.label}>
           <dt className="text-muted-foreground">{row.label}</dt>
-          <dd className="text-end font-medium text-foreground tabular-nums">
+          <dd className="font-medium text-foreground tabular-nums">
             {row.was === null ? null : (
               <>
                 <del className="font-normal text-muted-foreground">{row.was}</del>{" "}

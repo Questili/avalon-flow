@@ -138,26 +138,25 @@ function SendLines(props: {
 }) {
   if (props.lines.length === 0) return null;
   return (
-    <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
+    <View className="gap-2">
       {props.lines.map((line, index) => (
         <View
           key={line.label}
           className={cn(
-            "flex-row items-baseline gap-3",
+            "flex-row gap-3",
+            line.label === "From" && props.fromAction != null ? "items-center" : "items-baseline",
             index > 0 && "border-t border-border-subtle pt-2",
           )}
         >
+          <Text textRole="footnote" className="w-16 shrink-0 text-foreground-muted">
+            {line.label}{" "}
+          </Text>
           {line.label === "From" && props.fromAction != null ? (
             props.fromAction
           ) : (
-            <>
-              <Text textRole="footnote" className="w-16 shrink-0 text-foreground-muted">
-                {line.label}{" "}
-              </Text>
-              <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
-                {avalonAddressPieces(line.value).join("​")}
-              </Text>
-            </>
+            <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+              {avalonAddressPieces(line.value).join("​")}
+            </Text>
           )}
         </View>
       ))}
@@ -349,13 +348,14 @@ function SendDetail(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: choosing, disabled: pickFrom.busy }}
+              accessibilityLabel={`${send.from[0]?.label} ${send.from[0]?.value}`}
               accessibilityHint="Pick another address to send from"
               disabled={pickFrom.busy}
               onPress={() => setChoosing(!choosing)}
-              className="min-h-11 min-w-0 shrink flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-1"
+              className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-60"
             >
-              <Text textRole="footnote" className="shrink text-foreground">
-                {send.from[0]?.label} {avalonAddressPieces(send.from[0]?.value ?? "").join("​")}
+              <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+                {avalonAddressPieces(send.from[0]?.value ?? "").join("​")}
               </Text>
               <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
                 {choosing ? "Done" : "Change"}
@@ -567,7 +567,8 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
   const [open, setOpen] = useState(false);
   return (
     <View className="gap-2">
-      <View className="flex-row">
+      {/* The words line up with the text above, not the button's own padding. */}
+      <View className="-ml-5 flex-row">
         <Button
           tone="text"
           size="compact"
@@ -1108,7 +1109,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               )
         }
       >
-        <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
+        <View className="w-full gap-3 rounded-[20px] border border-border bg-card-alt p-4">
           <View
             // Grouped for VoiceOver, except around Change, the editor, a file's preview or a draft's Open: a group hides them.
             accessible={grouped}
@@ -1182,7 +1183,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
             ) : choice.detail === null || picks !== null ? null : (
               <AvalonFoldText text={choice.detail} fold={cardFold}>
                 {(shown) => (
-                  <Text textRole="footnote" className="text-foreground-secondary">
+                  <Text textRole="body" className="text-foreground">
                     <ShownParts parts={avalonMarkedParts(shown)} isolate={false} />
                   </Text>
                 )}
