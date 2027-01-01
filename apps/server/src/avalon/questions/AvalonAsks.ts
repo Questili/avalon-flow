@@ -180,6 +180,8 @@ type Answer = AvalonAskSubmit & {
         readonly revision: number;
         readonly clientActionId: string;
         readonly dismiss?: true;
+        /** The card's boxes came with it. Without it, a bare press, from a place that may not show them. */
+        readonly form?: true;
         /** The one value the client checked before the tap (the sent-mail tick): its action's alone. */
         readonly checkedSent?: AvalonSendTry;
         readonly run: (
@@ -1830,15 +1832,14 @@ const make = Effect.gen(function* () {
       const fields = blocks.ask.flatMap((block) =>
         block.type === "value" && "id" in block ? [block] : [],
       );
-      if (fields.length > 0) {
-        // A field the answer leaves out stands as the card suggested it.
-        const left = fields.flatMap(({ id, value }) =>
-          value === undefined || values?.[id] !== undefined ? [] : [[id, value] as const],
-        );
-        const filled = { ...values, ...Object.fromEntries(left) };
-        if (avalonAskNeeds(fields, ({ id }) => filled[id]) !== undefined)
+      if (input.form === true) {
+        // What the person sent is all they saw: a suggestion missing from it counts as empty.
+        if (avalonAskNeeds(fields, ({ id }) => values?.[id]) !== undefined)
           return yield* invalid("Fill in the fields, or reply in this chat.");
-        values = filled;
+      } else if (fields.length > 0) {
+        if (fields.some((field) => field.value === undefined))
+          return yield* invalid("Fill in the fields, or reply in this chat.");
+        values = Object.fromEntries(fields.map(({ id, value }) => [id, value!]));
       }
     }
     // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale.

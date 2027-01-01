@@ -42,6 +42,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -2127,6 +2128,7 @@ it.effect(
         { "value-1": "  ", "value-2": "30 days" },
         { "value-2": "30 days", "value-3": "Gate 4" },
         { "value-1": "NW-2231", "value-2": "" },
+        { "value-1": "NW-2231" },
       ]) {
         const refused = yield* Effect.flip(submit(values));
         // In words every released phone shows as they are, beside what was typed.
@@ -2140,6 +2142,39 @@ it.effect(
         "Account: NW-2231 · Payment terms: 45 days",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a bare press never answers with a suggestion beside a box left empty", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks } = yield* seed();
+    const suggested = { ...field("value-1", "Payment terms"), value: "30 days" };
+    const press = Effect.fnUntraced(function* (
+      clientId: string,
+      ask: ReadonlyArray<ReturnType<typeof field>>,
+    ) {
+      const opened = yield* open({
+        clientId,
+        question: `Confirm the details? (${clientId})`,
+        options: [{ label: "Send" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask,
+          buttons: [{ id: "submit", label: "Send", does: "submit" }],
+        },
+      });
+      const { widget } = yield* asks.read(opened.askId, [zoya]);
+      const exit = yield* Effect.exit(chat.act([zoya], { ...tap(widget), value: "submit" }));
+      return { exit, state: decode((yield* asks.read(opened.askId, [zoya])).widget.state) };
+    });
+    const unseen = yield* press("bare-optional", [suggested, field("value-2", "Notes (optional)")]);
+    assert.isTrue(Exit.isFailure(unseen.exit));
+    assert.isNull(unseen.state.answer);
+    // Every box suggested, the press still says yes to them all.
+    const whole = yield* press("bare-suggested", [suggested]);
+    assert.isTrue(Exit.isSuccess(whole.exit));
+    assert.strictEqual(whole.state.answerWords, "30 days");
+  }).pipe(Effect.provide(layer)),
 );
 
 it("a filled card whose fields can't be named reads as its button, then as what was typed", () => {

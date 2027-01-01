@@ -2554,9 +2554,12 @@ const make = Effect.gen(function* () {
         : request.actionId === AVALON_CHOICE_CARD_ACTION && typeof request.value === "string"
           ? { button: request.value }
           : request.actionId === AVALON_ASK_SUBMIT_ACTION
-            ? yield* decodeAskSubmit(request.value).pipe(
-                Effect.mapError(() => answerRefusal(request.value)),
-              )
+            ? {
+                ...(yield* decodeAskSubmit(request.value).pipe(
+                  Effect.mapError(() => answerRefusal(request.value)),
+                )),
+                form: true as const,
+              }
             : undefined;
     if (input === undefined) return yield* invalidState;
     const handler = onChoice;

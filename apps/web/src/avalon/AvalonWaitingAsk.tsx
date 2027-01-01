@@ -100,14 +100,12 @@ function AvalonWaitingOneAsk(
   const m = useMessages();
   const direct = avalonChatDirect(props.chats.find((chat) => chat.chatId === item.chatId));
   const read = avalonClient.askCard({ environmentId, input: { askId: props.askId } });
-  const result = useAtomValue(read);
-  const card = Option.getOrNull(AsyncResult.value(result));
+  // Unread, or more than this build draws, it offers no answers here: the row opens it.
+  const card = Option.getOrNull(AsyncResult.value(useAtomValue(read)));
   const viewer = useAvalonAskViewer(environmentId, props.viewerPersonId);
-  if (card === null && AsyncResult.isFailure(result)) return <AvalonWaitingQuestion {...props} />;
   if (card?.kind === "line") return null;
   const widget = card?.ask.widget ?? null;
   const view = widget === null ? null : avalonAskWidgetView(widget, viewer);
-  if (view !== null && view.kind !== "blocks") return <AvalonWaitingQuestion {...props} />;
   const bar =
     widget === null || view === null
       ? null
