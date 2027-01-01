@@ -10,6 +10,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { AvalonDayField } from "../../components/AvalonDayField";
+import { useAvalonSheetDiscard } from "../../components/AvalonWorkPieces";
 
 /** The day older mail is read from, today at the latest. */
 export function EngineMailSince(props: {
@@ -43,9 +44,15 @@ export function EngineReadOlder(props: {
 }) {
   const m = useMessages();
   const [now] = useState(() => Date.now());
-  const [day, setDay] = useState(() => avalonMailSinceDay(now));
+  const [initial] = useState(() => avalonMailSinceDay(now));
+  const [day, setDay] = useState(initial);
+  const discard = useAvalonSheetDiscard(day !== initial);
   return (
-    <Sheet title={m(AVALON_ENGINE_MAIL_COPY.readOlderFrom(props.address))} onClose={props.onClose}>
+    <Sheet
+      title={m(AVALON_ENGINE_MAIL_COPY.readOlderFrom(props.address))}
+      {...discard}
+      onClose={props.onClose}
+    >
       <SheetScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {m(AVALON_ENGINE_MAIL_COPY.readOlderDetail)}

@@ -21,6 +21,8 @@ export interface AvalonComposerEditing {
   /** Why the last save failed; the changed words stay in the box. */
   readonly error: string | null;
   readonly onSave: (body: string) => void;
+  /** Whether its words now differ from the posted ones. */
+  readonly onTyped: (typed: boolean) => void;
   readonly onCancel: () => void;
 }
 
@@ -106,6 +108,7 @@ export function AvalonComposerEdit(props: {
                 onChangeText={(next) => {
                   latest.current = next;
                   setText(next);
+                  editing.onTyped(next.trim() !== editing.body.trim());
                 }}
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}

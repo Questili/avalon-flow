@@ -57,6 +57,7 @@ import {
   sayAvalonEngineDone,
   useAvalonEngineChoices,
 } from "./useAvalonEngine";
+import { useAvalonSheetDiscard } from "../components/AvalonWorkPieces";
 
 export const { manyCalls, stepNow, useMayChangeMany } = makeAvalonEngineMany(avalonHookApp);
 
@@ -217,6 +218,7 @@ export function EngineManySheet(props: {
   });
   const [choosing, setChoosing] = useState(true);
   const { check, options, way, ways } = form;
+  const discard = useAvalonSheetDiscard(way !== null && Object.keys(form.draft).length > 0);
   const what = options?.ok === true ? options.value : null;
   const row = (one: AvalonManyWay) => (
     <ListRow
@@ -241,6 +243,7 @@ export function EngineManySheet(props: {
               (what.count === 1 ? what.one : what.many).toLocaleLowerCase(),
             ),
       )}
+      {...discard}
       dismissDisabled={form.saving}
       onClose={props.onClose}
     >

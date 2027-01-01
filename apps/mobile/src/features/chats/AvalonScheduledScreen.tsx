@@ -67,7 +67,11 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonWorkLoading, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import {
+  askAvalonDiscard,
+  AvalonWorkLoading,
+  useAvalonAskBeforeDiscard,
+} from "./components/AvalonWorkPieces";
 import { AvalonScheduledEditView } from "./AvalonScheduledEdit";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { avalonScheduled } from "./state/avalonScheduled";
@@ -379,9 +383,8 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<AvalonScheduledDraft | null>(null);
   const [opened, setOpened] = useState<AvalonScheduledDraft | null>(null);
-  useAvalonAskBeforeDiscard(
-    editing !== null && opened !== null && avalonFormTyped(opened, editing),
-  );
+  const typed = editing !== null && opened !== null && avalonFormTyped(opened, editing);
+  useAvalonAskBeforeDiscard(typed);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<AvalonScheduledSaid | null>(null);
   const refresh = () => {
@@ -446,8 +449,12 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
         onChange={setEditing}
         onDismissProblem={() => setProblem(null)}
         onCancel={() => {
-          setProblem(null);
-          setEditing(null);
+          const close = () => {
+            setProblem(null);
+            setEditing(null);
+          };
+          if (typed) askAvalonDiscard(close);
+          else close();
         }}
         onSave={() =>
           void act(

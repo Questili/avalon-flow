@@ -154,6 +154,7 @@ vi.mock("../../threads/HtmlRenderWebView", () => ({
 }));
 vi.mock("../components/AvalonWorkPieces", () => ({
   AvalonWorkPrivateMark: () => null,
+  useAvalonAskBeforeDiscard: () => () => undefined,
   AvalonFoldSection: ({ title, summary, open, onOpenChange, children }: Props) => (
     <section>
       <button

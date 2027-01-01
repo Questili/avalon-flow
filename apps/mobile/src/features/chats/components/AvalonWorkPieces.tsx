@@ -49,6 +49,31 @@ export const AvalonWorkAboveKeyboard = createContext<
   ((node: ComponentRef<typeof View>) => void) | null
 >(null);
 
+/** The one question before typing that isn't saved is lost. */
+export function askAvalonDiscard(onDiscard: () => void, detail?: string) {
+  Dialog.alert(
+    AVALON_FORM_DISCARD.title,
+    detail,
+    [
+      { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+      { text: AVALON_FORM_DISCARD.discard, style: "destructive", onPress: onDiscard },
+    ],
+    { cancelable: true },
+  );
+}
+
+/** The same question for a `Sheet` drawn over a screen: spread it on the sheet. */
+export function useAvalonSheetDiscard(typed: boolean) {
+  const [open, setOpen] = useState(true);
+  return {
+    open,
+    onCloseRequest: typed ? () => askAvalonDiscard(() => setOpen(false)) : undefined,
+  };
+}
+
+/** A way out already being asked about, so two edits on one screen still ask once. */
+let asked: unknown = null;
+
 /**
  * Closing a form sheet that holds typed, unsaved words asks once, whether by its ✕, a swipe down or
  * Android's Back; an untouched one closes at once. Call the returned `leave` before closing it
@@ -60,23 +85,13 @@ export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void
   const left = useRef(false);
   useAvalonPreventRemove(typed || saving, ({ data }) => {
     if (left.current) return navigation.dispatch(data.action);
-    if (saving) return;
-    Dialog.alert(
-      AVALON_FORM_DISCARD.title,
-      undefined,
-      [
-        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-        {
-          text: AVALON_FORM_DISCARD.discard,
-          style: "destructive",
-          onPress: () => {
-            onDiscard?.();
-            navigation.dispatch(data.action);
-          },
-        },
-      ],
-      { cancelable: true },
-    );
+    if (saving || asked === data.action) return;
+    asked = data.action;
+    askAvalonDiscard(() => {
+      asked = null;
+      onDiscard?.();
+      navigation.dispatch(data.action);
+    });
   });
   return () => {
     left.current = true;

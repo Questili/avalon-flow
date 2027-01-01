@@ -43,6 +43,7 @@ import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";
+import { useAvalonSheetDiscard } from "./AvalonWorkPieces";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -274,6 +275,7 @@ function AvalonTasksKeyMakeSheet(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const checked = avalonTasksKeyLabelCheck(label);
+  const discard = useAvalonSheetDiscard(made === null && label.trim() !== "");
 
   const make = async () => {
     if (!checked.ok || busy) return;
@@ -332,6 +334,7 @@ function AvalonTasksKeyMakeSheet(props: {
           ? AVALON_TASKS_KEYS_COPY.makeTitle
           : AVALON_TASKS_KEYS_COPY.madeTitle(made.key.label)
       }
+      {...discard}
       dismissDisabled={view.dismissDisabled}
       onClose={props.onClose}
     >

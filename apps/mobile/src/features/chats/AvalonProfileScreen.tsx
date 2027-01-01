@@ -1,4 +1,3 @@
-import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
@@ -92,12 +91,14 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonClockText, avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import {
+  askAvalonDiscard,
   AvalonFoldSection,
   AvalonGateView,
   AvalonWorkFieldBox,
   AvalonWorkFrame,
   AvalonWorkStaleNotice,
   AvalonWorkToggleRow,
+  useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
@@ -443,8 +444,14 @@ function AvalonGithubUsername(props: {
   const login = props.profile.githubLogin ?? null;
   const canEdit = allowed && props.mayEdit;
   const editing = canEdit && draft !== null;
-  const save = async (typed: string) => {
-    const checked = avalonGithubLoginInput(typed);
+  const typed = editing && draft.trim() !== (login ?? "");
+  useAvalonAskBeforeDiscard(typed, undefined, busy);
+  const close = () => {
+    setDraft(null);
+    setProblem(null);
+  };
+  const save = async (text: string) => {
+    const checked = avalonGithubLoginInput(text);
     if (!checked.ok) return setProblem(checked.problem);
     setBusy(true);
     setProblem(null);
@@ -497,10 +504,7 @@ function AvalonGithubUsername(props: {
               size="compact"
               label={cancel}
               disabled={busy}
-              onPress={() => {
-                setDraft(null);
-                setProblem(null);
-              }}
+              onPress={() => (typed ? askAvalonDiscard(close) : close())}
             />
             {login === null ? null : (
               <Button
@@ -776,7 +780,6 @@ function ProfileForm(props: {
   const [problem, setProblem] = useState<string | null>(null);
   // The picture saves the moment it is chosen; this says so, and lets Save close the sheet.
   const [pictureDone, setPictureDone] = useState<string | null>(null);
-  const saved = useRef(false);
   const dirty = props.quietOnly
     ? JSON.stringify(avalonDraftQuietHours(draft)) !==
       JSON.stringify(avalonDraftQuietHours(initial))
@@ -790,19 +793,7 @@ function ProfileForm(props: {
     setProblem(null);
   };
 
-  useAvalonPreventRemove(dirty || busy !== null, ({ data }) => {
-    if (saved.current) return navigation.dispatch(data.action);
-    if (busy !== null) return;
-    Dialog.alert(
-      "Discard changes?",
-      "What you typed will be lost.",
-      [
-        { text: "Keep editing", style: "cancel" },
-        { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-      ],
-      { cancelable: true },
-    );
-  });
+  const leave = useAvalonAskBeforeDiscard(dirty, undefined, busy !== null);
 
   const send = (changes: Omit<AvalonPeopleUpdateProfileInput, "orgId" | "personId">) =>
     update({ environmentId, input: { orgId, personId: profile.personId, ...changes } });
@@ -813,7 +804,7 @@ function ProfileForm(props: {
     let merged = false;
     if (!props.quietOnly) {
       if (!dirty) {
-        saved.current = true;
+        leave();
         return navigation.goBack();
       }
       const live = avalonProfileDraft(props.liveProfile);
@@ -841,7 +832,7 @@ function ProfileForm(props: {
         : { quietHours: checked.changes.quietHours }
       : checked.changes;
     if (Object.keys(changes).length === 0) {
-      saved.current = true;
+      leave();
       return navigation.goBack();
     }
     setBusy("saving");
@@ -856,7 +847,7 @@ function ProfileForm(props: {
           m,
         ),
       );
-    saved.current = true;
+    leave();
     if (merged) sayAvalonEngineDone({ environmentId, orgId }, m(AVALON_FORM_MERGED), null);
     navigation.goBack();
   };

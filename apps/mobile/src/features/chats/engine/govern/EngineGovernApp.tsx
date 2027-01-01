@@ -21,7 +21,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
 import { useNowMinuteMs } from "../../../../lib/clock";
 import { avalonHaptics } from "../../avalonHaptics";
-import { AvalonWorkTextField } from "../../components/AvalonWorkPieces";
+import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "../../components/AvalonWorkPieces";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { useAvalonSyncs } from "../engineSyncHooks";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
@@ -276,6 +276,7 @@ function AppLink(props: {
   const [url, setUrl] = useState(link?.url ?? "");
   const next = { name: name.trim(), url: url.trim() };
   const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
+  useAvalonAskBeforeDiscard(!isSame);
   return (
     <View className="gap-3">
       <ListSection title={m(COPY.link)} footer={m(COPY.linkHint)}>

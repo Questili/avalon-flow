@@ -2,6 +2,12 @@ import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkFo
 import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import type { AvalonPersonProfile } from "@t3tools/contracts/avalonPeople";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -35,7 +41,10 @@ vi.mock("./AvalonRouteModalGuard", async (importOriginal) => ({
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { useState } from "react";
 import { AvalonAwayRow } from "./AvalonAway";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
+import { ownTestRouter } from "./avalonTestRouter.testkit";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 
 const environmentId = EnvironmentId.make("env-1");
@@ -137,5 +146,79 @@ describe("Web dialog discard guards", () => {
     expect(host.savedProfiles).toEqual([
       { orgId, personId: profile.personId, awayFrom: null, awayUntil: null },
     ]);
+  });
+
+  it("asks before another page or browser Back loses typed words, and never after a save", async () => {
+    const go = vi.fn<() => void>();
+    function NoteForm() {
+      const [note, setNote] = useState("");
+      const discard = useAvalonFormDiscard(note !== "", () => setNote(""));
+      return (
+        <>
+          <input aria-label="Note" value={note} onChange={(event) => setNote(event.target.value)} />
+          <button
+            type="button"
+            onClick={() => {
+              setNote("");
+              go();
+            }}
+          >
+            Save and open
+          </button>
+          {discard.ask}
+        </>
+      );
+    }
+    // The browser's own history: a test router's never asks before Back.
+    using stack = new DisposableStack();
+    const before = window.location.href;
+    stack.defer(() => window.history.replaceState(null, "", before));
+    const history = createBrowserHistory();
+    stack.defer(() => history.destroy());
+    history.push("/avalon/first");
+    history.flush();
+    const owned = ownTestRouter("/avalon", () =>
+      createRouter({ routeTree: createRootRoute({ component: NoteForm }), history }),
+    )!;
+    stack.defer(owned.dispose);
+    await using _screen = await render(<RouterProvider router={owned.router} />, {
+      router: false,
+    });
+    const open = (path: string) => history.push(path);
+    const at = () => window.location.pathname;
+    const question = page.getByText(AVALON_FORM_DISCARD.title);
+    const note = page.getByLabelText("Note");
+
+    // Untouched: another page opens without a question.
+    open("/avalon/second");
+    await expect.poll(at).toBe("/avalon/second");
+
+    // Typed: Back and another page both ask, and Keep editing keeps the words and the place.
+    await userEvent.fill(note, "Call Rhea");
+    for (const leave of [() => window.history.back(), () => open("/avalon/third")]) {
+      leave();
+      await expect.element(question).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: AVALON_FORM_DISCARD.keep }));
+      await expect.element(question).not.toBeInTheDocument();
+      await expect.element(note).toHaveValue("Call Rhea");
+      await expect.poll(at).toBe("/avalon/second");
+    }
+    // Closing the tab gets the browser's own warning.
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+
+    // Discard goes on, once.
+    open("/avalon/third");
+    await userEvent.click(page.getByRole("button", { name: AVALON_FORM_DISCARD.discard }));
+    await expect.poll(at).toBe("/avalon/third");
+    await expect.element(question).not.toBeInTheDocument();
+
+    // A save that clears the form and moves on in the same turn is never asked about.
+    await userEvent.fill(note, "Saved");
+    go.mockImplementation(() => open("/avalon/made"));
+    await userEvent.click(page.getByRole("button", { name: "Save and open" }));
+    await expect.poll(at).toBe("/avalon/made");
+    await expect.element(question).not.toBeInTheDocument();
   });
 });

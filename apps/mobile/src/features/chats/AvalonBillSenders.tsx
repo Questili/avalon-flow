@@ -45,6 +45,7 @@ import {
   AvalonWorkLoading,
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
+  useAvalonSheetDiscard,
 } from "./components/AvalonWorkPieces";
 import { NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { avalonClient, retryAvalonAccess } from "./state/avalonClient";
@@ -329,9 +330,11 @@ function ReadSince(props: {
   const { environmentId, orgId } = props.target;
   const command = useAtomCommand(avalonClient.billSendersReadSince, { reportFailure: false });
   const [opened] = useState(() => avalonNow());
-  const [since, setSince] = useState(() => avalonBillSenderSinceDefault(opened));
+  const [initial] = useState(() => avalonBillSenderSinceDefault(opened));
+  const [since, setSince] = useState(initial);
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<{ line: string; problem: boolean } | null>(null);
+  const discard = useAvalonSheetDiscard(since !== initial && result?.problem !== false);
 
   const read = async () => {
     if (reading || !props.approved) return;
@@ -351,6 +354,7 @@ function ReadSince(props: {
   return (
     <Sheet
       title={AVALON_BILL_SENDERS.readSince.submit}
+      {...discard}
       dismissDisabled={reading}
       onClose={props.onClose}
     >

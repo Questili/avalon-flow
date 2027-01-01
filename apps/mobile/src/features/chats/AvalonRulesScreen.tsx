@@ -54,8 +54,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { AvalonGuideLink } from "./components/AvalonGuideLink";
 import {
-  AvalonGateView,
+  askAvalonDiscard,
   AvalonFoldSection,
+  AvalonGateView,
   AvalonWorkFrame,
   AvalonWorkStaleNotice,
   AvalonWorkTextField,
@@ -599,19 +600,7 @@ function AvalonRulesCurrent(props: {
           size="compact"
           label={AVALON_RULES_COPY.stale.discard}
           onPress={() =>
-            Dialog.alert(
-              AVALON_FORM_DISCARD.title,
-              AVALON_RULES_COPY.stale.discardDetail,
-              [
-                { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-                {
-                  text: AVALON_FORM_DISCARD.discard,
-                  style: "destructive",
-                  onPress: props.onTakeCurrent,
-                },
-              ],
-              { cancelable: true },
-            )
+            askAvalonDiscard(props.onTakeCurrent, AVALON_RULES_COPY.stale.discardDetail)
           }
         />
       </View>

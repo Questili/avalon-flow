@@ -28,7 +28,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonScrollView } from "../components/AvalonScrollView";
-import { AvalonFoldRow } from "../components/AvalonWorkPieces";
+import { AvalonFoldRow, useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
 import type { AvalonConnectionsTarget } from "./avalonConnectionTarget";
 
@@ -96,8 +96,13 @@ export function AvalonGitHubConnectSheet(props: { readonly target: AvalonConnect
     onLoaded();
   }, [loaded]);
 
-  const close = () => {
+  const cancelCode = () => {
     if (step.step === "code") void actions.cancel();
+  };
+  const typed = step.step !== "done" && token.trim() !== "";
+  useAvalonAskBeforeDiscard(typed, cancelCode);
+  const close = () => {
+    if (!typed) cancelCode();
     navigation.goBack();
   };
   const said = problem ?? (step.step === "start" && busy === null ? step.failed : null);

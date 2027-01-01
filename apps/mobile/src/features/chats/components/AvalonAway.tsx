@@ -1,3 +1,4 @@
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_AWAY,
   avalonAwayLine,
@@ -31,6 +32,7 @@ import { avalonAwayRangeShortcuts } from "./avalonDateHelpers";
 import { AvalonDayField } from "./AvalonDayField";
 import { useAvalonTextGrows } from "./avalonTextGrows";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
+import { useAvalonSheetDiscard } from "./AvalonWorkPieces";
 
 /** Compact inline Away row for grouping inside a shared card alongside Working hours. */
 export function AvalonAwayCompactRow(props: {
@@ -137,7 +139,9 @@ function AvalonAwaySheet(props: {
   const bottomInset = useUnadjustedBottomInset();
   const { profile } = props;
   const [opened] = useState(() => new Date());
-  const [draft, setDraft] = useState(() => avalonLeaveDraft(profile, opened, profile.timeZone));
+  const [initial] = useState(() => avalonLeaveDraft(profile, opened, profile.timeZone));
+  const [draft, setDraft] = useState(initial);
+  const discard = useAvalonSheetDiscard(avalonFormTyped(initial, draft));
   const [problem, setProblem] = useState<string | null>(null);
   const workDays = profile.workHours?.days;
   const daysOff =
@@ -159,7 +163,12 @@ function AvalonAwaySheet(props: {
     if (wrong === null) void props.onSave(avalonLeaveSaved(draft, new Date(), profile.timeZone));
   };
   return (
-    <Sheet title={AVALON_AWAY.label} onClose={props.onClose} dismissDisabled={props.busy}>
+    <Sheet
+      title={AVALON_AWAY.label}
+      {...discard}
+      onClose={props.onClose}
+      dismissDisabled={props.busy}
+    >
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"

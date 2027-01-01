@@ -26,7 +26,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
-import { useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import { askAvalonDiscard, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
 import { avalonClearInstructionsConfirmRequest } from "./state/avalonFormLatch";
 
@@ -53,6 +53,10 @@ export function AvalonAgentInstructions(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const body = loaded?.body ?? "";
   useAvalonAskBeforeDiscard(draft !== null && draft.trim() !== body.trim(), undefined, busy);
+  const close = () => {
+    setDraft(null);
+    setProblem(null);
+  };
   const length = draft?.trim().length ?? 0;
   const over = length > AVALON_AGENT_INSTRUCTIONS_MAX;
 
@@ -183,10 +187,7 @@ export function AvalonAgentInstructions(props: {
                 tone="secondary"
                 size="compact"
                 disabled={busy}
-                onPress={() => {
-                  setDraft(null);
-                  setProblem(null);
-                }}
+                onPress={() => (draft.trim() === body.trim() ? close() : askAvalonDiscard(close))}
               />
             </View>
           </View>

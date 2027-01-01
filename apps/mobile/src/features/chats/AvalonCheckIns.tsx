@@ -1,3 +1,4 @@
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type {
   AvalonCheckIn,
@@ -39,7 +40,11 @@ import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { AVALON_ACTION_ICONS } from "./components/avalonMenus";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
-import { AvalonWorkLoading, AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import {
+  AvalonWorkLoading,
+  AvalonWorkToggleRow,
+  useAvalonAskBeforeDiscard,
+} from "./components/AvalonWorkPieces";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { avalonClient, refreshAvalonBriefs } from "./state/avalonClient";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -251,8 +256,10 @@ function CheckInForm(
   const fields = avalonBriefSheetFields({ checkIn });
   const save = useAtomCommand(avalonClient.checkInSave, { reportFailure: false });
   const act = useAtomCommand(avalonClient.checkInAct, { reportFailure: false });
-  const [draft, setDraft] = useState({ at: checkIn.at, days: checkIn.days });
+  const [opened] = useState({ at: checkIn.at, days: checkIn.days });
+  const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
+  const leave = useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft), undefined, saving);
   const [problem, setProblem] = useState<string | null>(null);
   const invalid = avalonBriefProblem(draft);
   const environmentId = props.environmentId;
@@ -272,7 +279,10 @@ function CheckInForm(
       );
     else {
       refreshScheduledCheckIn(props, checkIn.scheduleId);
-      if (close) navigation.goBack();
+      if (close) {
+        leave();
+        navigation.goBack();
+      }
     }
   };
   const tap = (action: AvalonCheckInActInput["action"]) =>

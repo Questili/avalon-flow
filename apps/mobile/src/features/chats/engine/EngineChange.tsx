@@ -38,6 +38,7 @@ import {
   useAvalonEnginePublish,
   useEngineAskChief,
 } from "./useEngineBuild";
+import { useAvalonSheetDiscard } from "../components/AvalonWorkPieces";
 
 interface EngineChangeProps {
   readonly target: AvalonWorkTarget;
@@ -55,6 +56,9 @@ export function EngineChange(props: EngineChangeProps) {
   const [made, setMade] = useState(props.open);
   const update = useAvalonEngineNewer(props.target, made === "offer" ? props.space.space : null);
   const offer = made === "offer" && !update.starter;
+  /** The note for the change's history. */
+  const [why, setWhy] = useState<string | null>(null);
+  const discard = useAvalonSheetDiscard((why ?? "").trim() !== "");
   const title = m(
     offer
       ? AVALON_ENGINE_CHANGE_COPY.offer(props.space.name)
@@ -70,10 +74,17 @@ export function EngineChange(props: EngineChangeProps) {
       onClose={props.onClose}
     />
   ) : (
-    <EngineChangeCard {...props} made={made === "offer" ? 0 : made} update={update} />
+    <EngineChangeCard
+      {...props}
+      made={made === "offer" ? 0 : made}
+      update={update}
+      why={why}
+      onWhy={setWhy}
+      onAskClose={discard.onCloseRequest ?? props.onClose}
+    />
   );
   return (
-    <Sheet title={title} onClose={props.onClose} dismissDisabled={update.busy}>
+    <Sheet title={title} {...discard} onClose={props.onClose} dismissDisabled={update.busy}>
       <SheetScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, gap: 16 }}>
         {content}
       </SheetScrollView>
@@ -85,6 +96,10 @@ function EngineChangeCard(
   props: EngineChangeProps & {
     readonly made: number;
     readonly update: ReturnType<typeof useAvalonEngineNewer>;
+    readonly why: string | null;
+    readonly onWhy: (why: string) => void;
+    /** Close, asking first when the note isn't sent. */
+    readonly onAskClose: () => void;
   },
 ) {
   const { target, space, online } = props;
@@ -123,7 +138,7 @@ function EngineChangeCard(
     const { say, retry } = engineChangeGap(m, read.draft);
     return (
       <EngineChangeWaits
-        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
+        outs={{ by: null, onClose: props.onAskClose, onDiscard: null }}
         online={online}
         busy={retrying}
         say={say}
@@ -146,7 +161,7 @@ function EngineChangeCard(
   if (view === null || view.over === null || view.live === true)
     return (
       <EngineChangeWaits
-        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
+        outs={{ by: null, onClose: props.onAskClose, onDiscard: null }}
         online
         busy={false}
         say={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
@@ -205,7 +220,7 @@ function EngineChangeCard(
       starter || savedBy === null || names.me == null || savedBy.id === names.me
         ? null
         : m(AVALON_ENGINE_CHANGE_COPY.by(savedBy.name)),
-    onClose: props.onClose,
+    onClose: props.onAskClose,
     starter,
     askProblem: conflicts && chief ? chief.problem : null,
     onAsk:
@@ -235,6 +250,8 @@ function EngineChangeCard(
         problem={moved ? null : problem}
         moved={moved}
         outs={outs}
+        why={props.why}
+        onWhy={props.onWhy}
         onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
         onPublish={(card, why) => void put(card, why)}
       />

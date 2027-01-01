@@ -12,7 +12,6 @@ import {
   type AvalonGroupChoice,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
-import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AvalonChatId,
@@ -40,7 +39,6 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
-import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
@@ -54,9 +52,8 @@ import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonKeyboardRoom } from "./components/AvalonKeyboardRoom";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
-import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import { AvalonWorkFieldBox, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkToggleRow";
-import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonClient } from "./state/avalonClient";
 import { avalonOneAtATime } from "./state/avalonOneAtATime";
 import { addToAvalonGroup, avalonGroupAddsProblem } from "./state/avalonGroupAdds";
@@ -191,26 +188,11 @@ function GroupForm(props: {
   const words = creating ? null : avalonGroupAddWords(group, resolve, showEarlier);
   const off = !allowed || saving;
 
-  useAvalonPreventRemove(name.trim() !== "" || picked.length > 0 || saving, ({ data }) => {
-    if (saved.current) {
-      navigation.dispatch(data.action);
-      return;
-    }
-    if (saving) return;
-    Dialog.alert(
-      AVALON_FORM_DISCARD.title,
-      undefined,
-      [
-        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-        {
-          text: AVALON_FORM_DISCARD.discard,
-          style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
-        },
-      ],
-      { cancelable: true },
-    );
-  });
+  const leave = useAvalonAskBeforeDiscard(
+    name.trim() !== "" || picked.length > 0,
+    undefined,
+    saving,
+  );
 
   const toggle = (key: string) =>
     setPickedKeys((held) =>
@@ -245,6 +227,7 @@ function GroupForm(props: {
           return;
         }
         saved.current = true;
+        leave();
         navigation.goBack();
         navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.chatId });
         return;
@@ -265,6 +248,7 @@ function GroupForm(props: {
       setSaving(false);
       saved.current = true;
       if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
+      leave();
       navigation.goBack();
     });
 

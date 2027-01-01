@@ -20,6 +20,7 @@ import { cn } from "../../../lib/cn";
 import { serverEnvironment } from "../../../state/server";
 import type { SettingsTarget } from "../../settings/settings-environment-filter";
 import { AvalonAccountButton } from "./AvalonAccountButton";
+import { askAvalonDiscard, useAvalonAskBeforeDiscard } from "./AvalonWorkPieces";
 
 /** Shown above provider sign-in controls on the phone. */
 export function AvalonSignInNotice({ show }: { readonly show: boolean }) {
@@ -78,9 +79,10 @@ export function AvalonKeyAccount(props: {
           : null;
   const label = m(setUp?.label ?? accountCopy.key);
   const edit = () => setOpenedAt(account.revision);
-  const cancel = () => {
-    account.setKey("");
-    account.setEndpoint(null);
+  const typed = open && account.typed;
+  useAvalonAskBeforeDiscard(typed);
+  const close = () => {
+    account.reset();
     setOpenedAt(null);
   };
   const remove = () => {
@@ -178,7 +180,7 @@ export function AvalonKeyAccount(props: {
               tone="outline"
               label={gt`Cancel`}
               disabled={busy}
-              onPress={cancel}
+              onPress={() => (typed ? askAvalonDiscard(close) : close())}
             />
             <Button
               size="compact"

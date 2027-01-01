@@ -41,7 +41,11 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { avalonRowsMove } from "./components/avalonRowMotion";
-import { AvalonWorkFieldBox, AvalonWorkLoading } from "./components/AvalonWorkPieces";
+import {
+  AvalonWorkFieldBox,
+  AvalonWorkLoading,
+  useAvalonAskBeforeDiscard,
+} from "./components/AvalonWorkPieces";
 import {
   AVALON_SHARED_FILE,
   avalonSharedCopies,
@@ -210,7 +214,12 @@ function AvalonFileNameForm(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const trimmed = name.trim();
+  const leave = useAvalonAskBeforeDiscard(trimmed !== (renaming?.name ?? ""), undefined, busy);
   const close = () => navigation.goBack();
+  const closeSaved = () => {
+    leave();
+    close();
+  };
   const save = async () => {
     if (busy || trimmed === "") return;
     if (renaming !== null && trimmed === renaming.name) return close();
@@ -222,7 +231,7 @@ function AvalonFileNameForm(
         ? await changes.makeFolder(props.parent, trimmed)
         : await changes.rename(renaming.id, trimmed);
     setBusy(false);
-    setProblem(settleInSheet(target, outcome, close));
+    setProblem(settleInSheet(target, outcome, closeSaved));
   };
   const label = renaming === null ? m(AVALON_FILES.newFolderName) : m(AVALON_FILES.name);
   return (

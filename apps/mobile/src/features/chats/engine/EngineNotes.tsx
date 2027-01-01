@@ -54,7 +54,7 @@ import {
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
 import { AvalonAvatar } from "../components/AvalonAvatar";
-import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { AvalonWorkTextField, useAvalonSheetDiscard } from "../components/AvalonWorkPieces";
 import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
 import { useAvalonDraftFilesBesideText } from "../state/useAvalonDraftFilesBesideText";
 import { useAvalonHostAt } from "../state/useAvalonHost";
@@ -394,6 +394,7 @@ export function EngineTalkSheet(props: {
     props.agents[0]?.agentId ?? null,
   );
   const [message, setMessage] = useState("");
+  const discard = useAvalonSheetDiscard(message.trim() !== "");
   const selected =
     props.agents.find((agent) => agent.agentId === picked) ?? props.agents[0] ?? null;
 
@@ -408,6 +409,7 @@ export function EngineTalkSheet(props: {
   return (
     <Sheet
       title={m(AVALON_ENGINE_NOTES_COPY.talk)}
+      {...discard}
       onClose={props.onClose}
       dismissDisabled={props.talking}
     >

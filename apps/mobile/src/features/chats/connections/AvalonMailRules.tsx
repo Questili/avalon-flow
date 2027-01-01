@@ -7,7 +7,6 @@ import {
   avalonMailRuleNewOffered,
   type AvalonMailRuleMailbox,
 } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
-import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_MAIL_RULES as COPY,
   avalonMailRuleActions,
@@ -30,7 +29,6 @@ import { View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
-import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -49,6 +47,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { SettingsRow } from "../../settings/components/SettingsRow";
 import { SettingsSection } from "../../settings/components/SettingsSection";
 import {
+  askAvalonDiscard,
   AvalonWorkLoading,
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
@@ -485,22 +484,8 @@ function MailRuleRequestEditor(
   const request = useMailRuleRequest(props.target, props.mailboxes, props.leads, m);
   const typed = request.text.trim() !== "";
   useAvalonAskBeforeDiscard(typed);
-  const cancel = () => {
-    if (!typed) return props.onClose(null);
-    Dialog.alert(
-      AVALON_FORM_DISCARD.title,
-      undefined,
-      [
-        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-        {
-          text: AVALON_FORM_DISCARD.discard,
-          style: "destructive",
-          onPress: () => props.onClose(null),
-        },
-      ],
-      { cancelable: true },
-    );
-  };
+  const close = () => props.onClose(null);
+  const cancel = () => (typed ? askAvalonDiscard(close) : close());
   return (
     <>
       {request.choices.map((choice) => (

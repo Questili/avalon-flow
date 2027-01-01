@@ -24,7 +24,7 @@ import { avalonClient } from "../state/avalonClient";
 import { pickAvalonPicture } from "../state/avalonPicture";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonScrollView } from "./AvalonScrollView";
-import { AvalonWorkFieldBox } from "./AvalonWorkPieces";
+import { AvalonWorkFieldBox, useAvalonSheetDiscard } from "./AvalonWorkPieces";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 
 /**
@@ -44,6 +44,9 @@ export function AvalonJoinSetupSheet(props: {
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   const [unnamed] = useState(profile.displayName === AVALON_OWNER_NAME_UNSET);
   const [displayName, setDisplayName] = useState(unnamed ? "" : profile.displayName);
+  const discard = useAvalonSheetDiscard(
+    displayName.trim() !== "" && displayName.trim() !== profile.displayName,
+  );
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pictureDone, setPictureDone] = useState<string | null>(null);
@@ -103,6 +106,7 @@ export function AvalonJoinSetupSheet(props: {
   return (
     <Sheet
       title={m(AVALON_JOIN_SETUP.title)}
+      {...discard}
       onClose={props.onDone}
       fullHeight
       dismissDisabled={busy !== null}

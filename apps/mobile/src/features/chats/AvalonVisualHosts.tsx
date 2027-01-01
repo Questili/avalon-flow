@@ -21,7 +21,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
-import { AvalonFoldSection } from "./components/AvalonWorkPieces";
+import { AvalonFoldSection, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
 
 /**
@@ -50,6 +50,7 @@ export function AvalonVisualHosts(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [open, setOpen] = useState(false);
+  useAvalonAskBeforeDiscard(hosts !== null && draft.trim() !== "", undefined, busy);
 
   const setSealed = async (sealed: boolean) => {
     if (busy) return;
