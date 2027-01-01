@@ -1362,7 +1362,7 @@ function AvalonChatFeed(props: {
             ? AVALON_CHAT_COPY.loadingEarlier
             : paging.error === null
               ? "Load earlier"
-              : "Retry loading earlier"}
+              : lineWords(AVALON_RETRY)}
         </Button>
       ) : null}
       {paging.error === null ? null : (

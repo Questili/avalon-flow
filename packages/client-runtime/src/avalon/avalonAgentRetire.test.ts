@@ -66,7 +66,7 @@ describe("retiring an agent", () => {
       "Only the person who set up this agent can restore it.",
     );
     expect(avalonRestoreProblem(new Error("socket closed"), "Finance")).toBe(
-      "Couldn't restore Finance. Check your connection to the server and try again.",
+      "Couldn't restore Finance. Check your internet connection and try again.",
     );
   });
 

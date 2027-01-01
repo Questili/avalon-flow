@@ -1,5 +1,5 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -656,7 +656,7 @@ function AvalonMemoryItem(props: {
         {review.text == null ? (
           <Button
             tone="text"
-            label={review.text === null ? m(AVALON_SCREEN_COPY.retryFullText) : gt`Read full text`}
+            label={review.text === null ? m(AVALON_RETRY) : gt`Read full text`}
             loading={review.loading}
             onPress={() => void review.read()}
           />

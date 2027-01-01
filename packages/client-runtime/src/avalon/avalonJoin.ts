@@ -153,7 +153,7 @@ export function avalonJoinPressed(
 }
 
 export const AVALON_JOIN_UNREACHABLE =
-  "Couldn't reach your team's Avalon Flow. Check your connection and try again. If it still won't open, ask your team for a new link.";
+  "Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it still won't open, ask your team for a new link.";
 /**
  * What a teammate's browser or phone says once their access ended, wherever Avalon finds it out;
  * `left` when they left the team themselves from this device.

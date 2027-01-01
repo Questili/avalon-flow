@@ -335,7 +335,7 @@ describe("an unsent message on the phone", () => {
     expect(step(failed.heard, [refused(), sending("b")]).say).toBeNull();
     const stopped = refused({ clientMessageId: "b", state: "waiting", stopped: true });
     expect(step(queued.heard, [stopped]).say).toBe(
-      "Not sent after 3 tries. Check your connection to the server and try again.",
+      "Not sent after 3 tries. Check your internet connection and try again.",
     );
     const refusedTry = refused({ clientMessageId: "b", state: "waiting", refusal: "too long" });
     expect(step(queued.heard, [refusedTry]).say).toBe("Not sent: too long. Try again.");
@@ -369,7 +369,7 @@ describe("an unsent message on the phone", () => {
     expect(find("Edit")).toBeUndefined();
     expect(find("Delete")).toBeUndefined();
     expect(said).toEqual({ edited: 0, deleted: 0 });
-    for (const label of ["Copy", "Retry pending messages (2)"]) {
+    for (const label of ["Copy", "Try sending 2 messages again"]) {
       const action = find(label);
       expect(action?.closest('[aria-hidden="true"]')).toBeNull();
       expect(action?.getAttribute("aria-label")).toBe(label);
@@ -377,7 +377,7 @@ describe("an unsent message on the phone", () => {
     }
     expect(copy).toHaveBeenCalledWith(entry.body, { target: "avalon-message" });
     expect(deliver).toHaveBeenCalledWith("env-1");
-    expect(announce.mock.calls.map(([line]) => line)).toEqual(["Copied", "Retry requested."]);
+    expect(announce.mock.calls.map(([line]) => line)).toEqual(["Copied", "Sending again."]);
     copy.mockResolvedValueOnce(false);
     await tap("Copy");
     expect(alert).toHaveBeenCalledWith("Couldn't copy the text.");
@@ -473,7 +473,7 @@ describe("an unsent message on the phone", () => {
     );
     expect(find("Edit")).toBeUndefined();
     expect(find("Copy")).toBeUndefined();
-    expect(find("Retry pending messages (2)")?.closest('[aria-hidden="true"]')).toBeNull();
+    expect(find("Try sending 2 messages again")?.closest('[aria-hidden="true"]')).toBeNull();
     expect(find("Delete")?.closest('[aria-hidden="true"]')).toBeNull();
     await tap("Delete");
     expect(said.deleted).toBe(0);

@@ -232,7 +232,7 @@ function avalonConnectionErrorText(message: string, resolve: M = mSource): strin
 /** Why an owner action on a connection failed, from the command's result. */
 function avalonConnectionProblem(error: unknown, doing: string, resolve: M = mSource): string {
   if (isChatError(error) && error.reason === "disabled")
-    return resolve(msg("Avalon Flow is turned off on this server."));
+    return resolve(msg("Avalon Flow is turned off."));
   // The service's own failure, passed on by the host, says what to fix there.
   if (
     isChatError(error) &&

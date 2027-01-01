@@ -891,7 +891,7 @@ describe("avalonMailRulesRead: loading, empty, error and an older server", () =>
       AsyncResult.initial(),
       {
         _tag: "failed",
-        text: "Couldn't load mail rules. Check your connection to the server and try again.",
+        text: "Couldn't load mail rules. Check your internet connection and try again.",
       },
     ],
   ] as const)("list %s, read %j", (permission, result, expected) => {

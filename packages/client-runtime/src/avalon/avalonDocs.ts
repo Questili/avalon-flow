@@ -117,7 +117,7 @@ export const AVALON_DOCS = {
   // A teammate, until docs are shared with the team.
   unavailable: {
     title: msg("Files aren't available to you yet"),
-    detail: msg("For now only the person who runs this workspace can read them."),
+    detail: msg("For now only the person who runs your team's Avalon Flow can read them."),
   },
   gone: {
     title: msg("This doc isn't here any more"),
@@ -755,7 +755,7 @@ export function avalonDocRestoreOutcome(
     return {
       _tag: "refused",
       moved: false,
-      text: "Only the person who runs this workspace can restore a version.",
+      text: "Only the person who runs your team's Avalon Flow can restore a version.",
     };
   if (isAvalonChatError(error) && error.reason === "not_found")
     return { _tag: "refused", moved: false, text: "That version isn't there any more." };

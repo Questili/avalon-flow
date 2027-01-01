@@ -6,7 +6,7 @@ import { expect, it } from "vite-plus/test";
 
 import { avalonUploadAttempts, avalonUploadProblem } from "./avalonUploadProblem";
 
-const offline = "Nothing was uploaded. Check your connection to the server and try again.";
+const offline = "Nothing was uploaded. Check your internet connection and try again.";
 const refused = msg`Upload failed for '${{ name: "Brief.pdf" }}' (${{ status: "503" }}).`;
 
 it.each([

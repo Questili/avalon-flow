@@ -65,9 +65,7 @@ describe("AvalonReadProblem", () => {
     await using _screen = await render(screen());
     await expect
       .element(
-        page.getByText(
-          "Couldn't load your briefs. Check your connection to the server and try again.",
-        ),
+        page.getByText("Couldn't load your briefs. Check your internet connection and try again."),
       )
       .toBeVisible();
     // One live sentence; Try again isn't inside it, so it isn't announced twice.

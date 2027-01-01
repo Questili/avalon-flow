@@ -30,7 +30,7 @@ describe("avalonFailure", () => {
       ),
     ).toEqual({
       kind: "invalid",
-      text: "translated: " + message,
+      text: "translated: This export is too large for one file. Ask whoever runs Avalon Flow's computer for a backup.",
       retry: false,
     });
   });
@@ -160,7 +160,7 @@ describe("avalonReadView", () => {
       expect([shown?.kind, shown?.retry], String(error)).toEqual([kind, retry]);
     }
     expect(failed(new Error("socket closed"))?.text).toBe(
-      "Couldn't load what needs attention. Check your connection to the server and try again.",
+      "Couldn't load what needs attention. Check your internet connection and try again.",
     );
     expect(failed(refusal("unavailable", "Down."))?.text).toBe(
       "Couldn't load what needs attention. Avalon Flow isn't answering right now. Try again in a moment.",

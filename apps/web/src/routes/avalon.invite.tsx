@@ -96,8 +96,8 @@ async function checkStandingAndJoin(
 // that the phone app also shows, and wrapping them would change the phone app's catalogs too.
 const avalonJoinUnreachable = (
   <T>
-    Couldn't reach your team's Avalon Flow. Check your connection and try again. If it still won't
-    open, ask your team for a new link.
+    Couldn't reach your team's Avalon Flow. Check your internet connection and try again. If it
+    still won't open, ask your team for a new link.
   </T>
 );
 const avalonJoinFailed = (

@@ -228,7 +228,7 @@ describe("Memory on the phone", () => {
       await tap("Read full text");
       expect(container.textContent).toContain("This item may contain a secret.");
       state.denied = false;
-      await tap("Retry full text");
+      await tap("Try again");
       await tap("Select for sharing");
       await tap(second.title);
       await tap("Read full text");

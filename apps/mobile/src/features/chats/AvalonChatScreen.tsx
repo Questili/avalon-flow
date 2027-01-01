@@ -2234,7 +2234,7 @@ function AvalonChatFeed(props: {
                   : AVALON_RETRY
             }
             accessibilityLabel={
-              paging.error === null ? "Load earlier messages" : "Retry loading earlier messages"
+              paging.error === null ? "Load earlier messages" : "Try loading earlier messages again"
             }
             loading={loading}
             disabled={loading}

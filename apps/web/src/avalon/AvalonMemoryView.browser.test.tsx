@@ -98,7 +98,7 @@ describe("Settings → Memory", () => {
     } finally {
       host.denied = false;
     }
-    await page.getByRole("button", { name: "Retry full text" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect.element(page.getByRole("button", { name: "Select for sharing" })).toBeVisible();
   });
   it("forgets an item on one tap, with no second ask", async () => {

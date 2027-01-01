@@ -159,7 +159,7 @@ describe("Settings → Briefs", () => {
     await expect
       .element(
         page.getByText(
-          "Couldn't load your check-ins. Check your connection to the server and try again.",
+          "Couldn't load your check-ins. Check your internet connection and try again.",
         ),
       )
       .toBeVisible();

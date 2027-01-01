@@ -192,8 +192,6 @@ export const AVALON_FILES = {
   toFiles: msg("Go to Files"),
   tooLarge: msg("This file is too large to show here."),
   cantShow: msg("This file can't be shown here."),
-  // oxlint-disable-next-line t3code/avalon-failure-words -- translated upload-row retry button label via msg
-  retry: msg("Retry"),
   dismiss: msg("Dismiss"),
   whatWeSell: msg("What we sell"),
   whatWeSellUnwritten: msg("Not written yet"),

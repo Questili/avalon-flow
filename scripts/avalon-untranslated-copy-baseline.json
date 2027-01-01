@@ -55,7 +55,7 @@
   "apps/web/src/avalon/AvalonBrand.tsx": 2,
   "apps/web/src/avalon/AvalonCards.tsx": 5,
   "apps/web/src/avalon/AvalonChatList.tsx": 4,
-  "apps/web/src/avalon/AvalonChatView.tsx": 12,
+  "apps/web/src/avalon/AvalonChatView.tsx": 11,
   "apps/web/src/avalon/AvalonDevices.tsx": 6,
   "apps/web/src/avalon/AvalonDocChangesView.tsx": 1,
   "apps/web/src/avalon/AvalonDocPage.tsx": 13,

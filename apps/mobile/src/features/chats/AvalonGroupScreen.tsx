@@ -165,7 +165,7 @@ function AvalonGroupBody(props: {
             <EmptyState
               variant="plain"
               title="Couldn't load this group"
-              detail="You may no longer be in it, or the server didn't answer."
+              detail="You may no longer be in it, or Avalon Flow didn't answer."
               action={
                 <Button
                   tone="secondary"

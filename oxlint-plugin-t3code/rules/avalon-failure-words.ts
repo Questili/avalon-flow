@@ -1,7 +1,7 @@
 import { defineRule, type ESTree } from "@oxlint/plugins";
 
-// "Check your connection", "check the connection", "Try again" and "try again in a moment".
-const WORDS = /\bcheck (?:your|the) connection\b|\btry again\b/i;
+// "Check your internet connection", "check the connection", "Try again" and "try again in a moment".
+const WORDS = /\bcheck (?:your|the) (?:internet )?connection\b|\btry again\b/i;
 // Standalone "Retry" copy literals; screens should import AVALON_RETRY from avalonAnswers.ts.
 const STANDALONE_RETRY = /^\s*Retry\s*$/;
 

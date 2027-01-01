@@ -40,7 +40,7 @@ export function AvalonAiAccountsScreen() {
       >
         {selectedTargets.length === 0 ? (
           <Text className="text-foreground-muted">
-            {configPending ? <T>Loading…</T> : <T>Select a connected environment.</T>}
+            {configPending ? <T>Loading…</T> : <T>Choose a connected computer.</T>}
           </Text>
         ) : (
           selectedTargets.map((environment) =>
@@ -57,7 +57,7 @@ export function AvalonAiAccountsScreen() {
                     <T>Limited permissions</T>
                   </Text>
                   <Text className="text-sm text-foreground-muted">
-                    {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
+                    {gt`You can see the AI accounts on ${{ computer: environment.label }}, but not change them here.`}
                   </Text>
                 </View>
               </SettingsSection>

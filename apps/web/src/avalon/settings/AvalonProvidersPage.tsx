@@ -111,7 +111,7 @@ export function AvalonProvidersPage({
                 title={gt`Account`}
                 description={
                   provider.message ??
-                  gt`Update this environment to manage ${{ name: avalonAiAccountName(provider) }}.`
+                  gt`Update Avalon Flow on ${{ computer: environment.label }} to manage ${{ name: avalonAiAccountName(provider) }}.`
                 }
               />
             )}

@@ -27,6 +27,11 @@ describe("t3code/avalon-failure-words", () => {
     `const failed = "That didn't go through. Check your connection and try again.";`,
   );
 
+  rule.invalid(
+    "reports the internet connection",
+    `const node = <p>{AVALON_LISTS.entriesFailed}. Check your internet connection.</p>;`,
+  );
+
   rule.invalid("reports a template", "const text = `Couldn't ${doing}. Try again.`;");
 
   rule.invalid("reports a standalone Retry string", `const label = "Retry";`);

@@ -176,7 +176,7 @@ describe("Your own connections", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent(
-        "Couldn't remove this connection. Check your connection to the server and try again.",
+        "Couldn't remove this connection. Check your internet connection and try again.",
       );
     host.lost = false;
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();

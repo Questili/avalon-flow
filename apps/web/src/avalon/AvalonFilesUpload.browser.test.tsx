@@ -210,7 +210,7 @@ describe("uploading in Files", () => {
       .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
       .toBeVisible();
     state.pending = [];
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(state.sent).toEqual(["visit-notes.txt", "visit-notes.txt"]));
     await expect
       .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
@@ -261,7 +261,7 @@ describe("dropping files while an upload runs", () => {
       .element(screen.getByText("first.txt wasn't uploaded, so it isn't in this folder."))
       .toBeVisible();
     state.pending = [];
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(state.sent).toEqual(["first.txt", "first.txt"]));
     state.pending[0]!.resolve();
     await expect.element(screen.getByText("Uploaded first.txt")).toBeVisible();

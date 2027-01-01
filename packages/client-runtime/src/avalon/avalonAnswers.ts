@@ -31,7 +31,7 @@ export const AVALON_RETRY = msg("Try again");
 /** The heading while the Avalon host can't be reached. */
 export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */
-export const AVALON_CHECK_CONNECTION = msg("Check your connection to the server and try again.");
+export const AVALON_CHECK_CONNECTION = msg("Check your internet connection and try again.");
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
 const AVALON_CHANGED = msg(
   "This changed while you were looking at it. Here is the latest, so check it and try again.",
@@ -110,7 +110,7 @@ export function avalonFailure(
   if (!isChatError(error))
     return {
       kind: "offline",
-      text: resolve(msg`${{ what }} Check your connection to the server and try again.`),
+      text: resolve(msg`${{ what }} Check your internet connection and try again.`),
       retry: true,
     };
   const said = error.message.trim();
@@ -118,7 +118,9 @@ export function avalonFailure(
     return {
       kind: "invalid",
       text: resolve(
-        msg("This export is too large for one file; ask whoever runs the host for a backup."),
+        msg(
+          "This export is too large for one file. Ask whoever runs Avalon Flow's computer for a backup.",
+        ),
       ),
       retry: false,
     };
@@ -203,7 +205,7 @@ export const AVALON_READ_COPY = {
   loading: msg("Loading…"),
   slow: msg("This is taking longer than usual."),
   /** No answer came: `what` is the screen's sentence, "Couldn't load your briefs." */
-  unanswered: (what: string) => msg`${{ what }} Check your connection to the server and try again.`,
+  unanswered: (what: string) => msg`${{ what }} Check your internet connection and try again.`,
   busy: (what: string) =>
     msg`${{ what }} Avalon Flow isn't answering right now. Try again in a moment.`,
   again: (what: string) => msg`${{ what }} Try again.`,

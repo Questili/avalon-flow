@@ -1042,7 +1042,7 @@ export const make = Effect.gen(function* () {
               title: "New device linked",
               line: `For ${member.displayName}, with a link ${
                 inviterId === null
-                  ? "made on the host"
+                  ? "made on Avalon Flow's computer"
                   : `${(yield* person(member.orgId, inviterId)).displayName} made`
               }. If that's unexpected, remove it in Settings → Team.`,
               to: { _tag: "person", personId },

@@ -2673,8 +2673,8 @@ it.effect(
         (yield* allTold).slice(beforeHost).toSorted(),
         [
           `${personId}: New device linked · If it wasn't you, remove it`,
-          `${owner.personId}: New device linked · For Quill Maple, with a link made on the host. If that's unexpected, remove it in Settings → Team.`,
-          `${robin.person.personId}: New device linked · For Quill Maple, with a link made on the host. If that's unexpected, remove it in Settings → Team.`,
+          `${owner.personId}: New device linked · For Quill Maple, with a link made on Avalon Flow's computer. If that's unexpected, remove it in Settings → Team.`,
+          `${robin.person.personId}: New device linked · For Quill Maple, with a link made on Avalon Flow's computer. If that's unexpected, remove it in Settings → Team.`,
         ].toSorted(),
       );
     }).pipe(Effect.provide(teamLayer)),

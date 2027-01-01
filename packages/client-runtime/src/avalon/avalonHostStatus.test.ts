@@ -177,7 +177,7 @@ describe("avalonHostStatusFailure", () => {
     expect(avalonHostStatusFailure(new Error("socket closed"))).toEqual({
       refused: false,
       retry: true,
-      text: "Couldn't read the status of Avalon Flow's computer. Check your connection to the server and try again.",
+      text: "Couldn't read the status of Avalon Flow's computer. Check your internet connection and try again.",
     });
   });
 

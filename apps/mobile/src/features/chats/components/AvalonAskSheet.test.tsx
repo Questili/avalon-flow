@@ -248,7 +248,7 @@ it("a read that got no answer puts Try again right under its heading, and it rea
   const html = screen.html();
   const retry = html.indexOf(">Try again<");
   expect(retry).toBeGreaterThan(html.indexOf("Couldn't load this card"));
-  expect(retry).toBeLessThan(html.indexOf("Check your connection"));
+  expect(retry).toBeLessThan(html.indexOf("Check your internet connection"));
   await screen.press("Try again");
   expect(phone.rereads).toBe(1);
 });
