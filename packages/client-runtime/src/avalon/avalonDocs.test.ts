@@ -742,7 +742,7 @@ describe("createAvalonDocEditSaver", () => {
     const refused = async () =>
       AsyncResult.failure(
         Cause.fail(new AvalonChatError({ reason: "invalid_state", message: "Keep the heading." })),
-      );
+      ) as AtomCommandResult<AvalonDocDetail, unknown>;
     expect(await save("10", refused)).toMatchObject({ text: "Keep the heading.", moved: false });
     on.versions.push("## Pricing\n\n20");
     expect(
