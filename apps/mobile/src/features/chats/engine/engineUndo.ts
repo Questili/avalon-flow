@@ -75,7 +75,7 @@ export const engineStepWay = ({
   asks.length > 0 || id === "edit" ? "form" : confirm ? "alert" : "now";
 /** What to know before a step: what it adds, what it leaves empty, and `final` when nothing takes it back. */
 export const engineStepSays = (
-  step: Pick<AvalonEngineDoable, "label" | "adds" | "blanks" | "final">,
+  step: Pick<AvalonEngineDoable, "label" | "adds" | "blanks" | "removes" | "final">,
   m: ReturnType<typeof useMessages>,
   final: string,
 ): string | null =>

@@ -44,8 +44,24 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, AppState, Pressable, ScrollView, View } from "react-native";
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import {
+  AccessibilityInfo,
+  AppState,
+  Pressable,
+  ScrollView,
+  type TextInput,
+  View,
+} from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -93,6 +109,8 @@ import {
   avalonSendEditHeldKey,
   avalonSendEditHold,
   avalonSendEditLeaveSaves,
+  avalonSendEditMissingTo,
+  avalonSendEditProblem,
   avalonSendEditOffered,
   avalonSendEditStart,
   avalonSendEditUnsaved,
@@ -587,16 +605,23 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
 function SendEditor(props: {
   readonly draft: AvalonSendEditDraft;
   readonly busy: boolean;
-  readonly problem: string | null;
+  readonly problem: ReturnType<typeof avalonSendEditProblem>;
   readonly onChange: (draft: AvalonSendEditDraft) => void;
 }) {
   const gt = useGT();
-  const { draft, busy } = props;
+  const { draft, busy, problem } = props;
+  const toField = useRef<ComponentRef<typeof TextInput>>(null);
+  const noTo = problem.to !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the field Send found empty, which may only now be on screen
+  useEffect(() => {
+    if (noTo) toField.current?.focus();
+  }, [noTo]);
   const addresses = gt`Separate addresses with commas.`;
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
     <AvalonCardField
+      ref={name === "to" ? toField : undefined}
       label={label}
       className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
       inputClassName="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
@@ -609,9 +634,21 @@ function SendEditor(props: {
       onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
     />
   );
+  const said = (words: string | null) =>
+    words === null ? null : (
+      <Text
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        textRole="footnote"
+        className="font-t3-medium text-danger-foreground"
+      >
+        {words}
+      </Text>
+    );
   return (
     <View className="gap-2">
       {line("to", to, true)}
+      {said(problem.to)}
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       {line("subject", subject, false)}
       <AvalonCardField
@@ -625,16 +662,7 @@ function SendEditor(props: {
         textAlignVertical="top"
         onChangeText={(body) => props.onChange({ ...draft, body })}
       />
-      {props.problem === null ? null : (
-        <Text
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          textRole="footnote"
-          className="font-t3-medium text-danger-foreground"
-        >
-          {props.problem}
-        </Text>
-      )}
+      {said(problem.below)}
     </View>
   );
 }
@@ -757,7 +785,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   /** Whether the viewer is owner-level, for a settled card's Undo; undefined until known. */
   readonly ownerLevel: boolean | undefined;
   /** After a tap here: a card read by id gets no newer card on a chat's stream. */
-  readonly onTapped?: () => void;
+  readonly onTapped?: () => void | Promise<void>;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
   /** The card's chat, whose answer says whether this viewer may take an option that stops an agent. */
@@ -875,10 +903,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         saveEdited,
         sendEdited: async (args) => {
           const result = await sendEdited(args);
-          if (AsyncResult.isSuccess(result)) {
-            updateReview({ sentRevision: choice.revision });
-            props.onTapped?.();
-          }
+          if (AsyncResult.isSuccess(result)) updateReview({ sentRevision: choice.revision });
           return result;
         },
       },
@@ -886,13 +911,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         pending: setPending,
         lastStatus: (next) => {
           setLastStatus(next);
-          if (next?.behind) props.onTapped?.();
+          if (next?.behind) void props.onTapped?.();
           if (!next?.holding) return;
           if (choice.send !== null) {
             avalonSendEditHold(heldKey, null);
             updateReview({ editing: null, feedback: "" });
           }
-          props.onTapped?.();
+          void props.onTapped?.();
         },
         switching: setSwitching,
         switchProblem: setSwitchProblem,
@@ -902,6 +927,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ticked: setTicked,
         off: setOff,
       },
+      reread: props.onTapped,
     });
   const navigation = useNavigation();
   const published = lastStatus?.holding === true ? choice.outcome?.space : null;
@@ -981,7 +1007,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       if (outcome.status !== "failed") {
         clearAvalonAsk(appAtomRegistry, heldKey);
       }
-      props.onTapped?.();
+      void props.onTapped?.();
     });
 
   const fromPicker =
@@ -1080,6 +1106,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     if (id === AVALON_SEND_EDIT_ROW.edit) return setEditing(avalonSendEditStart(choice, ack));
     if (id === AVALON_SEND_EDIT_ROW.save) return void saveEdit();
     if (id === AVALON_SEND_EDIT_ROW.discard) return void discardEdit();
+    const missingTo =
+      id === yes?.id && editable ? avalonSendEditMissingTo(choice, shownEdit, ack) : null;
+    if (missingTo !== null) return setEditing(missingTo);
     if (id === yes?.id && avalonSendEditDirty(choice, shownEdit)) return void sendEdit();
     const button = blocks?.buttons.find((one) => one.id === id);
     if (blocks === null || button === undefined) return void press(id);
@@ -1159,7 +1188,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                     <SendEditor
                       draft={shownEdit.draft}
                       busy={busy}
-                      problem={shownEdit.problem}
+                      problem={avalonSendEditProblem(shownEdit)}
                       onChange={(draft) => setEditing({ ...shownEdit, draft })}
                     />
                   )

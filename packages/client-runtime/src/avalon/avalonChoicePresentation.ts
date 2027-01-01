@@ -34,6 +34,7 @@ import type {
   AvalonConnectionSetSendFrom,
   AvalonConnectionSetSendFromInput,
 } from "@t3tools/contracts/avalonConnections";
+import { AVALON_NO_ADDRESS_REFUSAL } from "@t3tools/contracts/avalonLead";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -1420,6 +1421,28 @@ export function avalonSendEditBound(
     : { revision: editing.revision, ready: true, review: false };
 }
 
+/** Send pressed with nobody in To: the editor to open there, saying so; null when somebody is. */
+export function avalonSendEditMissingTo(
+  view: AvalonChoiceCardView,
+  editing: AvalonSendEditing | null,
+  ack: AvalonSendEditAck | null,
+): AvalonSendEditing | null {
+  const open = editing ?? avalonSendEditStart(view, ack);
+  return open === null || addresses(open.draft.to).length > 0
+    ? null
+    : { ...open, problem: AVALON_NO_ADDRESS_REFUSAL };
+}
+
+/** Where the editor says its problem: an empty To beside To until it is filled, the rest below. */
+export function avalonSendEditProblem(editing: AvalonSendEditing): {
+  readonly to: string | null;
+  readonly below: string | null;
+} {
+  const { problem, draft } = editing;
+  if (problem !== AVALON_NO_ADDRESS_REFUSAL) return { to: null, below: problem };
+  return { to: addresses(draft.to).length === 0 ? problem : null, below: null };
+}
+
 /** The edited mail as the host takes it, for the card Send is bound to; the host checks it. */
 export function avalonSendEditInput(
   view: Pick<AvalonChoiceCardView, "orgId" | "widgetId" | "revision">,
@@ -1823,8 +1846,10 @@ export function avalonChoiceCardActions(options: {
     readonly ticked: (ticked: AvalonSendTry | null) => void;
     readonly off: (off: ReadonlyArray<string>) => void;
   };
+  /** Reads a card shown by id again (`rereadAvalonAsk`); a chat's stream brings its own. */
+  readonly reread?: (() => void | Promise<void>) | undefined;
 }) {
-  const { choice, environmentId, taps, state, commands, set } = options;
+  const { choice, environmentId, taps, state, commands, set, reread } = options;
   const shownEdit = state.editing;
   const editBound = shownEdit === null ? null : avalonSendEditBound(shownEdit, choice);
   const warnedView = avalonSendEditWarned(choice, shownEdit, new Date(state.nowMs));
@@ -1885,6 +1910,12 @@ export function avalonChoiceCardActions(options: {
     );
   };
 
+  /** What the host took stays busy until the card shows it; a refusal is said at once. */
+  const rereadAfter = async (took: boolean) => {
+    const read = reread?.();
+    if (took) await read;
+  };
+
   const pickFrom = async (choiceId: string) => {
     if (state.switching || state.pending !== null) return;
     set.switching(true);
@@ -1901,6 +1932,7 @@ export function avalonChoiceCardActions(options: {
       }),
       "change who it's from",
     );
+    await rereadAfter(failed === null);
     set.switching(false);
     set.switchProblem(failed);
   };
@@ -1928,6 +1960,7 @@ export function avalonChoiceCardActions(options: {
         ? avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result))
         : null,
     );
+    void reread?.();
   };
   /** Save closes the editor; a save on leaving keeps it open over the saved card. */
   const saveEdit = async (stay = false) => {
@@ -1938,6 +1971,7 @@ export function avalonChoiceCardActions(options: {
       environmentId,
       input: avalonSendEditSaveInput(choice, shownEdit),
     });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isFailure(result))
       return settle(avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result)));
@@ -1950,6 +1984,7 @@ export function avalonChoiceCardActions(options: {
     if (input === null) return settle(null);
     set.editBusy("discarding");
     const result = await commands.saveEdited({ environmentId, input });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isSuccess(result)) set.ack({ revision: result.value.revision, saved: null });
     settle(
