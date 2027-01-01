@@ -84,6 +84,8 @@ export const AVALON_ENGINE_COPY = {
   dayAhead: (day: string) => msg`${{ day }} hasn't come yet.`,
   dayBefore: (day: string, title: string, out: string) =>
     msg`${{ day }} is before ${{ title }}, which is dated ${{ out }}.`,
+  dayYear: (day: string, year: string, number: string) =>
+    msg`${{ day }} is in ${{ year }}, but the number will say ${{ number }}.`,
   countsNow: msg("It counts right away, not from that day."),
   dayAnyway: msg("Use this day anyway?"),
   dayAnywayFor: (count: number, what: string) =>

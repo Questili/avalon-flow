@@ -5182,6 +5182,7 @@
   "684f4a98e7cd6f98": "Pick a day and a time.",
   "cf5755cc6e8678ac": ["Le ", ["day"], " n’est pas encore arrivé."],
   "2f91e74ca099ee28": ["Le ", ["day"], " est avant ", ["title"], ", qui date du ", ["out"], "."],
+  "244de87ba8f8d4fe": ["Le ", ["day"], " est en ", ["year"], ", mais le numéro indiquera ", ["number"], "."],
   "6715a8ef6f03b693": "Cela compte tout de suite, pas à partir de ce jour.",
   "455481153d8ce5e3": "Utiliser ce jour quand même ?",
   "9f61210a94432519": ["Utiliser ce jour quand même pour ", ["count"], " ", ["what"], " ?"],

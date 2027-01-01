@@ -6,7 +6,7 @@ import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId, AvalonUpdateConflicts } from "./avalonChat.ts";
 import { AvalonEngineFile, AvalonEngineUploads } from "./avalonEngineFiles.ts";
 import { AvalonDay } from "./avalonMoney.ts";
-import { AvalonWentOut } from "./avalonOddDay.ts";
+import { AvalonNumberYear, AvalonWentOut } from "./avalonOddDay.ts";
 import { AVALON_ENGINE_NOTES_RPC_SCOPES, AvalonEngineNotesRpcs } from "./avalonEngineNotes.ts";
 import {
   AVALON_ENGINE_HISTORY_RPC_SCOPES,
@@ -147,6 +147,7 @@ export const AvalonEngineFormField = Schema.Struct({
    * The day something happened, so one still to come is asked about before it is saved. `by` is the
    * link whose record went out first, such as a payment's invoice, and `after` that record.
    * With one of `drawn` filled in the money came in earlier, as an advance did. `counts` as on `AvalonOddDay`.
+   * `number` is there at a step that gives a number with a year in it.
    */
   happened: Schema.optional(
     Schema.Struct({
@@ -154,6 +155,7 @@ export const AvalonEngineFormField = Schema.Struct({
       after: Schema.optional(AvalonWentOut),
       drawn: Schema.optional(Schema.Array(Name)),
       counts: Schema.optional(Schema.Literal(true)),
+      number: Schema.optional(AvalonNumberYear),
     }),
   ),
   applies: Applies,

@@ -11120,6 +11120,7 @@
   "684f4a98e7cd6f98": "Pick a day and a time.",
   "cf5755cc6e8678ac": [["day"], " ist noch nicht da."],
   "2f91e74ca099ee28": [["day"], " liegt vor ", ["title"], " vom ", ["out"], "."],
+  "244de87ba8f8d4fe": [["day"], " liegt in ", ["year"], ", in der Nummer steht aber ", ["number"], "."],
   "6715a8ef6f03b693": "Das zählt sofort, nicht erst ab diesem Tag.",
   "455481153d8ce5e3": "Diesen Tag trotzdem verwenden?",
   "9f61210a94432519": ["Diesen Tag trotzdem verwenden (", ["count"], " ", ["what"], ")?"],

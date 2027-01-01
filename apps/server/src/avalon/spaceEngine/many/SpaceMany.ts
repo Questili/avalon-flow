@@ -388,6 +388,7 @@ const make = Effect.gen(function* () {
       if (kindName === undefined || kind === undefined)
         return yield* invalid("There is nothing here to change.");
       const rights = rightsOf(c, asker.who);
+      const details = asker.store.details && (yield* asker.store.details(asker.org));
       const { one, many } = kindWords(kindName, kind.d as never);
       /** A step none of them can take from where it is only ever says that nothing will change. */
       const canStart = (id: string) => {
@@ -406,6 +407,7 @@ const make = Effect.gen(function* () {
                 me: asker.who.id,
                 today: asker.today,
                 now: asker.now,
+                details,
                 lookup: {
                   titles: new Map(),
                   people: new Map(),

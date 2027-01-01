@@ -287,7 +287,7 @@ kinds:
     title: number
     words: {one: Bill, many: Bills}
     fields:
-      number: {type: serial, pattern: "B/{000}", at: issue}
+      number: {type: serial, pattern: "B/{company_year}/{000}", at: issue}
       what: {type: text, need: true}
       issued: {type: date, suggest: "today"}
     stages: {draft: {}, issued: {locks: true}}
@@ -326,6 +326,7 @@ it.effect("a card for a payment or an invoice carries the day that may be a slip
       { do: "add", kind: "bills", as: "bill", with: { what: "Site" } },
       { do: "move", id: "$bill", by: "issue", with: { issued: "2026-12-10" } },
       { do: "add", kind: "bills", as: "draft", with: { what: "Logo", issued: "2027-02-05" } },
+      { do: "add", kind: "bills", as: "old", with: { what: "Sign", issued: "2026-03-31" } },
       { do: "add", kind: "deposits", as: "deposit", with: { amount: 500, day: "2025-12-10" } },
     ]);
     const idOf = (name: string) => made.wrote.find((one) => one.as === name)!.id;
@@ -350,7 +351,7 @@ it.effect("a card for a payment or an invoice carries the day that may be a slip
       with: { bill: idOf("bill"), amount: 500, day, ...more },
     });
     const ahead = [{ day: "2027-02-05", counts: true }];
-    const before = { day: "2026-12-10", title: "B/001" };
+    const before = { day: "2026-12-10", title: "B/26-27/001" };
     const cases: ReadonlyArray<readonly [Cmd, unknown]> = [
       [paid(TODAY), []],
       [paid("2027-02-05"), ahead],
@@ -360,12 +361,17 @@ it.effect("a card for a payment or an invoice carries the day that may be a slip
       // A draft counts for nothing until it goes out, on the day it already had.
       [{ do: "add", kind: "bills", with: { what: "Poster", issued: "2027-02-05" } }, []],
       [{ do: "move", id: idOf("draft"), by: "issue" }, ahead],
+      // Its number says the year it is now.
+      [
+        { do: "move", id: idOf("old"), by: "issue" },
+        [{ day: "2026-03-31", years: { day: "2025-26", number: "2026-27" } }],
+      ],
     ];
     for (const [command, odd] of cases) {
       const { detail, oddDays, question } = yield* card(command);
       assert.deepStrictEqual(oddDays, odd);
       // An agent reads these back, so the warning stays out of them.
-      assert.notMatch(`${question} ${detail}`, /come yet|is before/);
+      assert.notMatch(`${question} ${detail}`, /come yet|is before|will say/);
     }
   }).pipe(Effect.provide(layer)),
 );

@@ -11614,6 +11614,7 @@
   "684f4a98e7cd6f98": "Pick a day and a time.",
   "cf5755cc6e8678ac": ["Dzień ", ["day"], " jeszcze nie nadszedł."],
   "2f91e74ca099ee28": ["Dzień ", ["day"], " jest wcześniejszy niż data ", ["title"], ": ", ["out"], "."],
+  "244de87ba8f8d4fe": ["Dzień ", ["day"], " przypada na ", ["year"], ", ale w numerze będzie ", ["number"], "."],
   "6715a8ef6f03b693": "Liczy się od razu, a nie od tego dnia.",
   "455481153d8ce5e3": "Użyć tego dnia mimo to?",
   "9f61210a94432519": ["Użyć tego dnia mimo to (", ["count"], " ", ["what"], ")?"],

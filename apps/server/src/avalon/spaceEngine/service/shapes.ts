@@ -31,7 +31,14 @@ import { isKeptIn } from "../promises/builtIn.ts";
 import { printsOf } from "../prints/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
-import { countsOnceOut, drawnFrom, goesAfter, goesOutAt, isHappened } from "./happened.ts";
+import {
+  countsOnceOut,
+  drawnFrom,
+  goesAfter,
+  goesOutAt,
+  isHappened,
+  numberYear,
+} from "./happened.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
@@ -1159,7 +1166,14 @@ const moveDoable = (
       const start = startsWith(begin(field), asking);
       const asked = formField(asking, kind.name, name, isNeeded, start, null);
       if (name !== goesOutAt(kind, id)) return asked;
-      return { ...asked, happened: countsOnceOut(asking.c, kind) ? { counts: true as const } : {} };
+      const number = numberYear(kind, id, asking.today, asking.details, row?.cells);
+      return {
+        ...asked,
+        happened: {
+          ...(countsOnceOut(asking.c, kind) ? { counts: true as const } : {}),
+          ...(number === undefined ? {} : { number }),
+        },
+      };
     }),
     confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),

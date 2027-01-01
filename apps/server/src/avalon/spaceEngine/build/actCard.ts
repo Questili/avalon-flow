@@ -31,7 +31,7 @@ import { unreadableBy } from "../../work/teamView.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
-import { goesAfter, goesOutAt, oddDaysIn } from "../service/happened.ts";
+import { goesAfter, goesOutAt, numberYear, oddDaysIn } from "../service/happened.ts";
 import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
 import { formatMoneyValue, ownTitle, shownAuto, UNNAMED_FILE } from "../service/shapes.ts";
@@ -571,11 +571,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   };
 
   const today = dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId));
+  const facts = store.details && (yield* store.details(orgId));
   const oddDays: Array<AvalonOddDay> = [];
   for (const [at, { acts, before, kind }] of groups.entries()) {
     const { cells } = rows[at]!.row;
     // The day it goes out on counts from that step, also where its draft already had it.
     const [out] = acts.flatMap((step) => goesOutAt(c.kinds[kind]!, step) ?? []);
+    const [number] = acts.flatMap(
+      (step) => numberYear(c.kinds[kind]!, step, today, facts, before?.cells) ?? [],
+    );
     const set = Object.fromEntries(
       Object.entries(cells).filter(
         ([name, value]) => name === out || !sameRaw(before?.cells[name], value),
@@ -584,7 +588,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const id = before === undefined ? cells[goesAfter(c, c.kinds[kind]!)?.link ?? ""] : undefined;
     const row = typeof id !== "string" || made.has(id) ? undefined : yield* read(id);
     const first = row && { row, title: lookup.titles.get(row.id) ?? "" };
-    oddDays.push(...oddDaysIn(c, kind, set, today, { first, out }));
+    oddDays.push(...oddDaysIn(c, kind, set, today, { first, out, number }));
   }
 
   const reworded = rewordedIn(c, commands);

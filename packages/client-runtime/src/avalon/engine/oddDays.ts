@@ -15,18 +15,23 @@ const said = (day: string, look: AvalonLookContext) =>
     ...(look.locale === undefined ? {} : { locale: look.locale }),
   });
 
-/** What is odd about a day, in one plain sentence. It may still be right. */
-export const avalonOddDaySays = (
-  { day, before }: AvalonOddDay,
-  look: AvalonLookContext,
-): string => {
+const isAhead = ({ day, before }: AvalonOddDay, look: AvalonLookContext) =>
+  before === undefined && day > avalonEngineToday(look);
+
+/** What is odd about a day, a plain sentence each. It may still be right. */
+const linesOf = (odd: AvalonOddDay, look: AvalonLookContext): ReadonlyArray<string> => {
   const m = look.m ?? mSource;
-  return m(
-    before === undefined
-      ? COPY.dayAhead(said(day, look))
-      : COPY.dayBefore(said(day, look), before.title, said(before.day, look)),
-  );
+  const { before, years } = odd;
+  const day = said(odd.day, look);
+  return [
+    ...(isAhead(odd, look) ? [m(COPY.dayAhead(day))] : []),
+    ...(before === undefined ? [] : [m(COPY.dayBefore(day, before.title, said(before.day, look)))]),
+    ...(years === undefined ? [] : [m(COPY.dayYear(day, years.day, years.number))]),
+  ];
 };
+/** The same beside its field. */
+export const avalonOddDaySays = (odd: AvalonOddDay, look: AvalonLookContext): string =>
+  linesOf(odd, look).join(" ");
 
 /**
  * The same look with the clock as it is now. A page is drawn for the day it was read on, and one left
@@ -36,8 +41,6 @@ export const avalonLookNow = (look: AvalonLookContext, now: number): AvalonLookC
   ...look,
   now: Math.max(look.now, now),
 });
-const isAhead = ({ day, before }: AvalonOddDay, look: AvalonLookContext) =>
-  before === undefined && day > avalonEngineToday(look);
 /** Said only where the host knows it is so: a quote that goes out changes nothing paid or owed. */
 const countsLine = (days: ReadonlyArray<AvalonOddDay>, look: AvalonLookContext) =>
   days.some((one) => one.counts === true && isAhead(one, look))
@@ -69,6 +72,7 @@ export const avalonFormOddDays = (
         avalonEngineToday(look),
         isDrawn ? undefined : after,
         counts === true,
+        happened.number,
       );
       return odd === undefined ? [] : [[name, odd] as const];
     }),
@@ -98,16 +102,16 @@ export const avalonOddDayAsk = (
   many?: { readonly count: number; readonly what: string },
 ): AvalonOddDayAsk | null => {
   const m = look.m ?? mSource;
-  const [first, ...others] = odd;
   const key = keyOf(odd);
-  if (first === undefined || key === agreed) return null;
-  const [field, day] = first;
+  const [field] = odd.keys();
+  const [title, ...others] = [...odd.values()].flatMap((one) => linesOf(one, look));
+  if (field === undefined || title === undefined || key === agreed) return null;
   return {
     key,
     field,
-    title: avalonOddDaySays(day, look),
+    title,
     detail: [
-      ...others.map(([, one]) => avalonOddDaySays(one, look)),
+      ...others,
       ...countsLine([...odd.values()], look),
       m(many === undefined ? COPY.dayAnyway : COPY.dayAnywayFor(many.count, many.what)),
     ].join(" "),
@@ -123,11 +127,9 @@ export const avalonCardOddDays = (
   look: AvalonLookContext & { readonly zone: string | null | undefined },
 ): string | null => {
   const at = { ...look, zone: look.zone ?? undefined };
-  const still = days.filter((one) => one.before !== undefined || isAhead(one, at));
-  if (still.length === 0) return null;
-  return [
-    ...new Set([...still.map((one) => avalonOddDaySays(one, at)), ...countsLine(still, at)]),
-  ].join(" ");
+  const lines = days.flatMap((one) => linesOf(one, at));
+  if (lines.length === 0) return null;
+  return [...new Set([...lines, ...countsLine(days, at)])].join(" ");
 };
 
 /** Above an import's rows: days in the file that haven't come yet, by the field they are for. */

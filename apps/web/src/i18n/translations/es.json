@@ -10878,6 +10878,7 @@
   "684f4a98e7cd6f98": "Pick a day and a time.",
   "cf5755cc6e8678ac": [["day"], " todavía no ha llegado."],
   "2f91e74ca099ee28": [["day"], " es anterior a ", ["title"], ", con fecha del ", ["out"], "."],
+  "244de87ba8f8d4fe": [["day"], " es de ", ["year"], ", pero el número dirá ", ["number"], "."],
   "6715a8ef6f03b693": "Cuenta desde ahora, no desde ese día.",
   "455481153d8ce5e3": "¿Usar este día de todos modos?",
   "9f61210a94432519": ["¿Usar este día de todos modos para ", ["count"], " ", ["what"], "?"],

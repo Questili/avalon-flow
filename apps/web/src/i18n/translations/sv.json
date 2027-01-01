@@ -10628,6 +10628,7 @@
   "684f4a98e7cd6f98": "Pick a day and a time.",
   "cf5755cc6e8678ac": [["day"], " har inte kommit än."],
   "2f91e74ca099ee28": [["day"], " är före ", ["title"], ", som är daterad ", ["out"], "."],
+  "244de87ba8f8d4fe": [["day"], " är i ", ["year"], ", men numret kommer att visa ", ["number"], "."],
   "6715a8ef6f03b693": "Det räknas direkt, inte från den dagen.",
   "455481153d8ce5e3": "Använda den här dagen ändå?",
   "9f61210a94432519": ["Använda den här dagen ändå för ", ["count"], " ", ["what"], "?"],

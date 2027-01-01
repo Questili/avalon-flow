@@ -1,6 +1,13 @@
-import { avalonOddDay, type AvalonOddDay } from "@t3tools/contracts/avalonOddDay";
+import {
+  avalonOddDay,
+  avalonYearOf,
+  type AvalonNumberYear,
+  type AvalonOddDay,
+} from "@t3tools/contracts/avalonOddDay";
 
+import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
 import type { C, CKind } from "../lang.ts";
+import { isYearly, numberFields, patternOf } from "../serials.ts";
 import type { Raw, RawRow } from "../types.ts";
 
 /** The step that gives a record its number, and the day that step asks for: when it goes out. */
@@ -30,6 +37,26 @@ export const isHappened = (kind: CKind, name: string): boolean =>
 export const goesOutAt = (kind: CKind, step: string): string | undefined => {
   const out = goesOut(kind);
   return out?.step === step && startsToday(kind, out.day) ? out.day : undefined;
+};
+
+/** The year in the number this step gives the record, as `nextNumber` writes it. None when it has one already. */
+export const numberYear = (
+  kind: CKind,
+  step: string,
+  today: string,
+  details: CompanyDetails | undefined,
+  cells: Readonly<Record<string, Raw>> | undefined,
+): AvalonNumberYear | undefined => {
+  for (const { name, d } of numberFields(kind)) {
+    if (d.at !== step || (cells?.[name] ?? null) !== null) continue;
+    const pattern = patternOf(d);
+    if (!isYearly(pattern) && !pattern.includes("{year}")) continue;
+    // A plain {year} is the calendar's.
+    const from = isYearly(pattern) && companyDetailValue(details, today, "", "year_start");
+    const starts = typeof from === "string" ? Number(from.slice(5, 7)) : 1;
+    return { year: avalonYearOf(today, starts), starts };
+  }
+  return undefined;
 };
 
 /** What an entry in a ledger is for, where that went out first: a payment's invoice, and its day. */
@@ -66,9 +93,11 @@ export const oddDaysIn = (
   {
     first,
     out,
+    number,
   }: {
     readonly first?: { readonly row: Pick<RawRow, "cells">; readonly title: string } | undefined;
     readonly out?: string | undefined;
+    readonly number?: AvalonNumberYear | undefined;
   },
 ): ReadonlyArray<AvalonOddDay> => {
   const kind = c.kinds[kindName];
@@ -81,6 +110,6 @@ export const oddDaysIn = (
     const day = cells[field];
     if (typeof day !== "string" || (field !== out && !isHappened(kind, field))) return [];
     const counts = field !== out || countsOnceOut(c, kind);
-    return avalonOddDay(day, today, after, counts) ?? [];
+    return avalonOddDay(day, today, after, counts, field === out ? number : undefined) ?? [];
   });
 };

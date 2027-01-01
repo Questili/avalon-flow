@@ -242,3 +242,52 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
   );
   expect(card("2027-02-04T19:00:00Z", "Asia/Kolkata")).toBeNull();
 });
+
+it("asks once when an invoice's day is in another year than its number will say, with a day ahead in the same question", () => {
+  const look = { now: Date.parse("2027-01-01T09:00:00Z"), zone: "Asia/Kolkata" };
+  const issue = (number?: { year: string; starts: number }) => ({
+    id: "issue",
+    asks: [
+      {
+        name: "issued",
+        label: "Issued on",
+        type: { _tag: "date" as const, time: false },
+        need: true,
+        happened: { counts: true as const, ...(number === undefined ? {} : { number }) },
+      },
+    ],
+  });
+  const ask = (issued: string, form = issue({ year: "2026-27", starts: 4 }), agreed = "") =>
+    avalonOddDayAsk(
+      avalonFormOddDays(form, {}, { issued }, new Map(), look),
+      agreed,
+      look,
+      "Issue",
+    );
+
+  const last = ask("2026-03-31")!;
+  expect(last).toMatchObject({
+    title: "Mar 31, 2026 is in 2025-26, but the number will say 2026-27.",
+    detail: "Use this day anyway?",
+    action: "Issue",
+    cancel: "Change the day",
+  });
+  expect(ask("2026-03-31", undefined, last.key)).toBeNull();
+  // The years agree, or the number says none.
+  for (const day of ["2026-04-01", "2027-01-01"]) expect(ask(day)).toBeNull();
+  expect(ask("2026-03-31", issue())).toBeNull();
+  // Years that start in January are said as one.
+  expect(ask("2026-12-31", issue({ year: "2027", starts: 1 }))!.title).toBe(
+    "Dec 31, 2026 is in 2026, but the number will say 2027.",
+  );
+
+  const both = ask("2027-05-15")!;
+  expect(both.title).toBe("May 15 hasn't come yet.");
+  expect(both.detail).toBe(
+    "May 15 is in 2027-28, but the number will say 2026-27. It counts right away, not from that day. Use this day anyway?",
+  );
+
+  // On an agent's card, where a day that has come since still says its years.
+  const years = { day: "2025-26", number: "2026-27" };
+  expect(avalonCardOddDays([{ day: "2026-03-31", years }], look)).toBe(last.title);
+});
