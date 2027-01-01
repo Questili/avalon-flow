@@ -28,7 +28,7 @@ import { isOwnerHimself, ownerLevel, ownerLevelSql } from "../people/AvalonAcces
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_CHARS = 28; // 140 bits, shown as seven groups of four.
 /** How long the one-time credential a redeem hands out lasts; the client spends it at once. */
-const SIGN_IN_TTL_MINUTES = 10;
+const SIGN_IN_MS = 10 * 60_000;
 const UNSEEN_MS = AVALON_UNSEEN_MINUTES * 60_000;
 
 const newCode = () => {
@@ -57,6 +57,17 @@ interface Unseen {
   readonly madeAt: number;
 }
 const unseenCodes = new WeakMap<SqlClient.SqlClient, Map<string, Unseen>>();
+/**
+ * Redeems whose answer may be asked for again, by the code's hash, for as long as the sign-in they
+ * handed out lasts. In memory: after a restart a repeat is refused, as any used code.
+ */
+interface Answered {
+  /** The hash of what the asking device made up (`attempt`); only it gets the answer again. */
+  readonly attempt: Buffer;
+  readonly result: AvalonRecoveryRedeemResult;
+  readonly until: number;
+}
+const answeredRedeems = new WeakMap<SqlClient.SqlClient, Map<string, Answered>>();
 const hashOf = (code: string) => NodeCrypto.createHash("sha256").update(code).digest("hex");
 
 type Failure = AvalonChatError | PersistenceSqlError;
@@ -109,8 +120,14 @@ export class AvalonRecoveryCodes extends Context.Service<
       session: AuthenticatedSession,
       orgId: AvalonOrgId,
     ) => Effect.Effect<{ removed: boolean }, Failure>;
-    /** With no session: spends a live code for the person's usual one-time sign-in credential. */
-    readonly redeem: (typed: string) => Effect.Effect<RecoveryRedeemOutcome, Failure>;
+    /**
+     * With no session: spends a live code for the person's usual one-time sign-in credential. The
+     * device that spent it may ask again with the same `attempt` until a device has signed in.
+     */
+    readonly redeem: (
+      typed: string,
+      attempt?: string,
+    ) => Effect.Effect<RecoveryRedeemOutcome, Failure>;
   }
 >()("t3/avalon/auth/recoveryCodes/AvalonRecoveryCodes") {}
 
@@ -241,6 +258,19 @@ export const make = Effect.gen(function* () {
     Effect.mapError(fail("AvalonRecoveryCodes.remove")),
   );
 
+  const ownerSignIn = Effect.fn("AvalonRecoveryCodes.ownerSignIn")(function* (lastsMs: number) {
+    if (Option.isNone(auth)) return yield* unavailable;
+    const link = yield* auth.value
+      .createPairingLink({
+        scopes: AuthStandardClientScopes,
+        subject: "one-time-token",
+        label: "Recovery code",
+        ttl: Duration.millis(lastsMs),
+      })
+      .pipe(Effect.mapError(() => unavailable));
+    return { signIn: "pair", credential: link.credential } as const;
+  });
+
   /** The person's usual one-time credential: the owner's pairing link, a teammate's join link. */
   const signInFor = Effect.fn("AvalonRecoveryCodes.signInFor")(function* (
     orgId: AvalonOrgId,
@@ -251,18 +281,7 @@ export const make = Effect.gen(function* () {
     },
     now: number,
   ) {
-    if (isOwnerHimself(identity.owner, person.personId)) {
-      if (Option.isNone(auth)) return yield* unavailable;
-      const link = yield* auth.value
-        .createPairingLink({
-          scopes: AuthStandardClientScopes,
-          subject: "one-time-token",
-          label: "Recovery code",
-          ttl: Duration.minutes(SIGN_IN_TTL_MINUTES),
-        })
-        .pipe(Effect.mapError(() => unavailable));
-      return { signIn: "pair", credential: link.credential } as const;
-    }
+    if (isOwnerHimself(identity.owner, person.personId)) return yield* ownerSignIn(SIGN_IN_MS);
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     const inviteId = AvalonInviteId.make(NodeCrypto.randomUUID());
     // An owner-made link for this person: `AvalonPeople.accept` signs them in as themself.
@@ -270,7 +289,7 @@ export const make = Effect.gen(function* () {
         secret_hash, created_at, expires_at)
       VALUES (${inviteId}, ${orgId}, ${person.personId}, ${person.displayName}, ${person.handle},
         ${NodeCrypto.createHash("sha256").update(secret).digest("hex")}, ${now},
-        ${now + SIGN_IN_TTL_MINUTES * 60_000})`;
+        ${now + SIGN_IN_MS})`;
     return { signIn: "invite", credential: `${orgId}.${inviteId}.${secret}` } as const;
   });
 
@@ -301,28 +320,84 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   });
 
+  const answered = answeredRedeems.get(sql) ?? new Map<string, Answered>();
+  answeredRedeems.set(sql, answered);
+  const answeredTo = (hash: string, attempt: Buffer | null) => {
+    const held = answered.get(hash);
+    return held !== undefined &&
+      attempt !== null &&
+      NodeCrypto.timingSafeEqual(held.attempt, attempt)
+      ? held
+      : null;
+  };
+
+  /**
+   * The sign-in a used code already gave this device, when its answer was lost: the same one while
+   * it is unspent. Null once it was cancelled or ran out, or a device has connected with it.
+   */
+  const unfinished = Effect.fn("AvalonRecoveryCodes.unfinished")(function* (
+    held: Answered,
+    now: number,
+  ) {
+    if (now >= held.until) return null;
+    if (held.result.signIn === "invite") {
+      const [, inviteId] = held.result.credential.split(".");
+      const open = yield* sql`SELECT 1 FROM avalon_people_invites WHERE invite_id = ${inviteId}
+        AND consumed_at IS NULL AND revoked_at IS NULL`;
+      return open.length > 0 ? held.result : null;
+    }
+    const [link] = yield* sql<{ spent: number; sessionId: string | null }>`SELECT
+        l.consumed_at IS NOT NULL AS spent, s.session_id AS "sessionId"
+      FROM auth_pairing_links l
+        LEFT JOIN avalon_auth_paired_sessions p ON p.pairing_link_id = l.id
+        LEFT JOIN auth_sessions s ON s.session_id = p.session_id
+          AND s.revoked_at IS NULL AND s.last_connected_at IS NULL
+      WHERE l.credential = ${held.result.credential} AND l.revoked_at IS NULL`;
+    if (link === undefined) return null;
+    if (link.spent === 0) return held.result;
+    if (link.sessionId === null) return null;
+    // Spent, but the device never heard back. Its session ends here, so a code still signs in one
+    // device; only the row, since a revoke would keep the device's own key out.
+    yield* sql`UPDATE auth_sessions SET revoked_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
+      WHERE session_id = ${link.sessionId}`;
+    return yield* ownerSignIn(held.until - now);
+  });
+
   const redeem = Effect.fn("AvalonRecoveryCodes.redeem")(
-    function* (typed: string) {
+    function* (typed: string, attempt?: string) {
       const orgId = identity.owner.orgId;
       const code = normaliseRecoveryCode(typed);
       if (code === null) return refused;
       const hash = hashOf(code);
-      // Found by hash alone; a used code, a lowered or removed person read as no code.
-      const live = sql`r.code_hash = ${hash} AND r.org_id = ${orgId} AND r.used_at IS NULL
+      const asker =
+        attempt === undefined ? null : NodeCrypto.createHash("sha256").update(attempt).digest();
+      // Found by hash alone; a lowered or removed person reads as no code.
+      const theirs = sql`r.code_hash = ${hash} AND r.org_id = ${orgId}
         AND EXISTS (SELECT 1 FROM avalon_people p WHERE p.org_id = r.org_id
           AND p.person_id = r.person_id AND p.removed_at IS NULL)
         AND (r.person_id = ${identity.owner.personId}
           OR ${sql.literal(ownerLevelSql("r.org_id", "r.person_id"))})`;
-      // Read only: a wrong guess never takes the write lock or leaves a trace.
-      const [hit] = yield* sql`SELECT 1 FROM avalon_recovery_codes r WHERE ${live}`;
-      if (hit === undefined) return refused;
+      // Read only: a wrong guess or a used code never takes the write lock or leaves a trace.
+      const [hit] = yield* sql`SELECT 1 FROM avalon_recovery_codes r
+        WHERE ${theirs} AND r.used_at IS NULL`;
+      if (hit === undefined && answeredTo(hash, asker) === null) return refused;
       const redeemed = sql.withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
           // Spent here, so of two redeems of one code exactly one gets a row back.
           const spent = yield* sql<{ personId: AvalonPersonId }>`UPDATE avalon_recovery_codes AS r
-            SET used_at = ${now} WHERE ${live} RETURNING person_id AS "personId"`;
-          if (spent.length === 0) return refused;
+            SET used_at = ${now} WHERE ${theirs} AND r.used_at IS NULL
+            RETURNING person_id AS "personId"`;
+          if (spent.length === 0) {
+            const held = answeredTo(hash, asker);
+            // A code replaced or removed since, or a person lowered, has no row left to ask for.
+            const still = yield* sql`SELECT 1 FROM avalon_recovery_codes r WHERE ${theirs}`;
+            if (held === null || still.length === 0) return null;
+            const result = yield* unfinished(held, now);
+            if (result === null) return null;
+            if (result !== held.result) yield* refresh.touch(orgId, "people");
+            return { ...held, result };
+          }
           // The hash is unique; more than one row would be a broken table, so nothing is spent.
           if (spent.length > 1) return yield* unavailable;
           const [person] = yield* sql<{ displayName: string; handle: string }>`SELECT
@@ -332,10 +407,23 @@ export const make = Effect.gen(function* () {
           const result = yield* signInFor(orgId, { personId: spent[0]!.personId, ...person }, now);
           yield* alert(orgId, person.displayName);
           yield* refresh.touch(orgId, "people");
-          return { _tag: "signIn", result } as const;
+          return { attempt: asker, result, until: now + SIGN_IN_MS };
         }),
       );
-      return yield* Option.isSome(auth) ? auth.value.withConnectTrustLock(redeemed) : redeemed;
+      const kept = redeemed.pipe(
+        Effect.tap((given) =>
+          Effect.gen(function* () {
+            const now = (yield* DateTime.now).epochMilliseconds;
+            for (const [key, one] of answered) if (one.until <= now) answered.delete(key);
+            if (given === null || given.attempt === null) return;
+            answered.set(hash, { ...given, attempt: given.attempt });
+          }),
+        ),
+        // The connection may drop between spending the code and keeping its answer.
+        Effect.uninterruptible,
+      );
+      const given = yield* Option.isSome(auth) ? auth.value.withConnectTrustLock(kept) : kept;
+      return given === null ? refused : ({ _tag: "signIn", result: given.result } as const);
     },
     Effect.mapError(fail("AvalonRecoveryCodes.redeem")),
   );
