@@ -120,7 +120,7 @@ export const avalonOddDayAsk = (
 export const avalonCardOddDays = (
   days: ReadonlyArray<AvalonOddDay>,
   /** The company's own zone, once it is known: a day comes there, not where this device is. */
-  look: AvalonLookContext & { readonly zone: string | null | undefined },
+  look: Omit<AvalonLookContext, "zone"> & { readonly zone: string | null | undefined },
 ): string | null => {
   const at = { ...look, zone: look.zone ?? undefined };
   const still = days.filter((one) => one.before !== undefined || isAhead(one, at));

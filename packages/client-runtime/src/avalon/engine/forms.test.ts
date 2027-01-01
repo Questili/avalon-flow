@@ -215,7 +215,7 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
   const drawn = {
     ...start,
     paid_on: "2026-01-05",
-    advance: [{ id: "advances:1", name: "Deposit" }],
+    advance: [{ id: "advances:1", text: "Deposit" }],
   };
   expect(avalonFormOddDays(pay, start, drawn, new Map(), look).size).toBe(0);
 
