@@ -474,16 +474,18 @@ const mayAnswer = Effect.fn("AvalonAsks.mayAnswer")(function* (
   return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
 });
 
-/** `mayAnswer` for an ask by its id; false for one that is gone. */
-export const mayAnswerAsk = Effect.fn("AvalonAsks.mayAnswerAsk")(function* (
+/** Which of these asks the person may answer (`mayAnswer`). */
+export const answerableAsks = Effect.fn("AvalonAsks.answerable")(function* (
   orgId: AvalonOrgId,
-  askId: string,
+  askIds: ReadonlyArray<string>,
   personId: AvalonPersonId,
 ) {
+  if (askIds.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
-    WHERE org_id = ${orgId} AND ask_id = ${askId}`;
-  return row !== undefined && (yield* mayAnswer(row, personId));
+  const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
+    WHERE org_id = ${orgId} AND ask_id IN ${sql.in(askIds)}`;
+  const may = yield* Effect.filter(rows, (row) => mayAnswer(row, personId));
+  return new Set<string>(may.map((row) => row.askId));
 });
 
 /**
@@ -2002,8 +2004,8 @@ const make = Effect.gen(function* () {
 
   /**
    * The dismisser's Undo: the ask opens again as it was asked. Its agent was never woken by the
-   * dismissal, and isn't by this. Refused once what it is about was settled, the agent
-   * may ask it again, or it can't be answered: a client may show it as dismissed long after.
+   * dismissal, and isn't by this. Refused once what it is about was settled, its agent asked it
+   * again or may by now, or it can't be answered: an old page may offer it long after.
    */
   const undismiss = Effect.fn("AvalonAsks.undismiss")(function* (input: {
     readonly orgId: AvalonOrgId;

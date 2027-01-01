@@ -21,7 +21,7 @@ import { iso } from "../dayText.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { sealedOptions } from "../widgets/cardPlans.ts";
 import { closedSinceAsked } from "../spaceEngine/service/chatRefs.ts";
-import { AGENT_GONE, mayAnswerAsk, SETTLED_SINCE } from "./AvalonAsks.ts";
+import { AGENT_GONE, answerableAsks, SETTLED_SINCE } from "./AvalonAsks.ts";
 import { openFor, readQuestion } from "./openQuestions.ts";
 
 /**
@@ -176,12 +176,17 @@ export const dismissedLately = Effect.fn("AvalonQuestionDismissed.lately")(funct
             AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)
             AND q.state <> 'dismissed') END
     ORDER BY at DESC, g.widget_id LIMIT ${LISTED}`;
+  const answerable = yield* answerableAsks(
+    orgId,
+    rows.flatMap(({ askId }) => (askId === null ? [] : [askId])),
+    personId,
+  );
   const items: Array<AvalonDismissedItem> = [];
   for (const { askId, ...item } of rows)
     if (
-      yield* askId === null
-        ? canPersonReadChoiceWidget(orgId, personId, item.widgetId)
-        : mayAnswerAsk(orgId, askId, personId)
+      askId === null
+        ? yield* canPersonReadChoiceWidget(orgId, personId, item.widgetId)
+        : answerable.has(askId)
     )
       items.push(item);
   return items;
