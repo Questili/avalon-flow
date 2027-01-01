@@ -146,11 +146,11 @@ describe("the company stop switch", () => {
     expect(avalonStopChatLine(null, false)).toBeNull();
     expect(avalonStopChatLine(stopped(null), true)).toBe(AVALON_STOP.chat.owner);
     expect(avalonStopChatLine(stopped(null), false)).toBe(
-      "All agents are stopped. Messages wait until an owner resumes them.",
+      "All agents are stopped. Messages wait until an owner or a teammate who manages company settings resumes them.",
     );
     // A group's line about a retired agent stays, after the stop line.
     expect(avalonStopNotice(AVALON_STOP.chat.member, "Finance was retired.")).toBe(
-      "All agents are stopped. Messages wait until an owner resumes them. Finance was retired.",
+      "All agents are stopped. Messages wait until an owner or a teammate who manages company settings resumes them. Finance was retired.",
     );
     expect(avalonStopNotice(null, "Finance was retired.")).toBe("Finance was retired.");
   });

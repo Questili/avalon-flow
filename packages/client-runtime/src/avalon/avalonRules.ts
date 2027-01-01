@@ -82,7 +82,8 @@ export const AVALON_RULES_COPY = {
     discardDetail: "Your text is replaced with the current rules.",
     emptyCurrent: "There are no standing rules now.",
   },
-  refused: "Only owners can change standing rules, from their own signed-in device.",
+  refused:
+    "Only owners and teammates who manage agents can change standing rules, from their own signed-in device.",
   device: "This device isn't allowed to open standing rules.",
   /** A device paired before the host recorded how, which the host asks to be paired again. */
   pairAgain: (device: AvalonDevice) =>

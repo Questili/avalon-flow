@@ -66,6 +66,7 @@ import {
   avalonBrokenSegments,
   avalonConnectionDot,
   avalonConnectionSegmentAt,
+  avalonTeamConnectionsEmpty,
   type AvalonConnectionSegment,
 } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import { AvalonConnectionIcon, AvalonConnectionMark } from "./AvalonConnectionIcon";
@@ -684,7 +685,7 @@ function ConnectionsBody(
         </AvalonSettingsSection>
       ) : teamEmpty ? (
         <AvalonSettingsSection>
-          <AvalonSettingsEmpty>{m(SEGMENTS.teamEmpty)}</AvalonSettingsEmpty>
+          <AvalonSettingsEmpty>{m(avalonTeamConnectionsEmpty(ownerLevel))}</AvalonSettingsEmpty>
         </AvalonSettingsSection>
       ) : (
         <>

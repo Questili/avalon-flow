@@ -1228,7 +1228,7 @@ export const avalonIsMailConnection = (connection: Pick<AvalonConnection, "kind"
 
 /** What no setting of company mail lets an agent do alone. */
 const MAIL_WAITS = msg(
-  "Every agent can use company mail and calendars. Sending, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+  "Every agent can use company mail and calendars. Sending, declining invitations, and events with another guest or on a shared calendar always wait for an owner, or a teammate allowed to approve it.",
 );
 
 export const AVALON_MAIL_COPY = {

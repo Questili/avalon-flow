@@ -220,7 +220,7 @@ describe("an agent's page", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Save changes" }));
     await expect
-      .element(page.getByText("Only the person who set up this agent can change it."))
+      .element(page.getByText("Only owners and teammates who manage agents can change it."))
       .toBeVisible();
     await expect.element(box).toHaveValue("Invoices, the bank and payroll.");
   });

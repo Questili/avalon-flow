@@ -105,6 +105,9 @@ export function avalonRetiredWhen(at: string | undefined, nowMs: number): string
   return `Retired ${(sameYear ? dayFormat : dayYearFormat).format(when)}`;
 }
 
+/** The host answers alike for an agent that is gone and one this person no longer manages. */
+export const AVALON_AGENT_GONE = "This agent is gone, or you can no longer manage it.";
+
 const reasonOf = (error: unknown) =>
   typeof error === "object" && error !== null && "reason" in error ? error.reason : null;
 
@@ -112,8 +115,8 @@ const reasonOf = (error: unknown) =>
 export function avalonRetireProblem(error: unknown, name: string): string {
   if (reasonOf(error) === "invalid_state") return avalonRetireOnlyAgentLine(name);
   return avalonFailureText(error, `Couldn't retire ${name}.`, {
-    refused: "Only the person who set up this agent can retire it.",
-    gone: "This agent is no longer here.",
+    refused: "Only owners and teammates who manage agents can retire it.",
+    gone: AVALON_AGENT_GONE,
     busy: "Agents aren't running right now.",
   });
 }
@@ -123,8 +126,8 @@ export function avalonRestoreProblem(error: unknown, name: string): string {
   if (reasonOf(error) === "conflict")
     return "An active agent already uses this name. Rename one first.";
   return avalonFailureText(error, `Couldn't restore ${name}.`, {
-    refused: "Only the person who set up this agent can restore it.",
-    gone: "This agent is no longer here.",
+    refused: "Only owners and teammates who manage agents can restore it.",
+    gone: AVALON_AGENT_GONE,
   });
 }
 

@@ -51,8 +51,8 @@ describe("retiring an agent", () => {
 
   it.each([
     ["invalid_state", "Tech lead is your only active agent"],
-    ["not_allowed", "Only the person who set up this agent can retire it."],
-    ["not_found", "This agent is no longer here."],
+    ["not_allowed", "Only owners and teammates who manage agents can retire it."],
+    ["not_found", "This agent is gone, or you can no longer manage it."],
     ["unavailable", "Agents aren't running right now."],
   ] as const)("says why a retire was refused as %s", (reason, text) => {
     expect(avalonRetireProblem(refusal(reason), "Tech lead")).toContain(text);
@@ -63,7 +63,7 @@ describe("retiring an agent", () => {
       "An active agent already uses this name. Rename one first.",
     );
     expect(avalonRestoreProblem(refusal("not_allowed"), "Finance")).toBe(
-      "Only the person who set up this agent can restore it.",
+      "Only owners and teammates who manage agents can restore it.",
     );
     expect(avalonRestoreProblem(new Error("socket closed"), "Finance")).toBe(
       "Couldn't restore Finance. Check your connection to the server and try again.",

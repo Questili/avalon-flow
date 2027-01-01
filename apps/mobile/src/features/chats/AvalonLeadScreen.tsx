@@ -320,7 +320,7 @@ function AvalonLeadBody(props: {
             <EmptyState
               variant="plain"
               title="Not one of your agents"
-              detail="Only the person who set up an agent can see its details."
+              detail="Only owners and teammates who manage agents can see its details."
             />
           )}
         </AvalonScrollView>

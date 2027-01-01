@@ -32,7 +32,8 @@ export const AVALON_STOP = {
   },
   chat: {
     owner: "All agents are stopped. Messages wait until you resume them in Settings.",
-    member: "All agents are stopped. Messages wait until an owner resumes them.",
+    member:
+      "All agents are stopped. Messages wait until an owner or a teammate who manages company settings resumes them.",
   },
 } as const;
 

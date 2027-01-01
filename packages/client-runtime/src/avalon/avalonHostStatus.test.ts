@@ -172,7 +172,7 @@ describe("avalonHostStatusFailure", () => {
     expect(avalonHostStatusFailure(refused)).toEqual({
       refused: true,
       retry: false,
-      text: "Only an owner can see this status.",
+      text: "Only owners and teammates who manage company settings can see this status.",
     });
     expect(avalonHostStatusFailure(new Error("socket closed"))).toEqual({
       refused: false,

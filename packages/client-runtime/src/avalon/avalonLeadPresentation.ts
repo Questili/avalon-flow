@@ -15,6 +15,7 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 
 import { formatAvalonDeferralTime } from "./avalonDeferralPresentation.ts";
 import { type AvalonWorkNames, avalonWorkDueText } from "./avalonWork.ts";
+import { AVALON_AGENT_GONE } from "./avalonAgentRetire.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
 export const AVALON_LEAD_NAME_MAX = 80;
@@ -324,11 +325,11 @@ export function avalonLeadSaveProblem(error: unknown, creating: boolean): string
     case "not_allowed":
       return creating
         ? "This device isn't allowed to add agents."
-        : "Only the person who set up this agent can change it.";
+        : "Only owners and teammates who manage agents can change it.";
     case "conflict":
       return "Another agent already has this name.";
     case "not_found":
-      return "This agent is no longer here.";
+      return AVALON_AGENT_GONE;
     default:
       return avalonFailureText(
         error,

@@ -17,14 +17,23 @@ export const HANDOVER_CARD = STORED_ID.handover;
 /** Each handover as a sentence names it, and what holding it lets someone do. */
 export const HANDOVER_WORDS: Record<AvalonHandoverThing, { name: string; lets: string }> = {
   money: { name: "Money", lets: "see Money" },
-  books: { name: "the books", lets: "record and confirm money" },
+  books: {
+    name: "the books",
+    lets: "answer questions about bills and payments, and see money papers",
+  },
   clients: { name: "Clients and Deals", lets: "work in Clients and Deals" },
   people: { name: "People", lets: "invite and remove teammates and their devices" },
-  agents: { name: "Agents", lets: "create agents and set their instructions and team rules" },
+  agents: {
+    name: "Agents",
+    lets: "create agents and set their instructions, check-ins and team rules",
+  },
   connections: { name: "Connections", lets: "connect services and approve their tools" },
   mailbox: { name: "a shared mailbox", lets: "read and send from it" },
   files: { name: "Files", lets: "organise company files, who reads them, and the trash" },
-  company: { name: "Company", lets: "change company details, check-ins, updates and limits" },
+  company: {
+    name: "Company",
+    lets: "change company details, time zone and AI limits, and pause and resume the company",
+  },
 };
 
 export const handoverShown = (plan: Pick<HandoverPlan, "give" | "personName" | "thingName">) =>

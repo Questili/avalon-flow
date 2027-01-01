@@ -2,9 +2,9 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
-  AVALON_CONNECTION_SEGMENTS_COPY,
   avalonBrokenFirst,
   avalonPersonalStatus,
+  avalonTeamConnectionsEmpty,
 } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import {
   AVALON_CONNECTIONS_COPY,
@@ -52,6 +52,7 @@ import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
+import { avalonOwnerLevelAtom } from "../state/avalonChatOnly";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonConnectionItem } from "./AvalonConnectionItem";
 import { AvalonServiceMark } from "./AvalonConnectionIcon";
@@ -176,6 +177,7 @@ export function AvalonTeammatesConnectionsSection(props: {
 }) {
   const m = useMessages();
   const { environmentId, orgId } = props.target;
+  const ownerLevel = useAtomValue(avalonOwnerLevelAtom(environmentId));
   const people = useAtomValue(avalonClient.people({ environmentId, input: { orgId } }));
   const names = new Map(
     (Option.getOrNull(AsyncResult.value(people))?.people ?? []).map((person) => [
@@ -192,7 +194,7 @@ export function AvalonTeammatesConnectionsSection(props: {
   if (mailboxes.length + connections.length === 0)
     return (
       <Text textRole="body" className="px-4 py-6 text-center text-foreground-muted">
-        {m(AVALON_CONNECTION_SEGMENTS_COPY.teamEmpty)}
+        {m(avalonTeamConnectionsEmpty(ownerLevel))}
       </Text>
     );
   const askRemove = (ask: {
