@@ -29,11 +29,11 @@ import { Empty, EmptyContent } from "../components/ui/empty";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
-import { appOriginReachable } from "../lib/chunkReloadGuard.avalon";
+import { createReloadPress } from "../lib/chunkReloadGuard.avalon";
 import { reportClientError } from "../lib/clientErrorReporting";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AVALON_MAIN_ID } from "./avalonFocus";
-import { reloadPage } from "./avalonPageBuild";
+import { useAvalonOwedReload } from "./useAvalonOwedReload";
 
 /**
  * One Avalon page that breaks while drawing, or whose code didn't arrive, says so in its own
@@ -61,9 +61,16 @@ export function AvalonScreenBoundary(props: {
 }
 
 function FailedPart({ error }: ErrorComponentProps) {
-  const router = useRouter();
+  const loadedAt = useRouterState({ select: (state) => state.loadedAt });
   // An address with no page is the app's own to answer.
   if (isNotFound(error)) throw error;
+  // Afresh for each click on a link: one broken page straight after another keeps this mounted.
+  return <FailedLoad key={loadedAt} error={error} />;
+}
+
+function FailedLoad({ error }: { readonly error: unknown }) {
+  const router = useRouter();
+  if (useAvalonOwedReload(error)) return null;
   return <AvalonScreenFailed error={error} onRetry={() => void router.invalidate()} />;
 }
 
@@ -128,19 +135,24 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
   // Not `window.location`: the desktop app's path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const [pressReload] = useState(createReloadPress);
+  const [checking, setChecking] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   const { asking, tryAgain } = useAvalonTryAgain(props.onRetry);
   const reload = async () => {
-    const reachable = await appOriginReachable();
+    setChecking(true);
+    const reachable = await pressReload(() => retryButton.current !== null);
+    setChecking(false);
     setUnreachable(!reachable);
-    if (reachable) reloadPage();
   };
   return (
     <>
       {/* Browsers keep a failed import failed until the page reloads. */}
       <Button
+        ref={retryButton}
         size="sm"
-        aria-busy={asking}
+        aria-busy={asking || checking}
         aria-disabled={asking}
         onClick={isChunkLoadError(props.error) ? () => void reload() : tryAgain}
       >

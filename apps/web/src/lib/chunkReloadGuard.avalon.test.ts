@@ -1,7 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 
 import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
-import { waitForChunkReloadProbe } from "./chunkReloadGuard.avalon";
+import {
+  createReloadPress,
+  holdRouterReload,
+  isReloadOwed,
+  takeOwedReload,
+  waitForChunkReloadProbe,
+} from "./chunkReloadGuard.avalon";
 
 function setupPage(href: string | undefined, fetch: typeof globalThis.fetch | undefined) {
   const store = new Map<string, string>();
@@ -94,3 +100,53 @@ it.each(["missing page URL", "missing fetch"] as const)(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+const appAnswers = async () => new Response(null, { headers: { "content-type": "image/png" } });
+
+it("a failed page's first press, double tap included, never reloads without the app; a second does", async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("No route"));
+    using page = setupPage("https://app.example/files", fetch);
+    const press = createReloadPress();
+    expect(await press(() => true)).toBe(false);
+    expect(await press(() => true)).toBe(false);
+    expect(page.reload).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    await press(() => true);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    // The app on this same computer answers with the network off.
+    page.navigator.onLine = false;
+    fetch.mockImplementation(appAnswers);
+    expect(await createReloadPress()(() => true)).toBe(true);
+    expect(page.reload).toHaveBeenCalledTimes(2);
+    // Someone who went on to another page keeps what they are doing there.
+    await createReloadPress()(() => false);
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("loads a page whose code was lost in a short drop once the app answers, one time", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(new TypeError("No route"));
+  using page = setupPage("https://app.example/", fetch);
+  const error = new TypeError("Failed to fetch dynamically imported module: /files.js");
+  const lost = () =>
+    holdRouterReload(Object.assign(new Event("vite:preloadError"), { payload: error }));
+
+  lost();
+  // Any mark stops the router's own reload, which doesn't ask.
+  expect(page.store.get(`tanstack_router_reload:${error.message}`)).toBeTruthy();
+  expect(await takeOwedReload(error, () => true)).toBe(false);
+  expect(page.reload).not.toHaveBeenCalled();
+
+  fetch.mockImplementation(appAnswers);
+  expect(isReloadOwed(error)).toBe(true);
+  expect(await takeOwedReload(error, () => true)).toBe(true);
+  expect(page.reload).toHaveBeenCalledTimes(1);
+
+  lost();
+  expect(isReloadOwed(error)).toBe(false);
+});

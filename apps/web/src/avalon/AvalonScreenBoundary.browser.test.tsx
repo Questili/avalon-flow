@@ -83,8 +83,16 @@ it("keeps what other pages hold when Try again gets no answer, as offline", asyn
   expect(Option.isSome(AsyncResult.value(appAtomRegistry.get(other)))).toBe(true);
 });
 
-it("says so in the page's place when its code doesn't arrive, and never reloads by itself", async () => {
+it("says so in the page's place when its code doesn't arrive, and never reloads without the app", async () => {
   using _environment = installFakeEnvironment([]);
+  const fetch = globalThis.fetch;
+  using _unreachable = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input, init) =>
+      String(input).endsWith("/favicon-16x16.png")
+        ? Promise.reject(new TypeError("No route"))
+        : fetch(input, init),
+    );
   // As a build fetches a page's code: Vite tells the page before the import fails.
   await using _app = await openScheduled(
     lazyRouteComponent(async () => {
@@ -96,4 +104,7 @@ it("says so in the page's place when its code doesn't arrive, and never reloads 
   await expect.element(failed).toBeVisible();
   await expect.element(sidebar).toBeVisible();
   expect(page.getByText("invented.js").elements()).toHaveLength(0);
+  await tryAgain.dblClick();
+  await expect.element(page.getByText(/^Check your connection to the server/)).toBeVisible();
+  await expect.element(failed).toBeVisible();
 });
