@@ -115,14 +115,14 @@ class AvalonLazyBoundary extends Component<BoundaryProps, { readonly error: unkn
       this.setState({ error: null });
     };
     const failure =
-      shape === "compact" ? (
-        <AvalonLazyFailedButton onRetry={onRetry} />
-      ) : broke && onDismiss !== undefined ? (
+      broke && onDismiss !== undefined ? (
         <AvalonDialogFailed error={error} onRetry={onRetry} onDismiss={dismiss} />
-      ) : shape === "line" ? (
-        <AvalonLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />
       ) : broke ? (
         <AvalonScreenFailed error={error} onRetry={onRetry} />
+      ) : shape === "compact" ? (
+        <AvalonLazyFailedButton onRetry={onRetry} />
+      ) : shape === "line" ? (
+        <AvalonLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />
       ) : (
         <AvalonLazyFailedBlock onRetry={onRetry} />
       );
