@@ -281,7 +281,7 @@ function AvalonInviteView() {
         step === "failed" ? (
         <>
           <StandalonePageHeader
-            title={<T>Can't open this join link</T>}
+            title={<T>Can't open this invite link</T>}
             description={
               step === "insecure"
                 ? m(avalonJoinReadProblem("Insecure"))
