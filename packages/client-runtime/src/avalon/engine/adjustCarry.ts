@@ -60,9 +60,9 @@ export function avalonAdjustCarried(
   const typed = avalonAdjustPatch(was, edits);
 
   const words = (place: string, old: string, mine: string, next: string, say = next) => {
-    if (mine === old) return next;
-    const isTyped = mine.trim() !== "" && mine.trim() !== old;
-    if (isTyped && next !== old && next !== mine.trim()) theirs[place] = say;
+    // As a save reads it: a space a keyboard added is no change.
+    if (mine === old || mine.trim() === old) return next;
+    if (mine.trim() !== "" && next !== old && next !== mine.trim()) theirs[place] = say;
     return mine;
   };
   const labels = (

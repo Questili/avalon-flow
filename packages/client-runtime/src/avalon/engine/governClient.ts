@@ -272,7 +272,8 @@ export function avalonGoingBackSays(
   versions: ReadonlyArray<Pick<AvalonEngineVersion, "version" | "backTo" | "live" | "says">>,
   to: number,
 ): { readonly undone: ReadonlyArray<string>; readonly redone: ReadonlyArray<string> } {
-  const newest = versions.toSorted((a, b) => b.version - a.version);
+  const newest = [...versions];
+  newest.sort((a, b) => b.version - a.version);
   /** The versions one is made of: a way back holds only what the one it went back to did. */
   const madeOf = (version: number | undefined) => {
     const made: Array<(typeof newest)[number]> = [];

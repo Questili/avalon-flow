@@ -186,6 +186,14 @@ it("keeps what an owner typed when someone else's version goes live, with what t
     blocks: [{ screen: "home", block: "all", shown: ["name", "soil", "sun"] }],
   });
   expect(carried.edits.icon).toBe("truck");
+  // A space that a keyboard added is no change, so it never stands in the way of another owner's.
+  const spaced = avalonAdjustCarried(
+    was,
+    { ...typed, name: `${was.name} `, kinds: { plants: { ...mine, many: " Plants" } } },
+    now,
+  );
+  expect(avalonAdjustPatch(now, spaced.edits)).toBeNull();
+  expect(spaced.edits.name).toBe("Garden");
   // Both renamed the Space, and what they called the step that is gone can't be kept.
   expect(carried.moved).toEqual({ theirs: { name: "Garden" }, gone: ["Potted"] });
 });

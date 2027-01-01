@@ -306,6 +306,7 @@ describe("EngineAdjustEditor", () => {
 
 it("keeps an owner's typing when another owner saves the Space, and says so", async () => {
   const applied: Array<readonly [number, AvalonEngineAdjustPatch]> = [];
+  let isRefused = true;
   const editor = (view: AvalonEngineAdjustView, by?: string) => (
     <EngineAdjustEditor
       key={view.space}
@@ -327,13 +328,18 @@ it("keeps an owner's typing when another owner saves the Space, and says so", as
       })}
       onApply={async (version, patch) => {
         applied.push([version, patch]);
-        return true;
+        return !isRefused;
       }}
     />
   );
   await using screen = await render(editor(SAMPLE_VIEW));
   const name = page.getByRole("textbox", { name: "Space name" });
   await userEvent.fill(name, "Sales");
+  // Another owner was first, and this one's save is refused before their version is shown here.
+  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  expect(applied).toEqual([[1, { name: "Sales" }]]);
+  await expect.element(name).toHaveValue("Sales");
+  isRefused = false;
   const [kind] = SAMPLE_VIEW.kinds;
   await screen.rerender(
     editor(
@@ -351,7 +357,7 @@ it("keeps an owner's typing when another owner saves the Space, and says so", as
   await expect.element(page.getByText(/Live now: “Orders”/)).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
   // Only what this owner typed is sent, over the version they were shown.
-  expect(applied).toEqual([[2, { name: "Sales" }]]);
+  expect(applied.slice(1)).toEqual([[2, { name: "Sales" }]]);
   await expect.element(page.getByText(/while you were editing/)).not.toBeInTheDocument();
 });
 

@@ -14,7 +14,7 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
 import type { AvalonAdjustMoved } from "@t3tools/client-runtime/avalon/engine/adjustCarry";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -109,10 +109,13 @@ function Settings(props: {
   const { edits, patch, preview } = form;
   const [reviewing, setReviewing] = useState(false);
   /** When the change just made was saved. */
-  const [made, setMade] = useState<number | null>(null);
-  const openMade = useEffectEvent((savedAt: number) => {
-    setMade(null);
-    openChange(view.space, savedAt);
+  const [made, setMade] = useState<{ readonly savedAt: number } | null>(null);
+  const opened = useRef<typeof made>(null);
+  const openMade = useEffectEvent((change: NonNullable<typeof made>) => {
+    // Once: typing more here and discarding it again leads nowhere.
+    if (opened.current === change) return;
+    opened.current = change;
+    openChange(view.space, change.savedAt);
   });
   const [topTick, setTopTick] = useState(0);
   useAvalonAskBeforeDiscard(patch !== null);
@@ -140,7 +143,7 @@ function Settings(props: {
         summary: done.summary,
       });
     props.onSaved(null);
-    setMade(done.draft.savedAt ?? 0);
+    setMade({ savedAt: done.draft.savedAt ?? 0 });
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
   useEffect(() => {
