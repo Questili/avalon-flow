@@ -603,40 +603,68 @@ journey(
         { chat: lead.chatId, source_event: AvalonEventId.make(`event:${setUp}`) },
         { agentId: lead.agentId, ownerChatId: lead.chatId },
       );
-      const run = yield* startAgentWakeup({
-        ...lead,
-        event: (base) => ({
-          ...base,
-          _tag: "deferral.due",
-          provenance: { _tag: "system" },
-          dedupeKey: "scheduled:fire-own-receipts",
-          subject: {
-            type: "scheduled_task",
-            itemId: AvalonMemoryItemId.make(scheduleId),
-            runId: "fire-own-receipts",
-          },
-          lateByMs: 0,
-          ...(origin === undefined ? {} : { origin }),
-        }),
-      });
-      const events = yield* sql<{
-        json: string;
-      }>`SELECT json FROM avalon_events WHERE wakeup_id = ${run}`;
-      const built = yield* AvalonLeadPrompt.use((prompt) =>
-        prompt.build({
+      const fires = Effect.fnUntraced(function* (runId: string, more: object = {}) {
+        const run = yield* startAgentWakeup({
           ...lead,
-          wakeupId: AvalonWakeupId.make(run),
-          events: events.map((event) => JSON.parse(event.json) as AvalonEvent),
-          memoryHead: "fixture",
-          lane: { chatId: lead.chatId, mode: "reply" },
-        }),
-      ).pipe(Effect.provide(promptLayer(ctx)));
-      assert.include(JSON.stringify(built), instructions);
+          event: (base) => ({
+            ...base,
+            _tag: "deferral.due",
+            provenance: { _tag: "system" },
+            dedupeKey: `scheduled:${runId}`,
+            subject: {
+              type: "scheduled_task",
+              itemId: AvalonMemoryItemId.make(scheduleId),
+              runId,
+            },
+            lateByMs: 0,
+            ...(origin === undefined ? {} : { origin }),
+            ...more,
+          }),
+        });
+        const events = yield* sql<{
+          json: string;
+        }>`SELECT json FROM avalon_events WHERE wakeup_id = ${run}`;
+        const built = yield* AvalonLeadPrompt.use((prompt) =>
+          prompt.build({
+            ...lead,
+            wakeupId: AvalonWakeupId.make(run),
+            events: events.map((event) => JSON.parse(event.json) as AvalonEvent),
+            memoryHead: "fixture",
+            lane: { chatId: lead.chatId, mode: "reply" },
+          }),
+        ).pipe(Effect.provide(promptLayer(ctx)));
+        return { run, built: JSON.stringify(built) };
+      });
+      const { run, built } = yield* fires("fire-own-receipts");
+      assert.include(built, instructions);
       const [read] = yield* play(lead.threadId, [
         readMail(ctx, "Your Linear receipt", "Linear: INR 1,650.00 paid on 20 Nov 2026.", own),
       ]);
       assert.include(JSON.stringify(read), "Linear");
       assert.strictEqual(yield* privateTo({ orgId, wakeupId: run }), rhea.personId);
+
+      // Set to start on new mail instead, it brings her words and the mail that fits, no time.
+      yield* sql`UPDATE avalon_schedules SET own_mail_json = '{"read":{}}',
+          private_words_json = '{"title":"Tara","prompt":"Tell me when Tara answers."}',
+          content_sha256 = ${yield* AvalonSchedules.promptSha256("Tell me when Tara answers.")}
+        WHERE schedule_id = ${scheduleId}`;
+      const mails = [
+        {
+          source: "mail",
+          connection: "Gmail",
+          account: own,
+          id: "thread-tara",
+          thread: "thread-tara",
+          at: "2026-11-27T12:00:00.000Z",
+          who: "Tara <tara@friends.example>",
+          subject: "Re: the lease",
+          where: "",
+        },
+      ];
+      const wish = yield* fires("fire-tara", { mail: mails });
+      for (const shown of ["Tell me when Tara answers.", "Re: the lease", "thread-tara"])
+        assert.include(wish.built, shown);
+      assert.notInclude(wish.built, instructions);
       assert.strictEqual(taps(), 0);
     }),
 );

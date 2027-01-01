@@ -15,6 +15,10 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
   // A pulse event's outside list holds 200 lines (contract); the rest is counted, not dropped.
   "arrivals/mailDigest.ts": "OUTSIDE_PER_EVENT",
+  // The newest of what an ask already told, shown to the small model so it skips repeats: prompt
+  // size. No mail is dropped by it. TROUBLE_TRIES is when a person hears their mailbox can't be
+  // checked: the checks go on after it.
+  "arrivals/ownMailWatch.ts": "TOLD_MAX TROUBLE_TRIES",
   // The unauthenticated recovery redeem: a wire cap on a 34-character code, not agent work.
   "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/AvalonBlocks.ts": "ATTEMPTS",

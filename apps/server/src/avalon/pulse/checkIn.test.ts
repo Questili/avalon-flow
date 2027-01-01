@@ -2643,7 +2643,12 @@ describe("pulse check-ins", () => {
         ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json`;
       yield* followOwnerZone(orgId, schedules);
       assert.deepStrictEqual(
-        Object.fromEntries(saved.map((one) => [one.scheduleId, one.every?.days])),
+        Object.fromEntries(
+          saved.map(({ scheduleId, every }) => [
+            scheduleId,
+            "days" in every ? every.days : undefined,
+          ]),
+        ),
         { "checkin-evening": [0, 1, 2, 3, 4], "checkin-weekly": [0] },
       );
     }).pipe(Effect.provide(layer)),

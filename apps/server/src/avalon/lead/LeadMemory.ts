@@ -133,6 +133,10 @@ import {
   privateDirectChat,
   recordPersonalSetup,
 } from "../scheduled/personal.ts";
+import { ownMailSorter } from "../arrivals/ownMailWatch.ts";
+import { personConnections } from "../connections/ConnectionRows.ts";
+import { MAIL_PRESETS } from "../connections/mailProviders.ts";
+import { wantedText, wishOf } from "../triggers/mailWish.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
@@ -254,8 +258,15 @@ export const ScheduleInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
-  at: MemoryItemEvery.fields.at,
-  days: MemoryItemEvery.fields.days,
+  at: Schema.optional(MemoryItemEvery.fields.at),
+  days: Schema.optional(MemoryItemEvery.fields.days),
+  onMail: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "New mail in their own mailbox starts it, no at. what: their words, as wide as said; what fits wakes you.",
+  }),
+  hours: Schema.optional(
+    Schema.Struct({ from: MemoryItemEvery.fields.at, to: MemoryItemEvery.fields.at }),
+  ).annotate({ description: "With onMail, if they said hours." }),
   zone: Schema.optional(AvalonTimeZone),
   chatId: AvalonChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
@@ -269,6 +280,17 @@ export const ScheduleInput = Schema.Struct({
       "Each run wakes you with what needs attention and is new, and is skipped when nothing is.",
   }),
 });
+const ON_MAIL_PLACE =
+  "What someone wants to hear about from their own mailbox is set only when they ask for it themselves, in their own direct chat with you.";
+const ON_MAIL_NONE =
+  "They have no mailbox of their own connected yet, so nothing was set. They connect it in Settings › Connections › Your own mail.";
+/** @public The eval cases answer with it too. */
+export const ON_MAIL_SET =
+  "Set, private to them, for mail that comes from now on, checked about once an hour. Say in one line what you set and offer to undo it.";
+/** @public The eval cases answer with it too. */
+export const ON_MAIL_NO_MODEL =
+  "No AI account that can sort their mail is signed in right now, so nothing can be told yet. Don't promise it: say it is set, and that their mail waits until an owner signs one in under Settings › AI accounts.";
+const ON_MAIL_WAITS = "Their mailbox is signed out or paused, so it waits: say so.";
 export const CancelInput = Schema.Struct({
   itemId: AvalonMemoryItemId,
   sourceEventId: TurnEvent,
@@ -602,6 +624,7 @@ export const resolveLead = Effect.fn("LeadMemory.resolveLead")(function* (
 });
 
 const make = Effect.gen(function* () {
+  const sorter = yield* ownMailSorter;
   const digest = yield* Digest.Digest;
   const hash = Effect.fn("LeadMemory.hash")((value: unknown) =>
     digest
@@ -866,7 +889,7 @@ const make = Effect.gen(function* () {
     input: typeof ScheduleInput.Type | typeof DeferInput.Type,
   ) {
     const { ctx, audience } = yield* turn(scope);
-    const schedule = "days" in input;
+    const schedule = !("onDue" in input);
     const asker = yield* turnAsker(ctx).pipe(provideSql);
     const member = asker !== null && !(yield* ownerLevel(ctx.orgId, asker).pipe(provideSql));
     const place = member ? undefined : yield* placeFor(ctx, input);
@@ -1073,6 +1096,11 @@ const make = Effect.gen(function* () {
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
     return { personId: asker.person, by: maker.by };
   });
+  /** A schedule's instruction and title. */
+  const scheduleTexts = Effect.fnUntraced(function* (schedule: AvalonSchedules.AvalonSchedule) {
+    const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
+    return task === undefined ? [] : [task.prompt, task.title];
+  });
   /** The stamp a schedule or deferral was made under, with the instruction text it holds now. */
   const markedItem = Effect.fn("LeadMemory.markedItem")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -1084,8 +1112,7 @@ const make = Effect.gen(function* () {
         provideSql,
       );
       if (stamp === undefined) return undefined;
-      const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
-      return { stamp, texts: task === undefined ? [] : [task.prompt, task.title] };
+      return { stamp, texts: yield* scheduleTexts(schedule) };
     }
     const staged = (yield* setUpHere(ctx, itemId, "deferral").pipe(provideSql))
       ? yield* writer.stagedDeferral(ctx.orgId, ctx.wakeupId, itemId)
@@ -1133,15 +1160,13 @@ const make = Effect.gen(function* () {
       input.replaces === undefined
         ? undefined
         : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
-    const task =
-      replaced === undefined
-        ? undefined
-        : yield* AvalonSchedules.readNativeTask(sql, replaced.taskId);
-    const kept = task === undefined ? [] : [task.prompt, task.title];
+    const kept = replaced === undefined ? [] : yield* scheduleTexts(replaced);
     const fresh = [input.what, input.title ?? ""].filter(
       (text) => text !== "" && !kept.includes(text),
     );
-    if (fresh.length === 0) return false;
+    // No mail can switch what they hear of their own mail, or when, without them.
+    if (fresh.length === 0)
+      return input.onMail === true || (replaced !== undefined && wishOf(replaced) !== undefined);
     const typed = yield* typedWords(ctx, input.sourceEventId);
     return typed === undefined || !askedInOwnWords(typed, fresh, 2 / 3);
   });
@@ -2275,8 +2300,9 @@ const make = Effect.gen(function* () {
           const [chat] =
             yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();
+          // Its id is listed to the owners too, so an agent's own naming can't be one here.
           const id =
-            input.itemId ??
+            (input.onMail === true ? undefined : input.itemId) ??
             AvalonMemoryItemId.make(
               `sch-${(yield* hash({ wakeup: ctx.wakeupId, input })).slice(0, 32)}`,
             );
@@ -2285,21 +2311,65 @@ const make = Effect.gen(function* () {
             input.replaces === undefined
               ? undefined
               : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+          const heard = replaced === undefined ? undefined : wishOf(replaced);
+          const onMail = input.onMail ?? (input.at === undefined && heard !== undefined);
+          if (!onMail && (input.at === undefined || input.days === undefined))
+            return yield* invalid("Give at and days, or onMail for new mail in their own mailbox.");
+          const at = input.at ?? "00:00";
+          const mailboxes = !onMail
+            ? []
+            : (yield* personConnections(ctx.orgId, setter).pipe(provideSql)).filter((row) =>
+                MAIL_PRESETS.some((preset) => preset === row.preset),
+              );
+          if (onMail) {
+            // Theirs alone from the first: only their own words, in their own chat with this agent.
+            const typed = yield* ownTypedTurn(ctx).pipe(provideSql);
+            if (forChat || typed?.personId !== setter || typed.chatId !== chatId)
+              return yield* invalid(ON_MAIL_PLACE);
+            if (mailboxes.length === 0) return yield* invalid(ON_MAIL_NONE);
+          }
+          const canSort = !onMail || Option.isNone(sorter) || (yield* sorter.value.ready);
+          const set = (itemId: AvalonMemoryItemId) => ({
+            itemId,
+            ...(onMail
+              ? {
+                  note: [
+                    ON_MAIL_SET,
+                    ...(mailboxes.some((row) => row.state === "active" && row.pausedAt === null)
+                      ? []
+                      : [ON_MAIL_WAITS]),
+                    ...(canSort ? [] : [ON_MAIL_NO_MODEL]),
+                  ].join(" "),
+                }
+              : {}),
+          });
           // A co-owner's own check-in uses the same clock and personal setup as a teammate's.
           const personal =
+            !onMail &&
             (input.checkIn ?? replaced?.checkIn === 1) &&
             !forChat &&
             !ownsAgent(ctx, setter) &&
             setup.member === undefined &&
             (yield* ownTypedTurn(ctx).pipe(provideSql))?.chatId === chatId;
-          const member = personal ? setter : setup.member;
+          const member = personal || onMail ? setter : setup.member;
           const anchor = yield* AvalonSchedules.anchorZone(ctx.orgId, {
             agentId: ctx.agentId,
             personId: member,
           }).pipe(provideSql);
-          const days = [...new Set(input.days)].toSorted((a, b) => a - b);
+          const held = onMail ? heard?.when : undefined;
+          const days = [...new Set(input.days ?? held?.days ?? [0, 1, 2, 3, 4, 5, 6])].toSorted(
+            (a, b) => a - b,
+          );
+          const when =
+            input.days === undefined && input.hours === undefined
+              ? heard?.when
+              : {
+                  days,
+                  start: input.hours?.from ?? held?.start ?? "00:00",
+                  end: input.hours?.to ?? held?.end ?? "23:59",
+                };
           // Set in a turn that read someone's own mailbox: its words are theirs alone.
-          const secret = yield* privateTo(ctx).pipe(provideSql);
+          const secret = onMail ? setter : yield* privateTo(ctx).pipe(provideSql);
           const save = (
             scheduleId: AvalonMemoryItemId,
             existing: boolean,
@@ -2308,7 +2378,8 @@ const make = Effect.gen(function* () {
           ) => {
             const named = input.zone ?? AvalonSchedules.namedZone(kept?.ownerTime ?? null);
             const zone = named ?? anchor;
-            const around = input.around ?? (kept !== undefined && kept.looseAt !== null);
+            const around =
+              !onMail && (input.around ?? (kept !== undefined && kept.looseAt !== null));
             return Clock.currentTimeMillis.pipe(
               Effect.tap((now) =>
                 waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
@@ -2325,22 +2396,17 @@ const make = Effect.gen(function* () {
                   saidBy: setter,
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
-                  every: onHostClock(
-                    input.at,
-                    days,
-                    zone,
-                    AvalonSchedules.hostTimeZone(),
-                    now,
-                    around,
-                  ),
+                  every: onMail
+                    ? { onMail, ...(when === undefined ? {} : { when }) }
+                    : onHostClock(at, days, zone, AvalonSchedules.hostTimeZone(), now, around),
                   ownerTime: {
-                    at: input.at,
+                    at,
                     days,
                     zone,
                     ...(named === undefined ? {} : { named: true }),
                   },
                   around,
-                  checkIn: input.checkIn ?? kept?.checkIn === 1,
+                  checkIn: !onMail && (input.checkIn ?? kept?.checkIn === 1),
                   privateTo: kept?.privateTo ?? secret ?? undefined,
                   now,
                 }),
@@ -2405,8 +2471,10 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
             const title = quoteLine(input.title ?? input.what, 120);
             const loose = input.around ?? (replaced !== undefined && replaced.looseAt !== null);
-            const pulse = input.checkIn ?? replaced?.checkIn === 1;
-            const every = everyText(days, `${loose ? "about " : ""}${input.at}`);
+            const pulse = !onMail && (input.checkIn ?? replaced?.checkIn === 1);
+            const every = onMail
+              ? `When new mail comes${when === undefined ? "" : `, ${wantedText(when)}`}`
+              : everyText(days, `${loose ? "about " : ""}${at}`);
             const zone =
               input.zone ?? AvalonSchedules.namedZone(replaced?.ownerTime ?? null) ?? anchor;
             const where =
@@ -2429,7 +2497,10 @@ const make = Effect.gen(function* () {
                 itemId: id,
                 ...(replaces === undefined ? {} : { replaces }),
               },
-              done: { title: "Started", text: `${title} runs ${every.toLowerCase()}.` },
+              done: {
+                title: "Started",
+                text: `${title} runs ${every.charAt(0).toLowerCase()}${every.slice(1)}.`,
+              },
               kept: { title: "Not started", text: `${title} isn't scheduled.` },
             }).pipe(provideSql);
             if (draft !== undefined) yield* endDraft(draft.itemId);
@@ -2451,7 +2522,7 @@ const make = Effect.gen(function* () {
             );
             yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
             if (draft !== undefined) yield* endDraft(replaces);
-            return { itemId: id };
+            return set(id);
           }
           if (replaced !== undefined) {
             // Changed in place, so the Scheduled tasks screen and the card keep one row.
@@ -2485,7 +2556,7 @@ const make = Effect.gen(function* () {
               );
               yield* endDraft(replaces);
             }
-            return { itemId: replaced.scheduleId };
+            return set(replaced.scheduleId);
           }
           const cut =
             input.replaces === undefined
@@ -2494,7 +2565,7 @@ const make = Effect.gen(function* () {
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
           yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-          return { itemId: id };
+          return set(id);
         }),
       );
     }, Effect.mapError(failure)),
@@ -2539,7 +2610,10 @@ const make = Effect.gen(function* () {
           );
           // Set in a turn private to one person: its words stay out of the stored receipt, and
           // reach this turn only when it is private to that same person.
-          const turnPrivateTo = yield* privateTo(ctx).pipe(provideSql);
+          const turnPrivateTo =
+            (yield* privateTo(ctx).pipe(provideSql)) ??
+            (yield* ownTypedTurn(ctx).pipe(provideSql))?.personId ??
+            null;
           const stored = (title: string) =>
             schedule.privateTo === null ? title : PRIVATE_SCHEDULE_TITLE;
           const shown = (title: string) =>

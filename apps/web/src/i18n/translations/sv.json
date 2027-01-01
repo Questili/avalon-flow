@@ -3001,6 +3001,7 @@
   "ab1925265e8f195c": "Minuter",
   "1f3c5326013a2ef9": "Timmar",
   "fa0ad46087381b40": "Dagar",
+  "eba87a0b277a5195": "Säg till agenten i chatten om du vill ändra dagar eller tider.",
   "f6d726d56ccfbc87": "Anpassad snooze",
   "0b2f3c24621a97aa": "Välj när snoozade trådar kommer tillbaka till inkorgen.",
   "698572b38331f588": "Datum och tid",
@@ -13517,26 +13518,8 @@
   "f0c2a92012694eac": ["Koppla bort inkorgen som tillhör ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Koppla bort inkorgen som tillhör ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow slutar läsa och skicka mejl med den här inkorgen. Bara personen själv kan ansluta den igen.",
-  "046386820da5b477": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Dina agenter läser den bara när de arbetar åt dig och berättar om mejlen i den bara när du ber om det. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd.",
-        "other": "Dina agenter läser dessa bara när de arbetar åt dig och berättar om mejlen i dem bara när du ber om det. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd."
-      }
-    ]
-  ],
-  "e84d3f60219d5b47": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agenter läser den bara i dina direktchattar med dem och berättar om mejlen i den bara när du ber om det. Om någon annan behöver något från den delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adressen, aldrig din mejl.",
-        "other": "Agenter läser dessa bara i dina direktchattar med dem och berättar om mejlen i dem bara när du ber om det. Om någon annan behöver något från dem delar ”Tillåt en gång” en sökning eller tråd. Bara du kan skicka, och ägare ser adresserna, aldrig din mejl."
-      }
-    ]
-  ],
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Dina agenter läser den bara när de arbetar åt dig, och bara du kan skicka från den.", "other": "Dina agenter läser dessa bara när de arbetar åt dig, och bara du kan skicka från dem." }]],
+  "80ae367a50518419": [["count", "plural", { "=1": "Agenter läser den bara i dina direktchattar med dem. Bara du kan skicka, och ägare ser adressen, aldrig din mejl.", "other": "Agenter läser dessa bara i dina direktchattar med dem. Bara du kan skicka, och ägare ser adresserna, aldrig din mejl." }]],
   "ca518b6e905ce82e": [["address"], " behöver loggas in igen"],
   "8123d0f54fcb08ee": "Agenter kan inte använda den här företagsmejlen förrän du loggar in igen.",
   "cf7b3fa8bfdcd601": [["count"], " företagsmejlkonton behöver loggas in igen"],
@@ -14007,6 +13990,8 @@
   "56eb21062dc791fd": "Ge den en titel.",
   "a3bf3383fd174587": "Skriv vad den ska säga eller göra.",
   "2b028c697b0e7858": "En gång",
+  "00d69ecd829f51ff": "När nya mejl kommer",
+  "e0fa242cb103ac44": "När nya mejl kommer, kontrolleras varje timme",
   "83f808a370c0b37f": "Ingen förfallotid",
   "6c3ce51b21ec084c": "Inte medan den är pausad",
   "3ac8c1468b5f5ce9": "Värdens Avalon Flow är äldre än Schemalagt. Uppdatera det för att se vad som är inställt.",
@@ -14569,6 +14554,15 @@
   "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen.",
   "236089fd38075728": "Den här regeln kan inte köras",
   "c36edd4ab93edc3a": "Redigera regeln för att välja ett annat villkor, eller ta bort den.",
+  "a557cb3327f20a26": "Avalon Flow kan hålla koll på din mejl",
+  "7b38241eddd13d30": "Säg till en agent vad du vill få veta, så berättar den det från och med då. Till exempel: ”Säg till när banken skriver.”",
+  "444c45612268a4a1": "Säg till en agent",
+  "058699ce7ebcada2": "Håll koll på min mejl och berätta för mig om",
+  "0e60f43d8f4590c8": "Avalon Flow håller koll på din mejl",
+  "059a71071a649a4f": ["Du har bett om att få veta: ", ["what"]],
+  "1e907f351a5491cd": "Bevakningen av din mejl är pausad",
+  "3f908ad949330332": "Starta den igen i Schemalagt.",
+  "5666423f3a555d57": "Öppna Schemalagt",
   "e74bb16207ac0d9b": [["typed"], " kan vara: ", ["names"], ". Använd hela namnet."],
   "a2b3b07fee6894bf": "Agenter kan använda det här kontot för hela ditt team, även när ingen är online. Välj ett konto som tillåter båda.",
   "1551d30392707c7d": "Skicka till chatt",

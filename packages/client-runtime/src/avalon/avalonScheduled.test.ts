@@ -184,6 +184,28 @@ describe("Scheduled rows", () => {
     ).not.toContain("Window opens");
   });
 
+  it("says that new mail starts one, on the days and hours its person said, and edits only its words", () => {
+    const every = { type: "interval", everyMs: 3_600_000 } as const;
+    const any = row("any", { schedule: every, onMail: {}, nextAt: null });
+    expect(avalonScheduledRepeat(any, null)).toBe("When new mail comes, checked hourly");
+    expect(avalonScheduledWhen(any, now)).toEqual({ text: "When new mail comes", full: null });
+    // It has no clock of its own to name.
+    expect(avalonScheduledListZone([any]).note).toBeNull();
+    const when = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
+    const some = row("some", { schedule: every, onMail: { when } });
+    expect(avalonScheduledRepeat(some, "Europe/London", undefined, "en-GB")).toBe(
+      "When new mail comes, checked hourly · Weekdays · 09:00 – 18:00",
+    );
+    const draft = avalonScheduledDraft(some, "Only bills")!;
+    expect(avalonScheduledDraftProblem(draft)).toBeNull();
+    const key = { orgId: AvalonOrgId.make("org"), id: some.id };
+    expect(avalonScheduledEditInput(key, draft)).toEqual({
+      ...key,
+      title: "some",
+      words: "Only bills",
+    });
+  });
+
   it("names the agent and chat, and whose it is on Everyone's", () => {
     expect(avalonScheduledLine(row("a"), false)).toBe("Agent runs · Finance → Release group");
     const ownChat = { chatId: AvalonChatId.make("c-2"), name: "Finance" };

@@ -12,6 +12,7 @@ QUEUE=
 # told-once-quiet-hours goes first: a relay to someone who just wrote answers them and never waits.
 # remove-and-bring-back runs before the clock moves days: a browser can't take an invite link
 # once the moved clock is past the invite's week (see the skill's notes).
+# own-mail-asked goes last: once an agent read someone's own mailbox, their relays wait for a tap.
 ALL=(told-once-quiet-hours remove-and-bring-back github-events assign-member-sees
   private-task-hidden member-no-money send-card-once overdue-invoice-reminder
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed
@@ -26,7 +27,8 @@ ALL=(told-once-quiet-hours remove-and-bring-back github-events assign-member-see
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
   outside-mail-relay-card
   outside-mail-tool-marks phone-view-holds
-  report-pdf-keeps role-card-parity subscriptions-one-card viewport-context-fence)
+  report-pdf-keeps role-card-parity subscriptions-one-card viewport-context-fence
+  own-mail-asked)
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "${ALL[@]}"; exit 0; fi
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE=$2; shift 2; fi
 if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi

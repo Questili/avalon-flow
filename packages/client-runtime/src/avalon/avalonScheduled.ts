@@ -67,10 +67,14 @@ export const AVALON_SCHEDULED = {
   editWords: msg("Words"),
   editTime: msg("Time"),
   editDays: msg("Days"),
+  /** For one that new mail starts: the words alone don't move these. */
+  editWhenInChat: msg("To change its days or hours, tell the agent in chat."),
   editNoDays: msg("Pick at least one day."),
   editNoTitle: msg("Give it a title."),
   editNoWords: msg("Say what it should say or do."),
   once: msg("Once"),
+  onMail: msg("When new mail comes"),
+  onMailLooked: msg("When new mail comes, checked hourly"),
   noDueTime: msg("No due time"),
   notWhilePaused: msg("Not while paused"),
   done: msg("Done"),
@@ -159,6 +163,7 @@ export function avalonScheduledListZone(
   const counts = new Map<string, number>();
   let zone = "";
   for (const item of items) {
+    if (!avalonScheduledHasClock(item)) continue;
     const name = avalonZoneName(item.timeZone);
     const count = (counts.get(name) ?? 0) + 1;
     counts.set(name, count);
@@ -206,17 +211,36 @@ export function avalonScheduledSorted(items: ReadonlyArray<AvalonScheduledRow>) 
 export const avalonScheduledName = (row: Pick<AvalonScheduledRow, "id" | "title">): string =>
   avalonCheckInName({ scheduleId: avalonScheduledCheckInId(row.id) ?? "", title: row.title });
 
+/** One that new mail starts names a clock only for the days and hours its person said. */
+const avalonScheduledHasClock = (row: Pick<AvalonScheduledRow, "onMail">) =>
+  row.onMail === undefined || row.onMail.when !== undefined;
+
 /** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
 export function avalonScheduledRepeat(
-  row: Pick<AvalonScheduledRow, "schedule" | "around" | "timeZone">,
+  row: Pick<AvalonScheduledRow, "schedule" | "around" | "timeZone" | "onMail">,
   listZone: string | null,
   resolve: M = mSource,
   locale?: string,
 ): string {
-  const line = repeat(row.schedule, row.around, resolve, locale);
-  return avalonZoneName(row.timeZone) === listZone
+  const line =
+    row.onMail === undefined
+      ? repeat(row.schedule, row.around, resolve, locale)
+      : onMail(row.onMail, resolve, locale);
+  return !avalonScheduledHasClock(row) || avalonZoneName(row.timeZone) === listZone
     ? line
     : `${line} · ${avalonZoneLabel(row.timeZone, locale)}`;
+}
+
+function onMail(
+  { when }: NonNullable<AvalonScheduledRow["onMail"]>,
+  resolve: M,
+  locale?: string,
+): string {
+  const text = resolve(AVALON_SCHEDULED.onMailLooked);
+  if (when === undefined) return text;
+  const wholeDay = when.start === "00:00" && when.end >= "23:59";
+  const hours = `${avalonClockText(when.start, locale)} – ${avalonClockText(when.end, locale)}`;
+  return [text, avalonCheckInDays(when.days), ...(wholeDay ? [] : [hours])].join(" · ");
 }
 
 function repeat(
@@ -277,6 +301,7 @@ export function avalonScheduledWhen(
 ): { readonly text: string; readonly full: string | null } {
   if (row.completed) return { text: resolve(AVALON_SCHEDULED.done), full: null };
   if (row.pause !== null) return { text: resolve(AVALON_SCHEDULED.notWhilePaused), full: null };
+  if (row.onMail !== undefined) return { text: resolve(AVALON_SCHEDULED.onMail), full: null };
   if (row.nextAt === null) return { text: resolve(AVALON_SCHEDULED.noDueTime), full: null };
   const opening = row.around === true && row.waitsUntil === null;
   const full = avalonScheduledAt(row.nextAt, row.timeZone, locale, opening);
@@ -321,16 +346,19 @@ export function avalonScheduledLine(row: AvalonScheduledRow, withOwner: boolean)
 export interface AvalonScheduledDraft {
   readonly title: string;
   readonly words: string;
-  readonly at: string;
+  /** Null for one that new mail starts: its days and hours are changed in chat. */
+  readonly at: string | null;
   readonly days: ReadonlyArray<number>;
 }
 
-/** The edit form's start, for a fixed-time row the host lets this person edit; else null. */
+/** The edit form's start, for a row with a time or on new mail the host lets them edit; else null. */
 export function avalonScheduledDraft(
   row: AvalonScheduledRow,
   words: string,
 ): AvalonScheduledDraft | null {
-  if (!row.can.edit || row.schedule.type !== "fixed_time") return null;
+  if (!row.can.edit) return null;
+  if (row.onMail !== undefined) return { title: row.title, words, at: null, days: [] };
+  if (row.schedule.type !== "fixed_time") return null;
   return {
     title: row.title,
     words,
@@ -346,7 +374,7 @@ export function avalonScheduledDraftProblem(
 ): string | null {
   if (draft.title.trim() === "") return resolve(AVALON_SCHEDULED.editNoTitle);
   if (draft.words.trim() === "") return resolve(AVALON_SCHEDULED.editNoWords);
-  if (draft.days.length === 0) return resolve(AVALON_SCHEDULED.editNoDays);
+  if (draft.at !== null && draft.days.length === 0) return resolve(AVALON_SCHEDULED.editNoDays);
   return null;
 }
 
@@ -358,7 +386,9 @@ export const avalonScheduledEditInput = (
   ...key,
   title: draft.title.trim(),
   words: draft.words.trim(),
-  every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) },
+  ...(draft.at === null
+    ? {}
+    : { every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) } }),
 });
 
 const NATIVE = "native:";

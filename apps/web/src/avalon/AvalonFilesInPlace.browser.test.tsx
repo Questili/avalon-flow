@@ -284,9 +284,9 @@ describe("Files replaces Docs", () => {
 
     const list = () =>
       screen.container.querySelector<HTMLElement>(".overflow-y-auto.scrollbar-gutter-both")!;
-    list().scrollTop = 300;
-    await vi.waitFor(() => expect(list().scrollTop).toBe(300));
     const row = screen.getByRole("button", { name: /^Receipt 9\.pdf,/ });
+    // A click scrolls a row that is partly out of view, so the row is put well inside it first.
+    row.element().scrollIntoView({ block: "center" });
     const left = list().scrollTop;
     expect(left).toBeGreaterThan(0);
     await userEvent.click(row);

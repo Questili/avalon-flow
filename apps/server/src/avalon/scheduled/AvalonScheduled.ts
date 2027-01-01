@@ -36,6 +36,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { iso } from "../dayText.ts";
 import * as Native from "../triggers/avalonSchedules.ts";
+import { wishOf } from "../triggers/mailWish.ts";
 import { pauseTriggers } from "../triggers/AvalonTriggerStore.ts";
 import { makeDeferralCards } from "../triggers/deferrals.ts";
 import { inOwnerTime, onHostClock } from "../pulse/checkInSeeds.ts";
@@ -268,6 +269,7 @@ const make = Effect.gen(function* () {
         ? undefined
         : Native.ownClockOf(row, nativeShape(schedule));
     const isPaused = paused(row);
+    const wish = wishOf(row);
     return {
       id: row.id,
       owner: { personId: AvalonPersonId.make(row.ownerId), name: row.ownerName },
@@ -293,10 +295,11 @@ const make = Effect.gen(function* () {
               timeOfDay: own.at,
               weekdays: own.days,
             },
+      ...(wish === undefined ? {} : { onMail: wish.when === undefined ? {} : { when: wish.when } }),
       ...(looseAt !== null ? { around: true } : {}),
-      timeZone: own === undefined ? row.zone : zone,
+      timeZone: own === undefined && wish === undefined ? row.zone : zone,
       nextAt:
-        isPaused || row.completed
+        isPaused || row.completed || wish !== undefined
           ? null
           : row.waitingUntil !== null
             ? iso(row.waitingUntil)
@@ -322,8 +325,12 @@ const make = Effect.gen(function* () {
       ...(row.runState === null ? {} : { runState: row.runState }),
       can: {
         ...permissions(viewer, row),
+        // A look now that finds nothing would say nothing.
+        ...(wish === undefined ? {} : { runNow: false }),
         edit:
-          native !== undefined && permissions(viewer, row).edit && schedule.type === "fixed_time",
+          native !== undefined &&
+          permissions(viewer, row).edit &&
+          (wish !== undefined || schedule.type === "fixed_time"),
       },
     };
   });
@@ -560,7 +567,8 @@ const make = Effect.gen(function* () {
     if (row.ownerId !== actor.personId)
       return yield* refused("Only the person who set it can edit it.");
     const timing = yield* decodeSchedule(row.schedule);
-    if (!can.edit || timing.type !== "fixed_time")
+    const wish = wishOf(row);
+    if (!can.edit || (wish === undefined && (timing.type !== "fixed_time" || !input.every)))
       return yield* invalid("This item can't be edited here. Set a new one in chat instead.");
     const source = yield* Native.readSchedule(sql, input.orgId, row.itemId);
     if (source === undefined || source.deletedAt !== null || source.saidBy !== actor.personId)
@@ -569,10 +577,10 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* clockZone(input.orgId, row);
     const around = input.around ?? source.looseAt !== null;
-    const every = {
-      ...input.every,
-      days: [...new Set(input.every.days)].toSorted((a, b) => a - b),
-    };
+    const every =
+      wish !== undefined || input.every === undefined
+        ? undefined
+        : { ...input.every, days: [...new Set(input.every.days)].toSorted((a, b) => a - b) };
     yield* native.save({
       orgId: source.orgId,
       scheduleId: source.scheduleId,
@@ -583,12 +591,16 @@ const make = Effect.gen(function* () {
       existing: true,
       title: input.title,
       prompt: input.words,
-      every: onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now, around),
-      ownerTime: {
-        ...every,
-        zone,
-        ...(Native.namedZone(source.ownerTime) === undefined ? {} : { named: true }),
-      },
+      ...(every === undefined
+        ? { every: { onMail: true, ...(wish?.when === undefined ? {} : { when: wish.when }) } }
+        : {
+            every: onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now, around),
+            ownerTime: {
+              ...every,
+              zone,
+              ...(Native.namedZone(source.ownerTime) === undefined ? {} : { named: true }),
+            },
+          }),
       around,
       // A teammate's own check-in stays one when edited here.
       checkIn: source.checkIn === 1,

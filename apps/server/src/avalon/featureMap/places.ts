@@ -367,7 +367,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Teammates set personal reminders and recurring work in their own direct chat with an agent, and the results go there.",
+    "note": "Teammates set personal reminders and recurring work in their own direct chat with an agent, and the results go there. Asked to, an agent also tells someone of the new mail they describe in their own mailbox.",
     "form": false
   },
   {

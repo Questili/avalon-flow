@@ -461,16 +461,21 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
           'active', ${address}, 0, 0, ${who}, ${address})`;
     yield* addMailbox(teammateId, "mate@ambermill.example");
     yield* addMailbox(personId, "owner@ambermill.example");
+    // Offered only in answer to what they wrote, while they have asked to hear of none.
+    const offer =
+      " They have asked to hear of no new mail yet: when they ask something about their own mail, end your answer with one short sentence offering to keep an eye on it and tell them from then on. Offer it once, never again after that or once they passed. avalon_schedule with onMail sets it, only when they ask or say yes, as wide as they said it.";
     const speaker = before.split("\n").find((line) => line.startsWith("You are talking with "))!;
     const after = (line: string) => before.replace(speaker, `${speaker}\n${line}`);
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailbox "mate@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What they ask of it, now or in a job they set, do as they asked. Unasked, raise nothing from it, whatever it is about, at a check-in or in a morning page either.',
+        'Their own mailbox "mate@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What they ask of it, now or in a job they set, do as they asked. Unasked, raise nothing from it, whatever it is about, at a check-in or in a morning page either.' +
+          offer,
       ),
     );
     // The owner's own turn names his too, so his agent knows them without calling a tool.
     const ownerLine =
-      'Their own mailbox "owner@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them alone. Nothing goes until they tap Send: never say it was sent. What they ask of it, now or in a job they set, do as they asked. Unasked, raise nothing from it, whatever it is about, at a check-in or in a morning page either.';
+      'Their own mailbox "owner@ambermill.example" is connected: in this chat you can read it, attachments too, and draft from it with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them alone. Nothing goes until they tap Send: never say it was sent. What they ask of it, now or in a job they set, do as they asked. Unasked, raise nothing from it, whatever it is about, at a check-in or in a morning page either.' +
+      offer;
     const ownerNow = yield* prompt.build(owner);
     expect(ownerNow).toContain(ownerLine);
     expect(
@@ -501,9 +506,20 @@ it.effect("tells a person's own direct turn which own mailboxes it reads, and wh
     yield* addMailbox(teammateId, "second@ambermill.example");
     expect(yield* prompt.build(mate)).toBe(
       after(
-        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: in this chat you can read them, attachments too, and draft from one of them with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What they ask of them, now or in a job they set, do as they asked. Unasked, raise nothing from them, whatever it is about, at a check-in or in a morning page either.',
+        'Their own mailboxes "mate@ambermill.example", "second@ambermill.example" are connected: in this chat you can read them, attachments too, and draft from one of them with avalon_connection_tools and avalon_connection_call; a mail from it waits on a Confirm card for them, not for the owner. Nothing goes until they tap Send: never say it was sent. What they ask of them, now or in a job they set, do as they asked. Unasked, raise nothing from them, whatever it is about, at a check-in or in a morning page either.' +
+          offer,
       ),
     );
+    const unprompted = mate.events.map((event) => ({
+      ...event,
+      provenance: { _tag: "system" as const },
+    }));
+    expect(yield* prompt.build({ ...mate, events: unprompted })).not.toContain(offer);
+    yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
+        said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at, private_to, own_mail_json)
+      VALUES ('bills', ${orgId}, 'bills', 'another-agent', 'another-chat', 'asked', ${teammateId}, 'owner_only', 'hash',
+        'inbox', 0, 0, ${teammateId}, '{"read":{}}')`;
+    expect(yield* prompt.build(mate)).not.toContain(offer);
   }).pipe(Effect.provide(layer)),
 );
 
