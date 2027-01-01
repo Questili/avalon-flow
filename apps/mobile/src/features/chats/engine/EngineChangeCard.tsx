@@ -137,7 +137,7 @@ function EngineChangeBar(props: {
   readonly ready?: boolean;
   readonly checking?: boolean;
   readonly onWhy?: (() => void) | undefined;
-  /** The act's own words, null with none: what stands first in the row. */
+  /** Names the act that stands first in the row, and what it acts on; null with none. */
   readonly act: string | null;
   /** The act. */
   readonly children?: ReactNode;
@@ -332,7 +332,7 @@ export function EnginePublish(props: {
       )}
       <EngineChangeBar
         ready
-        act={act}
+        act={`${card.checkId} ${act}`}
         outs={outs}
         blocked={busy || !online}
         onWhy={mayPublish && why === null ? () => setWhy("") : undefined}

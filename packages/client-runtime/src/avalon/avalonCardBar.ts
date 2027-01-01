@@ -49,11 +49,11 @@ export const AVALON_CARD_BAR_COPY = {
 } as const;
 
 /**
- * Names a row for its press guard: the card's revision, and which buttons, in order. Not their
+ * Names a row for its press guard: what the card shows, and which buttons, in order. Not their
  * words: Send is the same button once typing makes it "Send with edits".
  */
-export const avalonCardBarRow = (bar: AvalonCardBar, revision: number) =>
-  [revision, ...bar.buttons.map((one) => one.id)].join("\n");
+export const avalonCardBarRow = (bar: AvalonCardBar, shows: string) =>
+  [shows, ...bar.buttons.map((one) => one.id)].join("\n");
 
 /**
  * A yes/no question has one yes and at most a no beside it, by `kind` alone: the yes in its own

@@ -255,6 +255,8 @@ export function AvalonAskInputs(props: {
 
 /** The "Something else" box, opened under the buttons: the words, then Cancel and Send. */
 export function AvalonAskWordsBox(props: {
+  /** Names the question on screen, as the card's own bar does. */
+  readonly shows: string;
   readonly label: string;
   readonly value: string;
   readonly sending: boolean;
@@ -286,7 +288,7 @@ export function AvalonAskWordsBox(props: {
           {tooLong}
         </Text>
       )}
-      <AvalonCardPresses row="words" className="flex-row items-center justify-end gap-2">
+      <AvalonCardPresses row={props.shows} className="flex-row items-center justify-end gap-2">
         <Button
           label={AVALON_ASK_WORDS_COPY.cancel}
           tone="text"

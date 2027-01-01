@@ -102,7 +102,10 @@ export function AvalonCountryCard(props: {
               {problem}
             </p>
           )}
-          <AvalonCardPresses row="country" className="flex flex-wrap gap-1.5 pt-1">
+          <AvalonCardPresses
+            row={offer?.country ?? "picked"}
+            className="flex flex-wrap gap-1.5 pt-1"
+          >
             <Button
               size="sm"
               aria-busy={pending === "country"}

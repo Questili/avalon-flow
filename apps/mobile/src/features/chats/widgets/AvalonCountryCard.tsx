@@ -118,7 +118,10 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
               {problem}
             </Text>
           )}
-          <AvalonCardPresses row="country" className="flex-row flex-wrap gap-2 pt-1">
+          <AvalonCardPresses
+            row={offer?.country ?? "picked"}
+            className="flex-row flex-wrap gap-2 pt-1"
+          >
             <Button
               label={offer?.label ?? AVALON_COUNTRY_ASK.save}
               size="compact"

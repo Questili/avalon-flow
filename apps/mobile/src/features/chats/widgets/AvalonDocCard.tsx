@@ -301,7 +301,9 @@ export const AvalonDocCard = memo(function AvalonDocCard(props: {
         {/* The card itself opens the doc; its chips are the other things to do with it. */}
         {draft === null && changes === null && file === null ? null : (
           <AvalonCardPresses
-            row={[draft !== null, draft?.sendTo != null, changes !== null, file !== null].join(" ")}
+            row={[doc.version, draft !== null, draft?.sendTo, changes !== null, file !== null].join(
+              " ",
+            )}
             className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1"
           >
             {draft === null ? null : (

@@ -14,6 +14,8 @@ export function AvalonCardPresses(props: {
 }) {
   const guard = useAvalonPressGuard(props.row);
   const began = useRef<number | null>(null);
+  /** When Space went down: its button acts only as it is let go. */
+  const space = useRef<number | null>(null);
   const drop = (event: SyntheticEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -25,14 +27,16 @@ export function AvalonCardPresses(props: {
         began.current = event.timeStamp;
       }}
       onClickCapture={(event) => {
-        const at = began.current ?? event.timeStamp;
-        began.current = null;
         // No count of clicks means no finger or mouse: a key (below), a screen reader or a switch.
-        if (event.detail !== 0 && !guard.takes(at)) drop(event);
+        const at = event.detail === 0 ? space.current : (began.current ?? event.timeStamp);
+        began.current = null;
+        space.current = null;
+        if (at !== null && !guard.takes(at)) drop(event);
       }}
       onKeyDownCapture={(event: KeyboardEvent) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         if (event.repeat || !guard.takes(event.timeStamp)) drop(event);
+        else space.current = event.key === " " ? event.timeStamp : null;
       }}
     >
       {props.children}

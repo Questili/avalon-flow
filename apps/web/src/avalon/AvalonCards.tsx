@@ -827,7 +827,7 @@ function AvalonDocCard(props: {
         </p>
       )}
       <AvalonCardPresses
-        row={[draft !== null, draft?.sendTo != null, file !== null].join(" ")}
+        row={[doc.version, draft !== null, draft?.sendTo, file !== null].join(" ")}
         className="flex flex-wrap items-center gap-2 empty:hidden"
       >
         {draft === null ? null : (
@@ -1453,7 +1453,7 @@ function AvalonChoiceCard(props: {
                   />
                   <AvalonCardBar
                     bar={bar}
-                    revision={choice.revision}
+                    shows={String(choice.revision)}
                     pending={
                       editBusy === "sending"
                         ? (yes?.id ?? null)
@@ -1487,6 +1487,7 @@ function AvalonChoiceCard(props: {
                   </AvalonCardBar>
                   {blocks === null || wordsOnTap === null || !wordsOpen ? null : (
                     <AvalonAskWordsBox
+                      shows={String(choice.revision)}
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}
@@ -2177,7 +2178,7 @@ function AvalonDeferralCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonDeferralBar(deferral.actions)}
-          revision={deferral.revision}
+          shows={String(deferral.revision)}
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}
@@ -2255,7 +2256,7 @@ function AvalonMailRuleCard(props: {
       ) : (
         <AvalonCardBar
           bar={avalonQuestionBar(card.actions, false, m)}
-          revision={card.revision}
+          shows={String(card.revision)}
           pending={pending}
           disabled={status?.holding === true}
           onPress={(id) => void press(id as AvalonMailRuleCardAction)}

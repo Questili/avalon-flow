@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
+import { useAvalonPress } from "../../lib/avalonPress";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
 import { RowPressable } from "./RowPressable";
@@ -24,7 +25,7 @@ export function ListActionRow(
       accessibilityHint={props.problem ?? props.description}
       accessibilityState={{ disabled, busy: Boolean(props.loading) }}
       disabled={disabled}
-      onPress={props.onPress}
+      onPress={useAvalonPress(props.onPress)}
       android_ripple={{ color: rippleStyle.backgroundColor }}
       unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
       className="bg-grouped-card"

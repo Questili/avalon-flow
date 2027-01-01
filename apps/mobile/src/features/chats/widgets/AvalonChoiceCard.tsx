@@ -138,7 +138,7 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { AvalonCardBar } from "./AvalonCardBar";
-import { AvalonCardPresses } from "./AvalonCardPresses";
+import { AvalonCardPressable, AvalonCardPresses } from "./AvalonCardPresses";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
 import {
@@ -417,7 +417,7 @@ function SendDetail(props: {
                 {send.fromChoices
                   .filter((one) => one.account === account)
                   .map((one) => (
-                    <Pressable
+                    <AvalonCardPressable
                       key={one.id}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: one.current, disabled: pickFrom.busy }}
@@ -440,7 +440,7 @@ function SendDetail(props: {
                           </Text>
                         ) : null}
                       </Text>
-                    </Pressable>
+                    </AvalonCardPressable>
                   ))}
               </View>
             ))}
@@ -1308,7 +1308,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   )}
                   <AvalonCardBar
                     bar={bar}
-                    revision={choice.revision}
+                    shows={String(choice.revision)}
                     pending={
                       editBusy === "sending"
                         ? (yes?.id ?? null)
@@ -1338,6 +1338,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   </AvalonCardBar>
                   {blocks === null || wordsOnTap === null || !wordsOpen ? null : (
                     <AvalonAskWordsBox
+                      shows={String(choice.revision)}
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}

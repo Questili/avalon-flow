@@ -797,6 +797,20 @@ describe("a mail card's Edit", () => {
       await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     });
 
+    it("doesn't answer a mail that changed while Space was held on Send", async () => {
+      setup();
+      await using screen = await render(view());
+      (button("Send").element() as HTMLElement).focus();
+      await userEvent.keyboard("[Space>]");
+      using _clock = asItIs();
+      await screen.rerender(view(mail({ revision: 3, send: { subject: "Another invoice" } })));
+      await userEvent.keyboard("[/Space]");
+      nothingWent();
+      stood = 1000;
+      pressAt(button("Send").element(), atOnce() + 5000);
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    });
+
     it("takes a screen reader's press at once and a key once, however long it is held", async () => {
       setup();
       await using screen = await render(view());
@@ -1430,6 +1444,7 @@ describe("an ask card", () => {
   it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
     await using screen = await render(
       <AvalonAskWordsBox
+        shows="1"
         label="Your answer"
         value={`x${" ".repeat(1_000_000)}`}
         sending={false}

@@ -283,7 +283,7 @@ function AvalonWaitingAnswers(
       ) : canAct ? (
         <AvalonCardBar
           bar={props.bar}
-          revision={props.target.revision}
+          shows={String(props.target.revision)}
           pending={pending}
           size="compact"
           onPress={(id) => void press(id)}

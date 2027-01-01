@@ -2550,7 +2550,8 @@ describe("a second press on a card", () => {
   it("holds the card that slides under the finger when the pressed one leaves, and no other", () => {
     const [answered, beside, scrolled] = [1, 2, 3].map(createAvalonPressGuard);
     for (const row of [answered!, beside!, scrolled!]) row.shows("Yes, No", 20_000);
-    // A card nobody pressed goes off screen as the chat scrolls.
+    // A card nobody pressed goes off screen as the chat scrolls, by a finger that came down on it.
+    expect(scrolled!.stands(20_900)).toBe(true);
     scrolled!.leaves(21_000);
     expect(answered!.takes(21_100)).toBe(true);
     answered!.leaves(21_300);

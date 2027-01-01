@@ -18,8 +18,11 @@ const TONES = { main: "default", plain: "outline", quiet: "ghost-muted" } as con
 /** A card's buttons, the act first, and everything else under "…". */
 export function AvalonCardBar(props: {
   readonly bar: AvalonCardBarView;
-  /** The card's revision on screen: a press never answers one that only just changed. */
-  readonly revision: number;
+  /**
+   * Names what the card shows: its revision, and any state of its own that changes what a press
+   * does. Another name, and the buttons wait again before they take a press.
+   */
+  readonly shows: string;
   /** The tap on its way, which holds the rest. */
   readonly pending: string | null;
   readonly disabled?: boolean;
@@ -45,7 +48,7 @@ export function AvalonCardBar(props: {
         </p>
       ))}
       <AvalonCardPresses
-        row={avalonCardBarRow(bar, props.revision)}
+        row={avalonCardBarRow(bar, props.shows)}
         className="flex flex-wrap items-center gap-1.5"
       >
         {bar.buttons.map((button) => (
