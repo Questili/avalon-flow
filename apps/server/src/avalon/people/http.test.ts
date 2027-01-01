@@ -8,6 +8,7 @@ import {
   AvalonInviteAcceptResult,
 } from "@t3tools/contracts/avalonPeople";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
@@ -491,6 +492,89 @@ it.effect("forgets a join's answer on time, with no other join to prompt it", ()
     assert.equal(kept.size, 1);
     yield* TestClock.adjust("1 minute");
     assert.equal(kept.size, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a join isn't finished again once the person is removed, or the host has restarted", () =>
+  Effect.gen(function* () {
+    const people = yield* People.AvalonPeople;
+    const sql = yield* SqlClient.SqlClient;
+    const auth = yield* EnvironmentAuth;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const context = yield* Effect.context<
+      | SqlClient.SqlClient
+      | AvalonIdentity
+      | SessionStore
+      | Repository.AvalonChatRepository
+      | Hub.AvalonChatHub
+    >();
+    const routeContext = yield* Layer.build(
+      Layer.mergeAll(
+        Layer.succeed(AvalonServer)({
+          taskCardUpdater: Layer.empty,
+          services: Option.some(context as unknown as Context.Context<Services>),
+          subscribeForViewer: Option.none(),
+        }),
+        Layer.succeedContext(context),
+      ),
+    );
+    /** A host just started over this test's database: what it holds in memory is its own. */
+    const startHost = Effect.gen(function* () {
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        AvalonPeopleHttp.layer.pipe(
+          Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      return Effect.fn("test.join")(function* (secret: string) {
+        const response = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://avalon.example${AVALON_INVITE_BROWSER_ACCEPT_ROUTE}`, {
+              method: "POST",
+              headers: {
+                host: "avalon.example",
+                origin: "http://avalon.example",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ secret, attempt: "a".repeat(64) }),
+            }),
+            routeContext,
+          ),
+        );
+        return [response.status, response.headers.has("set-cookie")];
+      });
+    });
+    const sessionsOf = Effect.fn("test.sessionsOf")(function* (displayName: string) {
+      return yield* sql<{ personId: string; sessionId: string; live: number }>`
+        SELECT p.person_id AS "personId", s.session_id AS "sessionId", s.revoked_at IS NULL AS live
+        FROM avalon_people p JOIN avalon_session_bindings b ON b.person_id = p.person_id
+        JOIN auth_sessions s ON s.session_id = b.session_id
+        WHERE p.display_name = ${displayName}`;
+    });
+
+    const join = yield* startHost;
+    const removed = yield* people.createInvite(ownerSession, { orgId, displayName: "Removed" });
+    assert.deepEqual(yield* join(removed.secret), [204, true]);
+    const [before] = yield* sessionsOf("Removed");
+    yield* people.removeAccess(ownerSession, {
+      orgId,
+      personId: AvalonPersonId.make(before!.personId),
+    });
+    assert.deepEqual(yield* join(removed.secret), [400, false]);
+    assert.deepEqual(yield* sessionsOf("Removed"), [{ ...before!, live: 0 }]);
+    const { removed: gone } = yield* people.list(ownerSession, orgId);
+    assert.include(JSON.stringify(gone), before!.personId);
+
+    const kept = yield* people.createInvite(ownerSession, { orgId, displayName: "Kept" });
+    assert.deepEqual(yield* join(kept.secret), [204, true]);
+    const joined = yield* sessionsOf("Kept");
+    assert.lengthOf(joined, 1);
+    const joinAfterRestart = yield* startHost;
+    assert.deepEqual(yield* joinAfterRestart(kept.secret), [400, false]);
+    assert.deepEqual(yield* sessionsOf("Kept"), joined);
   }).pipe(Effect.provide(layer)),
 );
 
