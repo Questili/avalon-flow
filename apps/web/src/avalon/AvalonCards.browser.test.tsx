@@ -962,6 +962,22 @@ describe("a mail card's Edit", () => {
     });
   });
 
+  it("with nobody in To, Send opens the editor there and sends once somebody is", async () => {
+    setup();
+    await using _screen = await render(view(mail({ send: { to: [] } })));
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
+    const to = page.getByLabelText("To");
+    await expect.element(to).toHaveFocus();
+    await expect.element(to).toHaveAccessibleDescription("Add at least one address in To.");
+    expect(state.acted).toHaveLength(0);
+    await userEvent.keyboard("anita@orbitdental.example");
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
+    await vi.waitFor(() =>
+      expect(state.sent).toMatchObject([{ revision: 2, to: ["anita@orbitdental.example"] }]),
+    );
+  });
+
   it("opened from Notifications, shows what was saved, and a refusal brings the newer card", async () => {
     setup();
     // The chat isn't this reader's, so no stream brings the card's changes here.

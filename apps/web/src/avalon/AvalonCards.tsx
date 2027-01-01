@@ -51,6 +51,8 @@ import {
   avalonSendEditHeldKey,
   avalonSendEditHold,
   avalonSendEditLeaveSaves,
+  avalonSendEditMissingTo,
+  avalonSendEditProblem,
   avalonSendEditOffered,
   avalonSendEditStart,
   avalonSendEditUnsaved,
@@ -1249,6 +1251,9 @@ function AvalonChoiceCard(props: {
     if (id === AVALON_SEND_EDIT_ROW.edit) return setEditing(avalonSendEditStart(choice, ack));
     if (id === AVALON_SEND_EDIT_ROW.save) return void saveEdit();
     if (id === AVALON_SEND_EDIT_ROW.discard) return void discardEdit();
+    const missingTo =
+      id === yes?.id && editable ? avalonSendEditMissingTo(choice, shownEdit, ack) : null;
+    if (missingTo !== null) return setEditing(missingTo);
     if (id === yes?.id && avalonSendEditDirty(choice, shownEdit)) return void sendEdit();
     const button = blocks?.buttons.find((one) => one.id === id);
     if (blocks === null || button === undefined) return void press(id);
@@ -1349,7 +1354,7 @@ function AvalonChoiceCard(props: {
                     <AvalonSendEditor
                       draft={shownEdit.draft}
                       busy={busy}
-                      problem={shownEdit.problem}
+                      problem={avalonSendEditProblem(shownEdit)}
                       onChange={(draft) => setEditing({ ...shownEdit, draft })}
                     />
                   )
@@ -1540,11 +1545,17 @@ function AvalonSendTapOwnerLine(props: {
 function AvalonSendEditor(props: {
   readonly draft: AvalonSendEditDraft;
   readonly busy: boolean;
-  readonly problem: string | null;
+  readonly problem: ReturnType<typeof avalonSendEditProblem>;
   readonly onChange: (draft: AvalonSendEditDraft) => void;
 }) {
-  const { draft, busy } = props;
+  const { draft, busy, problem } = props;
   const id = useId();
+  const to = useRef<HTMLInputElement>(null);
+  const noTo = problem.to !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the keyboard in the field Send found empty, which may only now be on screen
+  useEffect(() => {
+    if (noTo) to.current?.focus();
+  }, [noTo]);
   return (
     <>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 rounded-lg border border-border px-2 focus-within:border-ring">
@@ -1574,16 +1585,32 @@ function AvalonSendEditor(props: {
                   title={key === "subject" ? undefined : AVALON_SEND_EDIT_COPY.addresses}
                   value={draft[key]}
                   disabled={busy}
+                  {...(key === "to"
+                    ? {
+                        ref: to,
+                        "aria-invalid": noTo,
+                        "aria-describedby": noTo ? `${id}-to-problem` : undefined,
+                      }
+                    : {})}
                   onChange={(event) => props.onChange({ ...draft, [key]: event.target.value })}
                 />
               )}
+              {key === "to" && noTo ? (
+                <p
+                  id={`${id}-to-problem`}
+                  role="alert"
+                  className="px-2 pb-1 text-xs text-destructive-foreground"
+                >
+                  {problem.to}
+                </p>
+              ) : null}
             </div>
           </Fragment>
         ))}
       </div>
-      {props.problem === null ? null : (
+      {problem.below === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
-          {props.problem}
+          {problem.below}
         </p>
       )}
     </>

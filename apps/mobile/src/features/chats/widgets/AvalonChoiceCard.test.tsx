@@ -115,6 +115,7 @@ vi.mock("react-native", () => {
     ),
     TextInput: (props: Props) => (
       <input
+        ref={props.ref as Ref<HTMLInputElement>}
         aria-label={props.accessibilityLabel as string}
         data-keyboard={props.keyboardType as string}
         onFocus={props.onFocus as () => void}
@@ -1160,6 +1161,38 @@ it.each(
     expect(harness.posted).toHaveLength(posted + 1);
   },
 );
+
+it("a mail with nobody in To: Send opens its editor at To, says so there, and sends nothing", async () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now", kind: "no" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: [],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  await act(async () => screen.button("Send").click());
+  const field = (name: string) =>
+    screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  const words = screen.text("Add at least one address in To.")!;
+  expect(before(field("To"), words)).toBe(true);
+  expect(before(words, field("Cc"))).toBe(true);
+  expect(document.activeElement).toBe(field("To"));
+  expect(harness.posted).toEqual([]);
+});
 
 it("a held connection call names its tool and lists what it is given, not raw JSON", () => {
   using screen = setup();

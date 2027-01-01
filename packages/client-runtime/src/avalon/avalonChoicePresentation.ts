@@ -34,6 +34,7 @@ import type {
   AvalonConnectionSetSendFrom,
   AvalonConnectionSetSendFromInput,
 } from "@t3tools/contracts/avalonConnections";
+import { AVALON_NO_ADDRESS_REFUSAL } from "@t3tools/contracts/avalonLead";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -1414,6 +1415,28 @@ export function avalonSendEditBound(
   return editing.stale === true
     ? { revision: view.revision, ready: view.revision !== editing.revision, review: true }
     : { revision: editing.revision, ready: true, review: false };
+}
+
+/** Send pressed with nobody in To: the editor to open there, saying so; null when somebody is. */
+export function avalonSendEditMissingTo(
+  view: AvalonChoiceCardView,
+  editing: AvalonSendEditing | null,
+  ack: AvalonSendEditAck | null,
+): AvalonSendEditing | null {
+  const open = editing ?? avalonSendEditStart(view, ack);
+  return open === null || addresses(open.draft.to).length > 0
+    ? null
+    : { ...open, problem: AVALON_NO_ADDRESS_REFUSAL };
+}
+
+/** Where the editor says its problem: an empty To beside To until it is filled, the rest below. */
+export function avalonSendEditProblem(editing: AvalonSendEditing): {
+  readonly to: string | null;
+  readonly below: string | null;
+} {
+  const { problem, draft } = editing;
+  if (problem !== AVALON_NO_ADDRESS_REFUSAL) return { to: null, below: problem };
+  return { to: addresses(draft.to).length === 0 ? problem : null, below: null };
 }
 
 /** The edited mail as the host takes it, for the card Send is bound to; the host checks it. */
