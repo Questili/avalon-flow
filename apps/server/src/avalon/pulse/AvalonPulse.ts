@@ -69,6 +69,7 @@ import { skippedBillSenses } from "./senses/skippedBills.ts";
 import { systemSenses } from "./senses/system.ts";
 import { DAY_MS } from "../durations.ts";
 import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
+import { tellUnread } from "./unreadCard.ts";
 
 /** How long "I've got it" with no date holds a fact. */
 export const GOT_IT_MS = 3 * DAY_MS;
@@ -524,6 +525,7 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         woken.push(fact.key);
       }
       const pages = yield* morningPages({ ctx, holds });
+      yield* tellUnread(ctx);
       yield* postCountryAsk(ctx);
       const { leaverCardsAgain } = yield* Effect.promise(() => import("../people/leaver.ts"));
       yield* leaverCardsAgain(orgId);

@@ -28,7 +28,7 @@ import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPulse from "../../pulse/AvalonPulse.ts";
 import * as SpaceTriggers from "../triggers/SpaceTriggers.ts";
-import { readBell } from "../../bell/bell.ts";
+import { markBellRead, readBell } from "../../bell/bell.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
 import { compile, type Def } from "../lang.ts";
 import { decide, empty, type Cmd, type Who } from "../engine.ts";
@@ -1024,7 +1024,8 @@ kinds:
         });
         assert.lengthOf(yield* bellOf(dev, dayBefore), 1);
 
-        // Late (Dec 25): reminds Dev ONCE ("past due").
+        // Late (Dec 25): reminds Dev ONCE ("past due"), who read the other two.
+        yield* markBellRead(orgId, dev, Number.MAX_SAFE_INTEGER);
         const dayLate = Date.UTC(2026, 11, 25, 9, 0);
         assert.deepStrictEqual(yield* sweepOrg(orgId, dayLate), {
           reminded: 1,

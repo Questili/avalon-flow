@@ -15,13 +15,18 @@ const PART = "@late:";
 export const isLateAgent = ({ part }: { readonly part: string | null }) =>
   part?.startsWith(PART) === true;
 
-/** The fields that say whom a wait falls on and that take an agent, of any kind it reads. */
-const agentFields = (c: C, who: Node) => {
+/** The fields that say whom a wait falls on, of any kind it reads: each, or those that take an agent. */
+export const whoFields = (c: C, who: Node, agents: boolean) => {
   const found: Array<{ readonly kind: string; readonly field: string }> = [];
   const look = (node: Node): void =>
     walk(node, (one) => {
       if (one.op === "value") look(c.kinds[one.kind]!.values[one.name]!.node);
-      if (one.op === "field" && c.kinds[one.kind]?.fields[one.name]?.d.agents === true)
+      const field = one.op === "field" ? c.kinds[one.kind]?.fields[one.name] : undefined;
+      if (
+        one.op === "field" &&
+        (field?.ty.t === "person" || field?.ty.t === "people") &&
+        (!agents || field.d.agents === true)
+      )
         found.push({ kind: one.kind, field: one.name });
     });
   look(who);
@@ -38,7 +43,7 @@ export const lateAgents = (c: C): ReadonlyArray<Automation> =>
       ? []
       : kind.waits.flatMap((wait): ReadonlyArray<Automation> => {
           const [first] =
-            wait.until === undefined || wait.who === undefined ? [] : agentFields(c, wait.who);
+            wait.until === undefined || wait.who === undefined ? [] : whoFields(c, wait.who, true);
           // A wait may have any name, and a trigger keeps only plain ones.
           return first === undefined || !isWhen({ _tag: "late", kind: kind.name, wait: wait.name })
             ? []
@@ -63,8 +68,8 @@ export const agentsHere = Effect.fn("SpaceTriggers.agentsHere")(function* (orgId
 });
 
 /**
- * Who put this agent on a record and when: whoever last set the field that says so, else whoever
- * added the record. `wakes` when the Space itself asks an agent that is given one.
+ * Who put this agent on a record and when, or this person without `agents`: whoever last set the
+ * field that says so, else whoever added the record. `wakes` when the Space itself asks an agent that is given one.
  */
 export const givenBy = Effect.fn("SpaceTriggers.givenBy")(function* (
   orgId: AvalonOrgId,
@@ -72,18 +77,19 @@ export const givenBy = Effect.fn("SpaceTriggers.givenBy")(function* (
   kind: CKind,
   waitName: string | undefined,
   recordId: string,
-  agentId: string,
+  holder: string,
+  agents = true,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const wait = kind.waits.find((one) => one.name === waitName);
-  const fields = (wait?.who === undefined ? [] : agentFields(c, wait.who)).flatMap((one) =>
+  const fields = (wait?.who === undefined ? [] : whoFields(c, wait.who, agents)).flatMap((one) =>
     one.kind === kind.name ? [one.field] : [],
   );
   const live = (yield* readCatalog(orgId)).get(kind.name)?.live;
   const paths = fields.map((field) => `$."${live?.get(field)?.field ?? ""}"`);
   const put = paths.map(
-    (path) => sql`(json_extract(c.became, ${path}) = ${agentId}
-      AND json_extract(c.was, ${path}) IS NOT ${agentId})`,
+    (path) => sql`(json_extract(c.became, ${path}) = ${holder}
+      AND json_extract(c.was, ${path}) IS NOT ${holder})`,
   );
   const [row] = yield* sql<{ by: string; at: number; put: 0 | 1 }>`SELECT c.by_id AS "by", c.at,
       ${put.length === 0 ? sql`0` : sql.or(put)} AS put

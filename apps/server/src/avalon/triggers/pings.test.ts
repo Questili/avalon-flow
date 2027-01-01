@@ -22,7 +22,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { unified } from "unified";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { readBell } from "../bell/bell.ts";
+import { markBellRead, readBell } from "../bell/bell.ts";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as Chat from "../chat/AvalonChatService.ts";
 import * as Hub from "../chat/AvalonChatHub.ts";
@@ -715,6 +715,7 @@ describe("AvalonPings", () => {
       );
       // Told of one alone, what they write rests it and keeps it open.
       yield* sql`UPDATE avalon_ping_items SET stopped_at = 1 WHERE item_id = 'item-2'`;
+      yield* markBellRead(orgId, person, Number.MAX_SAFE_INTEGER);
       yield* TestClock.setTime(Date.parse("2026-11-04T15:00:00Z"));
       yield* pings.sweep(orgId);
       yield* chat.send(
@@ -850,6 +851,35 @@ describe("AvalonPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
+  it.effect("stops after two days unread, and goes on once its person reads", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const pings = yield* Pings.AvalonPings;
+      const sentOn = (day: number) =>
+        TestClock.setTime(Date.UTC(2026, 10, day, 15)).pipe(
+          Effect.andThen(pings.sweep(orgId)),
+          Effect.andThen(
+            sql<{ day: string }>`SELECT day FROM avalon_ping_ledger ORDER BY day`.pipe(
+              Effect.map((rows) => rows.map((row) => Number(row.day.slice(8)))),
+            ),
+          ),
+        );
+      // A Monday.
+      yield* TestClock.setTime(Date.UTC(2026, 10, 2, 15));
+      yield* pings.put(request);
+      yield* sentOn(2);
+      assert.deepStrictEqual(yield* sentOn(3), [2, 3]);
+      assert.deepStrictEqual(yield* sentOn(4), [2, 3]);
+      assert.deepStrictEqual(yield* sentOn(12), [2, 3]);
+      // The chase is open and its owner knows; only the asking stopped.
+      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_ping_items WHERE stopped_at IS NULL`, 1);
+      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting WHERE resolved_at IS NULL`, 1);
+      yield* markBellRead(orgId, person, Number.MAX_SAFE_INTEGER);
+      assert.deepStrictEqual(yield* sentOn(13), [2, 3, 13]);
+    }).pipe(Effect.provide(layer())),
+  );
+
   it.effect("escalates once per item across recipients and resolves on closure", () =>
     Effect.gen(function* () {
       const current = yield* Ref.make(head);
@@ -877,14 +907,15 @@ describe("AvalonPings", () => {
         yield* pings.sweep(orgId);
         assert.lengthOf(
           yield* sql`SELECT item_id FROM avalon_ping_ledger WHERE org_id = ${orgId} ORDER BY day, person`,
-          4,
+          2,
         );
         yield* Ref.set(current, head);
         yield* pings.put(request);
         yield* pings.sweep(orgId);
         assert.deepStrictEqual(
           yield* sql`SELECT day FROM avalon_ping_ledger WHERE org_id = ${orgId} AND person = ${person} ORDER BY day`,
-          [{ day: "2026-10-31" }, { day: "2026-11-01" }, { day: "2026-11-02" }],
+          // Nothing is asked again on a Sunday.
+          [{ day: "2026-10-31" }, { day: "2026-11-02" }],
         );
       }).pipe(Effect.provide(layer(() => Ref.get(current))));
     }),

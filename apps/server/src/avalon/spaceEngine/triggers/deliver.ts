@@ -22,6 +22,7 @@ import {
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { shortHash } from "../../shortHash.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
+import { stoppedFor } from "../../pulse/unread.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { listed } from "../build/words.ts";
 import { figureLabel } from "../service/words.ts";
@@ -164,6 +165,25 @@ const reminds = ({ fact }: FireCandidate, person: AvalonPersonId) =>
   fact.when._tag === "late" &&
   (fact.when.days ?? 1) === 1 &&
   fact.holders?.includes(person) === true;
+
+/** Without the late records this person holds and stopped reading reminders about (`unread.ts`). */
+const stillRead = Effect.fn("SpaceTriggers.stillRead")(function* (
+  orgId: AvalonOrgId,
+  person: AvalonPersonId,
+  some: ReadonlyArray<FireCandidate>,
+  now: number,
+) {
+  const isTheirs = ({ fact }: FireCandidate) =>
+    fact._tag === "record" && fact.when._tag === "late" && fact.holders?.includes(person) === true;
+  if (!some.some(isTheirs)) return some;
+  const stopped = yield* stoppedFor(orgId, person, now);
+  return some.filter(
+    (one) =>
+      one.fact._tag !== "record" ||
+      !isTheirs(one) ||
+      stopped(one.fact.recordId, one.fact.due) === undefined,
+  );
+});
 
 /**
  * One of each record: what reached a step twice between two looks is one thing to tell. Giving it to
@@ -374,8 +394,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
         }
         continue;
       }
-      const theirs = all.filter((one) => !reminds(one, personId));
-      reminded ||= theirs.length < all.length;
+      const due = all.filter((one) => !reminds(one, personId));
+      reminded ||= due.length < all.length;
+      const theirs = yield* stillRead(orgId, personId, due, now);
+      if (theirs.length < due.length)
+        not.push(`${names.get(personId) ?? "Someone"} hasn't read the last two reminders`);
       if (theirs.length === 0 || !(yield* activePerson(orgId, personId))) continue;
       yield* hears(personId, names.get(personId) ?? "Someone", theirs);
     }

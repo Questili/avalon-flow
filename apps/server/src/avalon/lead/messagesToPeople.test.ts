@@ -27,6 +27,7 @@ import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseS
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
@@ -1362,8 +1363,16 @@ it.effect(
         });
         const answer = (text: string) =>
           Effect.gen(function* () {
-            // Each on a day of its own, so the day's one nudge never decides the answer.
+            // Each on a day of its own, with the last one read, so neither the day's one nudge nor
+            // two unread ones decide the answer.
             yield* TestClock.adjust("1 day");
+            yield* sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+              SELECT c.org_id, c.chat_id, c.member_id,
+                (SELECT MAX(m.seq) FROM avalon_messages m WHERE m.chat_id = c.chat_id),
+                ${DateTime.formatIso(yield* DateTime.now)}
+              FROM avalon_chat_members c WHERE c.chat_id = ${zoyasChat} AND c.person_id = 'zoya'
+              ON CONFLICT DO UPDATE SET last_read_seq = excluded.last_read_seq,
+                updated_at = excluded.updated_at`;
             return yield* call("pulse_nudge", {
               person: "Zoya Sheikh",
               factKey: late!.key,

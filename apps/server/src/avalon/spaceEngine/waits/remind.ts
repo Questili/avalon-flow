@@ -7,6 +7,7 @@ import { handledOf, storedRows } from "../../pulse/factState.ts";
 import { asideOf, factSnoozes, liveHolds } from "../../pulse/holds.ts";
 import { pageComing } from "../../pulse/personMorning.ts";
 import { markTold, toldKeys } from "../../pulse/told.ts";
+import { stoppedFor } from "../../pulse/unread.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { mailMayTell } from "../feeds/mailMayTell.ts";
 import { addDate } from "../reader.ts";
@@ -22,7 +23,7 @@ import {
 import { formatDue, mayTellNow, type Reachable } from "./tell.ts";
 
 /** "Asha (Clinic) is due tomorrow at 09:30.", a question in its own words, or nothing without a day. */
-const reminderLine = (item: SpaceWaitItem, today: string, locale: string) => {
+export const reminderLine = (item: SpaceWaitItem, today: string, locale: string) => {
   const place = `${item.title} (${item.spaceName})`;
   if (item.asked !== undefined) return `${place}: ${item.say}`;
   if (item.by === null) return undefined;
@@ -116,21 +117,26 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
           asideOf(fact, holds, { _tag: "people", people: [id] }) === undefined,
       )
       .toSorted((a, b) => dayOf(a.item).localeCompare(dayOf(b.item)));
+    if (untold.length === 0) continue;
+    // Not told, so it goes once they are back.
+    const stopped = yield* stoppedFor(orgId, id, at);
     // Their own mail may answer a question before they are asked it.
     const fresh = yield* Effect.filter(untold, ({ item }) =>
-      item.asked === undefined
-        ? Effect.succeed(true)
-        : Effect.map(
-            mailMayTell({
-              orgId,
-              person: id,
-              title: item.title,
-              asked: item.asked,
-              at,
-              zone: person.zone,
-            }),
-            (may) => !may,
-          ),
+      stopped(item.id, item.by ?? item.asked) !== undefined
+        ? Effect.succeed(false)
+        : item.asked === undefined
+          ? Effect.succeed(true)
+          : Effect.map(
+              mailMayTell({
+                orgId,
+                person: id,
+                title: item.title,
+                asked: item.asked,
+                at,
+                zone: person.zone,
+              }),
+              (may) => !may,
+            ),
     );
     if (fresh.length === 0) continue;
     // Said and noted as said together, or neither.
