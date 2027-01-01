@@ -137,7 +137,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   preview_wait_for: "Wait for text, an element or a URL",
   pulse_handle: "Mark a pulse fact handled, or set it aside",
   pulse_nudge: "Nudge a teammate about an open task",
-  pulse_read: "What needs attention: late, overdue, stuck",
+  pulse_read: "What waits on people: late or due",
   read_pull_request_guide: "Read a PR's review guide",
   request_secret:
     "Ask for a password or key on a private card; in a group, have them message you first",

@@ -2,8 +2,8 @@
   "mcpToolListJsonBytes": 74338,
   "avalonToolListJsonBytes": 3333,
   "avalonInstructionsBytes": {
-    "owner": 9978,
-    "confined": 9967
+    "owner": 10092,
+    "confined": 10081
   },
   "avalonSharedInstructionsHash": "eb535cb25781dc24343aab627bf6c0d1ae800fc9321fd9691080d4ba5c28bad1",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
