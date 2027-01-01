@@ -605,6 +605,7 @@ export function EngineList(props: {
           hits={elsewhere}
           more={found.more}
           kind={block.kind}
+          context={props.context}
           space={look.rows.length === 0 ? null : props.space.name}
           openId={props.openId ?? null}
           onOpen={(hit) => host.open({ id: hit.id, kind: hit.kind })}
