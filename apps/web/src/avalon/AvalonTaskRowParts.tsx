@@ -13,6 +13,23 @@ export const AVALON_TASK_LEAD_TONE = {
   working: "text-update-foreground",
 } as const;
 
+/** A row's line with the number in it in one piece: a narrow screen parts "INV/26-27/001" at its hyphen. */
+export function AvalonNumberedLine(props: {
+  readonly line: string;
+  readonly number: string | undefined;
+}) {
+  const { line, number = "" } = props;
+  const at = number === "" ? -1 : line.indexOf(number);
+  if (at < 0) return line;
+  return (
+    <>
+      {line.slice(0, at)}
+      <span className="inline-block max-w-full">{number}</span>
+      {line.slice(at + number.length)}
+    </>
+  );
+}
+
 /**
  * A task's state circle: a button that marks it done or reopens it where the reader may, else
  * the state's mark alone. Tasks and every Space list of tasks draw the same one.

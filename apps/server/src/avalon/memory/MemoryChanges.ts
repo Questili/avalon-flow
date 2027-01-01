@@ -210,6 +210,12 @@ type Provenance = NonNullable<AvalonMemoryListItem["provenance"]>;
 const previewOf = ({ head, body }: MemoryItem) =>
   cutText(oneLine(head.what ?? body), PREVIEW_MAX, { trimEnd: true });
 
+/** `text` with what a card's asker wrote after it, as theirs: for the owner's own eyes. */
+const withAskerWords = (text: string, asker: string | undefined) =>
+  asker === undefined
+    ? text
+    : `${text.trimEnd()}\n\nThe card also said, in the words of the agent that asked: ${asker}\n`;
+
 const make = Effect.gen(function* () {
   // Importing the handover service during provider setup would load the adapter again.
   const { holds } = yield* Effect.promise(() => import("../people/AvalonHandovers.ts"));
@@ -413,9 +419,9 @@ const make = Effect.gen(function* () {
         )
           return yield* notFound;
         if (fingerprint(item) !== inspect.version) return yield* changed;
-        if (looksLikeSecret(contentOf(item)))
+        if (looksLikeSecret(withAskerWords(contentOf(item), item.head.asker_wrote)))
           return yield* refused("invalid_state", "This item may contain a secret.");
-        fullText = readableOf(item);
+        fullText = withAskerWords(readableOf(item), item.head.asker_wrote).trimEnd();
       }
       const labels = yield* storedLabels(input.orgId).pipe(NodeSqliteClient.readOnly, provideSql);
       const provenance = yield* provenanceOf(input.orgId, person.personId, items).pipe(
@@ -586,10 +592,7 @@ const make = Effect.gen(function* () {
         itemId: item.head.id,
         title: item.head.title,
         preview: previewOf(item),
-        body:
-          item.head.asker_wrote === undefined
-            ? item.body
-            : `${item.body.trimEnd()}\n\nThe card also said, in the words of the agent that asked: ${item.head.asker_wrote}\n`,
+        body: withAskerWords(item.body, item.head.asker_wrote),
       }));
     }, failed),
     saveRules: Effect.fn("AvalonMemoryChanges.saveRules")(function* (session, input) {

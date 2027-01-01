@@ -16,6 +16,7 @@ import {
   avalonGlance,
   avalonUnused,
   avalonListLook,
+  avalonRowName,
   avalonTabRow,
   spaceLook,
   type AvalonListLook,
@@ -308,6 +309,86 @@ describe("spaceLook", () => {
     ]);
     // A draft owes nothing yet; a full bar would read as paid.
     expect(draft!.lead).toEqual({ _tag: "none" });
+  });
+
+  it("heads a numbered record by whom it is for, and keeps its number beside that", () => {
+    const { invoiceList, invoiceRecord } = AVALON_ENGINE_SAMPLES;
+    const headed = { number: "number", for: "client" };
+    const [list] = invoiceList.blocks.filter((one) => one._tag === "list");
+    const draw = (
+      rows: AvalonEngineListBlock["rows"],
+      options: Parameters<typeof avalonListLook>[2] = {},
+    ) => avalonListLook({ ...list!, rows, facts: { ...list!.facts, headed } }, context, options);
+    const [late] = list!.rows;
+    const shut = {
+      ...late!,
+      id: "invoices:99",
+      cells: {
+        ...late!.cells,
+        client: { _tag: "links" as const, to: [{ id: null, title: "Private" }] },
+      },
+    };
+    const look = draw([...list!.rows, shut]);
+    expect(look.titleColumn?.name).toBe("client");
+    expect(look.columns.map((one) => one.name)).toContain("number");
+    expect(look.rows[0]).toMatchObject({
+      title: "Nila Foods",
+      spoken: expect.stringContaining(late!.title),
+    });
+    // Right after its day: a long line is cut from the end, and two bills of one client differ by it.
+    expect(look.rows[0]!.second.map((one) => one.text)).toEqual([
+      "due 15 Dec",
+      late!.title,
+      "Overdue",
+    ]);
+    expect(look.rows.map(avalonRowName)).toContain(`Nila Foods, ${late!.title}`);
+    // A draft has no number yet, and keeps the words it went by.
+    const draft = {
+      ...late!,
+      id: "invoices:98",
+      title: "Nila Foods · First half",
+      cells: { ...late!.cells, number: null },
+    };
+    const drafted = draw([...list!.rows, draft]).rows.at(-1)!;
+    expect([drafted.title, drafted.number]).toEqual(["Nila Foods · First half", null]);
+    // Whom it is for may be closed to this reader, or not be said.
+    expect(look.rows.at(-1)!.title).toBe(late!.title);
+    expect(look.rows.at(-1)!.second.map((one) => one.text)).not.toContain(late!.title);
+
+    // Under the client's own name, or on their page, the number is what tells them apart.
+    const client = late!.cells.client as { readonly to: ReadonlyArray<{ readonly id: string }> };
+    const theirs = { ...late!, id: client.to[0]!.id, title: "Nila Foods" };
+    expect(draw([late!], { about: theirs }).rows[0]!.title).toBe(late!.title);
+    expect(draw(list!.rows, { group: "client" }).rows[0]!.title).toBe(late!.title);
+
+    const about = invoiceRecord.about!;
+    const page = (to: string | null) =>
+      spaceLook(
+        {
+          ...invoiceRecord,
+          about: {
+            ...about,
+            facts: { ...about.facts, headed },
+            row: {
+              ...about.row,
+              cells: {
+                ...about.row.cells,
+                number: invoiceRecord.screen.title,
+                client: { _tag: "links", to: [{ id: to, title: "Nila Foods" }] },
+              },
+            },
+          },
+        },
+        context,
+      );
+    expect(page("clients:41")).toMatchObject({
+      title: "Nila Foods",
+      head: { number: invoiceRecord.screen.title, late: "7 days late" },
+    });
+    expect(page(null)).toMatchObject({
+      title: invoiceRecord.screen.title,
+      head: { number: null },
+    });
   });
 
   it("urges the step on, wherever the page lists the way out and the step back", () => {

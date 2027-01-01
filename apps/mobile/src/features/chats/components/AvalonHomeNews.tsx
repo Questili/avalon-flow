@@ -10,6 +10,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
+import { engineWholeNumbers } from "../engine/enginePage";
 import { useAvalonRowTime } from "../state/useAvalonRowTime";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
@@ -78,22 +79,22 @@ function AvalonNewsRow(props: {
   const { item, fresh, onOpen } = props;
   const { to } = item;
   const time = useAvalonRowTime(item.at);
-  const { late, rest } = avalonNewsLine(item, props.look);
+  const { title, late, rest } = avalonNewsLine(item, props.look);
   const line = [late, rest].filter(Boolean).join(" · ");
   const row = {
-    label: item.title,
-    description: line,
+    label: title,
+    description: engineWholeNumbers(line),
     ...(time === null ? {} : { detail: time }),
     leading: <AvalonNoticeMark kind={avalonNewsKind(item)} unread={fresh} />,
   };
   return to === undefined ? (
     <View accessible className="bg-grouped-card">
-      <ListRowLayout {...row} />
+      <ListRowLayout {...row} description={line} />
     </View>
   ) : (
     <ListRow
       {...row}
-      {...(item.space === undefined ? {} : { spokenDescription: `${item.space}, ${line}` })}
+      spokenDescription={item.space === undefined ? line : `${item.space}, ${line}`}
       onPress={() => onOpen(to)}
     />
   );

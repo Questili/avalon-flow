@@ -1497,7 +1497,7 @@ function Page(
         <EnginePinSheet
           target={props.target}
           record={about.row.id}
-          title={look.title}
+          title={about.row.title}
           onClose={() => setPinning(false)}
         />
       )}

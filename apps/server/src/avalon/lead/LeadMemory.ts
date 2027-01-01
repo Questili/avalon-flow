@@ -1653,7 +1653,7 @@ const make = Effect.gen(function* () {
     const survives =
       prior !== undefined &&
       stampedTextSurvives(
-        [prior.head.title, prior.body],
+        [prior.head.title, prior.body, prior.head.asker_wrote ?? ""],
         [written.frontMatter.title, written.body],
       );
     const readByAgent =

@@ -951,7 +951,7 @@ function EngineRecordPage(props: {
         <EnginePinDialog
           target={host.target}
           record={row.id}
-          title={title}
+          title={row.title}
           online={host.online}
           onClose={() => setPinning(false)}
         />

@@ -6,6 +6,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { AvalonOpening } from "../../avalon/AvalonOpening";
 import { environmentCatalog } from "../../connection/catalog";
 import {
   ensureClientSettingsHydrated,
@@ -226,7 +227,7 @@ export function FirstRunGate({
     return children;
   }
   if (decision !== "app") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+    return <AvalonOpening stalled={stalled} />;
   }
   return children;
 }
