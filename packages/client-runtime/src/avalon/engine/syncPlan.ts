@@ -99,7 +99,14 @@ export function useAvalonSyncPlan(input: {
   };
   const words = JSON.stringify([kind, connectionId, picked, asked, id, url, fields, every]);
   const [first] = useState(words);
-  const away = into?.records ?? 0;
+  // What a disconnected app left is people's own, unless its own list takes it up again.
+  const isOtherList =
+    start !== undefined &&
+    (start.id !== id ||
+      start.connectionId !== connectionId ||
+      start.tool !== of.tool ||
+      JSON.stringify(askOf(tool, askedOf(start.ask))) !== JSON.stringify(of.ask));
+  const away = (into?.records ?? 0) + (sync?.state === "ended" && isOtherList ? sync.here : 0);
   return {
     kinds,
     kind,
