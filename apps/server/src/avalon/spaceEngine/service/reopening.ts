@@ -7,20 +7,20 @@ import type { Room } from "./lists.ts";
 import { finishes, stageOnly } from "./shapes.ts";
 
 /**
- * The move that opens a finished record of this kind again, however it ended. It goes back: one that
- * goes on, such as refunding a paid order, does something new. One from a single way of ending among
- * several, such as undoing a void, puts a mistake right instead; and where being finished comes of an
- * amount or a day, no move alone takes it back.
+ * The move that opens a finished record again, however it ended: back to the step before or to the
+ * kind's first. To any other step, or filling in or making something, it may do something new, such
+ * as refund a paid order; from one way of ending among several, it only puts a mistake right.
  */
 export const reopenerOf = (c: C, kind: CKind): string | undefined => {
   if (kind.done === undefined || !stageOnly(c, kind, kind.done)) return undefined;
   const ended = kind.stages.filter((stage) => finishes(c, kind, stage));
-  const before = (to: string) =>
-    to === "previous" ||
-    ended.every((stage) => kind.stages.indexOf(to) < kind.stages.indexOf(stage));
   return Object.entries(kind.d.moves ?? {}).find(
-    ([, { from, to }]) =>
-      ended.length > 0 && before(to) && ended.every((stage) => from.includes(stage)),
+    ([, { from, to, sets, makes }]) =>
+      ended.length > 0 &&
+      (to === "previous" || to === kind.stages[0]) &&
+      sets === undefined &&
+      makes === undefined &&
+      ended.every((stage) => from.includes(stage)),
   )?.[0];
 };
 

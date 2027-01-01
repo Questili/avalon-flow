@@ -1958,14 +1958,14 @@ it("knows the move that opens each ready-made record again, and takes no other f
 });
 
 it("never takes a step that goes on, such as a refund, for the one that opens a record again", () => {
-  const orders = (moves: string) => {
+  const orders = (moves: string, stages = "open: {}, paid: {}, refunded: {}") => {
     const body = `space: shop
 name: Shop
 kinds:
   orders:
     title: what
-    fields: { what: { type: text, need: true } }
-    stages: { open: {}, paid: {}, refunded: {} }
+    fields: { what: { type: text, need: true }, settled: { type: date } }
+    stages: { ${stages} }
     moves: { pay: { from: [open], to: paid }, ${moves} }
     done: "stage = 'paid'"
 `;
@@ -1977,6 +1977,11 @@ kinds:
   assert.isUndefined(orders(refund));
   assert.strictEqual(orders(`${refund}, unpay: { from: [paid], to: open }`), "unpay");
   assert.strictEqual(orders(`${refund}, unpay: { from: [paid], to: previous }`), "unpay");
+  // Nor one a Space lists before the step it follows, nor one back that fills something in.
+  const listedFirst = "open: {}, refunded: {}, paid: {}";
+  assert.isUndefined(orders(refund, listedFirst));
+  assert.strictEqual(orders(`${refund}, unpay: { from: [paid], to: open }`, listedFirst), "unpay");
+  assert.isUndefined(orders("redo: { from: [paid], to: open, sets: { settled: today } }"));
 });
 
 it("puts only what is finished newest first, and leaves work still to do in its own order", () => {
