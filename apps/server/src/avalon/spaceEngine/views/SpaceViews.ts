@@ -142,6 +142,8 @@ const make = Effect.gen(function* () {
             org: asker.org,
             kind: spec.kind,
             list: spec.list?.id,
+            behind: spec.behind,
+            sortedAs: spec.sortedAs,
             linked: spec.linked,
             search: input.search,
             filters: input.filters,

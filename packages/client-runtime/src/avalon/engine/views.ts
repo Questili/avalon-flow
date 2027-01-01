@@ -307,6 +307,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const [meta, setMeta] = useState<AvalonEngineViewsState | null>(null);
     const [metaKey, setMetaKey] = useState<string>("");
     const [pages, setPages] = useState(1);
+    const [blockId, setBlockId] = useState(base.id);
     const [opened, setOpened] = useState(input.shown !== false);
     const [attempt, setAttempt] = useState(0);
     const [answer, setAnswer] = useState<QueryAnswer | null>(null);
@@ -326,6 +327,22 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     // Whoever left and came back sees what is true now, not what stood under their finger then.
     const { active } = useAvalonLiveScope(target);
     if (!active && held !== null) setHeld(null);
+
+    // One that shows another list now starts as that one was left.
+    if (blockId !== base.id) {
+      const kept = readLocalChoice(localKey);
+      setBlockId(base.id);
+      setAsked({
+        ...(kept?.sort === undefined || kept.sort === null ? {} : { sort: kept.sort }),
+        ...(kept?.group === undefined ? {} : { group: kept.group }),
+      });
+      setPickedView(kept?.view);
+      setActiveViewId(kept?.viewId ?? null);
+      setPages(1);
+      setOpened(input.shown !== false);
+      setHeld(null);
+      setFailure(null);
+    }
 
     const placeKey = live
       ? JSON.stringify([

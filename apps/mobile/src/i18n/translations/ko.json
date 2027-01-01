@@ -8975,7 +8975,7 @@
   "7a7d8c0c125be18d": "Lists here",
   "ef8e290467a0f7d7": "Go to a day",
   "8cd58c2077f72c6c": "Any day",
-  "1ce22e81498fee7d": ["Remove ", ["filter"]],
+  "1ce22e81498fee7d": [["filter"], " 제거"],
   "cdb5805c1df6cc0d": ["Show ", ["count"], " new"],
   "f755c7f20d37e3cd": "Save view",
   "e3cc0c2d83ced7bf": "Update view",

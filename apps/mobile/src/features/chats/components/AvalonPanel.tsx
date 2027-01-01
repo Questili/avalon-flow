@@ -1,12 +1,13 @@
 import type {
   AvalonBarLook,
   AvalonBarsLook,
+  AvalonBehindLook,
   AvalonFigureLook,
   AvalonPanelLook,
   AvalonPlotLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -43,67 +44,116 @@ const Hairline = () => (
   <View className="bg-border-subtle" style={{ height: StyleSheet.hairlineWidth }} />
 );
 
+export interface AvalonPanelPress {
+  /** The pressed number, by its `key`. */
+  readonly pressed: string | null;
+  readonly press: (behind: AvalonBehindLook) => void;
+}
+const PressContext = createContext<AvalonPanelPress | undefined>(undefined);
+
+/** A number or a bar: a button where it opens what it counts, and only itself where it can't. */
+function Opens(props: {
+  readonly behind: AvalonBehindLook | null;
+  readonly spoken: string;
+  readonly className?: string;
+  /** While pressed; a bar shows it by the others stepping back instead. */
+  readonly pressedClassName?: string;
+  readonly children: ReactNode;
+}) {
+  const { behind, children, className, spoken } = props;
+  const on = useContext(PressContext);
+  if (behind === null || on === undefined)
+    return (
+      <View accessible accessibilityLabel={spoken} className={className}>
+        {children}
+      </View>
+    );
+  const selected = on.pressed === behind.key;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityState={{ selected }}
+      onPress={() => on.press(behind)}
+      className={cn("active:opacity-60", className, selected && props.pressedClassName)}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 /** What a page's records come to: the number it is opened for, the others, then a chart; a second starts folded. */
-export function AvalonPanel(props: { readonly look: AvalonPanelLook }) {
+export function AvalonPanel(props: {
+  readonly look: AvalonPanelLook;
+  /** Opens what a number counts; absent where nothing can be read for it. */
+  readonly behind?: AvalonPanelPress | undefined;
+}) {
   const { charts, fresh, lead, rest } = props.look;
   return (
-    <View
-      className="overflow-hidden border-continuous bg-grouped-card"
-      style={{ borderRadius: LIST_SECTION_RADIUS }}
-    >
-      {fresh === null ? null : (
-        <>
-          <Text textRole="caption" className="px-4 py-2 text-foreground-muted">
-            {fresh}
-          </Text>
-          <Hairline />
-        </>
-      )}
-      {lead === null && rest.length === 0 ? null : (
-        <View className="gap-2 px-4 py-3">
-          {lead === null ? null : (
-            <View accessible accessibilityLabel={lead.spoken}>
-              <Text textRole="footnote" className="text-foreground-muted">
-                {titleOf(lead)}
-              </Text>
-              {(lead.each.length === 0 ? ["–"] : lead.each).map((text) => (
-                <Text
-                  key={text}
-                  textRole={lead.each.length > 1 ? "largeTitle" : "display"}
-                  className={cn(
-                    "font-t3-semibold tabular-nums",
-                    lead.late ? "text-danger-foreground" : "text-foreground",
-                  )}
-                >
-                  {text}
+    <PressContext value={props.behind}>
+      <View
+        className="overflow-hidden border-continuous bg-grouped-card"
+        style={{ borderRadius: LIST_SECTION_RADIUS }}
+      >
+        {fresh === null ? null : (
+          <>
+            <Text textRole="caption" className="px-4 py-2 text-foreground-muted">
+              {fresh}
+            </Text>
+            <Hairline />
+          </>
+        )}
+        {lead === null && rest.length === 0 ? null : (
+          <View className="gap-2 px-4 py-3">
+            {lead === null ? null : (
+              <Opens
+                behind={lead.behind}
+                spoken={lead.spoken}
+                className="-mx-2 -my-1 rounded-lg px-2 py-1"
+                pressedClassName="bg-subtle"
+              >
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {titleOf(lead)}
                 </Text>
-              ))}
-              {notesOf(lead) === "" ? null : (
-                <Text textRole="caption" className="text-foreground-muted">
-                  {notesOf(lead)}
-                </Text>
-              )}
-            </View>
-          )}
-          {rest.length === 0 ? null : (
-            <View>
-              {rest.map((one, at) => (
-                <View key={one.name}>
-                  {at === 0 ? null : <Hairline />}
-                  <Beside figure={one} />
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-      )}
-      {charts.map((chart, at) => (
-        <View key={chart.id}>
-          {at === 0 && lead === null && rest.length === 0 ? null : <Hairline />}
-          <Chart chart={chart} folds={at > 0} />
-        </View>
-      ))}
-    </View>
+                {(lead.each.length === 0 ? ["–"] : lead.each).map((text) => (
+                  <Text
+                    key={text}
+                    textRole={lead.each.length > 1 ? "largeTitle" : "display"}
+                    className={cn(
+                      "font-t3-semibold tabular-nums",
+                      lead.late ? "text-danger-foreground" : "text-foreground",
+                    )}
+                  >
+                    {text}
+                  </Text>
+                ))}
+                {notesOf(lead) === "" ? null : (
+                  <Text textRole="caption" className="text-foreground-muted">
+                    {notesOf(lead)}
+                  </Text>
+                )}
+              </Opens>
+            )}
+            {rest.length === 0 ? null : (
+              <View>
+                {rest.map((one, at) => (
+                  <View key={one.name}>
+                    {at === 0 ? null : <Hairline />}
+                    <Beside figure={one} />
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+        {charts.map((chart, at) => (
+          <View key={chart.id}>
+            {at === 0 && lead === null && rest.length === 0 ? null : <Hairline />}
+            <Chart chart={chart} folds={at > 0} />
+          </View>
+        ))}
+      </View>
+    </PressContext>
   );
 }
 
@@ -111,10 +161,11 @@ function Beside(props: { readonly figure: AvalonFigureLook }) {
   const { figure } = props;
   const notes = notesOf(figure);
   return (
-    <View
-      accessible
-      accessibilityLabel={figure.spoken}
-      className="min-h-[40px] flex-row items-center justify-between gap-3 py-1.5"
+    <Opens
+      behind={figure.behind}
+      spoken={figure.spoken}
+      className="-mx-2 min-h-[44px] flex-row items-center justify-between gap-3 rounded-lg px-2 py-1.5"
+      pressedClassName="bg-subtle"
     >
       <View className="min-w-0 shrink">
         <Text textRole="footnote" className="text-foreground-muted">
@@ -143,7 +194,7 @@ function Beside(props: { readonly figure: AvalonFigureLook }) {
           </Text>
         ))}
       </View>
-    </View>
+    </Opens>
   );
 }
 
@@ -205,6 +256,14 @@ function Chart(props: { readonly chart: AvalonBarsLook; readonly folds: boolean 
   );
 }
 
+/** While one bar of a plot is pressed, its others step back. */
+function useStepsBack({ groups }: AvalonPlotLook) {
+  const pressed = useContext(PressContext)?.pressed ?? null;
+  const isHere =
+    pressed !== null && groups.some(({ bars }) => bars.some((bar) => bar.behind?.key === pressed));
+  return (bar: AvalonBarLook) => isHere && bar.behind?.key !== pressed;
+}
+
 /** One bar, or as many blocks as it counts while those are few. */
 function Fill(props: {
   readonly bar: AvalonBarLook;
@@ -229,6 +288,7 @@ function Columns(props: { readonly plot: AvalonPlotLook }) {
   const height = blocks === null ? TALL : Math.min(TALL, blocks * BLOCK);
   const [width, setWidth] = useState(0);
   const scroll = useRef<ScrollViewInstance>(null);
+  const stepsBack = useStepsBack(props.plot);
   const roomy = width / (groups.length * series.length) >= SAYS_VALUE;
   return (
     <ScrollView
@@ -257,11 +317,11 @@ function Columns(props: { readonly plot: AvalonPlotLook }) {
               const tall = bar.share === 0 ? 0 : Math.max(2, Math.abs(bar.share) * height);
               const foot = bar.share < 0 ? below * height - tall : below * height;
               return (
-                <View
+                <Opens
                   key={bar.key}
-                  accessible
-                  accessibilityLabel={bar.spoken}
-                  className="min-w-1 max-w-[36px] flex-1"
+                  behind={bar.behind}
+                  spoken={bar.spoken}
+                  className={cn("min-w-1 max-w-[36px] flex-1", stepsBack(bar) && "opacity-40")}
                 >
                   <View className="absolute inset-x-0" style={{ bottom: foot, height: tall }}>
                     <Fill bar={bar} fill={fillOf(props.plot, at)} upright />
@@ -279,7 +339,7 @@ function Columns(props: { readonly plot: AvalonPlotLook }) {
                       {bar.short}
                     </Text>
                   ) : null}
-                </View>
+                </Opens>
               );
             })}
           </View>
@@ -304,6 +364,7 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
   const gt = useGT();
   const { plot } = props;
   const [all, setAll] = useState(false);
+  const stepsBack = useStepsBack(plot);
   const shown = all || plot.groups.length <= ROWS + 1 ? plot.groups : plot.groups.slice(0, ROWS);
   const more = plot.groups.length - shown.length;
   return (
@@ -315,11 +376,14 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
           </Text>
           <View className="min-w-0 flex-1 gap-1">
             {group.bars.map((bar, at) => (
-              <View
+              <Opens
                 key={bar.key}
-                accessible
-                accessibilityLabel={bar.spoken}
-                className="flex-row items-center gap-2"
+                behind={bar.behind}
+                spoken={bar.spoken}
+                className={cn(
+                  "-my-1.5 flex-row items-center gap-2 py-1.5",
+                  stepsBack(bar) && "opacity-40",
+                )}
               >
                 <View
                   className={cn("h-3.5", bar.share < 0 && "opacity-50")}
@@ -330,7 +394,7 @@ function Rows(props: { readonly plot: AvalonPlotLook }) {
                 <Text textRole="caption" className="tabular-nums">
                   {bar.text}
                 </Text>
-              </View>
+              </Opens>
             ))}
           </View>
         </View>

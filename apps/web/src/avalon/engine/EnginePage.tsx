@@ -3,6 +3,7 @@ import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AvalonWait } from "../AvalonWait";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import { useAvalonBehind } from "@t3tools/client-runtime/avalon/engine/behind";
 import { avalonPanelShown } from "@t3tools/client-runtime/avalon/engine/panel";
 import { avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
@@ -53,7 +54,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useReducer, useState } from "react";
+import { Fragment, useReducer, useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -76,7 +77,7 @@ import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
-import { EnginePanel } from "./EnginePanel";
+import { EngineBehindBar, EnginePanel } from "./EnginePanel";
 import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog, useAvalonSendPage } from "./EnginePrint";
 import {
@@ -310,25 +311,29 @@ function EngineHeader(props: {
 
 /** What a page and a record share: its look, its lists as narrowed, and everything done on it. */
 function useEngineScreen(
-  page: AvalonEnginePageView,
+  whole: AvalonEnginePageView,
   host: EngineHost,
   openId: string | null,
   /** Under the Space's own row of tabs, so its lists stand under each other. */
-  stacked: boolean,
+  isStacked: boolean,
 ) {
   const m = useMessages();
+  // A draft's records are made up, and can't be asked for again.
+  const behind = useAvalonBehind(whole);
+  const { page, pressed } = behind;
+  const stacked = isStacked && pressed === null;
   const locale = useLocale();
   const context: AvalonLookContext = { now: host.now, zone: host.zone, me: host.me, locale, m };
   const [allTotals, setAllTotals] = useState(false);
-  const whole = spaceLook(page, context);
+  const drawn = spaceLook(page, context);
   // Lists that are being searched now: one that stops leaves the others' as they are.
   const [searches, countSearch] = useReducer(
     (count: number, on: boolean) => count + (on ? 1 : -1),
     0,
   );
   const searching = searches > 0;
-  const { held, look } = avalonPanelShown(whole, { all: allTotals, searching });
-  const own = page.blocks.filter((one) => one._tag === "list");
+  const { held, look } = avalonPanelShown(drawn, { all: allTotals, searching });
+  const own = whole.blocks.filter((one) => one._tag === "list");
   const said = new Set(
     look.blocks.flatMap((one) =>
       one._tag === "panel" ? [one.lead, ...one.rest].flatMap((each) => each?.text ?? []) : [],
@@ -424,14 +429,43 @@ function useEngineScreen(
           glance={glance.get(place)}
           onShowAll={() => setOpened(block.id)}
           onSearching={countSearch}
+          behind={pressed !== null}
         />
       )}
     </host.ListRead>
   );
+  const narrowed = (block: AvalonListLook, narrow: boolean) => (
+    <Fragment key={block.id}>
+      {pressed === null || block.id !== behind.lists[0]?.id ? null : (
+        <EngineBehindBar
+          key={pressed.key}
+          what={pressed.what}
+          onClear={() => {
+            behind.clear();
+            // The keyboard goes back to the number it came from.
+            document
+              .querySelector<HTMLElement>(`[data-avalon-behind="${CSS.escape(pressed.key)}"]`)
+              ?.focus();
+          }}
+        />
+      )}
+      {list(block, narrow, block.id)}
+    </Fragment>
+  );
   const draw = (block: AvalonBlockLook | AvalonTabsLook, narrow: boolean): React.ReactNode => {
     switch (block._tag) {
       case "panel":
-        return <EnginePanel key={block.id} look={block} />;
+        return (
+          <EnginePanel
+            key={block.id}
+            look={block}
+            behind={
+              host.made === true
+                ? undefined
+                : { pressed: pressed?.key ?? null, press: behind.press }
+            }
+          />
+        );
       case "record":
         return (
           <EngineRecordFields
@@ -459,7 +493,7 @@ function useEngineScreen(
             onShowAll={() => setOpened(block.id)}
           />
         ) : (
-          list(block, narrow, block.id)
+          narrowed(block, narrow)
         );
       case "tabs":
         return list(tabs.shown(block), narrow, block.id, {

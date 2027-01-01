@@ -4712,6 +4712,7 @@
   "eb6b4e97f3d00d80": "You're offline. You can read this page, and change it when you're back.",
   "b2b9cff16ccd1d1e": ["You're offline. This is how it was at ", ["_gt_1"], "."],
   "acc786789dcdea92": "В цифрах",
+  "1ce22e81498fee7d": ["Убрать: ", ["filter"]],
   "29fc445c75487064": "This Space is paused. You can read it, but nothing can be changed.",
   "76aa8f75aa409beb": "Can't open it",
   "c046768eb1fb7cdc": [["role"], " (everyone)"],

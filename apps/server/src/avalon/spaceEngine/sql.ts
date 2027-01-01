@@ -33,7 +33,7 @@ import {
   truthOf,
   type Truth,
 } from "./truth.ts";
-import type { ListAsk, Raw, Who } from "./types.ts";
+import type { Behind, ListAsk, Raw, Who } from "./types.ts";
 
 /**
  * Writes SQL from the same typed tree the in-memory reader walks. Tables and columns are named by
@@ -1948,6 +1948,55 @@ export class Query {
     return this.done(
       `WITH ${ctes.join(", ")}, buckets AS MATERIALIZED (${buckets.join(" UNION ")}) SELECT ${b}.m AS m, ${text} AS v FROM buckets ${b} ORDER BY 1`,
     );
+  }
+
+  /**
+   * What makes a record of a kind one of those a figure counts, or one part of it: the tests its own
+   * sums make, as far as this asker sees it, so its list holds just the records the number does. One
+   * that adds nothing to a sum is left out.
+   */
+  behind(asked: Behind, kind: string) {
+    const { node } = this.c.figures[asked.figure]!;
+    const { currency, part } = asked;
+    const split: Split | undefined = part && (part.by === "month" ? "month" : { field: part.by });
+    const have =
+      typeof split === "object" ? this.#lensForSplit(node, split.field) : this.lensFor(node, "");
+    if (!have) return undefined;
+    const { lens } = have;
+    const sums = (topAggs(node) as ReadonlyArray<Agg>).filter((one) => one.kind === kind);
+    const keyOf = (n: Agg) => split && this.#bucketOf(n, split);
+    const adds = (item: Node, at: Place): string => {
+      const text = this.answer(item, at, { lens });
+      if (isBag(item.ty))
+        return currency === undefined
+          ? `${text} <> '{}'`
+          : `(SELECT value FROM json_each(${text}) WHERE key = ${this.bind(currency)}) <> 0`;
+      const isIts =
+        currency !== undefined &&
+        item.ty.t === "money" &&
+        `${this.currency(kind, at.a, item.ty.cur)} = ${this.bind(currency)}`;
+      return joined([`${text} <> 0`, isIts]);
+    };
+    return {
+      grants: lens?.only.get(Sight.topKind(this.c, kind)),
+      needs: sums.flatMap((n) =>
+        [n.where, n.on, n.item, keyOf(n)].flatMap((one) => (one ? [{ node: one, lens }] : [])),
+      ),
+      holds: (at: Place): string => {
+        const ways = sums.map((n) => {
+          const key = keyOf(n);
+          return joined([
+            n.where && this.expr(n.where, at, { lens }),
+            ...this.#spanBounds(n, NOWHERE, at, lens),
+            ...this.#periodBounds(n.on, at, lens, n.from ? undefined : asked),
+            n.item && adds(n.item, at),
+            key &&
+              `${this.#bucket(key, split!, at, lens)} IS ${part!.key === null ? "NULL" : this.bind(part!.key)}`,
+          ]);
+        });
+        return `COALESCE((${ways.map((one) => `(${one})`).join(" OR ")}), 0)`;
+      },
+    };
   }
 
   node(kind: string, name: string): Node {

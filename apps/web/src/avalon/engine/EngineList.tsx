@@ -42,6 +42,7 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
+import { cn } from "../../lib/utils";
 import { BlockHeader } from "../space/BlockHeader";
 import { ListBoard } from "../space/ListBoard";
 import { ListCalendar } from "../space/ListCalendar";
@@ -104,6 +105,8 @@ export function EngineList(props: {
   readonly onShowAll?: (() => void) | undefined;
   /** Whether a search is on in it, which the totals above it don't follow. */
   readonly onSearching?: ((searching: boolean) => void) | undefined;
+  /** It holds what a number counts, so it is searched alone and no view of it is kept. */
+  readonly behind?: boolean;
 }) {
   const { state, host, acts, tabs, onSearching } = props;
   const gt = useGT();
@@ -161,7 +164,11 @@ export function EngineList(props: {
     return () => onSearching?.(false);
   }, [isSearching, onSearching]);
   const searchesSpace =
-    host.made !== true && props.about === undefined && state.still !== true && views.live;
+    host.made !== true &&
+    props.about === undefined &&
+    props.behind !== true &&
+    state.still !== true &&
+    views.live;
   const found = useAvalonSpaceSearch(
     searchesSpace ? host.target : null,
     props.space.space,
@@ -398,7 +405,7 @@ export function EngineList(props: {
           showControls={state.still !== true}
         />
       ) : null}
-      {views.live && host.made !== true && narrows ? (
+      {views.live && host.made !== true && props.behind !== true && narrows ? (
         <EngineViewsMenu
           label={look.label}
           spaceName={props.space.name}
@@ -479,8 +486,13 @@ export function EngineList(props: {
   if (spare) return null;
   return (
     <section
-      className="group/block @container/block flex min-w-0 flex-col gap-3"
+      className={cn(
+        "group/block @container/block flex min-w-0 flex-col gap-3",
+        // A number drawn from several kinds needn't say which of them it has nothing of.
+        props.behind === true && empty && "group-has-[>[data-avalon-holds]]/canvas:hidden",
+      )}
       data-avalon-block={look.id}
+      data-avalon-holds={props.behind === true && look.rows.length > 0 ? "" : undefined}
       data-avalon-layout={shape}
       aria-busy={loading || undefined}
       onPointerDown={hold}

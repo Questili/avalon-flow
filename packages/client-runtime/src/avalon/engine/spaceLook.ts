@@ -6,6 +6,7 @@ import type {
   AvalonEnginePageView,
   AvalonEngineRow,
 } from "@t3tools/contracts/avalonEngine";
+import { AVALON_ENGINE_BEHIND } from "@t3tools/contracts/avalonEngine";
 import { avalonEndsWithDay } from "@t3tools/contracts/avalonWhen";
 import { mSource } from "gt-i18n";
 
@@ -1215,7 +1216,10 @@ export function avalonPageTabs(
   const [first] = lists;
   if (first === undefined) return look.blocks;
   const placeOf = (list: AvalonListLook) =>
-    isRecord ? (list.block.insteadOf ?? list.id) : first.id;
+    // What a number counts of several kinds is read together, so each list stands on its own.
+    isRecord || first.id.startsWith(AVALON_ENGINE_BEHIND)
+      ? (list.block.insteadOf ?? list.id)
+      : first.id;
   return look.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> => {
     if (block._tag !== "list") return [block];
     const beside = lists.filter((one) => placeOf(one) === placeOf(block));

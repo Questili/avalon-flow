@@ -17,6 +17,7 @@ import { opensAll } from "../sight.ts";
 import { isStopped } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
+import { behindOf } from "./behind.ts";
 import { type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/words.ts";
 import {
@@ -266,6 +267,7 @@ const readFigure = Effect.fnUntraced(function* (
   const of = yield* Effect.forEach(part, (kind) =>
     Effect.map(openOf(kind), (count) => kindCountLabel(room.c, kind, count)),
   ).pipe(Effect.catchIf(isStopped, () => Effect.succeed([])));
+  const behind = behindOf(room, space, written);
   const drawn: AvalonEngineFigure = {
     name: written,
     label: figureLabel(room.c, key),
@@ -275,6 +277,7 @@ const readFigure = Effect.fnUntraced(function* (
     ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
     ...(partly ? { partly } : {}),
     ...(of.length === 0 ? {} : { of: of.join(", ") }),
+    ...(behind.length === 0 ? {} : { behind }),
     ...(periodText === undefined ? {} : { period: periodText }),
     ...(answer.parts
       ? {
