@@ -484,6 +484,13 @@ it.effect(
         assert.deepStrictEqual(more, []);
         assert.strictEqual(now!.id, kept!.id);
         assert.include(now!.mine, '"days":[1,2,3,4,5]');
+        // What they don't mention stays: new hours don't bring weekends back.
+        const office = yield* sayDirect("Only between 9 and 6.");
+        const hours = { ...all, hours: { from: "09:00", to: "18:00" } };
+        assert.isTrue((yield* wish(office, "Any bill", hours)).ok);
+        const daytime = (yield* wishes)[0]!.mine;
+        for (const part of ['"days":[1,2,3,4,5]', '"start":"09:00"', '"end":"18:00"'])
+          assert.include(daytime, part);
         const stop = yield* sayDirect("Stop telling me about bills.");
         const ended = yield* call("avalon_cancel", { itemId: kept!.id, sourceEventId: stop });
         assert.isTrue(ended.ok, ended.text);

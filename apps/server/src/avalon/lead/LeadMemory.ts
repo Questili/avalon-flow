@@ -2356,11 +2356,18 @@ const make = Effect.gen(function* () {
             agentId: ctx.agentId,
             personId: member,
           }).pipe(provideSql);
-          const days = [...new Set(input.days ?? [0, 1, 2, 3, 4, 5, 6])].toSorted((a, b) => a - b);
+          const held = onMail ? heard?.when : undefined;
+          const days = [...new Set(input.days ?? held?.days ?? [0, 1, 2, 3, 4, 5, 6])].toSorted(
+            (a, b) => a - b,
+          );
           const when =
             input.days === undefined && input.hours === undefined
               ? heard?.when
-              : { days, start: input.hours?.from ?? "00:00", end: input.hours?.to ?? "23:59" };
+              : {
+                  days,
+                  start: input.hours?.from ?? held?.start ?? "00:00",
+                  end: input.hours?.to ?? held?.end ?? "23:59",
+                };
           // Set in a turn that read someone's own mailbox: its words are theirs alone.
           const secret = onMail ? setter : yield* privateTo(ctx).pipe(provideSql);
           const save = (
