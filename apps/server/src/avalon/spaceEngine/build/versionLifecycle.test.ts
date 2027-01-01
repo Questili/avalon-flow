@@ -1586,6 +1586,39 @@ it.effect("only harmless ready-made updates go live once, and Undo survives anot
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a ready-made update that changes a word on people's records waits for an owner", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, store, act } = yield* setup(passCheck);
+    const space = "deals";
+    const older = nowReady(space).replace(
+      "in_talks: { words: In talks }",
+      "in_talks: { words: Talking }",
+    );
+    const known = avalonStarterUpdates[space] as Array<readonly [string, string | null]>;
+    known.push([NodeCrypto.createHash("sha256").update(older).digest("hex").slice(0, 16), null]);
+    yield* Effect.addFinalizer(() => Effect.sync(() => void known.pop()));
+    yield* seedLive(
+      starterSources().map((one) => (one.space === space ? { ...one, body: older } : one)),
+    );
+    const added = yield* act("rhea", [
+      { do: "add", kind: "clients", as: "c", with: { name: "Invented Harbour" } },
+      { do: "add", kind: "deals", as: "d", with: { name: "Signs", client: "$c" } },
+      { do: "move", id: "$d", by: "to_in_talks" },
+    ]);
+    assert.strictEqual(added._tag, "done", JSON.stringify(added));
+    if (added._tag !== "done") return;
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 1);
+
+    // Nobody reads that word any more, so nobody has to be asked.
+    const id = added.wrote.find((one) => one.as === "d")!.id;
+    const back = yield* act("rhea", [{ do: "move", id, by: "to_new" }]);
+    assert.strictEqual(back._tag, "done", JSON.stringify(back));
+    yield* build.updateStarters(rhea);
+    assert.lengthOf(yield* store.versions(orgId, space), 2);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect(
   "a harmless update waits through a pause, an unfinished check and an unknown release",
   () =>

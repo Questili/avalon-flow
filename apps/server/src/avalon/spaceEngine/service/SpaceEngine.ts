@@ -241,7 +241,11 @@ export class SpaceBuilding extends Context.Service<
     readonly adjustApply: (
       asker: SpaceAsker,
       input: OneSpace &
-        OverDraft & { readonly version: number; readonly patch: AvalonEngineAdjustPatch },
+        OverDraft & {
+          readonly version: number;
+          readonly patch: AvalonEngineAdjustPatch;
+          readonly renamed?: ReadonlyArray<string> | undefined;
+        },
     ) => Answer<AvalonEngineAdjustApplyResult>;
   }
 >()("t3/avalon/spaceEngine/service/SpaceEngine/SpaceBuilding") {}

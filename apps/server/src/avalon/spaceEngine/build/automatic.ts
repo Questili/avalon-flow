@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { shortHash } from "../../shortHash.ts";
+import { wordsInUse } from "../adjust/renames.ts";
 import { awakeSources } from "../asleep.ts";
 import type { Def } from "../lang.ts";
 import { starterSources, textsBefore } from "../starters/starters.ts";
@@ -100,6 +101,9 @@ export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
     const before = defsOf([live]).get(space);
     const after = defsOf([next]).get(space);
     if (!before || !after || !harmless(before, after)) continue;
+    // Words people already read on their records are an owner's to change, so it is offered instead.
+    const who = { id: personId, owner: true, roles: [] };
+    if ((yield* wordsInUse({ store, orgId, who, before, after })).renames.length > 0) continue;
     const pending = yield* drafts.get(orgId, space);
     if (pending && pending.body !== live.body) continue;
     const sources = company.sources.map((one) => (one.space === space ? next : one));

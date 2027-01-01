@@ -30,6 +30,7 @@ import {
   remainingPlan,
   type AdjustPlan,
 } from "../adjust/migrate.ts";
+import { wordsInUse, wordsSay } from "../adjust/renames.ts";
 import { isLooksOnly } from "../adjust/rewrite.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { awakeSources, asMet } from "../asleep.ts";
@@ -1065,6 +1066,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
+      renamed: wordsSay(
+        yield* wordsInUse({
+          store,
+          orgId: asker.orgId,
+          who: { id: asker.personId, owner: true, roles: [] },
+          before: before.def,
+          after: c.def,
+        }),
+      ),
       held: holders,
       owners: everyone.filter((one) => one.here && one.owner),
       gives: given,

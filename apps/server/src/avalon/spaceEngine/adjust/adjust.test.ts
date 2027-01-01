@@ -254,6 +254,146 @@ it.effect(
     }),
 );
 
+const relabel = (labels: Readonly<Record<string, string>>) => ({
+  kinds: [
+    {
+      kind: "deals",
+      stages: Object.entries({
+        new: "New",
+        in_talks: "In talks",
+        proposal: "Proposal",
+        deciding: "Deciding",
+        won: "Won",
+        lost: "Lost",
+        ...labels,
+      }).map(([id, label]) => ({ id, label })),
+    },
+  ],
+});
+
+it.effect("a word people read on their records changes only once an owner was shown it", () =>
+  Effect.gen(function* () {
+    const { store, drafts, build } = makeHarness();
+    yield* store.act(ORG, OWNER_WHO, {
+      requestId: "seed-deals",
+      via: "test",
+      commands: [
+        { do: "add", kind: "deals", as: "d1", with: { name: "Alpha", category: "design" } },
+        { do: "move", id: "$d1", by: "to_proposal" },
+        { do: "add", kind: "deals", as: "d2", with: { name: "Beta", seats: 4 } },
+        { do: "move", id: "$d2", by: "to_proposal" },
+      ],
+    });
+    const versionNow = Effect.map(build.adjustRead(OWNER, "pipeline"), (view) => view.version);
+
+    // Nobody stands at In talks yet, so its name is free to change.
+    const unused = { space: "pipeline", version: 1, patch: relabel({ in_talks: "Talking" }) };
+    assert.isUndefined((yield* build.adjustPreview(OWNER, unused)).words);
+    assert.strictEqual((yield* build.adjustApply(OWNER, unused))._tag, "applied");
+
+    const swap = {
+      space: "pipeline",
+      version: 2,
+      patch: relabel({ in_talks: "Talking", proposal: "Won", won: "Proposal" }),
+    };
+    const shown = yield* build.adjustPreview(OWNER, swap);
+    assert.strictEqual(shown.kind, "looks");
+    assert.deepStrictEqual(shown.words, {
+      renames: [
+        {
+          id: "deals.stages.proposal",
+          what: "stage",
+          from: "Proposal",
+          to: "Won",
+          records: 2,
+          things: "deals",
+        },
+        {
+          id: "deals.stages.won",
+          what: "stage",
+          from: "Won",
+          to: "Proposal",
+          records: 0,
+          things: "deals",
+        },
+      ],
+      moved: [{ name: "Proposal", other: "Won" }],
+    });
+    const refused = yield* Effect.flip(build.adjustApply(OWNER, swap));
+    assert.include(refused.message, "2 deals will say “Won” instead of “Proposal”.");
+    const renamed = shown.words!.renames.map((one) => one.id);
+    const part = yield* Effect.flip(
+      build.adjustApply(OWNER, { ...swap, renamed: ["deals.stages.won"] }),
+    );
+    assert.include(part.message, "“Proposal”");
+    assert.strictEqual(yield* versionNow, 2);
+
+    // Another owner saves while the question is open: the yes was for what was live before.
+    yield* build.adjustApply(
+      { ...OWNER, personId: "meera" },
+      { space: "pipeline", version: 2, patch: { name: "Sales" } },
+    );
+    const late = yield* Effect.flip(build.adjustApply(OWNER, { ...swap, renamed }));
+    assert.include(late.message, "changed since");
+    assert.strictEqual(yield* versionNow, 3);
+
+    const again = { ...swap, version: 3 };
+    assert.isDefined((yield* build.adjustPreview(OWNER, again)).words);
+    yield* Effect.flip(build.adjustApply(OWNER, again));
+    const saved = yield* build.adjustApply(OWNER, { ...again, renamed });
+    assert.strictEqual(saved._tag, "applied");
+    assert.isUndefined(yield* drafts.get(ORG, "pipeline"));
+
+    // A field counts where it is filled in, a button where it shows.
+    const others = yield* build.adjustPreview(OWNER, {
+      space: "pipeline",
+      version: 4,
+      patch: {
+        kinds: [
+          {
+            kind: "deals",
+            fieldLabels: { seats: "People", closed_on: "Ended" },
+            moveLabels: { win: "Sign", reopen: "Start over" },
+          },
+        ],
+      },
+    });
+    assert.deepStrictEqual(
+      others.words?.renames.map(({ id, records, things }) => [id, records, things]),
+      [
+        ["deals.moves.win", 2, "deals"],
+        ["deals.fields.seats", 1, "deal"],
+      ],
+    );
+  }),
+);
+
+it.effect("a card names the words an agent changed, a choice's too", () =>
+  Effect.gen(function* () {
+    const { store, build } = makeHarness();
+    yield* store.act(ORG, OWNER_WHO, {
+      requestId: "seed-deals",
+      via: "test",
+      commands: [
+        { do: "add", kind: "deals", as: "d1", with: { name: "Alpha", category: "design" } },
+      ],
+    });
+    const body = PIPELINE.replace(
+      "{ words: Category,",
+      "{ words: { one: Category, options: { design: Build, build: Design } },",
+    );
+    yield* build.draftSave(OWNER, { space: "pipeline", body });
+    yield* Stream.runDrain(build.check(OWNER, "pipeline"));
+    const { card, brief } = yield* build.askToPublish(OWNER, "pipeline");
+    const said = [
+      "“Design” and “Build” change places: each now names what the other did.",
+      "1 deal will say “Build” instead of “Design”.",
+    ];
+    assert.includeMembers([...card.lines], said);
+    assert.includeMembers([...brief], said);
+  }),
+);
+
 it.effect(
   "removing a stage with live records requires a destination, passes full check, shows publish card, and migrates records on publish",
   () =>
