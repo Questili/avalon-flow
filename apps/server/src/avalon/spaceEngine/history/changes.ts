@@ -128,7 +128,7 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   about: Held,
   ask: {
     readonly under: ReadonlyArray<Under>;
-    /** Records removed since whose past is asked for too, as their reader may see them. */
+    /** Records removed since whose past is asked for too, with only what is told of them. */
     readonly removed: ReadonlyArray<Held>;
     readonly before?: number | undefined;
     readonly limit: number;
@@ -138,9 +138,8 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   SqlError.SqlError
 > {
   const gone = new Map(ask.removed.map(({ rid, row }) => [rid, row]));
-  // Nothing edits what was posted, and that it was added and removed is read without keys.
-  const keys = viewer.who.owner ? null : "[]";
-  const under = [...ask.under, ...[...gone.keys()].map((rid) => ({ rid, keys }))];
+  // That one was added and removed is read without keys.
+  const under = [...ask.under, ...[...gone.keys()].map((rid) => ({ rid, keys: "[]" }))];
   const q = viewer.query();
   const rows = yield* viewer.run<ChangeRow>(
     q.done(`SELECT h.seq, h.at, h.by_id AS "by", h.via, h.op, h.was, h.became, h.kind, h.rid,
@@ -167,7 +166,9 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
     const row = held.get(rid);
     if (row === undefined) return [];
     const table = kindOf.get(kind)!;
-    const pair = readLoggedPair(table, viewer.who, row.cells, was, became);
+    // Not even an owner reads more of a removed record than its row tells.
+    const who = gone.has(rid) ? { ...viewer.who, owner: false } : viewer.who;
+    const pair = readLoggedPair(table, who, row.cells, was, became);
     return [
       {
         row,

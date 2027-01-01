@@ -53,7 +53,7 @@ export type RecentAsk = {
   readonly kinds?: ReadonlyArray<string> | undefined;
   /** Gives up after so many looks at the log, where nothing they may read has come by. */
   readonly looks?: number | undefined;
-  /** Who did what to a record removed since, which otherwise only an owner hears of, and by no name. */
+  /** Who did what to a money record removed since, which otherwise only an owner hears of, and by no name. */
   readonly withRemoved?: boolean | undefined;
   /** Nothing these agent turns did. */
   readonly except?: ReadonlyArray<string> | undefined;
@@ -120,6 +120,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
   const kindOf = new Map([...viewer.catalog.values()].map((table) => [table.kind, table]));
   const spaces = new Map(outlinesFor(company).map((one) => [one.space, one.name]));
   const held = new Map<number, Held["row"]>();
+  const gone = new Set<number>();
   const among = ask.kinds?.flatMap((kind) => viewer.catalog.get(kind)?.kind ?? []);
   if (among?.length === 0) return { items, more: false };
   let before = ask.upTo === undefined ? Number.MAX_SAFE_INTEGER : ask.upTo + 1;
@@ -152,13 +153,17 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
         log.flatMap(({ rid, id }) => (held.has(rid) ? [] : [[rid, id] as const])),
       );
       const removed = [...rest].map(([rid, id]) => ({ rid, id }));
-      for (const one of yield* removedRows(viewer, orgId, removed)) held.set(one.rid, one.row);
+      for (const one of yield* removedRows(viewer, orgId, removed)) {
+        held.set(one.rid, one.row);
+        gone.add(one.rid);
+      }
     }
     const seen = log.flatMap(({ kind, rid, was, became, ...change }) => {
       const row = held.get(rid);
       const table = kindOf.get(kind);
       if (row === undefined || table === undefined) return [];
-      const readable = (text: string) => readLogged(table, who, row.cells, text);
+      const reader = gone.has(rid) ? { ...who, owner: false } : who;
+      const readable = (text: string) => readLogged(table, reader, row.cells, text);
       return [
         { row, own: false, change: { ...change, was: readable(was), became: readable(became) } },
       ];

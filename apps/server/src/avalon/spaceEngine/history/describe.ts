@@ -9,7 +9,6 @@ import type {
 } from "@t3tools/contracts/avalonEngineHistory";
 import { formatAvalonWhen, AVALON_TEXT_LOCALE } from "@t3tools/contracts/avalonWhen";
 
-import { kindOfId } from "../engine.ts";
 import type { C, CKind, T } from "../lang.ts";
 import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -25,8 +24,8 @@ import {
 import { titleFields } from "../service/titleFields.ts";
 import { isSyncBack, syncLabel } from "../sync/road.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
-import { payingFields } from "../takes.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
+import { amountTold } from "./removed.ts";
 
 /** How long a person's own last act can be undone on the server. */
 export const UNDO_WINDOW_MS = 60_000;
@@ -327,10 +326,7 @@ export const buildHistoryEntry = (input: {
   const changes = told.length > 0 ? told : all;
 
   // Two payments of one day have one name, and a removed one has no page left to tell them apart.
-  const amountField =
-    about !== undefined && !own && kind?.d.posted
-      ? payingFields(c.kinds[kindOfId(about)]!, kind)?.amount
-      : undefined;
+  const amountField = about !== undefined && !own ? amountTold(kind) : undefined;
   const amount =
     amountField === undefined || !(amountField in row.cells)
       ? null
