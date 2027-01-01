@@ -4,6 +4,7 @@ import {
   formatAvalonMoney,
   AVALON_CURRENCY_CODES,
   avalonCurrency,
+  avalonLocalFigure,
   parseAvalonMoney,
 } from "./avalonCurrency.ts";
 
@@ -217,4 +218,8 @@ it("writes an amount for a locale without NumberFormat.formatToParts, which iPho
   expect(written("INR", "en-IN")).toBe("₹12,345.67");
   expect(written("EUR", "de-DE")).toBe("€12.345,67");
   expect(written("EUR", "fr-FR")).toBe("€12\u00a0345,67");
+  expect(parseAvalonMoney("12.345,67", "EUR", { locale: "de-DE" })).toMatchObject({
+    money: { minor: 1234567 },
+  });
+  expect(avalonLocalFigure("12345.67", "de-DE")).toBe("12345,67");
 });
