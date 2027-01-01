@@ -21,6 +21,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
+import { MAIL_TOOL } from "../connections/MailProvider.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { accessOf } from "../people/AvalonAccess.ts";
 import { heldHandovers } from "../people/handoverRows.ts";
@@ -703,7 +704,20 @@ export const copyAskOperation = Effect.fnUntraced(function* (
       ON CONFLICT (org_id, op_id) DO NOTHING`;
 }, Effect.orDie);
 
-/** Deletes `avalon_operations` rows older than `before` in bounded batches (90-day retention). */
+/** Avalon Flow's own mailbox tools that only look. Saving an attachment writes a file. */
+const OWN_READS = [
+  MAIL_TOOL.list,
+  MAIL_TOOL.search,
+  MAIL_TOOL.read,
+  MAIL_TOOL.events,
+  MAIL_TOOL.event,
+];
+
+/**
+ * Deletes reads older than `before`; other rows are kept for good, as proof of what went out and who
+ * tapped. Notes and older writes are marked `read` too, and a service's "read-only" is its own
+ * claim, so only Avalon Flow's own mailbox reads go, and none a person was asked to allow.
+ */
 export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(function* (
   sql: SqlClient.SqlClient,
   before: number,
@@ -712,7 +726,14 @@ export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(fun
   for (let i = 0; i < CONNECTION_LIMITS.pruneBatches; i++) {
     const deleted = yield* sql<{ opId: string }>`DELETE FROM avalon_operations
       WHERE rowid IN (
-        SELECT rowid FROM avalon_operations WHERE at < ${before} LIMIT ${CONNECTION_LIMITS.pruneBatch}
+        SELECT o.rowid FROM avalon_operations o
+        JOIN avalon_connections c ON c.org_id = o.org_id AND c.connection_id = o.target
+          AND c.kind = 'builtin'
+        WHERE o.at < ${before} AND o.mark = 'read' AND o.tapped_by IS NULL
+          AND substr(o.operation, instr(o.operation, '/') + 1) IN ${sql.in(OWN_READS)}
+          AND NOT EXISTS (SELECT 1 FROM avalon_connection_asks k
+            WHERE k.org_id = o.org_id AND k.ask_id = o.op_id)
+        LIMIT ${CONNECTION_LIMITS.pruneBatch}
       )
       RETURNING op_id AS "opId"`;
     total += deleted.length;

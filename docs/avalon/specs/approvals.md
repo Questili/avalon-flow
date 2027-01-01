@@ -27,6 +27,10 @@ The App's webhook exists only as a reason to look sooner: Avalon Flow points it 
 
 ## Audit
 
-`avalon_operations` is the working log of governed actions through
-[Operations.ts](../../../apps/server/src/avalon/operations/Operations.ts). The per-company `avalon_audit`
+`avalon_operations` is the log of governed actions through
+[Operations.ts](../../../apps/server/src/avalon/operations/Operations.ts): what was sent or changed,
+who tapped, when, to whom and with what result, including what was held, refused or failed. It is the
+company's proof, so those rows are kept for good. Only reads of a mailbox Avalon Flow runs, that nobody
+was asked to allow, are deleted, after 90 days (`pruneOldOperations`). What a confirmed send said is on
+its `avalon_connection_asks` row, which is kept too. The per-company `avalon_audit`
 hash chain and its `avalon.audit.*` reads were removed; the table stays only in historical migrations.
