@@ -201,6 +201,16 @@ export type FigureAsk = {
   readonly before?: string;
   readonly by?: string;
 };
+/** Which of a figure's records: all it counts, one part's, or those with an amount in one currency. */
+export type Behind = {
+  /** "space__figure". */
+  readonly figure: string;
+  readonly from?: string;
+  readonly before?: string;
+  /** `key` is null for the records with none. */
+  readonly part?: { readonly by: string; readonly key: string | null };
+  readonly currency?: string;
+};
 export type FigureAnswer = {
   readonly value: Raw;
   readonly parts?: ReadonlyArray<{ readonly key: string; readonly value: Raw }>;

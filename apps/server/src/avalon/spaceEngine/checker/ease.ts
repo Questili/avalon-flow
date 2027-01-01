@@ -42,7 +42,7 @@ const [MOST_ALIKE, ROWS_TO_JUDGE] = [0.2, 4];
 const [MOST_NEEDED, MOST_ASKED] = [5, 8];
 
 /** About what a phone gives each part, in points, and what is left for them under its bars. */
-const TALL = { screen: 660, row: 48, twoLines: 68, head: 68, tabs: 56, figures: 76, field: 48 };
+const TALL = { screen: 660, row: 48, twoLines: 68, head: 68, tabs: 56, number: 76, field: 48 };
 const [CHART, BOARD] = [260, 420];
 
 type Place = AvalonBlockLook | AvalonTabsLook;
@@ -55,10 +55,12 @@ const openIn = (place: AvalonListLook | AvalonTabsLook) =>
       place.lists[0]!);
 const tallOf = (place: Place, starts: number | undefined): number => {
   switch (place._tag) {
-    case "figures":
-      return TALL.figures * Math.min(2, Math.ceil(place.items.length / 3));
-    case "bars":
-      return TALL.head + CHART * place.series.length;
+    case "panel":
+      return (
+        (place.lead === null ? 0 : TALL.number) +
+        (TALL.number / 2) * place.rest.length +
+        CHART * place.charts.length
+      );
     case "record":
       return TALL.head + TALL.field * place.fields.length;
     default: {
@@ -110,7 +112,7 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
   const { look, view } = page;
   const forRole = who.owner ? "" : ` for ${role}`;
   for (const one of avalonPageTabs(look)) {
-    const tabs = one._tag === "tabs" ? one.lists.length + one.charts.length : 0;
+    const tabs = one._tag === "tabs" ? one.lists.length : 0;
     if (tabs > MOST_TABS)
       tell({
         rule: "tabs",
@@ -184,12 +186,19 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
         blocks: true,
       });
   };
-  for (const block of look.blocks)
+  const said = new Set(
+    look.blocks.flatMap((one) =>
+      one._tag === "panel" ? [one.lead, ...one.rest].map((each) => each?.name) : [],
+    ),
+  );
+  for (const block of view.blocks)
     if (block._tag === "figures")
       twins(
         "figures",
         `screens.${block.id}`,
-        block.items.map((one) => [one.from, one.label, one.period].filter(Boolean).join(" ")),
+        block.items
+          .filter((one) => said.has(one.name))
+          .map((one) => [one.from, one.label, one.period].filter(Boolean).join(" ")),
       );
   twins(
     "lists",

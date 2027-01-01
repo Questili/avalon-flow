@@ -19,6 +19,8 @@ interface Props {
   readonly me: string;
   /** Null for a draft: its lists can be looked at, and there is no host to ask for more. */
   readonly place: EnginePlace | null;
+  /** The lists of the number pressed on it. */
+  readonly behind: ReadonlyArray<AvalonEngineListBlock>;
   readonly children: (lists: EngineLists) => ReactNode;
 }
 
@@ -27,8 +29,26 @@ interface Props {
  * keeps its state in a component of its own, so a page may have any number of them.
  */
 export function EngineListStates(props: Props) {
-  const blocks = props.page.blocks.filter((block) => block._tag === "list");
-  return <NextList {...props} blocks={blocks} held={NO_LISTS} />;
+  const { behind, children, page } = props;
+  const blocks = page.blocks.filter((block) => block._tag === "list");
+  // Room for a number's lists is there before one is pressed: the page inside stays the same one.
+  const most = Math.max(
+    0,
+    ...page.blocks.flatMap((block) =>
+      (block._tag === "figures" ? block.items : block._tag === "bars" ? block.series : []).map(
+        (one) => one.behind?.length ?? 0,
+      ),
+    ),
+  );
+  return (
+    <NextList {...props} blocks={blocks} held={NO_LISTS}>
+      {(lists) => (
+        <NextBehind {...props} left={most} blocks={behind} held={NO_LISTS}>
+          {(found) => children(found.size > 0 ? found : lists)}
+        </NextBehind>
+      )}
+    </NextList>
+  );
 }
 const NO_LISTS: EngineLists = new Map();
 
@@ -49,6 +69,37 @@ function NextList(props: Step) {
     </OneList>
   );
 }
+
+/** Each of these holds one number's list after another's. */
+function NextBehind(props: Step & { readonly left: number }) {
+  const { blocks, children, held, left } = props;
+  const [block, ...rest] = blocks;
+  if (left === 0) return children(held);
+  return (
+    <OneList {...props} block={block ?? NO_LIST} place={block === undefined ? null : props.place}>
+      {(state) => (
+        <NextBehind
+          {...props}
+          left={left - 1}
+          blocks={rest}
+          held={block === undefined ? held : new Map([...held, [block.id, state]])}
+        />
+      )}
+    </OneList>
+  );
+}
+const NO_LIST: AvalonEngineListBlock = {
+  _tag: "list",
+  id: "none",
+  label: "",
+  kind: "none",
+  views: ["rows"],
+  columns: [],
+  can: [],
+  rows: [],
+  count: 0,
+  empty: "",
+};
 
 function OneList(
   props: Omit<Props, "children"> & {

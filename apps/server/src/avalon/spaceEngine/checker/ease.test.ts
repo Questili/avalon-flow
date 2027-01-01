@@ -88,7 +88,7 @@ describe("a Space that is right and hard to use", () => {
     ["twins", ["screens.home", "kinds.leaves.fields", "kinds.leaves.moves"], []],
     ["private", ["screens.home.planned", "screens.home.done"], []],
     ["lost", ["kinds.complaints.stages.on_hold", "kinds.complaints.stages.settled"], []],
-    ["figures", ["screens.home.now", "figures.past_reply"], []],
+    ["figures", ["screens.home.now", "screens.home.now", "figures.past_reply"], []],
     ["bigform", [], ["kinds.repairs.fields"]],
     ["firstday", [], ["screens.home"]],
     ["nine", [], ["screens.home"]],

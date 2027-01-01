@@ -13,9 +13,11 @@ import { topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";
 import { periodLabel, periodSpan } from "../periods.ts";
 import { PROMISES } from "../promises/builtIn.ts";
+import { opensAll } from "../sight.ts";
 import { isStopped } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
+import { behindOf } from "./behind.ts";
 import { type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/words.ts";
 import {
@@ -151,12 +153,6 @@ const readList = Effect.fnUntraced(function* (
   return listBlock(room, spec, about, { show, views, by, on, group, stopped }, answer);
 });
 
-/** All that has to be so, as one text however the parts are ordered. */
-const testsOf = (where: Node | undefined): string => {
-  const parts = (node: Node): ReadonlyArray<string> =>
-    node.op === "and" ? [...parts(node.a), ...parts(node.b)] : [JSON.stringify(node)];
-  return where === undefined ? "" : parts(where).toSorted().join(" ");
-};
 /** The kind a figure counts or adds up. */
 const countedIn = (room: Room, node: Node) => {
   const kinds: Array<string> = [];
@@ -201,7 +197,25 @@ const partNames = Effect.fnUntraced(function* (
   return () => undefined;
 });
 
-const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
+/** How many records of a kind this person can open, counted once however many figures are about it. */
+const openCounts = (room: Room) => {
+  const counts = new Map<string, number>();
+  return Effect.fnUntraced(function* (kind: string) {
+    const had = counts.get(kind);
+    if (had !== undefined) return had;
+    const read = yield* room.store.list(room.org, room.who, { kind, size: 0 });
+    const count = read?.count ?? 0;
+    counts.set(kind, count);
+    return count;
+  });
+};
+
+const readFigure = Effect.fnUntraced(function* (
+  room: Room,
+  space: string,
+  written: string,
+  openOf: ReturnType<typeof openCounts>,
+) {
   const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
@@ -246,6 +260,14 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     (answer.parts ?? []).map((part) => part.key),
   );
   const periodText = how === "in" ? periodLabel(period) : undefined;
+  // Decided by what their role opens: a number that only happens to be everything is still theirs alone.
+  const part = [...new Set(topAggs(figure.node).map((agg) => agg.kind))].filter(
+    (kind) => !opensAll(room.c, room.who, kind),
+  );
+  const of = yield* Effect.forEach(part, (kind) =>
+    Effect.map(openOf(kind), (count) => kindCountLabel(room.c, kind, count)),
+  ).pipe(Effect.catchIf(isStopped, () => Effect.succeed([])));
+  const behind = behindOf(room, space, written);
   const drawn: AvalonEngineFigure = {
     name: written,
     label: figureLabel(room.c, key),
@@ -254,6 +276,8 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     value: cell(answer.value),
     ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
     ...(partly ? { partly } : {}),
+    ...(of.length === 0 ? {} : { of: of.join(", ") }),
+    ...(behind.length === 0 ? {} : { behind }),
     ...(periodText === undefined ? {} : { period: periodText }),
     ...(answer.parts
       ? {
@@ -457,25 +481,13 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
   }
 
-  // A tab already says how many it holds.
-  const isTabCount = (space: string, asked: string, { value }: AvalonEngineFigure) => {
-    const { key, how } = figureRef(space, asked);
-    const node = how === undefined ? room.c.figures[key]?.node : undefined;
-    return specs.some(
-      (spec) =>
-        node?.op === "agg" &&
-        node.fn === "count" &&
-        node.kind === spec.kind &&
-        reads.get(spec)?.count === value &&
-        testsOf(node.where) === testsOf(spec.list?.where),
-    );
-  };
+  const openOf = openCounts(room);
   for (const { id, name, block } of held) {
     if (block.figures === undefined) continue;
     const items: Array<AvalonEngineFigure> = [];
     for (const asked of block.figures) {
-      const figure = yield* readFigure(room, outline.space, asked);
-      if (figure && !isTabCount(outline.space, asked, figure)) items.push(figure);
+      const figure = yield* readFigure(room, outline.space, asked, openOf);
+      if (figure) items.push(figure);
     }
     // A total split by month or by a choice is always bars: as one number it would lose the split.
     // One that took too long has nothing to draw as bars, and says so as a figure.

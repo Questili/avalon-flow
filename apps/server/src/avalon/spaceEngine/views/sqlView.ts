@@ -5,7 +5,7 @@ import type {
 
 import type { CompanyDetails } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
-import { ANY, type C, type T } from "../lang.ts";
+import { ANY, type C, type CList, type T } from "../lang.ts";
 import { placesOf, whole } from "../reader.ts";
 import * as Sight from "../sight.ts";
 import {
@@ -19,7 +19,7 @@ import {
   type Names,
   type Statement,
 } from "../sql.ts";
-import type { Who } from "../types.ts";
+import type { Behind, Who } from "../types.ts";
 
 export interface ViewListAsk {
   /** Everyone by name, for a search. */
@@ -27,6 +27,9 @@ export interface ViewListAsk {
   readonly org: string;
   readonly kind: string;
   readonly list?: string | undefined;
+  /** The records a figure counts, in the order `sortedAs` has. */
+  readonly behind?: Behind | undefined;
+  readonly sortedAs?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly search?: string | undefined;
   readonly filters?: ReadonlyArray<AvalonEngineViewFilter> | undefined;
@@ -77,8 +80,11 @@ export function buildViewListSql(
   if (ask.list !== undefined && !def) return undefined;
   const listed = def && q.listed(def);
   if (def && !listed) return undefined;
+  const behind = ask.behind && q.behind(ask.behind, kind);
+  if (ask.behind && !behind) return undefined;
 
-  const sortName = ask.sort?.name ?? (def && Sight.usualSort(c, who, def));
+  const ordered = def ?? ask.sortedAs;
+  const sortName = ask.sort?.name ?? (ordered && Sight.usualSort(c, who, ordered));
   const sort = sortName === undefined ? undefined : column(sortName);
   const groupName = typeof ask.group === "string" ? ask.group : undefined;
   const group = groupName === undefined ? undefined : column(groupName);
@@ -241,6 +247,7 @@ export function buildViewListSql(
   };
 
   const needs = [
+    ...(behind?.needs ?? []),
     ...(def?.where && listed ? [{ node: def.where, lens: listed.lens }] : []),
     ...[sort, group, total, ...restFilters.map((f) => f.col)].flatMap((col) =>
       col ? [{ node: col.node, lens: col.lens }] : [],
@@ -276,6 +283,8 @@ export function buildViewListSql(
 
   const conditions = joined([
     listed?.grants && q.through(listed.grants, kind, at.a),
+    behind?.grants && q.through(behind.grants, kind, at.a),
+    behind?.holds(at),
     listed && def?.where && `COALESCE(${q.expr(def.where, at, { lens: listed.lens })}, 0)`,
     ...restFilters.map((f) => filterSql(f.filter, f.col, at)),
   ]);
@@ -286,7 +295,7 @@ export function buildViewListSql(
     return group.node.ty.t === "date" ? `substr(${raw}, 1, 10)` : raw;
   };
 
-  const down = (ask.sort ?? def)?.down === true;
+  const down = (ask.sort ?? ordered)?.down === true;
   const ty = total?.node.ty;
   const path = ty?.t === "money" ? ty.cur : "home";
   const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;

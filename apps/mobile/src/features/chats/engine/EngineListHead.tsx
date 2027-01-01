@@ -20,8 +20,8 @@ import type { EngineListChosen } from "./engineListMenu";
 import { engineFilterOf, engineWithFilter } from "./engineQuery";
 import type { EngineListState } from "./EngineLists";
 
-/** Every list and chart of a page, each a tap away. */
-export function EngineTabRow(props: {
+/** Every list of a page, each a tap away. */
+function EngineTabRow(props: {
   readonly tabs: AvalonTabsLook;
   readonly open: string;
   readonly onTab: (place: string, list: string) => void;
@@ -33,7 +33,7 @@ export function EngineTabRow(props: {
       label={gt`Lists here`}
       tabs={avalonTabRow(tabs, open).all.map(({ id, label, count }) => ({
         id,
-        label: count === null || count === 0 ? label : `${label} · ${count}`,
+        label: count === 0 ? label : `${label} · ${count}`,
         selected: id === open,
         onPress: () => props.onTab(tabs.id, id),
       }))}

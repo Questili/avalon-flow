@@ -257,12 +257,28 @@ export const AvalonEngineFigure = Schema.Struct({
   late: Schema.optional(Schema.Boolean),
   /** This person opens records it leaves out: what it adds up is hidden from them there. */
   partly: Schema.optional(Schema.Boolean),
+  /** Their role opens only some of these records: how many, as "12 tasks". */
+  of: Schema.optional(Words),
+  /** The records it counts, as a list for each kind of them. Absent where no list can say it. */
+  behind: Schema.optional(
+    Schema.Array(Schema.Struct({ block: Schema.String, kind: Name, label: Words })),
+  ),
 });
 export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
+/** No block of a screen begins with it: a list that does holds the records behind a figure. */
+export const AVALON_ENGINE_BEHIND = "=";
+/** The list of only one part of a figure, and of only its amounts in one currency. */
+export const avalonEngineBehindPart = (block: string, key: string, currency?: string): string =>
+  [block, encodeURIComponent(key), ...(currency === undefined ? [] : [currency])].join("|");
 
 /** Said in place of a read stopped at its limit: the host sends it and the apps know it by its words. */
 export const AVALON_READ_STOPPED = "This took too long to load.";
-const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+/** A list behind a figure is named by that figure and its part, which may be a long text. */
+export const AvalonEngineBlockId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(1000),
+);
+const BlockId = AvalonEngineBlockId;
 export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   id: BlockId,
   label: Words,
@@ -389,6 +405,13 @@ export const AvalonEnginePageView = Schema.Struct({
     }),
   ),
   blocks: Schema.Array(AvalonEngineBlockView),
+  /** The newest change to what this page's figures and lists are about, as far as this person may read it. */
+  changed: Schema.optional(
+    Schema.Struct({
+      at: NonNegativeInt,
+      by: Schema.optional(Schema.Struct({ id: Schema.String, name: Words })),
+    }),
+  ),
   /** This Space's own page, while it holds no record this person may see. */
   unused: Schema.optional(Schema.Boolean),
 });

@@ -6,6 +6,7 @@ import type {
 import * as Effect from "effect/Effect";
 
 import type { CKind } from "../lang.ts";
+import { behindSpec } from "../service/behind.ts";
 import {
   canSet,
   listBlock,
@@ -35,7 +36,8 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
   room: Room,
   input: Parameters<typeof listSpec>[1],
 ) {
-  const found = yield* listSpec(room, input);
+  const behind = behindSpec(room, input);
+  const found = behind ? { spec: behind, about: undefined } : yield* listSpec(room, input);
   if (found === undefined) return undefined;
   const { about, spec } = found;
   const { c, rights } = room;

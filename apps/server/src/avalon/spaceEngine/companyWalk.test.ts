@@ -3,7 +3,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
   AvalonEngineActInput,
+  avalonEngineBehindPart,
   type AvalonEngineActResult,
+  type AvalonEngineFigure,
   type AvalonEngineListInput,
 } from "@t3tools/contracts/avalonEngine";
 import * as Cause from "effect/Cause";
@@ -26,8 +28,10 @@ import * as SpaceEngine from "./service/SpaceEngine.ts";
 import * as SpaceRecords from "./service/SpaceRecords.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import type { Node } from "./lang.ts";
 import { starterSources } from "./starters/starters.ts";
 import type { RawRow, Source } from "./types.ts";
+import * as SpaceViews from "./views/SpaceViews.ts";
 
 // Each of these once showed a different fault. Every night walks new ones.
 const from = Number(process.env.AVALON_WALK_FROM ?? 0);
@@ -51,7 +55,11 @@ const encoded = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const isAnswer = Schema.is(AvalonChatError);
 const readAct = Schema.decodeUnknownEffect(AvalonEngineActInput);
 
-type Services = SpaceEngine.SpaceEngine | SpaceRecords.SpaceRecords | SqlClient.SqlClient;
+type Services =
+  | SpaceEngine.SpaceEngine
+  | SpaceRecords.SpaceRecords
+  | SpaceViews.SpaceViews
+  | SqlClient.SqlClient;
 type Asked<A, E> = Effect.Effect<A, E, Services>;
 /** What came of it: the answer, or why there is none. `broke` is a failure nobody meant. */
 type Came<A> = { readonly ok?: A; readonly refused?: unknown; readonly broke?: string };
@@ -61,12 +69,12 @@ const base = AvalonPersistence.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-company-walk-" })),
   Layer.provideMerge(NodeServices.layer),
 );
-const inDatabase = SpaceEngine.layer.pipe(
+const inDatabase = Layer.mergeAll(SpaceEngine.layer, SpaceViews.layer).pipe(
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(base),
 );
 const inMemory = (sources: ReadonlyArray<Source>, company: CompanyDetails, moment: string) =>
-  SpaceEngine.layer.pipe(
+  Layer.mergeAll(SpaceEngine.layer, SpaceViews.layer).pipe(
     Layer.provideMerge(
       Layer.sync(SpaceRecords.SpaceRecords, () =>
         makeMemoryStore({
@@ -352,6 +360,115 @@ const walk = Effect.fnUntraced(function* (seed: number) {
     return { id, command: { do: "move", id, by, with: filled(kind, names, mark) } };
   });
 
+  /** Its own chances, so that the companies above still walk the way they did. */
+  const looks = chances(seed + 1);
+  let opened = 0;
+  /** What these records come to in a field, by currency, or as one number under "". */
+  const comesTo = Effect.fnUntraced(function* (
+    person: string,
+    ids: ReadonlyArray<string>,
+    item: Node,
+  ) {
+    const sums: Record<string, number> = {};
+    const add = (currency: string, amount: number) => {
+      if (amount !== 0) sums[currency] = Math.round(((sums[currency] ?? 0) + amount) * 1e6) / 1e6;
+    };
+    for (const id of ids) {
+      const row = yield* inOne(
+        `behind ${id}`,
+        records((store) =>
+          Effect.flatMap(store.who(orgId, { id: person, owner: person === OWNER }), (who) =>
+            store.record(orgId, who, id),
+          ),
+        ),
+      );
+      const value = row.ok?.cells["name" in item ? item.name : ""];
+      if (typeof value === "number")
+        add(
+          item.ty.t !== "money" ? "" : item.ty.cur === "home" ? "home" : row.ok!.currency!,
+          value,
+        );
+      else
+        for (const [currency, amount] of Object.entries(value ?? {})) add(currency, Number(amount));
+    }
+    return sums;
+  });
+  /**
+   * A figure's number and each of its parts opens the records it counts and no others: as many as a
+   * count says, and for a sum of a field the ones that come to it.
+   */
+  const opensWhatItSays = Effect.fnUntraced(function* (
+    person: string,
+    space: string,
+    figure: AvalonEngineFigure,
+  ) {
+    const [name = "", how] = figure.name.split(" ");
+    const { node } = c.figures[name.includes(".") ? name.replace(".", "__") : `${space}__${name}`]!;
+    const rows: Array<unknown> = [];
+    const whole = [{ value: figure.value, place: (block: string) => block, only: "" }];
+    const parts = (how === "by" ? (figure.parts ?? []) : []).flatMap(({ key, value }) =>
+      looks.odds(0.6)
+        ? []
+        : [
+            { value, place: (block: string) => avalonEngineBehindPart(block, key), only: "" },
+            ...(typeof value === "object" && value?._tag === "money" ? value.amounts : []).map(
+              (amount) => ({
+                value: { _tag: "money" as const, amounts: [amount] },
+                place: (block: string) => avalonEngineBehindPart(block, key, amount.currency),
+                only: amount.currency,
+              }),
+            ),
+          ],
+    );
+    for (const { value, place, only } of [...whole, ...parts]) {
+      const ids: Array<string> = [];
+      for (const { block } of figure.behind ?? []) {
+        const label = `behind ${person} ${space} ${place(block)}`;
+        const came = yield* inOne(
+          label,
+          Effect.gen(function* () {
+            const asker = yield* engine((the) => the.asker(as(person), orgId));
+            const views = yield* SpaceViews.SpaceViews;
+            return yield* views.query(asker, {
+              orgId,
+              space,
+              screen: "home",
+              block: place(block),
+              size: 200,
+            });
+          }),
+        );
+        if (came.ok === undefined) problem("a figure doesn't open", `${label}\n${encoded(came)}`);
+        else {
+          opened += 1;
+          rows.push(came.ok);
+          ids.push(...came.ok.block.rows.map((row) => row.id));
+        }
+      }
+      if (figure.behind === undefined || node.op !== "agg" || value === null) continue;
+      const differs = (found: unknown) =>
+        problem(
+          `a figure opens other records than it counts: ${node.fn}`,
+          `${person} ${space} ${figure.name} ${place("")}: ${encoded(value)}, opened ${encoded(found)}`,
+        );
+      if (node.fn === "count") {
+        if (ids.length !== value) differs(ids);
+      } else if (node.item?.op === "field" || node.item?.op === "value") {
+        const sums = yield* comesTo(person, ids, node.item);
+        const said: Record<string, number> = {};
+        if (typeof value === "number" && value !== 0) said[""] = value;
+        if (typeof value === "object" && value._tag === "money")
+          for (const { currency, minor } of value.amounts)
+            if (minor !== 0)
+              said[node.item.ty.t === "money" && node.item.ty.cur === "home" ? "home" : currency] =
+                minor;
+        const held = only === "" || sums.home !== undefined ? sums : { [only]: sums[only] };
+        if (firstGap(said, held) !== undefined) differs(sums);
+      }
+    }
+    return { ok: rows } satisfies Came<unknown>;
+  });
+
   /** Everyone opens some of what they can, and sees only text from records they may open. */
   const lookAround = Effect.fnUntraced(function* () {
     for (const person of PEOPLE) {
@@ -389,10 +506,22 @@ const walk = Effect.fnUntraced(function* (seed: number) {
         if (odds(0.5)) continue;
         const view = yield* inBoth(
           `home ${person} ${space}`,
-          engine((the) => the.page(as(person), { orgId, space })),
+          // A preview keeps no log, so only the live page says when it last changed.
+          engine((the) =>
+            Effect.map(
+              the.page(as(person), { orgId, space }),
+              ({ changed: _changed, ...page }) => page,
+            ),
+          ),
         );
         shown(`home ${space}`, view);
         for (const block of view.ok?.blocks ?? []) {
+          for (const figure of block._tag === "figures"
+            ? block.items
+            : block._tag === "bars"
+              ? block.series
+              : [])
+            shown(`behind ${space}`, yield* opensWhatItSays(person, space, figure));
           if (block._tag !== "list" || odds(0.4)) continue;
           const columns = block.columns.map(({ name }) => name);
           const ask: AvalonEngineListInput = {
@@ -555,20 +684,26 @@ const walk = Effect.fnUntraced(function* (seed: number) {
     if (seed >= COLLIDES_FROM && step > 12 && step % 3 === 0) yield* collide(step);
     if (step % LOOK_EVERY === 0) yield* lookAround();
   }
-  return { saved, joined, problems: [...problems].map(([sort, detail]) => `${sort}\n${detail}`) };
+  return {
+    saved,
+    joined,
+    opened,
+    problems: [...problems].map(([sort, detail]) => `${sort}\n${detail}`),
+  };
 }, Effect.scoped);
 
 // A failure names its company. To walk that one again, or many others:
 // AVALON_WALK_FROM=137 AVALON_WALK_COMPANIES=60 vp test run src/avalon/spaceEngine/companyWalk.test.ts
 describe("a company's random work", () => {
   it.effect.each(COMPANIES)(
-    "company %i: the preview matches, nothing leaks, nothing offered is refused",
+    "company %i: the preview matches, nothing leaks, nothing offered is refused, every number opens its records",
     (seed) =>
       Effect.gen(function* () {
-        const { saved, joined, problems } = yield* walk(seed);
+        const { saved, joined, opened, problems } = yield* walk(seed);
         assert.deepEqual(problems, []);
         // A walk where nearly everything is refused would prove nothing.
         assert.isAbove(saved, STEPS / 5);
+        assert.isAbove(opened, STEPS);
         if (seed >= COLLIDES_FROM) assert.isAbove(joined, 0);
       }),
   );

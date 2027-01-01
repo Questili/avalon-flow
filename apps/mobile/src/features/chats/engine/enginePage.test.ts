@@ -33,7 +33,6 @@ import { engineListMenu } from "./engineListMenu";
 import type { EngineListState } from "./EngineLists";
 import {
   engineAsksOf,
-  engineCharts,
   engineFieldOpenPlan,
   enginePageItems,
   engineRecordRequiredFields,
@@ -157,17 +156,14 @@ it("shows one list in full on a page, and starts each of a record's short until 
     items.filter((item) => item.kind === "row" && item.list.id === id).length;
   const kinds = (items: ReturnType<typeof shown>) => [...new Set(items.map((item) => item.kind))];
 
-  // Two kinds of record and a chart: one row of tabs, and only what is picked under it.
+  // Two kinds of record and a chart: the chart above one row of tabs, and only what is picked under it.
   const all = [list, other, ...bars];
   const first = shown(page, all);
   expect(first.filter((item) => item.kind === "head")).toHaveLength(1);
   expect([count(first, list.id), count(first, other.id)]).toEqual([30, 0]);
   expect(first.at(-1)).toMatchObject({ kind: "foot", cut: false });
   expect(count(shown(page, all, { picked: { [list.id]: other.id } }), list.id)).toBe(0);
-  expect(kinds(shown(page, all, { picked: { [list.id]: bars[0]!.id } }))).toEqual([
-    "tabs",
-    "block",
-  ]);
+  expect(kinds(first)).toEqual(["block", "head", "row", "foot"]);
 
   // Words typed go through the whole Space: what other lists hold comes after the open one's own.
   const hit = (id: string) => ({ id }) as AvalonEngineSearchHit;
@@ -187,7 +183,7 @@ it("shows one list in full on a page, and starts each of a record's short until 
   const stacked: NonNullable<Parameters<typeof enginePageItems>[3]>["stacked"] = ({ block }) =>
     avalonShortList(block, { ...context, m: mSource });
   const under = shown(page, all, { stacked });
-  expect(kinds(under)).toEqual(["section", "row", "block"]);
+  expect(kinds(under)).toEqual(["block", "section", "row"]);
   // The second holds the same records, so its name is enough.
   expect([count(under, list.id), count(under, other.id)]).toEqual([3, 0]);
   const alone = shown(page, all, { stacked, only: other.id });
@@ -227,17 +223,6 @@ it("keeps a list whose read was stopped on a page where another holds something"
     `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
   ).flatMap((item) => (item.kind === "head" ? [item.tabs?.lists.map((one) => one.id)] : []));
   expect(tabs).toEqual([[mine.id, none.id, stopped.id]]);
-});
-
-it("names the source Space on cross-Space bar charts", () => {
-  const bars = AVALON_ENGINE_SAMPLES.invoiceList.blocks.find((block) => block._tag === "bars");
-  if (bars?._tag !== "bars") throw new Error("no bars");
-  const charts = engineCharts(
-    { ...bars, series: bars.series.map((one) => ({ ...one, from: "Invoices" })) },
-    (key) => key,
-  );
-  expect(charts[0]?.title).toContain("Invoices:");
-  expect(charts[0]?.series[0]?.name).toContain("Invoices:");
 });
 
 it("lists a multi-day stay under every calendar day it covers on the phone", () => {

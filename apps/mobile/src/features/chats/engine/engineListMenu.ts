@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_BEHIND } from "@t3tools/contracts/avalonEngine";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCellText } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
@@ -506,7 +507,8 @@ export function engineListMenu(props: {
     ...(narrows && groups.length > 0
       ? [{ id: "group", title: gt`Group by`, icon: AVALON_ACTION_ICONS.group, items: groupItems }]
       : []),
-    ...(narrows && state.live
+    // What a number counts is opened by that number, so no view of it is kept beside the list's own.
+    ...(narrows && state.live && !list.id.startsWith(AVALON_ENGINE_BEHIND)
       ? [
           {
             id: "saved",
