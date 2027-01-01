@@ -10,17 +10,17 @@ exports[`every seat's options match Avalon byte for byte > delegated without loo
 
 exports[`every seat's options match Avalon byte for byte > dream 1`] = `"a2570fd5f116136ce681b11043b52a185a5f41d3a407dad89b90da4344cb83cb"`;
 
-exports[`every seat's options match Avalon byte for byte > owner with lookup 1`] = `"385d8844f073ba17c9c0b2569d52a0da79b566ea2fd139764c128b16ffa72e16"`;
+exports[`every seat's options match Avalon byte for byte > owner with lookup 1`] = `"e1782e52d5a1ab15aec546e8dcad370e2ad65bfdced5e0d353e1fbe8e0b13d24"`;
 
-exports[`every seat's options match Avalon byte for byte > owner without lookup 1`] = `"5bd2ffde5eb4d46fd2264b007d0a5e4455dba445ee22bb763b7592ddcafecc5b"`;
+exports[`every seat's options match Avalon byte for byte > owner without lookup 1`] = `"c04b5f557f9ad333edd1a9bb6403faa2ac81a59ed4a268de66de49bf4e1051cb"`;
 
 exports[`every seat's options match Avalon byte for byte > review 1`] = `"2ecbc54bc091ceab64011e7e8c2b8513e8de10d979eb4c64d7d7ad8c19cb8355"`;
 
 exports[`every seat's options match Avalon byte for byte > review without lookup 1`] = `"48f25664d37a0307323baac6671041a0b0274b82b9c76665881b2c8ec2607740"`;
 
-exports[`every seat's options match Avalon byte for byte > shared 1`] = `"39a42c761ebd53eb4cb3d5ecc055877c310a6f5723a06ed04779cd512fe62db8"`;
+exports[`every seat's options match Avalon byte for byte > shared 1`] = `"36cfab74f3ce9a8fd2fcaef792c8851559331272232f021e9acb386e08a5e691"`;
 
-exports[`every seat's options match Avalon byte for byte > shared without lookup 1`] = `"aacb9464277dc914555efdfcbb508b264b17c79cd7dafa04793c0bf68a26f86e"`;
+exports[`every seat's options match Avalon byte for byte > shared without lookup 1`] = `"d835173e31e40818b097c7fedfe32458970d7db386fa74edc8965f387887b58c"`;
 
 exports[`every seat's options match Avalon byte for byte > triage 1`] = `"4adf8affce12b8a206d1ebb19207638d159c23efc936afd8e3869a6b630f4077"`;
 
