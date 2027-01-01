@@ -146,6 +146,19 @@ describe("a Space's page at first sight", () => {
     expect(found.blocks.map((one) => one._tag)).toEqual(["list"]);
   });
 
+  it("gives a row only to what there is some of, and to none when that is where it is", () => {
+    const by = total("open by store", 5, {
+      parts: [
+        { key: "", value: 2 },
+        { key: "a", value: 0 },
+        { key: "b", value: 3 },
+      ],
+    });
+    const look = pageOf([], chart("stores", by), mine!);
+    const panel = look.blocks.find((one) => one._tag === "panel");
+    expect(panel?.charts[0]?.plots[0]?.groups.map(({ key }) => key)).toEqual(["b", ""]);
+  });
+
   it("keeps a month with nothing in its place, and each currency on a scale of its own", () => {
     const paid = total("paid by month", money(1), {
       parts: [

@@ -38,6 +38,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import type { C } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { rightsOf } from "../service/rights.ts";
+import { opensAll } from "../sight.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { kindWords, labelOf } from "../service/words.ts";
@@ -244,10 +245,14 @@ const make = Effect.gen(function* () {
     if (done._tag === "stopped") return;
     const isWhole = got.whole && done.idless === 0;
     const now = yield* Clock.currentTimeMillis;
-    yield* sql`UPDATE avalon_engine_syncs SET why = ${isWhole ? null : "partial"}, tries = 0,
+    // Each time none of a list can be kept, what people had goes and comes back: less often then.
+    const tries = done.filled || got.rows.length === 0 ? 0 : sync.tries + 1;
+    const every = sync.plan.every * MINUTE_MS;
+    const wait = Math.max(every, cappedBackoffMs(every, tries, LONGEST_WAIT_MS));
+    yield* sql`UPDATE avalon_engine_syncs SET why = ${isWhole ? null : "partial"}, tries = ${tries},
         filled_at = COALESCE(filled_at, ${done.filled ? now : null}), last_json = ${encodeLast(done.last)},
         read_at = ${isWhole ? readAt : sync.readAt}, as_of = ${isWhole ? (got.asOf ?? null) : sync.asOf},
-        label = ${got.label}, next_at = ${now + sync.plan.every * MINUTE_MS}
+        label = ${got.label}, next_at = ${now + wait}
       WHERE org_id = ${orgId} AND sync_id = ${sync.syncId} AND state = 'on'
         AND plan_json = ${sync.planJson}`;
   });
@@ -533,7 +538,8 @@ const make = Effect.gen(function* () {
     const rights = rightsOf(c, asker.who);
     const kind = c.kinds[sync.kind]!;
     const { state, readAt } = standOf(sync, yield* Clock.currentTimeMillis);
-    const { leftCount } = yield* standing(sync);
+    // How many couldn't be kept is for who may open them all.
+    const leftCount = opensAll(c, asker.who, sync.kind) ? (yield* standing(sync)).leftCount : 0;
     return {
       syncId: sync.syncId,
       kind: sync.kind,

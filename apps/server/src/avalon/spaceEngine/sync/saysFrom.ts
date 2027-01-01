@@ -48,8 +48,12 @@ const lineFrom = (
 export const saysFrom = Effect.fn("SpaceSync.saysFrom")(function* (
   orgId: AvalonOrgId,
   kinds: ReadonlySet<string>,
-  /** Said instead of each kind, for a figure worked out from ones they may not open. */
-  name?: string,
+  about: {
+    /** Said instead of each kind, for a figure worked out from ones they may not open. */
+    readonly name?: string | undefined;
+    /** How many couldn't be kept is for who may open them all. */
+    readonly owner: boolean;
+  },
 ) {
   const syncs = yield* syncsOf(orgId, kinds);
   if (syncs.length === 0) return [];
@@ -60,7 +64,11 @@ export const saysFrom = Effect.fn("SpaceSync.saysFrom")(function* (
       const { state, readAt } = standOf(sync, now);
       const at =
         readAt === undefined ? undefined : timeIn(readAt, zone).slice(0, 16).replace("T", " ");
-      return lineFrom(name ?? sync.kind, sync, { state, at, left: leftCount });
+      return lineFrom(about.name ?? sync.kind, sync, {
+        state,
+        at,
+        left: about.owner ? leftCount : 0,
+      });
     }),
   );
 });

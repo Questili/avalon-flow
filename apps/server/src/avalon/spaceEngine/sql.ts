@@ -1579,7 +1579,7 @@ export class Query {
   /** Group key expression for a split field; links to hidden records collapse to NULL. */
   #groupKeyExpr(node: Node, at: Place, lens: Lens | undefined): string {
     const raw = this.expr(node, at, { lens });
-    if (node.ty.t !== "link") return raw;
+    if (node.ty.t !== "link") return node.op === "value" ? `NULLIF(${raw}, '')` : raw;
     if (node.ty.to === ANY) return "NULL";
     const lt = this.alias();
     const visible = this.live(node.ty.to, lt, lens);
