@@ -9,7 +9,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonComposerContext } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import { useGT, useMessages } from "gt-react-native";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -17,6 +18,7 @@ import { Menu } from "./AvalonMenu";
 import { AvalonOverlayList } from "./AvalonOverlayList";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { cn } from "../../../lib/cn";
+import { useScaledTextRole } from "../../settings/appearance/useScaledTextRole";
 import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** What the queue offers on each row; edit puts the message back in the box. */
@@ -29,12 +31,19 @@ export interface AvalonComposerQueueActions {
   readonly move: ((id: string, to: number) => void) | null;
 }
 
+/** The reply's first line and its x. */
+export const AVALON_STRIP_LEAST = 56;
+/** Beside the lines of a reply: its padding, the gap between them and the bar's edge. */
+const REPLY_BESIDE_TEXT = 20;
+
 /**
  * Everything attached over the box in one bar: the message being answered, the doc section pointed
  * at, and the messages queued to go after the reply, first to go first. Each has its own way out.
  */
 export function AvalonComposerContextStrip(props: {
   readonly context: AvalonComposerContext;
+  /** What the box leaves it at large text; null where it stands as tall as it is. */
+  readonly room: number | null;
   readonly onClearReply: () => void;
   readonly onClearRef: () => void;
   readonly queue: AvalonComposerQueueActions;
@@ -42,16 +51,22 @@ export function AvalonComposerContextStrip(props: {
   const gt = useGT();
   const m = useMessages();
   const grows = useAvalonTextGrows();
-  const { context, queue } = props;
+  const keyboardUp = useKeyboardState((state) => state.isVisible);
+  const footnote = useScaledTextRole("footnote").lineHeight * useWindowDimensions().fontScale;
+  const { context, queue, room } = props;
   if (context.empty) return null;
+  // The quote is a preview, so it is what gives way: to one line with the keyboard up, then to none.
+  const most = keyboardUp || !grows ? 1 : 3;
+  const quoteLines =
+    room === null
+      ? most
+      : Math.min(most, Math.max(0, Math.floor((room - REPLY_BESIDE_TEXT) / footnote) - 1));
+  const nameLines = avalonLines(1, grows && !keyboardUp);
   const ours = context.queued.filter((row) => row.canAct).length;
   const pendingLabel =
     context.pendingRef === null ? null : avalonDocRefLabel(context.pendingRef.ref);
-  return (
-    <View
-      className="mx-1 mb-1 overflow-hidden rounded-2xl border border-separator bg-subtle"
-      style={{ borderCurve: "continuous" }}
-    >
+  const rows = (
+    <>
       {context.replyTo === null ? null : (
         <View className="min-h-14 flex-row items-start pl-4">
           <View className="absolute inset-y-0 left-0 w-1 bg-primary" />
@@ -62,14 +77,16 @@ export function AvalonComposerContextStrip(props: {
           >
             <Text
               textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
+              numberOfLines={nameLines}
               className="font-t3-semibold text-primary-text"
             >
               {context.replyTo.author}
             </Text>
-            <Text textRole="footnote" numberOfLines={grows ? 3 : 1} className="text-foreground">
-              {context.replyTo.line}
-            </Text>
+            {quoteLines === 0 ? null : (
+              <Text textRole="footnote" numberOfLines={quoteLines} className="text-foreground">
+                {context.replyTo.line}
+              </Text>
+            )}
           </View>
           <StripButton icon="xmark" label={gt`Cancel reply`} round onPress={props.onClearReply} />
         </View>
@@ -90,7 +107,7 @@ export function AvalonComposerContextStrip(props: {
             />
             <Text
               textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
+              numberOfLines={nameLines}
               className="min-w-0 flex-1 text-foreground"
             >
               {m(avalonPendingRefAbout(pendingLabel))}
@@ -141,6 +158,26 @@ export function AvalonComposerContextStrip(props: {
             ))}
           </AvalonOverlayList>
         </View>
+      )}
+    </>
+  );
+  return (
+    <View
+      className="mx-1 mb-1 overflow-hidden rounded-2xl border border-separator bg-subtle"
+      style={{ borderCurve: "continuous" }}
+    >
+      {room === null ? (
+        rows
+      ) : (
+        // Whatever else is short of room scrolls under the reply's x, never the x under the bar.
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          alwaysBounceVertical={false}
+          style={{ flexGrow: 0, maxHeight: Math.max(AVALON_STRIP_LEAST, room) }}
+        >
+          {rows}
+        </ScrollView>
       )}
     </View>
   );

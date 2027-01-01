@@ -106,7 +106,7 @@ import {
 import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { AvalonDictationSetupButton } from "./AvalonDictationSetupButton";
-import { AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
+import { AVALON_STRIP_LEAST, AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
 import { AvalonComposerEdit, type AvalonComposerEditing } from "./AvalonComposerEdit";
 import { useAvalonEditorSize } from "./useAvalonEditorSize";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -211,6 +211,8 @@ export function AvalonComposer({
   readonly seenTyping: boolean;
   /** Space under the Send row: the bottom safe area, at least `AVALON_COMPOSER_GUTTER`. */
   readonly bottomInset: number;
+  /** What the chat's bar and the keyboard leave, this inset included; null until it is measured. */
+  readonly room: number | null;
   /** Called once the message is in the outbox, so the feed can show the end. */
   readonly onSend: () => void;
   /** Called as the box empties for a send, which starts the hold before Send can turn into Stop. */
@@ -263,7 +265,6 @@ export function AvalonComposer({
   const full = useAtomValue(avalonOutbox.fullAtom(props.environmentId));
   const pendingAtom = avalonPendingRefAtom(avalonPendingRefKey(props.environmentId, props.chatId));
   const pending = useAtomValue(pendingAtom);
-  const editorSize = useAvalonEditorSize();
   // Beside its buttons a box of large words is a few letters wide, so they go under it.
   const stacks = useAvalonTextStacks();
   const grows = useAvalonTextGrows();
@@ -475,6 +476,17 @@ export function AvalonComposer({
   });
   const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
   const hasAttachments = draft.attachments.length > 0;
+  const editorSize = useAvalonEditorSize(
+    props.room === null
+      ? undefined
+      : props.room -
+          props.bottomInset -
+          BOX_BESIDE_TEXT -
+          (shared.context.empty ? 0 : AVALON_STRIP_LEAST + STRIP_GAPS) -
+          (hasAttachments ? ATTACHMENTS_HEIGHT : 0),
+  );
+  /** The box as drawn, at large text only: what is over it gets the rest of the room. */
+  const [boxHeight, setBoxHeight] = useState(0);
   // Photos that can't go together even re-encoded: said until the set in the box changes.
   const [tooLarge, setTooLarge] = useState<{ readonly ids: string; readonly text: string } | null>(
     null,
@@ -981,6 +993,11 @@ export function AvalonComposer({
       )}
       <AvalonComposerContextStrip
         context={shared.context}
+        room={
+          stacks && props.room !== null && boxHeight > 0
+            ? props.room - props.bottomInset - boxHeight - STRIP_GAPS
+            : null
+        }
         onClearReply={shared.clearReplyTo}
         onClearRef={shared.clearPendingRef}
         queue={{
@@ -1003,71 +1020,75 @@ export function AvalonComposer({
           move: props.onMoveWaiting,
         }}
       />
-      <ComposerSurface
-        animateLayout={false}
-        style={{
-          borderRadius: largeControls ? 31 : 27,
-          borderCurve: "circular",
-          overflow: "hidden",
-          paddingVertical: largeControls ? 9 : 2,
-        }}
+      <View
+        onLayout={stacks ? (event) => setBoxHeight(event.nativeEvent.layout.height) : undefined}
       >
-        <ComposerDictationError
-          error={voice.state.phase === "error" ? voice.state.error : null}
-          code={voice.state.errorCode}
-          onDismiss={voice.cancel}
-        />
-        {hasAttachments ? (
-          <View className="px-[14px] pb-1 pt-2.5">
-            <ComposerAttachmentStrip
-              environmentId={props.environmentId}
-              attachments={draft.attachments}
-              onRemove={(id) => {
-                if (!sending) removeComposerDraftAttachment(draftKey, id);
-              }}
-              onPressPreview={setPreviewFile}
-              onPressVideo={(attachment, sourceIdentifier) =>
-                setPreviewVideo({ type: "local", attachment, sourceIdentifier })
-              }
-              onPressDocument={(attachment) =>
-                navigation.navigate("ThreadAttachment", {
-                  environmentId: String(props.environmentId),
-                  attachmentId: attachment.id,
-                  name: attachment.name,
-                  mimeType: attachment.mimeType,
-                  sizeBytes: String(attachment.sizeBytes),
-                  draftKey,
-                })
-              }
-            />
-          </View>
-        ) : null}
-        {stacks ? (
-          <>
-            {/* Large words have room for one in the box, so what it asks for is said whole over
-            them. With the keyboard up too it would leave nothing of the chat. */}
-            {draft.text === "" &&
-            (pending !== null || props.onlyWhenNamed) &&
-            !showsDictation &&
-            !keyboardUp ? (
-              <Text textRole="caption" className="px-4 pt-2 text-foreground-muted">
-                {placeholder}
-              </Text>
-            ) : null}
-            <View className="flex-row">{box}</View>
-            <View className="flex-row items-end justify-between">
-              <View>{lead}</View>
-              <View className="flex-row items-end">{controls}</View>
+        <ComposerSurface
+          animateLayout={false}
+          style={{
+            borderRadius: largeControls ? 31 : 27,
+            borderCurve: "circular",
+            overflow: "hidden",
+            paddingVertical: largeControls ? 9 : 2,
+          }}
+        >
+          <ComposerDictationError
+            error={voice.state.phase === "error" ? voice.state.error : null}
+            code={voice.state.errorCode}
+            onDismiss={voice.cancel}
+          />
+          {hasAttachments ? (
+            <View className="px-[14px] pb-1 pt-2.5">
+              <ComposerAttachmentStrip
+                environmentId={props.environmentId}
+                attachments={draft.attachments}
+                onRemove={(id) => {
+                  if (!sending) removeComposerDraftAttachment(draftKey, id);
+                }}
+                onPressPreview={setPreviewFile}
+                onPressVideo={(attachment, sourceIdentifier) =>
+                  setPreviewVideo({ type: "local", attachment, sourceIdentifier })
+                }
+                onPressDocument={(attachment) =>
+                  navigation.navigate("ThreadAttachment", {
+                    environmentId: String(props.environmentId),
+                    attachmentId: attachment.id,
+                    name: attachment.name,
+                    mimeType: attachment.mimeType,
+                    sizeBytes: String(attachment.sizeBytes),
+                    draftKey,
+                  })
+                }
+              />
             </View>
-          </>
-        ) : (
-          <View className="flex-row items-end">
-            {lead}
-            {box}
-            {controls}
-          </View>
-        )}
-      </ComposerSurface>
+          ) : null}
+          {stacks ? (
+            <>
+              {/* Large words have room for one in the box, so what it asks for is said whole over
+            them. With the keyboard up too it would leave nothing of the chat. */}
+              {draft.text === "" &&
+              (pending !== null || props.onlyWhenNamed) &&
+              !showsDictation &&
+              !keyboardUp ? (
+                <Text textRole="caption" className="px-4 pt-2 text-foreground-muted">
+                  {placeholder}
+                </Text>
+              ) : null}
+              <View className="flex-row">{box}</View>
+              <View className="flex-row items-end justify-between">
+                <View>{lead}</View>
+                <View className="flex-row items-end">{controls}</View>
+              </View>
+            </>
+          ) : (
+            <View className="flex-row items-end">
+              {lead}
+              {box}
+              {controls}
+            </View>
+          )}
+        </ComposerSurface>
+      </View>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
       {props.stop === null || (asking === null && stopRefusal === null) ? null : (
@@ -1095,6 +1116,12 @@ export function AvalonComposer({
     </View>
   );
 }
+
+/** In the box at large text beside the lines typed: its padding, and the row of buttons. */
+const BOX_BESIDE_TEXT = 68;
+const ATTACHMENTS_HEIGHT = 86;
+/** Around the strip over the box. */
+const STRIP_GAPS = 14;
 
 const NO_PRESS = () => {};
 
