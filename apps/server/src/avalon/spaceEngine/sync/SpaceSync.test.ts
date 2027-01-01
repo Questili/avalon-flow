@@ -288,6 +288,41 @@ describe("SpaceSync", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("another list, or another id, goes on with the records that are still listed", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sync = yield* SpaceSync.SpaceSync;
+      const syncId = yield* began();
+      const first = (yield* crates()).get("Crate 1")!;
+      yield* actAs("dev", false, [{ do: "edit", id: first.id, with: { note: "Fragile" } }]);
+      /** As the page does it: told of what is here now that nothing keeps. */
+      const change = Effect.fnUntraced(function* (plan: AvalonEngineSyncPlan) {
+        const { kinds } = yield* sync.list(as("rhea"), { orgId, space: "yard" });
+        const away = kinds.find((one) => one.kind === "crates")!.records;
+        const saved = yield* sync.save(as("rhea"), { orgId, syncId, plan, away });
+        assert.strictEqual(saved.syncId, syncId);
+        yield* sync.sweep;
+      });
+
+      yard.state.rows = [crate(1, { qty: 5 }), crate(4)];
+      yield* change({ ...PLAN, ask: { kind: "open crates" } });
+      assert.deepStrictEqual(yield* names, ["Crate 1", "Crate 4"]);
+      const kept = (yield* crates()).get("Crate 1")!;
+      assert.strictEqual(kept.id, first.id);
+      assert.deepInclude(kept.cells, { count: 5, note: "Fragile" });
+
+      // By another id none of them is the same, and none stays behind twice.
+      yield* change({ ...PLAN, ask: { kind: "open crates" }, id: "title" });
+      assert.deepStrictEqual(yield* names, ["Crate 1", "Crate 4"]);
+      assert.notStrictEqual((yield* crates()).get("Crate 1")!.id, first.id);
+      assert.strictEqual(yield* counted, 2);
+
+      // What people had before all of this still comes back.
+      yield* sync.turn(as("rhea"), { orgId, syncId, to: "removed" });
+      assert.deepStrictEqual(yield* names, ["Crate 2", "Example A"]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("what people had stays until something the service lists is really here", () =>
     Effect.gen(function* () {
       yield* seed;
