@@ -26,6 +26,13 @@ import {
   avalonRowCurrency,
   type AvalonEngineDraft,
 } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  avalonFormOddDays,
+  avalonLookNow,
+  avalonOddDayAsk,
+  avalonOddDaySays,
+  avalonSettlesDay,
+} from "@t3tools/client-runtime/avalon/engine/oddDays";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonLookContext } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import type {
@@ -44,6 +51,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
+import { useNowMinuteMs } from "../../../lib/clock";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import { EngineFormField, withEngineChoices, type EngineChoices } from "./EngineFormFields";
 import { useAvalonCountryFirst } from "../state/useAvalonMoney";
@@ -53,6 +61,7 @@ import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineFormBefore, engineStepSays } from "./engineUndo";
 import { useEngineActs, type EngineSend } from "./useEngineActs";
+import { useEngineDayAsk } from "./useEngineDayAsk";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
 /** Above what was typed there is room to name this many records. */
@@ -120,14 +129,26 @@ export function EngineForm(props: EngineFormProps) {
   // Practice ids may also exist in the live Space. Never resolve those against live records.
   const liveDoable = props.practice ? { ...doable, asks: [] } : doable;
   const [asksCountry] = useState(country !== null);
+  const { starts, forms } = useAvalonEngineTold(props.target, liveDoable, begun, row);
   const draft = {
     ...begun,
-    ...avalonLocalDraft(doable, useAvalonEngineTold(props.target, liveDoable, begun, row), locale),
+    ...avalonLocalDraft(doable, starts, locale),
     ...(asksCountry && country === null
       ? avalonFormSettled(doable, begun, props.currency ?? undefined)
       : {}),
     ...typed,
   };
+  const dayLook = avalonLookNow(context, useNowMinuteMs());
+  const odd = avalonFormOddDays(
+    doable,
+    avalonFormStart(doable, row, locale),
+    draft,
+    forms,
+    dayLook,
+  );
+  /** A day that may be a slip is asked about once, before anything is sent. */
+  const agreed = useRef<string | null>(null);
+  const askDay = useEngineDayAsk();
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -188,8 +209,11 @@ export function EngineForm(props: EngineFormProps) {
     draft,
     m,
   );
+  const settles = avalonSettlesDay(doable, odd, draft);
+  const beside = rest.filter((field) => settles.has(field.name));
+  const folded = rest.filter((field) => !settles.has(field.name));
   // A problem is never left behind the fold.
-  const open = all || rest.some((field) => problemOf(field.name) !== undefined);
+  const open = all || folded.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the save button repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
@@ -250,6 +274,7 @@ export function EngineForm(props: EngineFormProps) {
     setTyped({});
     setLeft(null);
     setChecked(false);
+    agreed.current = null;
     props.onTyped(false);
     setShow({ field: null });
   };
@@ -278,6 +303,16 @@ export function EngineForm(props: EngineFormProps) {
     }
     const { command, uploads } = sent;
     if (command === null) return props.onSaved();
+    const ask = avalonOddDayAsk(odd, agreed.current, dayLook, label);
+    if (ask !== null) {
+      return askDay(ask, {
+        yes: () => {
+          agreed.current = ask.key;
+          save(more);
+        },
+        no: () => setShow({ field: ask.field }),
+      });
+    }
     void acts.run(doable.label, [command], before, { uploads }).then((done) => {
       if (done) saved();
       else setShow({ field: null });
@@ -285,7 +320,7 @@ export function EngineForm(props: EngineFormProps) {
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
-  const markOf = avalonFormMark(open ? [...first, ...rest] : first, m);
+  const markOf = avalonFormMark([...first, ...(open ? rest : beside)], m);
   const sharedNote =
     row && avalonFormStart(doable, row, locale)["private"] === "yes" && draft["private"] === "no"
       ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
@@ -305,10 +340,12 @@ export function EngineForm(props: EngineFormProps) {
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
         note={
-          field.type._tag === "person"
-            ? unseen(field.name, m)
-            : (field.name === "private" && sharedNote) ||
-              avalonFormKept(doable, avalonFormStart(doable, row, locale), draft, field.name, m)
+          odd.has(field.name)
+            ? avalonOddDaySays(odd.get(field.name)!, dayLook)
+            : field.type._tag === "person"
+              ? unseen(field.name, m)
+              : (field.name === "private" && sharedNote) ||
+                avalonFormKept(doable, avalonFormStart(doable, row, locale), draft, field.name, m)
         }
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.
@@ -410,7 +447,8 @@ export function EngineForm(props: EngineFormProps) {
         {...(props.says === undefined ? {} : { footer: props.says })}
       >
         {fields(first, true)}
-        {rest.length === 0 || open ? null : (
+        {open ? null : fields(beside, false)}
+        {folded.length === 0 || open ? null : (
           <ListActionRow
             tone="accent"
             label={gt`More details`}

@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import type { AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import { avalonAmountTyped, avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
 import {
   avalonCellCommand,
@@ -10,6 +11,13 @@ import {
   avalonFieldSent,
   avalonReadNumber,
 } from "./forms.ts";
+import {
+  avalonCardOddDays,
+  avalonFormOddDays,
+  avalonLookNow,
+  avalonOddDayAsk,
+  avalonSettlesDay,
+} from "./oddDays.ts";
 
 it("keeps fractional quantities and refuses broken grouping", () => {
   for (const [text, expected] of [
@@ -153,4 +161,94 @@ it("sends null for an explicitly cleared optional Add field while omitting untou
       with: { name: "Orbit", valid_until: "2026-12-31" },
     },
   });
+});
+
+it("asks once about a payment's day that hasn't come or is before its invoice, and never refuses it", () => {
+  const look = { now: Date.parse("2027-01-01T09:00:00Z"), zone: "Asia/Kolkata" };
+  const invoice = (title: string, day?: string): AvalonEngineDoable => ({
+    id: "add",
+    kind: "payments",
+    label: "Record payment",
+    confirm: false,
+    asks: [
+      {
+        name: "paid_on",
+        label: "Paid on",
+        type: { _tag: "date", time: false },
+        need: true,
+        start: "2027-01-01",
+        happened: {
+          by: "invoice",
+          counts: true,
+          drawn: ["advance"],
+          ...(day === undefined ? {} : { after: { day, title } }),
+        },
+      },
+    ],
+  });
+  const pay = invoice("INV/26-27/002", "2026-12-20");
+  const start = avalonFormStart(pay);
+  const odd = (paid_on: string, forms = new Map<string, AvalonEngineDoable | undefined>()) =>
+    avalonFormOddDays(pay, start, { ...start, paid_on }, forms, look);
+  const ask = (day: string, agreed: string | null = null) =>
+    avalonOddDayAsk(odd(day), agreed, look, "Add");
+
+  // The day it is filled in with, and any day since the invoice went out, are never asked about.
+  for (const day of ["2027-01-01", "2026-12-20", ""]) expect(ask(day)).toBeNull();
+
+  const ahead = ask("2027-02-05")!;
+  expect(ahead).toMatchObject({ field: "paid_on", cancel: "Change the day" });
+  expect(ahead.title).toBe("Feb 5 hasn't come yet.");
+  expect(ahead.detail).toContain("It counts right away");
+  const early = ask("2026-01-05")!;
+  expect(early.title).toBe("Jan 5, 2026 is before INV/26-27/002, which is dated Dec 20, 2026.");
+  expect(early.detail).not.toContain("It counts right away");
+
+  // Their yes is to that day alone.
+  expect(ask("2027-02-05", ahead.key)).toBeNull();
+  expect(ask("2027-02-06", ahead.key)).not.toBeNull();
+
+  // Another invoice picked on the form is the one it is held against.
+  const other = new Map([["invoice", invoice("INV/26-27/001", "2026-01-02")]]);
+  expect(odd("2026-01-05", other).size).toBe(0);
+
+  // A change to something else says nothing of the day that was there.
+  const edit = { ...pay, id: "edit" };
+  const held = { paid_on: "2027-02-05" };
+  expect(avalonFormOddDays(edit, held, held, new Map(), look).size).toBe(0);
+
+  // Money that came in as an advance may well be older than the invoice.
+  const drawn = {
+    ...start,
+    paid_on: "2026-01-05",
+    advance: [{ id: "advances:1", text: "Deposit" }],
+  };
+  expect(avalonFormOddDays(pay, start, drawn, new Map(), look).size).toBe(0);
+  // So the advance is asked for beside such a day, and stays there once it is picked.
+  expect([...avalonSettlesDay(pay, odd("2026-01-05"), start)]).toEqual(["advance"]);
+  expect([...avalonSettlesDay(pay, new Map(), drawn)]).toEqual(["advance"]);
+  expect(avalonSettlesDay(pay, odd("2027-02-05"), start).size).toBe(0);
+
+  // A page left open past midnight is still drawn for the day before.
+  const past = Date.parse("2027-01-01T19:00:00Z");
+  const asOf = (now: number) =>
+    avalonFormOddDays(pay, start, { paid_on: "2027-01-02" }, new Map(), avalonLookNow(look, now));
+  expect(asOf(look.now).size).toBe(1);
+  expect(asOf(past).size).toBe(0);
+
+  // Going out counts for nothing on a quote, and several at once are one question that says how many.
+  const ways = { id: "move:send", asks: [{ ...pay.asks[0]!, happened: {} }] };
+  const sent = avalonFormOddDays(ways, {}, { paid_on: "2027-02-05" }, new Map(), look);
+  expect(avalonOddDayAsk(sent, null, look, "Save", { count: 3, what: "quotes" })).toMatchObject({
+    title: "Feb 5 hasn't come yet.",
+    detail: "Use this day anyway for 3 quotes?",
+  });
+
+  // A card's day comes where the company is, and then it stops saying that it hasn't.
+  const days = [{ day: "2027-02-05", counts: true as const }];
+  const card = (at: string, zone: string) => avalonCardOddDays(days, { now: Date.parse(at), zone });
+  expect(card("2027-02-04T19:00:00Z", "America/Los_Angeles")).toBe(
+    "Feb 5 hasn't come yet. It counts right away, not from that day.",
+  );
+  expect(card("2027-02-04T19:00:00Z", "Asia/Kolkata")).toBeNull();
 });

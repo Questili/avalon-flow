@@ -2025,6 +2025,19 @@ describe("SpaceTransfer", () => {
           mapping: { ...payCheck1.mapping, dateFormat: "dmy" },
         });
         assert.isTrue(payCheck2.ready, JSON.stringify(payCheck2.problems));
+        assert.isUndefined(payCheck2.ahead);
+        // A day that hasn't come is told of before the import, and doesn't stop it.
+        const late = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "invoices",
+          kind: "payments",
+          source: { _tag: "paste", text: payCsv.replace("03/12/2026", "05/02/2027") },
+          mapping: payCheck2.mapping,
+        });
+        assert.isTrue(late.ready, JSON.stringify(late.problems));
+        assert.deepStrictEqual(late.ahead, [
+          { label: "Paid on", count: 1, row: 1, day: "2027-02-05", counts: true },
+        ]);
         const payApplied = yield* transfer.apply(as("rhea"), {
           orgId,
           space: "invoices",
@@ -2238,6 +2251,17 @@ describe("SpaceTransfer", () => {
       const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
       assert.strictEqual(checked.mapping.columns[0], "number");
       assert.strictEqual(checked.preview[0]!.values.number, "INV/26-27/118");
+      assert.isUndefined(checked.ahead);
+      // Only one that goes out on a later day is told of: a void one and a draft count for nothing.
+      const later = [
+        "Invoice No,Client,For,Inv Date,Total,Tax rate,Status",
+        "9/A,Orbit Dental,Signs,2027-05-04,1200,0,Issued",
+        "9/B,Orbit Dental,Signs,2027-05-04,1200,0,Void",
+        ",Orbit Dental,Signs,2027-05-04,1200,0,Draft",
+      ].join("\n");
+      assert.deepStrictEqual((yield* checkPaste("rhea", "invoices", "invoices", later)).ahead, [
+        { label: "Issued on", count: 1, row: 1, day: "2027-05-04", counts: true },
+      ]);
       const made = yield* importPaste("rhea", "invoices", "invoices", sheet);
       assert.deepStrictEqual(yield* Effect.forEach(made.ids, stands), [
         ["INV/26-27/118", "issued"],

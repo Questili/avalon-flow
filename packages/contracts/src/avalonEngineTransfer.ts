@@ -250,6 +250,20 @@ export const AvalonEngineTransferCheck = Schema.Struct({
   problemRows: Schema.Array(NonNegativeInt),
   /** What else to know before importing: what an undo couldn't take back, what wasn't looked at. */
   notices: Schema.Array(Words),
+  /** Days something happened on that haven't come yet, by field: how many rows, and the first of them. */
+  ahead: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        label: Words,
+        count: NonNegativeInt,
+        /** As the rows are numbered in the check. */
+        row: NonNegativeInt,
+        day: Schema.String,
+        /** As on `AvalonOddDay`. */
+        counts: Schema.optional(Schema.Literal(true)),
+      }),
+    ),
+  ),
   preview: Schema.Array(AvalonEngineTransferPreviewRow),
   fingerprint: Schema.String,
 });

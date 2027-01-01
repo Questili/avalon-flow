@@ -9,6 +9,7 @@ import {
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
+import { avalonImportAhead } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
   avalonCurrenciesFound,
   avalonCurrencyChoices,
@@ -20,7 +21,7 @@ import type {
   AvalonEngineTransferPreviewRow,
   AvalonEngineTransferRowProblem,
 } from "@t3tools/contracts/avalonEngineTransfer";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -32,8 +33,10 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Menu } from "../components/AvalonMenu";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading } from "../../../components/ui/RecordRow";
+import { useNowMinuteMs } from "../../../lib/clock";
 import { AvalonCodePicker } from "../components/AvalonCountryPicker";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { engineLocale } from "./enginePage";
 
 /** How many of one sort are drawn before a tap asks for more: each may hold a field to type in. */
 const DRAWN = 10;
@@ -57,12 +60,17 @@ export function EngineImportReview(props: AskProps) {
   const gt = useGT();
   const m = useMessages();
   const { answers, busy, check, onAnswer, stale } = props;
+  const locale = useLocale();
+  const now = useNowMinuteMs();
   const skip = (rows: ReadonlyArray<number>) =>
     onAnswer({ skipRows: avalonImportWithRows(answers.skipRows, rows) });
   return (
     <>
       {check.notices.map((notice) => (
         <Notice key={notice} message={notice} />
+      ))}
+      {avalonImportAhead(check.ahead, { now, locale: engineLocale(locale), m }).map((line) => (
+        <Notice key={line} tone="warning" message={line} />
       ))}
       <Columns {...props} />
       <Formats {...props} />

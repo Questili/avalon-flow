@@ -259,6 +259,7 @@ let posted: Array<{
   question: string;
   options: ReadonlyArray<{ label: string }>;
   detail: string;
+  oddDays?: unknown;
 }> = [];
 const ask: AvalonLevelGate["Service"]["ask"] = (_agent, input, bind) =>
   Effect.gen(function* () {
@@ -268,6 +269,7 @@ const ask: AvalonLevelGate["Service"]["ask"] = (_agent, input, bind) =>
       question: input.question,
       options: input.options,
       detail: input.detail ?? "",
+      oddDays: input.oddDays,
     });
     yield* bind!(widget).pipe(Effect.orDie);
     return widget;
@@ -2252,6 +2254,7 @@ kinds:
     fields:
       order: {type: link, to: orders, need: true}
       amount: {type: money, need: true}
+      day: {type: date, suggest: "today"}
       note: {type: text}
     rules:
       not_over: {say: "Cannot pay more than is owed.", is: "order.owed >= 0"}
@@ -2437,11 +2440,14 @@ roles:
           {
             do: "add",
             kind: "receipts",
-            with: { order: orderId, amount: 240000, note: "Full settlement" },
+            with: { order: orderId, amount: 240000, day: "2026-12-20", note: "Full settlement" },
           },
         ],
       }).pipe(withActHost);
       assert.strictEqual(payCard.prepared.plan.commands[0]?.do, "add");
+      // The apps are told its day hasn't come here; an agent reads the words back, and they don't say.
+      assert.deepStrictEqual(posted.at(-1)!.oddDays, [{ day: "2026-12-20", counts: true }]);
+      assert.notInclude(posted.at(-1)!.detail, "come yet");
       // Another receipt arrives before tap, reducing owed from 240,000 to 140,000.
       const earlier = yield* actStore.act(orgId, rheaWho, {
         requestId: "other-receipt",

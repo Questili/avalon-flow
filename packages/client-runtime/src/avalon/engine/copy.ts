@@ -83,6 +83,23 @@ export const AVALON_ENGINE_COPY = {
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),
   badTime: msg("Pick a day and a time."),
+  /** Of a payment's day, or the day an invoice goes out: it can be meant, so it is only asked about. */
+  dayAhead: (day: string) => msg`${{ day }} hasn't come yet.`,
+  dayBefore: (day: string, title: string, out: string) =>
+    msg`${{ day }} is before ${{ title }}, which is dated ${{ out }}.`,
+  countsNow: msg("It counts right away, not from that day."),
+  dayAnyway: msg("Use this day anyway?"),
+  dayAnywayFor: (count: number, what: string) =>
+    msg`Use this day anyway for ${{ count }} ${{ what }}?`,
+  changeDay: msg("Change the day"),
+  rowsAhead: (count: number, label: string, row: number, day: string) =>
+    msg`${plural(
+      { count },
+      {
+        one: part`Row ${{ row }} has a day that hasn't come yet under ${{ label }}: ${{ day }}.`,
+        other: part`${{ count }} rows have a day that hasn't come yet under ${{ label }}. The first is row ${{ row }}: ${{ day }}.`,
+      },
+    )}`,
   kept: (fields: string) => msg`Still as before: ${{ fields }}. Check before you save.`,
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),

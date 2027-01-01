@@ -43,7 +43,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import {
   Fragment,
   memo,
@@ -132,10 +132,12 @@ import {
   type AvalonSendEditAck,
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
+import { avalonCardOddDays } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
   type AvalonCardNotice,
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
+import { engineLocale } from "../engine/enginePage";
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonChoicePicks } from "./AvalonChoicePicks";
 import { AvalonCardField } from "./AvalonCardField";
@@ -799,6 +801,8 @@ const reviewState = Atom.family((key: string) =>
 
 type AvalonMembersRead = AsyncResult.AsyncResult<AvalonChatMembersResult, unknown> | null;
 const noMembersAtom: Atom.Atom<AvalonMembersRead> = Atom.make<AvalonMembersRead>(null);
+type AvalonZoneRead = Atom.Type<ReturnType<typeof avalonClient.workZone>> | null;
+const noZoneAtom = Atom.make<AvalonZoneRead>(null);
 
 /** What a screen reader says when a card's settled line changes: the new line, never on first sight. */
 export const avalonChoiceSettledSay = (heard: string | null | undefined, line: string | null) =>
@@ -845,6 +849,21 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   );
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
+  const locale = engineLocale(useLocale());
+  const zoneAtom: Atom.Atom<AvalonZoneRead> =
+    choice.oddDays.length > 0
+      ? avalonClient.workZone({ environmentId, input: { orgId: choice.orgId } })
+      : noZoneAtom;
+  const zoneRead = useAtomValue(zoneAtom);
+  const oddDays =
+    zoneRead === null || AsyncResult.isInitial(zoneRead)
+      ? null
+      : avalonCardOddDays(choice.oddDays, {
+          now: nowMs,
+          zone: Option.getOrNull(AsyncResult.value(zoneRead))?.timeZone,
+          locale,
+          m: messages,
+        });
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);
@@ -1297,6 +1316,11 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           ) : (
             <>
               {notice}
+              {oddDays === null ? null : (
+                <Text textRole="footnote" className="text-warning-foreground">
+                  {oddDays}
+                </Text>
+              )}
               {bar === null ? null : (
                 <>
                   {blocks === null ? null : (

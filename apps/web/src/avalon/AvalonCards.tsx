@@ -7,7 +7,7 @@ import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_BILLS,
@@ -74,6 +74,7 @@ import {
   type AvalonSendEditAck,
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
+import { avalonCardOddDays } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
   clearAvalonAsk,
   fillAvalonAsk,
@@ -213,6 +214,7 @@ import { avalonHostConnected, useAvalonHostAt } from "./useAvalonHost";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 import { toastManager } from "../components/ui/toast";
 import { useAvalonModelName } from "./useAvalonModelName";
+import { useAvalonWorkZone } from "./useAvalonWork";
 
 const CANT_ACT_TEXT = AVALON_DEVICE_COPY.cantAct("browser", "answer");
 
@@ -1056,6 +1058,12 @@ function AvalonChoiceCard(props: {
     () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
   );
   const nowMs = useNowMinuteMs();
+  const locale = useLocale();
+  const { zone, read } = useAvalonWorkZone(
+    { environmentId, orgId: choice.orgId },
+    choice.oddDays.length > 0,
+  );
+  const oddDays = read ? avalonCardOddDays(choice.oddDays, { now: nowMs, zone, locale, m }) : null;
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
   const [taps] = useState(avalonChoiceCardTaps);
@@ -1442,6 +1450,9 @@ function AvalonChoiceCard(props: {
           ) : (
             <>
               <CardNotice notice={status?.notice} />
+              {oddDays === null ? null : (
+                <p className="text-pretty text-xs text-warning-foreground">{oddDays}</p>
+              )}
               {bar === null ? null : (
                 <>
                   <AvalonAskInputs

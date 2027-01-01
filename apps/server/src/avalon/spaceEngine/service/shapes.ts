@@ -31,6 +31,7 @@ import { isKeptIn } from "../promises/builtIn.ts";
 import { printsOf } from "../prints/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { countsOnceOut, drawnFrom, goesAfter, goesOutAt, isHappened } from "./happened.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
@@ -535,6 +536,7 @@ const formField = (
       ? { currency: lookup.home }
       : {}),
     ...(field.d.signed ? { signed: true } : {}),
+    ...(isHappened(kind, name) ? { happened: { counts: true as const } } : {}),
     ...appliesOf(kind, rights, kindName, name),
   };
 };
@@ -913,6 +915,21 @@ export const addDoable = (
     );
   };
   const terms = termsOf(c, kind, linked);
+  const sent = goesAfter(c, kind);
+  /** What a payment is for, and the day that went out, when this form already knows which it is. */
+  const happened = (): AvalonEngineFormField["happened"] => {
+    const first = sent && begun.get(sent.link);
+    const day = sent && first?.cells?.[sent.day];
+    const drawn = sent === undefined ? [] : drawnFrom(c, kind);
+    return {
+      counts: true,
+      ...(sent === undefined ? {} : { by: sent.link }),
+      ...(drawn.length === 0 ? {} : { drawn }),
+      ...(first === undefined || typeof day !== "string"
+        ? {}
+        : { after: { day, title: asking.lookup.titles.get(first.id) ?? "" } }),
+    };
+  };
   const asks = fields.map((field) => {
     const here = field === link;
     const via =
@@ -930,6 +947,7 @@ export const addDoable = (
         about?.currency ?? null,
       ),
       ...(from === undefined ? {} : { from }),
+      ...(isHappened(kind, field.name) ? { happened: happened() } : {}),
       ...ownCell(field),
     };
     // Taken over from another record, so it is in sight and not under More.
@@ -1139,7 +1157,10 @@ const moveDoable = (
     asks: takenBy(kind, id).map((name) => {
       const field = kind.fields[name];
       const isNeeded = move.asks?.includes(name) === true;
-      return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
+      const start = startsWith(begin(field), asking);
+      const asked = formField(asking, kind.name, name, isNeeded, start, null);
+      if (name !== goesOutAt(kind, id)) return asked;
+      return { ...asked, happened: countsOnceOut(asking.c, kind) ? { counts: true as const } : {} };
     }),
     confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),
