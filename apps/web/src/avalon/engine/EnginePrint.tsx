@@ -4,23 +4,26 @@ import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files
 import {
   AVALON_LOOK_COPY,
   AVALON_PRINT_COPY,
-  avalonParseAddresses,
   avalonPrintBytes,
   avalonPrintLacks,
   avalonPrintMetaLine,
-  makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
-import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engine/printHooks";
+import {
+  makeAvalonEnginePrintHooks,
+  useAvalonPrinted,
+} from "@t3tools/client-runtime/avalon/engine/printHooks";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
-import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
+import type { AvalonListOutcome } from "@t3tools/client-runtime/avalon/avalonLists";
 import type {
+  AvalonEnginePrintMailResult,
   AvalonEnginePrintOption,
   AvalonEnginePrintResult,
 } from "@t3tools/contracts/avalonEnginePrints";
 import { useGT, useMessages } from "gt-react";
 import { DownloadIcon, MailIcon, PrinterIcon, Share2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -36,33 +39,28 @@ import { Spinner } from "../../components/ui/spinner";
 import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
 import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
-import { avalonLazy, AvalonLazy } from "../AvalonLazy";
+import { AvalonPdfFrame } from "../AvalonPdfFrame";
 import { useAvalonOpenChat, useAvalonOpenHome } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
-const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
-const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
-  useAvalonOpenChat,
-  useAvalonOpenHome,
-});
+const { useAvalonOpenMail, useAvalonSendPage, printPage, mailPage } = makeAvalonEnginePrintHooks(
+  avalonHookApp,
+  { useAvalonOpenChat, useAvalonOpenHome },
+);
 export { useAvalonSendPage };
 
-// The viewer Files uses: many phone browsers can't draw a PDF in a plain frame, and show an empty box.
-const PdfFrame = avalonLazy(() =>
-  import("../../components/files/BrowserDocumentFrame").then((module) => ({
-    default: module.BrowserDocumentFrame,
-  })),
-);
-
-type PrintState =
-  | { readonly _tag: "loading" }
-  | { readonly _tag: "failed"; readonly message: string }
-  | {
-      readonly _tag: "ready";
-      readonly result: AvalonEnginePrintResult;
-      readonly url: string;
-      readonly bytes: Uint8Array;
-    };
+interface PdfFile {
+  readonly url: string;
+  readonly bytes: Uint8Array;
+}
+const PDF_FILES = {
+  make: ({ pdfBase64, mimeType }: AvalonEnginePrintResult): PdfFile => {
+    const bytes = avalonPrintBytes(pdfBase64);
+    const url = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mimeType }));
+    return { url, bytes };
+  },
+  drop: ({ url }: PdfFile) => URL.revokeObjectURL(url),
+};
 
 function canSharePdf(name: string, bytes: Uint8Array): boolean {
   if (typeof navigator === "undefined" || typeof navigator.share !== "function") return false;
@@ -82,10 +80,13 @@ export function EnginePrintDialog(props: {
   readonly recordId: string;
   readonly option: AvalonEnginePrintOption | null;
   readonly online: boolean;
+  /** When the host last answered for this record: the preview follows it. */
+  readonly readAt: number | null;
   readonly onClose: () => void;
 }) {
-  const { option, onClose } = props;
-  const [attempt, setAttempt] = useState(0);
+  const { target, option, onClose } = props;
+  const openMail = useAvalonOpenMail(target);
+  const page = { space: props.space, record: props.recordId, variant: option?.id ?? "" };
 
   return (
     <Dialog
@@ -96,14 +97,15 @@ export function EnginePrintDialog(props: {
     >
       <DialogPopup className="max-w-3xl">
         {option === null ? null : (
-          <PrintDialogBody
-            key={`${props.recordId}:${option.id}:${attempt}`}
-            target={props.target}
-            space={props.space}
-            recordId={props.recordId}
+          <EnginePrintBody
+            key={`${props.recordId}:${option.id}`}
+            target={target}
             option={option}
             online={props.online}
-            onRetry={() => setAttempt((n) => n + 1)}
+            readAt={props.readAt}
+            print={() => printPage(target, page)}
+            mail={() => mailPage(target, page)}
+            onMailed={openMail}
             onClose={onClose}
           />
         )}
@@ -112,72 +114,38 @@ export function EnginePrintDialog(props: {
   );
 }
 
-function PrintDialogBody(props: {
+export function EnginePrintBody(props: {
   readonly target: AvalonWorkTarget;
-  readonly space: string;
-  readonly recordId: string;
   readonly option: AvalonEnginePrintOption;
   readonly online: boolean;
-  readonly onRetry: () => void;
+  readonly readAt: number | null;
+  readonly print: () => Promise<AvalonListOutcome<AvalonEnginePrintResult>>;
+  readonly mail: () => Promise<AvalonListOutcome<AvalonEnginePrintMailResult>>;
+  readonly onMailed: (card: AvalonEnginePrintMailResult) => void;
   readonly onClose: () => void;
 }) {
-  const { target, space, recordId, option, online, onRetry, onClose } = props;
+  const { target, option, online, readAt, print, onClose } = props;
   const gt = useGT();
   const m = useMessages();
-  const [state, setState] = useState<PrintState>({ _tag: "loading" });
   const [mailing, setMailing] = useState(false);
   const [adding, setAdding] = useState(false);
   const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
   const [mailError, setMailError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
-  const openMail = useAvalonOpenMail(target);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the PDF from the host when this print view mounts, and revokes its blob URL on unmount
-  useEffect(() => {
-    let active = true;
-    let madeUrl: string | null = null;
-    void avalonListSend({
-      online: () => online,
-      send: () =>
-        runAvalonCommand(avalonHookApp.registry, printClient.enginePrint, {
-          environmentId: target.environmentId,
-          input: {
-            orgId: target.orgId,
-            space,
-            record: recordId,
-            variant: option.id,
-          },
-        }),
-    }).then((answer) => {
-      if (!active) return;
-      if (!answer.ok) {
-        setState({
-          _tag: "failed",
-          message: answer.problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed),
-        });
-        return;
-      }
-      const bytes = avalonPrintBytes(answer.value.pdfBase64);
-      madeUrl = URL.createObjectURL(
-        new Blob([bytes.buffer as ArrayBuffer], { type: answer.value.mimeType }),
-      );
-      setState({ _tag: "ready", result: answer.value, url: madeUrl, bytes });
-    });
-
-    return () => {
-      active = false;
-      if (madeUrl !== null) URL.revokeObjectURL(madeUrl);
-    };
-  }, [option.id, recordId, space, target.environmentId, target.orgId, online, m]);
+  const printed = useAvalonPrinted({ print, online, readAt }, PDF_FILES);
+  const { isCurrent, problem } = printed;
+  const shown = problem === null ? printed.page : null;
+  const time = shown === null ? "" : avalonHostWhen(avalonNowMs())(shown.at);
 
   const handleShare = async () => {
-    if (state._tag !== "ready") return;
+    if (shown === null || !isCurrent) return;
     setShareNote(null);
     try {
-      const file = new File([state.bytes.buffer as ArrayBuffer], state.result.name, {
-        type: state.result.mimeType,
+      const { result, file } = shown;
+      const sharing = new File([file.bytes.buffer as ArrayBuffer], result.name, {
+        type: result.mimeType,
       });
-      await navigator.share({ files: [file], title: state.result.title });
+      await navigator.share({ files: [sharing], title: result.title });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setShareNote(gt`Sharing isn't available here. Download the PDF instead.`);
@@ -185,37 +153,27 @@ function PrintDialogBody(props: {
   };
 
   const handleEmail = async () => {
-    if (state._tag !== "ready" || mailing) return;
-    const { result } = state;
+    if (mailing) return;
     setMailing(true);
     setMailError(null);
-    const answer = await avalonListSend({
-      online: () => online,
-      send: () =>
-        runAvalonCommand(avalonHookApp.registry, printClient.enginePrintMail, {
-          environmentId: target.environmentId,
-          input: {
-            orgId: target.orgId,
-            space,
-            record: recordId,
-            variant: option.id,
-            to: avalonParseAddresses(result.mail?.to ?? ""),
-            subject: result.mail?.subject ?? result.title,
-            body: result.mail?.body ?? "",
-          },
-        }),
-    });
+    const answer = await props.mail();
     setMailing(false);
     if (!answer.ok) {
       setMailError(answer.problem || m(AVALON_ENGINE_PAGE_COPY.emailFailed));
       return;
     }
     onClose();
-    openMail(answer.value);
+    props.onMailed(answer.value);
   };
 
-  const lacks = state._tag === "ready" ? avalonPrintLacks(state.result, m) : null;
-  const shareable = state._tag === "ready" && canSharePdf(state.result.name, state.bytes);
+  const lacks = shown === null ? null : avalonPrintLacks(shown.result, m);
+  const shareable = shown !== null && canSharePdf(shown.result.name, shown.file.bytes);
+  const preparing = (
+    <>
+      <Spinner />
+      {gt`Preparing PDF…`}
+    </>
+  );
 
   return (
     <>
@@ -226,36 +184,48 @@ function PrintDialogBody(props: {
             {option.label}
           </span>
         </DialogTitle>
-        {state._tag === "ready" ? (
+        {shown === null ? null : (
           <DialogDescription>
-            {state.result.name} · {avalonPrintMetaLine(state.result)}
+            {isCurrent || !online ? (
+              `${shown.result.name} · ${avalonPrintMetaLine(shown.result)}`
+            ) : (
+              <span role="status" className="flex items-center gap-2">
+                {preparing}
+              </span>
+            )}
           </DialogDescription>
-        ) : null}
+        )}
       </DialogHeader>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4">
-        {state._tag === "loading" ? (
-          <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-            <Spinner />
-            {gt`Preparing PDF…`}
-          </p>
-        ) : state._tag === "failed" ? (
+        {problem !== null ? (
           <div className="flex flex-col items-start gap-3">
             <Alert variant="error">
-              <AlertDescription>{state.message}</AlertDescription>
+              <AlertDescription>{problem || m(AVALON_ENGINE_PAGE_COPY.pdfFailed)}</AlertDescription>
             </Alert>
-            <Button size="sm" variant="outline" onClick={onRetry}>
+            <Button size="sm" variant="outline" onClick={printed.again}>
               {m(AVALON_RETRY)}
             </Button>
           </div>
+        ) : shown === null ? (
+          <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            {preparing}
+          </p>
         ) : (
           <>
-            {state.result.plain === true ? (
+            {online ? null : (
+              <Alert variant="info">
+                <AlertDescription>
+                  {gt`You're offline. This is how it was at ${time}.`}
+                </AlertDescription>
+              </Alert>
+            )}
+            {shown.result.plain === true ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {m(AVALON_LOOK_COPY.plain)}
               </p>
             ) : null}
-            {state.result.saved === false ? (
+            {shown.result.saved === false ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </p>
@@ -283,32 +253,41 @@ function PrintDialogBody(props: {
               </Alert>
             )}
             <div className="flex h-[52vh] min-h-72 w-full shrink-0 flex-col overflow-hidden rounded-md border border-border sm:h-[60vh]">
-              <AvalonLazy fallback={<Spinner className="m-auto size-4" />}>
-                <PdfFrame pdf src={state.url} title={state.result.name} />
-              </AvalonLazy>
+              <AvalonPdfFrame
+                src={shown.file.url}
+                title={shown.result.name}
+                documentId={option.id}
+              />
             </div>
           </>
         )}
       </div>
 
       <DialogFooter>
-        {state._tag === "ready" ? (
+        {shown === null ? null : (
           <>
             <Button
               size="sm"
               variant="outline"
-              render={<a href={state.url} download={state.result.name} />}
+              {...(isCurrent
+                ? { render: <a href={shown.file.url} download={shown.result.name} /> }
+                : { disabled: true })}
             >
               <DownloadIcon />
               {gt`Download`}
             </Button>
             {shareable ? (
-              <Button size="sm" variant="outline" onClick={() => void handleShare()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!isCurrent}
+                onClick={() => void handleShare()}
+              >
                 <Share2Icon />
                 {gt`Share`}
               </Button>
             ) : null}
-            {state.result.mail?.canSend ? (
+            {shown.result.mail?.canSend ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -320,7 +299,7 @@ function PrintDialogBody(props: {
               </Button>
             ) : null}
           </>
-        ) : null}
+        )}
         <Button size="sm" variant="ghost" onClick={onClose}>
           {gt`Close`}
         </Button>
@@ -328,7 +307,10 @@ function PrintDialogBody(props: {
       {adding ? (
         <AvalonCompanyDetailsDialog
           {...target}
-          onClose={(saved) => (saved ? onRetry() : setAdding(false))}
+          onClose={(saved) => {
+            setAdding(false);
+            if (saved) printed.again();
+          }}
         />
       ) : null}
     </>

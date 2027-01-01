@@ -1,9 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { type AvalonChatId, AvalonChoiceCardState } from "@t3tools/contracts/avalonChat";
+import {
+  type AvalonChatId,
+  AvalonChoiceCardState,
+  type AvalonWidgetId,
+} from "@t3tools/contracts/avalonChat";
 import { formatAvalonMoney } from "@t3tools/contracts/avalonCurrency";
 import { AvalonDocCardState } from "@t3tools/contracts/avalonDocs";
 import { AvalonEngineActInput, type AvalonEngineCommand } from "@t3tools/contracts/avalonEngine";
+import { AvalonEnginePrintInput } from "@t3tools/contracts/avalonEnginePrints";
 import { localeOf, numberLocaleOf } from "@t3tools/contracts/avalonRegion";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -88,6 +93,7 @@ const pdfSaying = (words: string) =>
 const FAKE_PDF = pdfSaying("");
 const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const readAct = Schema.decodeEffect(AvalonEngineActInput);
+const readPrintInput = Schema.decodeUnknownEffect(AvalonEnginePrintInput);
 const decodeChoice = Schema.decodeUnknownSync(AvalonChoiceCardState);
 const decodePrepared = Schema.decodeUnknownSync(PreparedJson);
 
@@ -1148,9 +1154,6 @@ describe("SpacePrints", () => {
           orgId,
           space: "invoices",
           record: seeded.invoiceId,
-          to: ["someone@example.com"],
-          subject: "Invoice",
-          body: "Attached.",
         })
         .pipe(Effect.flip);
       assert.strictEqual(mailErr.reason, "not_allowed");
@@ -1182,9 +1185,6 @@ describe("SpacePrints", () => {
         space: "invoices",
         record: seeded.invoiceId,
         variant: "invoice",
-        to: ["billing@kaveri.example"],
-        subject: "Invoice INV/26-27/001",
-        body: "Please find your invoice attached.",
       });
 
       assert.strictEqual(sent.chatId, seeded.ownerChatId);
@@ -1250,19 +1250,25 @@ describe("SpacePrints", () => {
       yield* act(rhea, [{ do: "move", id: seeded.invoiceId, by: "void" }]);
       assert.include(yield* subjectClosed(orgId, prepared), "is void now, so nothing was sent.");
 
-      // A mistyped address on the record still makes the card, which asks who it goes to.
-      const asking = yield* prints.mail([rhea], {
-        orgId,
-        space: "invoices",
-        record: seeded.invoiceId,
-        variant: "invoice",
-        to: ["billing@kaveri.example", "accounts@kaveri"],
-        subject: "Invoice INV/26-27/001",
-        body: "Please find your invoice attached.",
+      // A mistyped address on the record, kept from before those were checked, still makes the card,
+      // which asks who it goes to, and asks once however often it is pressed.
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { record } = store;
+      Object.assign(store, {
+        record: (...asked: Parameters<typeof record>) =>
+          Effect.map(record(...asked), (row) =>
+            row === undefined
+              ? row
+              : { ...row, cells: { ...row.cells, bill_to_email: "accounts@kaveri" } },
+          ),
       });
+      const mistyped = { orgId, space: "invoices", record: seeded.invoiceId };
+      const asking = yield* prints.mail([rhea], mistyped);
       const unsent = yield* repo.getWidget({ orgId, widgetId: asking.widgetId });
       if (unsent._tag !== "Some") throw new Error("missing send card widget");
       assert.deepStrictEqual(decodeChoice(unsent.value.state).send?.to, []);
+      assert.strictEqual((yield* prints.mail([rhea], mistyped)).widgetId, asking.widgetId);
+      Object.assign(store, { record });
 
       // Its look couldn't be drawn: the card says what the client would get, before it goes.
       yield* setPrintLook(orgId, rhea.personId, "invoices", { look: { accent: "#1d4ed8" } });
@@ -1279,9 +1285,6 @@ describe("SpacePrints", () => {
         orgId,
         space: "invoices",
         record: wrote.find((one) => one.as === "new")!.id,
-        to: ["billing@kaveri.example"],
-        subject: "Invoice",
-        body: "",
       });
       unfit = undefined;
       const told = yield* repo.getWidget({ orgId, widgetId: plain.widgetId });
@@ -1317,9 +1320,6 @@ describe("SpacePrints", () => {
       const again = yield* prints.mail([rhea], {
         ...invoice,
         variant: "invoice",
-        to: ["someone.else@kaveri.example"],
-        subject: "Invoice",
-        body: "",
       });
       assert.lengthOf(new Set([...taps, again].map((one) => one.widgetId)), 1);
       assert.deepStrictEqual(yield* mails, [{ state: "open", n: 1 }]);
@@ -1357,6 +1357,58 @@ describe("SpacePrints", () => {
       ]);
       const old = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
       assert.isNotNull(old.closedAt);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("mails whoever the record names when it is asked for, not when it was printed", () =>
+    Effect.gen(function* () {
+      const { clientId: client, projectId: project } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const repo = yield* AvalonChatRepository;
+      const sql = yield* SqlClient.SqlClient;
+      const { wrote } = yield* act(rhea, [
+        {
+          do: "add",
+          kind: "contacts",
+          as: "who",
+          with: { client, name: "Bala", billing: "yes", emails: ["old@kaveri.example"] },
+        },
+        { do: "add", kind: "invoices", as: "inv", with: { client, project, what: "Tape" } },
+        { do: "add", kind: "lines", with: { invoice: "$inv", what: "Tape", rate: 100 } },
+        { do: "move", id: "$inv", by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      const id = (as: string) => wrote.find((one) => one.as === as)!.id;
+      const invoice = { orgId, space: "invoices", record: id("inv") };
+      const moveTo = (address: string) =>
+        act(rhea, [{ do: "edit", id: id("who"), with: { emails: [address] } }]);
+      const sentTo = Effect.fnUntraced(function* (widgetId: AvalonWidgetId) {
+        const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+        return decodeChoice(card.state).send;
+      });
+      // An app from before this still sends whom its open page named.
+      const pressed = yield* readPrintInput({
+        ...invoice,
+        to: ["old@kaveri.example"],
+        subject: "Old",
+        body: "Old",
+      });
+      assert.strictEqual((yield* prints.print([rhea], invoice)).mail?.to, "old@kaveri.example");
+
+      yield* moveTo("new@kaveri.example");
+      const first = yield* prints.mail([rhea], pressed);
+      const send = yield* sentTo(first.widgetId);
+      assert.deepStrictEqual(send?.to, ["new@kaveri.example"]);
+      assert.notStrictEqual(send?.subject, "Old");
+
+      // One that waits and that nobody changed gives way, though its page is the same.
+      yield* moveTo("newer@kaveri.example");
+      assert.deepStrictEqual(yield* prints.next([rhea], invoice), { to: "newer@kaveri.example" });
+      const second = yield* prints.mail([rhea], pressed);
+      assert.deepStrictEqual((yield* sentTo(second.widgetId))?.to, ["newer@kaveri.example"]);
+      assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_connection_asks ORDER BY rowid`, [
+        { state: "stale" },
+        { state: "open" },
+      ]);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
@@ -1740,6 +1792,40 @@ describe("SpacePrints", () => {
       yield* prints.mail([rhea], invoice);
       assert.lengthOf(yield* mailedFiles, 1);
     }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("gives both people the page when they first print it at the same moment", () =>
+    Effect.gen(function* () {
+      const both = yield* Deferred.make<void>();
+      let drawing = 0;
+      const together = Effect.suspend(() =>
+        ++drawing === 2
+          ? // Filing it stamps the record with a later minute than either of them read.
+            Effect.andThen(TestClock.adjust("2 minutes"), Deferred.succeed(both, undefined))
+          : Deferred.await(both),
+      );
+      yield* Effect.gen(function* () {
+        const { invoiceId } = yield* seedCompany();
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { record } = store;
+        // Read again, its values come in another order, which changes nothing either.
+        Object.assign(store, {
+          record: (...asked: Parameters<typeof record>) =>
+            Effect.map(record(...asked), (row) =>
+              row === undefined || drawing < 2
+                ? row
+                : { ...row, cells: Object.fromEntries(Object.entries(row.cells).toReversed()) },
+            ),
+        });
+        const prints = yield* SpacePrints.SpacePrints;
+        const print = prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
+        const made = yield* Effect.all([print, print], { concurrency: 2 });
+        assert.deepStrictEqual(
+          made.map((one) => one.saved),
+          [true, true],
+        );
+      }).pipe(Effect.provide(makeFullLayer(together)));
+    }),
   );
 
   it.effect.each(["record", "letterhead"])(

@@ -178,6 +178,7 @@ export function EnginePage(props: {
                       key={record.page.about?.row.id ?? ""}
                       page={record.page}
                       readTime={readTime(record.readAt)}
+                      readAt={record.readAt}
                       preview={preview !== null}
                       host={{
                         ...host,
@@ -772,6 +773,7 @@ const focusOnMount = (node: HTMLElement | null) => node?.focus();
 /** One record: what it is and where it stands, what to do next, what it says, then what was said and done. */
 function EngineRecordPage(props: {
   readonly readTime: string | null;
+  readonly readAt: number | null;
   readonly preview: boolean;
   readonly page: AvalonEnginePageView;
   readonly host: EngineHost;
@@ -956,6 +958,7 @@ function EngineRecordPage(props: {
           recordId={row.id}
           option={printing}
           online={host.online}
+          readAt={props.readAt}
           onClose={() => setPrinting(null)}
         />
       )}
