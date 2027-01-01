@@ -7,7 +7,7 @@ import { expect, it } from "vite-plus/test";
 import { avalonUploadAttempts, avalonUploadProblem } from "./avalonUploadProblem";
 
 const offline =
-  "Nothing was uploaded. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.";
+  "Nothing was uploaded. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.";
 const refused = msg`Upload failed for '${{ name: "Brief.pdf" }}' (${{ status: "503" }}).`;
 
 it.each([

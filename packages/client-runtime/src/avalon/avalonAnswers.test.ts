@@ -61,7 +61,9 @@ describe("avalonFailure", () => {
     for (const [error, kind, retry] of cases) {
       const failure = avalonFailure(Cause.fail(error), what);
       expect([failure.kind, failure.retry], String(error)).toEqual([kind, retry]);
-      expect(/computer didn't answer/.test(failure.text), String(error)).toBe(kind === "offline");
+      expect(/Couldn't reach Avalon Flow/.test(failure.text), String(error)).toBe(
+        kind === "offline",
+      );
     }
     expect(
       avalonFailure(refusal("invalid_state", "A milestone is open, done or dropped."), what).text,
@@ -124,9 +126,9 @@ describe("which side didn't answer", () => {
   it("blames the person's internet only while the device says it is offline", () => {
     // Avalon Flow's computer is off and this device's own network is fine.
     expect(unanswered()).toBe(
-      "Couldn't load Files. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+      "Couldn't load Files. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
     );
-    expect(page()).toMatchObject({ kind: "offline", title: "Avalon Flow is offline" });
+    expect(page()).toMatchObject({ kind: "offline", title: "Can't reach Avalon Flow" });
     expect(avalonNotSent()).toBe(avalonConnectionHelp(false));
 
     const restore = setAvalonDeviceNetwork({ offline: () => true, subscribe: () => () => {} });
@@ -192,7 +194,7 @@ describe("avalonReadView", () => {
       expect([shown?.kind, shown?.retry], String(error)).toEqual([kind, retry]);
     }
     expect(failed(new Error("socket closed"))?.text).toBe(
-      "Couldn't load what needs attention. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+      "Couldn't load what needs attention. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
     );
     expect(failed(refusal("unavailable", "Down."))?.text).toBe(
       "Couldn't load what needs attention. Avalon Flow isn't answering right now. Try again in a moment.",

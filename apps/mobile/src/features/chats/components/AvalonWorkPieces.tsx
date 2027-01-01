@@ -9,7 +9,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import {
+  useAvalonDeviceOffline,
+  useAvalonOfflinePage,
+} from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
@@ -390,6 +393,9 @@ export function AvalonWorkStaleNotice(props: {
   const notice = avalonWorkStaleNotice(
     avalonHostLink(useAvalonHostAt(props.environmentId)),
     props.readAt ?? null,
+    undefined,
+    useAvalonDeviceOffline(),
+    m,
   );
   if (notice === null) return null;
   // Avalon not answering reads warm, so it never looks like being offline.

@@ -892,7 +892,7 @@ describe("avalonMailRulesRead: loading, empty, error and an older server", () =>
       AsyncResult.initial(),
       {
         _tag: "failed",
-        text: "Couldn't load mail rules. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+        text: "Couldn't load mail rules. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       },
     ],
   ] as const)("list %s, read %j", (permission, result, expected) => {

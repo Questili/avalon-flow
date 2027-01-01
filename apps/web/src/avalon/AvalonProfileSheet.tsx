@@ -312,9 +312,9 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
             onRetry={() =>
               appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } }))
             }
-          >
-            {AVALON_PROFILE_COPY.loadFailed}
-          </AvalonSettingsLoadFailed>
+            what={AVALON_PROFILE_COPY.loadFailed}
+            cause={result}
+          />
         ) : (
           <AvalonSettingsLoading rows={6} />
         )}

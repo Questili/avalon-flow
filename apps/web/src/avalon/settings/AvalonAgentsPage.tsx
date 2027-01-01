@@ -78,9 +78,11 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
       <AvalonSettingsSection>
         {agents === null ? (
           AsyncResult.isFailure(result) ? (
-            <AvalonSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(atom)}>
-              {AVALON_AGENTS_COPY.loadFailed}
-            </AvalonSettingsLoadFailed>
+            <AvalonSettingsLoadFailed
+              onRetry={() => appAtomRegistry.refresh(atom)}
+              what={AVALON_AGENTS_COPY.loadFailed}
+              cause={result}
+            />
           ) : (
             <AvalonSettingsLoading rows={2} />
           )

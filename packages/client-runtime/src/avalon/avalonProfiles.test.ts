@@ -200,7 +200,7 @@ describe("a GitHub username", () => {
     });
     expect(avalonGithubLoginFailure(denied)).toBe(denied.message);
     expect(avalonGithubLoginFailure(new Error("socket closed"))).toBe(
-      `${AVALON_GITHUB_LOGIN.failed} Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.`,
+      `${AVALON_GITHUB_LOGIN.failed} Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.`,
     );
   });
 

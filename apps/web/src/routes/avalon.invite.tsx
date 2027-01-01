@@ -103,8 +103,8 @@ function AvalonJoinUnreachable() {
     </T>
   ) : (
     <T>
-      Your team's Avalon Flow didn't answer. Try again in a minute. If it still won't open, ask your
-      team whether it's on, or for a new link.
+      Couldn't reach your team's Avalon Flow. If other websites open, ask your team to check it's
+      on, or for a new link. If they don't, check your internet connection.
     </T>
   );
 }

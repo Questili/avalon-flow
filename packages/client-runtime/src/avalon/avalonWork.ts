@@ -19,8 +19,10 @@ import type {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonRetiredAgentIds } from "./avalonAgentRetire.ts";
+import { avalonLastUpdated, avalonOfflineLine } from "./avalonAnswers.ts";
 import {
   AVALON_DAY_MS,
   avalonCivilDate,
@@ -30,16 +32,10 @@ import {
   avalonNextWeekStart,
   type AvalonClosedDays,
 } from "./avalonDays.ts";
+import { avalonDeviceOffline } from "./avalonDeviceNetwork.ts";
 import type { AvalonLink } from "./avalonHost.ts";
-import {
-  formatAvalonTime,
-  avalonAgentAvatar,
-  avalonLastUpdated,
-  type AvalonAvatarView,
-} from "./avalonScreenState.ts";
+import { formatAvalonTime, avalonAgentAvatar, type AvalonAvatarView } from "./avalonScreenState.ts";
 const AVALON_WORK_NEW = "New task";
-export const AVALON_WORK_STALE = "Offline. Showing the last update.";
-export const AVALON_WORK_REFRESH_FAILED = "Avalon Flow isn't answering. Showing the last update.";
 
 /**
  * The line over rows older than the host's: offline only when the link is down; a read that failed
@@ -50,6 +46,9 @@ export function avalonWorkStaleNotice(
   /** When the rows shown were last read, as the chat's offline line says it; null unknown. */
   readAt: number | null = null,
   formatTime: (date: Date) => string = formatAvalonTime,
+  /** This device's own network is down (`useAvalonDeviceOffline`). */
+  deviceOffline = avalonDeviceOffline(),
+  resolve: M = mSource,
 ): {
   readonly message: string;
   readonly retry: boolean;
@@ -57,18 +56,15 @@ export function avalonWorkStaleNotice(
   readonly tone: "offline" | "unanswered";
 } | null {
   if (link === "connecting") return null;
+  const time = readAt === null ? null : formatTime(new Date(readAt));
   if (link !== "offline")
     return {
-      message:
-        readAt === null
-          ? AVALON_WORK_REFRESH_FAILED
-          : `Avalon Flow isn't answering. ${avalonLastUpdated(readAt, formatTime)}`,
+      message: `${resolve(msg("Avalon Flow isn't answering."))} ${avalonLastUpdated(time, resolve)}`,
       retry: true,
       tone: "unanswered",
     };
   return {
-    message:
-      readAt === null ? AVALON_WORK_STALE : `Offline. ${avalonLastUpdated(readAt, formatTime)}`,
+    message: avalonOfflineLine({ deviceOffline, time, reconnect: "none" }, resolve),
     retry: false,
     tone: "offline",
   };

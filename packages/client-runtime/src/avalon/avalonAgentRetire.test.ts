@@ -66,7 +66,7 @@ describe("retiring an agent", () => {
       "Only the person who set up this agent can restore it.",
     );
     expect(avalonRestoreProblem(new Error("socket closed"), "Finance")).toBe(
-      "Couldn't restore Finance. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+      "Couldn't restore Finance. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
     );
   });
 

@@ -8,7 +8,7 @@ describe("avalonAttachmentFailure", () => {
     expect(avalonAttachmentFailure(stalled, ["image"])).toEqual({
       title: "Couldn't send the photo",
       message:
-        "Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on. It's still in the message box.",
+        "Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection. It's still in the message box.",
     });
     expect(
       avalonAttachmentFailure(new Error("Upload failed for 'a.pdf' (500)."), ["file", "image"]),

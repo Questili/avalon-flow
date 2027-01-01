@@ -1,9 +1,9 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
-  AVALON_HOST_OFFLINE,
-  AVALON_READ_COPY,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+  useAvalonConnectionHelp,
+  useAvalonOfflinePage,
+} from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { useAtomValue } from "@effect/atom-react";
+import { AVALON_READ_COPY, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_HOME,
   AVALON_HOME_FILTERS,
@@ -39,7 +39,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonWaitingId } from "@t3tools/contracts/avalonChat";
 import { Link } from "@tanstack/react-router";
-import { msg, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, EllipsisIcon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 
@@ -77,7 +77,7 @@ import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonHomeNews } from "./AvalonHomeNews";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
-import { AvalonLoadingLine } from "./AvalonPageLine";
+import { AvalonLoadingLine, AvalonOfflineLine } from "./AvalonPageLine";
 import { AvalonPhoneBellBack } from "./AvalonPhoneBell";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
@@ -104,11 +104,6 @@ import { useAvalonInboxShown, useAvalonOpenState } from "./useAvalonSidebarAtten
 import type { AvalonWorkTarget } from "./useAvalonWork";
 import { EngineWaitsSection } from "./engine/EngineWaitsSection";
 import { useAvalonPageTitle } from "./avalonPageTitle";
-
-const OFFLINE_COPY = {
-  title: AVALON_HOST_OFFLINE,
-  detail: msg("Items waiting on you come back when the connection does."),
-};
 
 const AvalonConnectServer = avalonLazy(() =>
   import("./AvalonConnectServer").then((module) => ({ default: module.AvalonConnectServer })),
@@ -243,6 +238,7 @@ function AvalonWaitingDismissMenu(props: {
 function AvalonHomeOnceRead(props: { readonly children?: React.ReactNode }) {
   const gt = useGT();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { host, state, retry } = useAvalonInbox();
   const signedOut = useAvalonSignedOutHost(host);
   if (signedOut !== null) {
@@ -281,7 +277,7 @@ function AvalonHomeOnceRead(props: { readonly children?: React.ReactNode }) {
   if (state._tag === "ready") return props.children;
   const copy =
     state._tag === "offline"
-      ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
+      ? { title: m(offlinePage.title), detail: m(offlinePage.detail) }
       : avalonDeadEndCopy(state._tag, m);
   return (
     <Empty size="compact">
@@ -302,6 +298,7 @@ function AvalonWaitingContent(props: {
   const { environmentId, view, doneRef } = props;
   const gt = useGT();
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const {
     state,
     reread,
@@ -338,7 +335,7 @@ function AvalonWaitingContent(props: {
     ) : openPending === "failed" ? (
       <div className="flex flex-col items-start gap-3">
         <Alert variant="error">
-          <AlertDescription>{m(AVALON_HOME.failedNeeds)}</AlertDescription>
+          <AlertDescription>{`${m(AVALON_HOME.failedNeeds)}. ${m(help)}`}</AlertDescription>
         </Alert>
         <Button
           size="sm"
@@ -358,9 +355,7 @@ function AvalonWaitingContent(props: {
   return (
     <>
       {state.offline ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          {gt`Offline. Showing the last update.`}
-        </p>
+        <AvalonOfflineLine />
       ) : (
         <AvalonStandInLine className="text-xs text-muted-foreground" />
       )}

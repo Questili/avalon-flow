@@ -1,3 +1,4 @@
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { getMessages, msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -1002,9 +1003,7 @@ function AvalonChatStateView(props: {
       case "loading":
         return null;
       case "offline":
-        return (
-          <AvalonOfflineState environmentId={props.environmentId} resource="This chat loads" />
-        );
+        return <AvalonOfflineState environmentId={props.environmentId} />;
       case "noHost":
         return (
           <AvalonSignedOutEmptyState
@@ -1475,9 +1474,11 @@ function AvalonChatFeed(props: {
       live: props.chat.live,
       savedAt: props.chat.savedAt,
       slow,
+      deviceOffline: useAvalonDeviceOffline(),
     },
     reconnect.status,
     (date) => offlineTime.format(date),
+    useMessages(),
   );
 
   const loadEarlier = () => {

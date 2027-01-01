@@ -9,6 +9,7 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
+import { avalonConnectionHelp } from "./avalonAnswers.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 import type { AvalonHost, AvalonProbe } from "./avalonHost.ts";
 import { emptyAvalonInbox, type AvalonInboxState } from "./avalonInboxModel.ts";
@@ -159,7 +160,7 @@ describe("avalonInboxScreenState", () => {
     expect(rawInbox._tag).toBe("error");
     if (rawInbox._tag === "error") {
       expect(rawInbox.message).not.toContain("ECONNREFUSED");
-      expect(rawInbox.message).toMatch(/try again/i);
+      expect(rawInbox.message).toMatch(/check/i);
     }
 
     const rawSql = avalonInboxScreenState(
@@ -180,7 +181,7 @@ describe("avalonInboxScreenState", () => {
     expect(rawProbe).toEqual({
       _tag: "error",
       message:
-        "Couldn't reach Avalon Flow. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+        "Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       retry: "orgs",
     });
   });
@@ -195,7 +196,11 @@ describe("avalonInboxScreenState", () => {
   it("names a transient probe failure plainly", () => {
     expect(
       avalonInboxScreenState(host({ _tag: "error", message: "timeout", transient: true }), null),
-    ).toEqual({ _tag: "error", message: "Couldn't reach Avalon Flow.", retry: "orgs" });
+    ).toEqual({
+      _tag: "error",
+      message: mSource(avalonConnectionHelp(false)),
+      retry: "orgs",
+    });
   });
 
   it("a load says it's taking long after ten seconds", () => {
@@ -212,8 +217,22 @@ describe("avalonInboxNotice", () => {
     ["live and connected", true, true, savedAt, "idle", null],
     ["live with nothing saved", false, false, null, "idle", null],
     ["slow to refresh", true, false, savedAt, "idle", "Updating. Last updated 9:41."],
-    ["cached and offline", false, false, savedAt, "idle", "Offline. Last updated 9:41."],
-    ["disconnected mid-session", false, true, savedAt, "idle", "Offline. Last updated 9:41."],
+    [
+      "cached and offline",
+      false,
+      false,
+      savedAt,
+      "idle",
+      "Can't reach Avalon Flow. Last updated 9:41.",
+    ],
+    [
+      "disconnected mid-session",
+      false,
+      true,
+      savedAt,
+      "idle",
+      "Can't reach Avalon Flow. Last updated 9:41.",
+    ],
     ["reconnecting", false, false, savedAt, "pending", "Reconnecting… Last updated 9:41."],
     [
       "a reconnect failed",
@@ -221,7 +240,7 @@ describe("avalonInboxNotice", () => {
       false,
       savedAt,
       "failed",
-      "Couldn't reconnect. Last updated 9:41.",
+      "Couldn't reconnect. Last updated 9:41. If other websites open, ask whoever runs Avalon Flow's computer to check it.",
     ],
     ["reconnected but not live", true, false, savedAt, "pending", "Updating. Last updated 9:41."],
     ["cached while the first attempt is under way", null, false, savedAt, "idle", null],
@@ -234,11 +253,11 @@ describe("avalonInboxNotice", () => {
       offline: link === false,
       inbox: { ...synced, live, savedAt: saved },
     } as const;
-    const notice = avalonInboxNotice(state, true, reconnect, format);
+    const notice = avalonInboxNotice(state, true, false, reconnect, format);
     expect(notice?.message ?? null).toBe(message);
     if (notice !== null) expect(notice.offline).toBe(!connected);
     // A refresh is said only once it is slow.
-    if (connected) expect(avalonInboxNotice(state, false, reconnect, format)).toBeNull();
+    if (connected) expect(avalonInboxNotice(state, false, false, reconnect, format)).toBeNull();
   });
 });
 

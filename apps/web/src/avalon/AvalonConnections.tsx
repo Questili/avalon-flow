@@ -273,7 +273,7 @@ function CompanyConnections(props: Target) {
     <ConnectionsBody
       {...props}
       view={view}
-      failed={AsyncResult.isFailure(result)}
+      failed={AsyncResult.isFailure(result) ? result : null}
       staleSince={view === null || answering || heldAt === null ? null : heldAt}
     />
   );
@@ -292,7 +292,8 @@ function rowStatus(status: AvalonConnectionStatus) {
 function ConnectionsBody(
   props: Target & {
     readonly view: AvalonConnectionsView | null;
-    readonly failed: boolean;
+    /** The failed read, for its reason; null while it stands. */
+    readonly failed: AsyncResult.Failure<unknown, unknown> | null;
     /** When Avalon's computer last answered, while it isn't answering now. */
     readonly staleSince: number | null;
   },
@@ -567,10 +568,12 @@ function ConnectionsBody(
         }
       >
         {view === null ? (
-          props.failed ? (
-            <AvalonSettingsLoadFailed onRetry={reload}>
-              {m(MAIL.loadFailed)}
-            </AvalonSettingsLoadFailed>
+          props.failed !== null ? (
+            <AvalonSettingsLoadFailed
+              onRetry={reload}
+              what={m(MAIL.loadFailed)}
+              cause={props.failed}
+            />
           ) : (
             <AvalonSettingsLoading rows={3} />
           )
@@ -674,10 +677,12 @@ function ConnectionsBody(
         <MineSections target={{ environmentId, orgId }} onOpen={setOpen} />
       ) : view === null ? (
         <AvalonSettingsSection>
-          {props.failed ? (
-            <AvalonSettingsLoadFailed onRetry={reload}>
-              {m(COPY.loadFailed)}
-            </AvalonSettingsLoadFailed>
+          {props.failed !== null ? (
+            <AvalonSettingsLoadFailed
+              onRetry={reload}
+              what={m(COPY.loadFailed)}
+              cause={props.failed}
+            />
           ) : (
             <AvalonSettingsLoading rows={3} />
           )}

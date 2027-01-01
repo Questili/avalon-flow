@@ -139,9 +139,11 @@ function AvalonMemoryBody({
       <AvalonSettingsPage>
         <AvalonSettingsSection title={AVALON_MEMORY_SETTINGS.remembered}>
           {AsyncResult.isFailure(result) ? (
-            <AvalonSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(listAtom)}>
-              {AVALON_MEMORY_LOAD_FAILED}
-            </AvalonSettingsLoadFailed>
+            <AvalonSettingsLoadFailed
+              onRetry={() => appAtomRegistry.refresh(listAtom)}
+              what={AVALON_MEMORY_LOAD_FAILED}
+              cause={result}
+            />
           ) : (
             <AvalonSettingsLoading rows={4} />
           )}

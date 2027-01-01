@@ -11,8 +11,7 @@ import { avalonDeviceOffline } from "./avalonDeviceNetwork.ts";
 /**
  * The one mapping from a host's answer to what a person reads on any Avalon screen, web and phone
  * (`t3code/avalon-failure-words` keeps the words here). Only a request that never reached the host
- * says to check the connection, or that the computer is down, and offers Retry; a refusal says so plainly, and something no
- * longer there is the screen's empty or already-handled state, not an error.
+ * says what to check, and offers Retry; a refusal says so plainly, and something no longer there is the screen's empty or already-handled state, not an error.
  */
 export type AvalonFailure =
   /** The host refused this reader: their words, no Retry. */
@@ -30,24 +29,23 @@ export type AvalonFailure =
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
 export const AVALON_RETRY = msg("Try again");
-/** The heading while the Avalon host can't be reached. */
-export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
 /**
- * What to do about a request that got no answer, under words that already say what failed. With the
- * device's own network up it's Avalon Flow's computer that didn't answer, and a person's internet
- * isn't to blame. A component uses `useAvalonConnectionHelp`, so the words follow the network.
+ * What to do about a request that got no answer, under words that already say what failed. Only a
+ * device that says it is offline is certain. Online, a Wi-Fi sign-in page, a broken route and a
+ * computer that is off all look the same from here, so the words hold for each and blame nobody. A
+ * component uses `useAvalonConnectionHelp`, so they follow the network.
  */
 export const avalonConnectionHelp = (offline = avalonDeviceOffline()) =>
   offline
     ? msg("Check your internet connection and try again.")
     : msg(
-        "Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+        "Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       );
 /** The same after `what`, whole, so it translates as one. */
 const unanswered = (what: string) =>
   avalonDeviceOffline()
     ? msg`${{ what }} Check your internet connection and try again.`
-    : msg`${{ what }} Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.`;
+    : msg`${{ what }} Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.`;
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
 const AVALON_CHANGED = msg(
   "This changed while you were looking at it. Here is the latest, so check it and try again.",
@@ -55,13 +53,55 @@ const AVALON_CHANGED = msg(
 /** A page with nothing held, once a connection failed or was lost: which side it is, as above. */
 export const avalonOfflinePage = (offline = avalonDeviceOffline()) =>
   offline
-    ? { title: msg("You're offline"), detail: msg("This comes back when the connection does.") }
+    ? {
+        title: msg("You're offline"),
+        detail: msg("Check your internet connection. This comes back when you're online."),
+      }
     : {
-        title: AVALON_HOST_OFFLINE,
+        title: msg("Can't reach Avalon Flow"),
         detail: msg(
-          "Avalon Flow's computer isn't answering. This comes back when it does. If it doesn't, ask whoever runs it to check it's on.",
+          "This comes back by itself. If other websites open, ask whoever runs Avalon Flow's computer to check it. If they don't, check your internet connection.",
         ),
       };
+/** "Last updated 9:41.": when what is shown was last read; with no time known, that it is older. */
+export const avalonLastUpdated = (time: string | null, resolve: M = mSource) =>
+  time === null
+    ? resolve(msg("Showing the last update."))
+    : resolve(msg`Last updated ${{ time }}.`);
+/**
+ * The line over what was last read, once the connection is gone. With a Reconnect beside it
+ * (`reconnect`) it says what to do only after that failed; without one it says so at once.
+ */
+export function avalonOfflineLine(
+  input: {
+    readonly deviceOffline: boolean;
+    /** When it was last read, as a time; null unknown. */
+    readonly time: string | null;
+    readonly reconnect: "none" | "idle" | "failed";
+  },
+  resolve: M = mSource,
+): string {
+  const { deviceOffline, reconnect } = input;
+  return [
+    resolve(
+      reconnect === "failed"
+        ? msg("Couldn't reconnect.")
+        : deviceOffline
+          ? msg("You're offline.")
+          : msg("Can't reach Avalon Flow."),
+    ),
+    avalonLastUpdated(input.time, resolve),
+    ...(reconnect === "idle"
+      ? []
+      : [
+          resolve(
+            deviceOffline
+              ? msg("Check your internet connection.")
+              : msg("If other websites open, ask whoever runs Avalon Flow's computer to check it."),
+          ),
+        ]),
+  ].join(" ");
+}
 /** Said instead of sending at all while there is no connection. */
 export const avalonNotSent = () =>
   avalonDeviceOffline()

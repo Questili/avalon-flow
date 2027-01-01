@@ -274,7 +274,7 @@ function AvalonDeviceRows(
       </AvalonSettingsEmpty>
     ) : (
       <AvalonSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
-        {m(AVALON_DEVICES_COPY.loadFailed)}
+        {removal.failure.text}
       </AvalonSettingsLoadFailed>
     );
   if (removal.shown.length === 0) return <AvalonSettingsEmpty>{props.empty}</AvalonSettingsEmpty>;

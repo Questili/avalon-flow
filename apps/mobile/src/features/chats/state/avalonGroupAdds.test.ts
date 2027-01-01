@@ -61,7 +61,7 @@ it("a run that stops part-way says who is in and who isn't, and the next sends o
   const first = await addToAvalonGroup(picked, add);
   expect(asked).toEqual(["Ana Ruiz", "Cole Park", "Growth"]);
   expect(said(first)).toBe(
-    "Ana Ruiz and Cole Park are now in the group. Couldn't add Growth. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+    "Ana Ruiz and Cole Park are now in the group. Couldn't add Growth. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
   );
   const rest = picked.filter((choice) => !first.joined.includes(choice));
   const second = await addToAvalonGroup(rest, add);

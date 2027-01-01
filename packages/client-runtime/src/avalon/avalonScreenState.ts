@@ -13,7 +13,7 @@ import {
 import { avalonIsMarkdownTableRule, avalonPreviewText } from "@t3tools/contracts/avalonPage";
 import { avalonWhenFormat } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { mSource, msg } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -24,8 +24,11 @@ import {
   avalonConnectionHelp,
   AVALON_RETRY,
   avalonFailure,
+  avalonLastUpdated,
+  avalonOfflineLine,
   avalonPersonWords,
 } from "./avalonAnswers.ts";
+import { avalonDeviceOffline } from "./avalonDeviceNetwork.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 import { avalonHostLink, type AvalonHost, type AvalonRouteHost } from "./avalonHost.ts";
 import { avalonMessageGistMarkdown } from "./avalonMessageText.ts";
@@ -137,6 +140,12 @@ function causeMessage(cause: Cause.Cause<unknown>): string {
   );
 }
 
+/** Online, the help already says Avalon Flow couldn't be reached. */
+const avalonUnreached = () =>
+  avalonDeviceOffline()
+    ? `Couldn't reach Avalon Flow. ${mSource(avalonConnectionHelp(true))}`
+    : mSource(avalonConnectionHelp(false));
+
 /** `inbox` is null until a host is known. */
 export function avalonInboxScreenState(
   host: AvalonHost,
@@ -150,16 +159,13 @@ export function avalonInboxScreenState(
   if (host.probe._tag === "error" && !host.probe.transient) {
     return {
       _tag: "error",
-      message: plainScreenError(
-        host.probe.message,
-        `Couldn't reach Avalon Flow. ${mSource(avalonConnectionHelp())}`,
-      ),
+      message: plainScreenError(host.probe.message, avalonUnreached()),
       retry: "orgs",
     };
   }
   // A transient probe failure says nothing about Avalon, so a live or cached inbox still shows.
   if (host.probe._tag === "error" && inbox?._tag !== "Success") {
-    return { _tag: "error", message: "Couldn't reach Avalon Flow.", retry: "orgs" };
+    return { _tag: "error", message: avalonUnreached(), retry: "orgs" };
   }
   const offline = avalonHostLink(host) === "offline";
   if (inbox === null || inbox._tag === "Initial") {
@@ -204,11 +210,7 @@ export function formatAvalonTime(date: Date, now: Date = avalonNow()): string {
     : avalonDayFormat.format(date);
 }
 
-/** "Last updated 9:41.": when what is shown offline was last read. */
-export const avalonLastUpdated = (atMs: number, formatTime: (date: Date) => string) =>
-  `Last updated ${formatTime(new Date(atMs))}.`;
-
-/** Where the Reconnect action on the Offline notice is: idle, waiting on the attempt, or failed. */
+/** Where the Reconnect action on the offline notice is: idle, waiting on the attempt, or failed. */
 export type AvalonReconnectStatus = "idle" | "pending" | "failed";
 
 export interface AvalonStaleNotice {
@@ -228,30 +230,38 @@ export function avalonStaleNotice(
     readonly savedAt: string | null;
     /** Connected but not live for `AVALON_SLOW_LOAD_MS` (`useAvalonSlowRefresh`). */
     readonly slow: boolean;
+    /** This device's own network is down (`useAvalonDeviceOffline`). */
+    readonly deviceOffline: boolean;
   },
-  reconnect: AvalonReconnectStatus,
+  /** `none`: no Reconnect beside the notice. */
+  reconnect: AvalonReconnectStatus | "none",
   formatTime: (date: Date) => string,
+  resolve: M = mSource,
 ): AvalonStaleNotice | null {
   if ((data.connected && data.live) || data.savedAt === null) return null;
-  if (!data.connected && !data.offline && reconnect === "idle") return null;
+  if (!data.connected && !data.offline && (reconnect === "idle" || reconnect === "none"))
+    return null;
   if (data.connected && !data.slow) return null;
-  const updated = avalonLastUpdated(Date.parse(data.savedAt), formatTime);
-  if (data.connected) return { offline: false, message: `Updating. ${updated}` };
-  const status =
-    reconnect === "pending"
-      ? "Reconnecting…"
-      : reconnect === "failed"
-        ? "Couldn't reconnect."
-        : "Offline.";
-  return { offline: true, message: `${status} ${updated}` };
+  const time = formatTime(new Date(Date.parse(data.savedAt)));
+  const updated = avalonLastUpdated(time, resolve);
+  if (data.connected) return { offline: false, message: `${resolve(msg("Updating."))} ${updated}` };
+  return {
+    offline: true,
+    message:
+      reconnect === "pending"
+        ? `${resolve(msg("Reconnecting…"))} ${updated}`
+        : avalonOfflineLine({ deviceOffline: data.deviceOffline, time, reconnect }, resolve),
+  };
 }
 
 /** The stale-data notice over a ready inbox, or null while it is live and connected. */
 export function avalonInboxNotice(
   state: AvalonReadyScreenState,
   slow: boolean,
+  deviceOffline: boolean,
   reconnect: AvalonReconnectStatus,
   formatTime: (date: Date) => string,
+  resolve: M = mSource,
 ): AvalonStaleNotice | null {
   return avalonStaleNotice(
     {
@@ -260,9 +270,11 @@ export function avalonInboxNotice(
       live: state.inbox.live,
       savedAt: state.inbox.savedAt,
       slow,
+      deviceOffline,
     },
     reconnect,
     formatTime,
+    resolve,
   );
 }
 

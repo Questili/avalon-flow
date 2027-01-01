@@ -121,7 +121,7 @@ describe("the company stop switch", () => {
     expect(avalonStopRow({ ...base, read: { _tag: "failed", cause: null } })).toEqual({
       _tag: "failed",
       detail:
-        "Couldn't check whether agents are on. Avalon Flow's computer didn't answer. Try again in a minute, or ask whoever runs it to check it's on.",
+        "Couldn't check whether agents are on. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
       retry: "Try again",
     });
   });
