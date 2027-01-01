@@ -5,13 +5,24 @@ import {
   type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonEvent, AvalonEventId, AvalonScheduledTaskCard } from "@t3tools/contracts/avalonLead";
+import { avalonMailGapText } from "@t3tools/contracts/avalonMailGap";
 import type { AvalonTriggerFired } from "@t3tools/contracts/avalonTriggers";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  checkOwnMail,
+  leftOutLine,
+  ownMailSorter,
+  type OwnMailTrouble,
+  troubleLines,
+  troubleUntold,
+} from "../../arrivals/ownMailWatch.ts";
 import * as Repository from "../../chat/AvalonChatRepository.ts";
+import { AvalonConnections } from "../../connections/ConnectionsService.ts";
+import { markEventPrivate } from "../../connections/privateCarry.ts";
 import * as AvalonBudget from "../../lead/AvalonBudget.ts";
 import * as LeadDelivery from "../../lead/LeadDelivery.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
@@ -26,7 +37,9 @@ import {
 } from "../../triggers/deferralOrigin.ts";
 import { hex } from "../../triggers/deferrals.ts";
 import * as AvalonSchedules from "../../triggers/avalonSchedules.ts";
+import { encodeWish, wantedAt, wishOf } from "../../triggers/mailWish.ts";
 import { runsNextIso } from "../../triggers/ownClock.ts";
+import { textLocale } from "../../work/companyProfile.ts";
 import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
@@ -34,11 +47,16 @@ import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { foldIntoWaitingRun } from "../../lead/cardTapDeliveries.ts";
 import { notice } from "../../scheduled/notice.ts";
 import { nativeLane, ownerRoutineSetter, privateDirectChat } from "../../scheduled/personal.ts";
+import { scheduledId } from "../../scheduled/wait.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
 const decodeCard = Schema.decodeUnknownEffect(AvalonScheduledTaskCard);
 const skipped = { outcome: "skipped" } as const;
+/** A wish that heard nothing, or couldn't look now: nobody is told, and its next check looks. */
+const heardNothing = { ...skipped, quiet: true, countsAsFailure: false } as const;
+/** A delivery's card names a time. One of a wish is never shown (`syncNative`). */
+const NO_TIME = { at: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
 const countedSkip = (
   code: "paused" | "no_agent" | "budget",
   why: string,
@@ -95,6 +113,50 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
     (...args: Parameters<typeof notice>) =>
       notice(...args).pipe(Effect.provideService(Repository.AvalonChatRepository, repo)),
   );
+  const connections = yield* Effect.serviceOption(AvalonConnections);
+  const sorter = yield* ownMailSorter;
+  /**
+   * The new mail a wish's person asked to hear about (`triggers/mailWish.ts`). Undefined, with
+   * their mailbox left unread, while it is off or no longer theirs alone.
+   */
+  const hearMail = Effect.fn("AvalonScheduledTasks.hearMail")(
+    function* (
+      row: AvalonSchedules.AvalonSchedule,
+      task: AvalonSchedules.NativeTask,
+      manual: boolean,
+      now: number,
+    ) {
+      const wish = wishOf(row);
+      if (wish === undefined || Option.isNone(connections) || Option.isNone(sorter))
+        return undefined;
+      const { orgId, scheduleId } = row;
+      const [held] = yield* sql`SELECT 1 FROM avalon_scheduled_control WHERE org_id = ${orgId}
+      AND id = ${scheduledId("native", scheduleId)}
+      AND (paused_at IS NOT NULL OR deleted_at IS NOT NULL)`;
+      if (
+        held !== undefined ||
+        row.deletedAt !== null ||
+        !(yield* AvalonSchedules.runnable(sql, row, task)) ||
+        (yield* nativeLane(sql, row)) !== "personal"
+      )
+        return undefined;
+      const zone = yield* AvalonSchedules.anchorZone(orgId, row);
+      return yield* checkOwnMail(
+        { connections: connections.value, sorter: sorter.value },
+        {
+          orgId,
+          personId: AvalonPersonId.make(row.saidBy),
+          wish,
+          asked: task.prompt,
+          widgetId: scheduledTaskWidgetId(orgId, scheduleId),
+          zone,
+          notNow: !manual && !wantedAt(wish, zone, now),
+          now,
+        },
+      );
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
   const privateCheckIn = (row: AvalonSchedules.AvalonSchedule) =>
     row.checkIn === 1 && row.privateTo !== null
       ? privateDirectChat(sql, row.orgId, row.chatId, row.privateTo, row.agentId)
@@ -135,6 +197,10 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
             manual,
             lane === "personal",
           )
+        : undefined;
+    const heard =
+      task !== undefined && confirmed && admitted && !paused && lead !== undefined
+        ? yield* hearMail(schedule, task, manual, now)
         : undefined;
     return Effect.gen(function* () {
       const row = yield* AvalonSchedules.readSchedule(sql, orgId, schedule.scheduleId);
@@ -203,7 +269,9 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
       const card = Option.isSome(widget)
         ? Option.getOrUndefined(yield* decodeCard(widget.value.state).pipe(Effect.option))
         : undefined;
-      const every = AvalonSchedules.everyOf(task, row.looseAt) ?? card?.every;
+      const wish = wishOf(row);
+      const every =
+        wish === undefined ? (AvalonSchedules.everyOf(task, row.looseAt) ?? card?.every) : NO_TIME;
       if (every === undefined) return { ...skipped, countsAsFailure: true as const };
       const askedBy =
         card?.askedBy ?? (personal ? yield* askerOf(sql, orgId, row.saidBy) : undefined);
@@ -222,6 +290,62 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
       const settleCard = (lastRun: AvalonScheduledTaskCard["lastRun"]) =>
         Option.isSome(widget) ? cards.update(widget.value, { ...base, lastRun }, now) : Effect.void;
       const title = task.title;
+      if (wish !== undefined) {
+        // Changed, stopped or started anew since the mail was read: the next check goes by that.
+        if (
+          heard === undefined ||
+          lead === undefined ||
+          !personal ||
+          row.ownMail !== schedule.ownMail ||
+          (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))) ||
+          (yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ))
+        )
+          return heardNothing;
+        yield* sql`UPDATE avalon_schedules
+          SET own_mail_json = ${yield* encodeWish({
+            ...wish,
+            read: heard.read,
+            failing: heard.failing,
+          })}
+          WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
+        for (const [index, gap] of heard.gaps.entries())
+          yield* postNotice(
+            orgId,
+            AvalonChatId.make(row.chatId),
+            `${fire.fireId}:gap:${index}`,
+            avalonMailGapText(gap, {
+              zone: yield* AvalonSchedules.anchorZone(orgId, row).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+              locale: yield* textLocale(orgId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            }),
+            now,
+            "chat",
+          );
+        const untold: Array<OwnMailTrouble> = [];
+        for (const trouble of heard.troubles)
+          if (
+            yield* troubleUntold(orgId, row.saidBy, row.scheduleId, trouble).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            )
+          )
+            untold.push(trouble);
+        const lines = [...troubleLines(untold), ...heard.leftOut.map(leftOutLine)];
+        for (const [index, line] of lines.entries())
+          yield* postNotice(
+            orgId,
+            AvalonChatId.make(row.chatId),
+            `${fire.fireId}:unread:${index}`,
+            line,
+            now,
+            "chat",
+          );
+        if (heard.mails.length === 0) return heardNothing;
+      }
       const skip = Effect.fn("AvalonScheduledTasks.skipNative")(function* (
         why: string,
         code: "paused" | "no_agent" | "budget",
@@ -298,9 +422,10 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
       }
       // One run at a time per routine: a slot while the last is still owed or going folds into it.
       if (
-        yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
+        wish === undefined &&
+        (yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
-        )
+        ))
       ) {
         const overlapSkipped = (card?.overlapSkipped ?? 0) + 1;
         if (Option.isSome(widget))
@@ -363,6 +488,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
         dedupeKey,
         subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
         lateByMs: fire.lateByMs,
+        ...(heard === undefined ? {} : { mail: heard.mails }),
         ...(lane === undefined
           ? origin === undefined
             ? {}
@@ -376,6 +502,10 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
               chatId: lane,
             }),
       });
+      if (wish !== undefined)
+        yield* markEventPrivate(orgId, eventId, row.saidBy).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
       const running = { ...base, lastRun: { at, status: "running" as const } };
       yield* deliveries.handOff(event, {
         orgId,

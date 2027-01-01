@@ -2,7 +2,7 @@
   "automation.own.mailbox_rule_and_watch": {
     "branch": "unassigned (own-mailbox automations)",
     "fault": "apps/server/src/avalon/arrivals/ruleAccess.ts:companyRuleMailbox, apps/server/src/avalon/arrivals/ArrivalFeed.ts:watched",
-    "note": "Own mailboxes cannot have mail rules ('Choose a connected company mailbox.') and are never watched for arrivals, ending in silence."
+    "note": "Own mailboxes cannot have mail rules ('Choose a connected company mailbox.'); someone asks their own agent to tell them of certain mail instead (own-mail-asked.sh)."
   },
   "shared.chat.closed_connector_guidance": {
     "branch": "unassigned (shared-chat refusal guidance)",

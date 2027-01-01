@@ -1,3 +1,4 @@
+import { avalonMailWatch } from "./avalonMailWatch.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import {
@@ -272,6 +273,43 @@ describe("avalonToolRows", () => {
       _tag: "signIn",
       text: AVALON_MY_MAILBOX_COPY.needsSignIn("meera@ambermill.example"),
     });
+  });
+
+  it("offers to watch own mail only where it works, and says what was asked instead", () => {
+    const mailbox = {
+      connectionId: "conn-own" as never,
+      preset: "google" as const,
+      account: "meera@ambermill.example",
+      state: "active" as const,
+    };
+    const lead = { agentId: "cos", name: "Chief of staff", intro: "", ownerChatId: "chat" };
+    const ask = { title: "Mail from the bank", onMail: {}, pause: null };
+    const base = {
+      view: { hearsNewMail: true },
+      mailboxes: [mailbox],
+      leads: { leads: [lead], messageable: [lead] } as never,
+      scheduled: [{ title: "Morning page", pause: null }],
+    };
+    expect(avalonMailWatch(base)?.opens).toEqual({
+      agentId: "cos",
+      draft: "Keep an eye on my mail and tell me about ",
+    });
+    const paused = { ...ask, pause: { by: null, note: null } };
+    const asked = avalonMailWatch({ ...base, scheduled: [paused, ask] });
+    expect([asked?.opens, asked?.detail]).toEqual([
+      "scheduled",
+      "You asked to hear about: Mail from the bank",
+    ]);
+    expect(avalonMailWatch({ ...base, scheduled: [paused] })?.title).toBe(
+      "Watching your mail is paused",
+    );
+    for (const without of [
+      { view: {} },
+      { scheduled: null },
+      { leads: null },
+      { mailboxes: [{ ...mailbox, state: "needs_sign_in" as const }] },
+    ])
+      expect(avalonMailWatch({ ...base, ...without })).toBeNull();
   });
 
   it("says paused or broken before anything else", () => {

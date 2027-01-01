@@ -425,9 +425,11 @@ export class FakeGitHub {
     (item.labelEvents ??= []).push({ label: input.label, actor: input.actor });
     this.happened(input.repo, input.number, input.actor, "IssuesEvent");
   }
-  ready(input: { repo: string; number: number; actor: string }) {
-    this.item(input.repo, input.number).draft = false;
-    this.happened(input.repo, input.number, input.actor, "PullRequestEvent");
+  /** GitHub tells no one that a draft is ready: it is in no events and no notifications. */
+  ready(input: { repo: string; number: number }) {
+    const item = this.item(input.repo, input.number);
+    item.draft = false;
+    item.updated_at = this.world.now;
   }
   requestReview(input: { repo: string; number: number; actor: string }) {
     this.item(input.repo, input.number).asked = [this.world.user];

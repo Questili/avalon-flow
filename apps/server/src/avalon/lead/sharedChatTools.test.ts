@@ -427,6 +427,76 @@ it.effect(
         assert.lengthOf(state.staged, 22);
         yield* sql`DELETE FROM avalon_schedules WHERE org_id = ${orgId} AND source_event = ${sourceEventId}`;
 
+        // What to hear about from their own mailbox: their own words, theirs alone, by chat alone.
+        const bills = yield* sayDirect("Tell me when a bill comes to my own mail.");
+        const wish = (eventId: string, what: string, extra = {}, chatId = direct) =>
+          call("avalon_schedule", { what, onMail: true, chatId, sourceEventId: eventId, ...extra });
+        assert.include((yield* wish(bills, "Bills")).text, "no mailbox of their own");
+        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host,
+            auth, reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'own-mail', 'google', 'Gmail', 'builtin', 'gmail.googleapis.com', 'oauth',
+            'closed', 'active', 0, 0, ${teammate.personId})`;
+        const wished = yield* wish(bills, "Any bill", { title: "Bills", itemId: "sch-bills" });
+        assert.include(wished.text, "offer to undo it");
+        // This server has no AI account, so the agent hears not to promise it.
+        assert.include(wished.text, "No AI account that can sort their mail is signed in");
+        const wishes = sql<{ id: string; mine: string; words: string; who: string }>`SELECT
+            schedule_id AS id, own_mail_json AS mine, private_words_json AS words, private_to AS who FROM avalon_schedules
+          WHERE own_mail_json IS NOT NULL AND deleted_at IS NULL`;
+        const [kept, ...others] = yield* wishes;
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(kept!.who, teammate.personId);
+        assert.include(kept!.words, '"prompt":"Any bill"');
+        assert.notInclude(kept!.id, "bill");
+        // Nobody sets one from a room, for someone else, or in the run that mail started.
+        const inRoom = yield* says(teammate, "tell me here when a bill comes");
+        assert.isFalse((yield* wish(inRoom, "Bills", { alone: true }, group)).ok);
+        const run = `event:${yield* startAgentWakeup({
+          orgId,
+          agentId: chief,
+          threadId,
+          event: (base) => ({
+            ...base,
+            _tag: "deferral.due",
+            provenance: { _tag: "system" },
+            chatId: direct,
+            origin: { agentId: chief, chatId: direct, personId: teammate.personId },
+            lateByMs: 0,
+            mail: [],
+            subject: {
+              type: "scheduled_task",
+              itemId: AvalonMemoryItemId.make(kept!.id),
+              triggerId: `native:${kept!.id}`,
+              runId: "fixture-mail-run",
+            },
+          }),
+        })}`;
+        const all = { replaces: kept!.id };
+        for (const eventId of [run, bills])
+          assert.isFalse((yield* wish(eventId, "Every mail", all)).ok);
+        assert.isFalse((yield* call("avalon_cancel", { itemId: kept!.id, sourceEventId: run })).ok);
+        assert.deepStrictEqual(yield* wishes, [kept!]);
+        // Changed and stopped on their word, in the same place.
+        const less = yield* sayDirect("Nothing at weekends please.");
+        const changed = yield* wish(less, "Any bill", { ...all, days: [1, 2, 3, 4, 5] });
+        assert.isTrue(changed.ok, changed.text);
+        const [now, ...more] = yield* wishes;
+        assert.deepStrictEqual(more, []);
+        assert.strictEqual(now!.id, kept!.id);
+        assert.include(now!.mine, '"days":[1,2,3,4,5]');
+        // What they don't mention stays: new hours don't bring weekends back.
+        const office = yield* sayDirect("Only between 9 and 6.");
+        const hours = { ...all, hours: { from: "09:00", to: "18:00" } };
+        assert.isTrue((yield* wish(office, "Any bill", hours)).ok);
+        const daytime = (yield* wishes)[0]!.mine;
+        for (const part of ['"days":[1,2,3,4,5]', '"start":"09:00"', '"end":"18:00"'])
+          assert.include(daytime, part);
+        const stop = yield* sayDirect("Stop telling me about bills.");
+        const ended = yield* call("avalon_cancel", { itemId: kept!.id, sourceEventId: stop });
+        assert.isTrue(ended.ok, ended.text);
+        assert.deepStrictEqual(yield* wishes, []);
+        yield* sql`DELETE FROM avalon_schedules WHERE org_id = ${orgId}`;
+
         // The group can still get a reminder on the owner's own word.
         const asked = yield* says(owner, "remind us Friday at 10 to send the report");
         const set = yield* call("avalon_defer", {

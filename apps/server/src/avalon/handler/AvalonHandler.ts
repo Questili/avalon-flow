@@ -75,6 +75,7 @@ type Committed = {
   readonly settledOnHandoff?: true | "agent";
   readonly countsAsFailure?: boolean;
   readonly hold?: true;
+  readonly quiet?: true;
 };
 type Act = Effect.Effect<
   (typeof Outcome.Type & Committed & ScheduledRunOutcome) | undefined,
@@ -251,6 +252,7 @@ const make = Effect.gen(function* () {
             hold,
             settledOnHandoff,
             countsAsFailure: _countsAsFailure,
+            quiet: _quiet,
             ...outcome
           } = acted.success;
           const mark = markFrom(acted.success);

@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- standalone eval launcher CLI discovers files and spawns eval runners.
 /**
  * Auto-discovering Avalon Flow (Avalon) eval launcher covering all `cases/avalon*.ndjson` files,
- * the 3 small-model suites, the real-DB Day-in-the-Life suite, and the seat scenarios' dry run.
+ * the small-model suites, the real-DB Day-in-the-Life suite, and the seat scenarios' dry run.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -25,6 +25,11 @@ const SMALL_MODEL_SUITES: ReadonlyArray<SmallModelSuite> = [
     id: "avalon-mail-digest",
     script: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest.ts"),
     casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest-cases.ndjson"),
+  },
+  {
+    id: "avalon-own-mail",
+    script: NodePath.join(MCP_EVAL_DIR, "avalon-own-mail.ts"),
+    casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-own-mail-cases.ndjson"),
   },
   {
     id: "avalon-mail-meaning",
@@ -242,7 +247,7 @@ const printUsage = () => {
       "  dry              Validate every avalon*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life + seat dry runs",
       "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered avalon*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
-      "  small-models     Run the standalone small-model suites (avalon-mail-digest, avalon-mail-meaning)",
+      "  small-models     Run the standalone small-model suites (avalon-mail-digest, avalon-own-mail, avalon-mail-meaning)",
       "  compare          Compare baseline and candidate eval run folders (delegates to evals/mcp-tool-use/compare.ts)",
     ].join("\n"),
   );

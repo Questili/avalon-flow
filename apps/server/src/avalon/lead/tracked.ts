@@ -15,6 +15,7 @@ import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persisten
 import { historyFloor } from "../chat/sharing.ts";
 import { inOwnerTime } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { scheduleWords } from "../triggers/scheduleLive.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 const TrackedRow = Schema.Struct({
@@ -168,6 +169,37 @@ export const setInChat = Effect.fn("AvalonTracked.setInChat")(function* (
     }
     return [];
   });
+});
+
+/** What `personId` asked this agent to tell them of from their own mail, in their own chat. */
+export const mailWishesInDirect = Effect.fn("AvalonTracked.mailWishesInDirect")(function* (
+  orgId: AvalonOrgId,
+  chatId: string,
+  personId: string,
+  agentId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (!(yield* privateDirectChat(sql, orgId, chatId, personId, agentId))) return [];
+  const rows = yield* sql<{ id: string; words: string }>`SELECT s.schedule_id AS id,
+      ${scheduleWords(sql, "prompt")} AS words
+    FROM avalon_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
+    WHERE s.org_id = ${orgId} AND s.agent_id = ${agentId} AND s.chat_id = ${chatId}
+      AND s.said_by = ${personId} AND s.own_mail_json IS NOT NULL AND s.deleted_at IS NULL
+    ORDER BY s.created_at, s.schedule_id`.pipe(NodeSqliteClient.readOnly);
+  return rows.map(({ id, words }) => encoded([id, words]));
+});
+
+/** Whether `personId` has asked any agent to tell them of their own new mail, paused or not. */
+export const hearsOwnMail = Effect.fn("AvalonTracked.hearsOwnMail")(function* (
+  orgId: AvalonOrgId,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM avalon_schedules WHERE org_id = ${orgId}
+    AND said_by = ${personId} AND own_mail_json IS NOT NULL AND deleted_at IS NULL LIMIT 1`.pipe(
+    NodeSqliteClient.readOnly,
+  );
+  return rows.length > 0;
 });
 
 // Direct chats have no shared card index. Read the same personal rows as Scheduled, even when off.

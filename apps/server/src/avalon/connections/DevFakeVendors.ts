@@ -18,6 +18,7 @@ import * as EgressGuard from "./EgressGuard.ts";
 import { type FakeMailProvider, fileStore, makeFakeMail } from "./FakeMail.ts";
 import { makeFakeTools } from "./FakeTools.ts";
 import * as Marking from "./marking.ts";
+import { OwnMailSorter, OwnMailSorterUnavailable } from "../arrivals/ownMailWatch.ts";
 import { AvalonMailDigester, AvalonMailDigestUnavailable } from "../arrivals/mailDigest.ts";
 
 /**
@@ -179,6 +180,21 @@ const fakeMailDigester = AvalonMailDigester.of({
   }),
 });
 
+/** The rig's sorter of own mail: a mail fits when its sender or subject holds a name they said. */
+const fakeOwnMailSorter = OwnMailSorter.of({
+  ready: Effect.succeed(true),
+  fitting: Effect.fn("OwnMailSorter.fake")(function* ({ asked, mails }) {
+    if (mails.some((mail) => (mail.text ?? "").includes(FAKE_DIGEST_FAILS)))
+      return yield* new OwnMailSorterUnavailable({});
+    const names = asked.match(/\b(?!Tell|Only|When)\p{Lu}\p{L}+/gu) ?? [];
+    return mails.flatMap(({ mail, from, subject }) =>
+      names.some((name) => `${from} ${subject}`.toLowerCase().includes(name.toLowerCase()))
+        ? [mail]
+        : [],
+    );
+  }),
+});
+
 /** The rig's reader of a Space's mail: a line "<field's label>: <value>" a field, no model. */
 const fakeMailReader: MailReader = ({ fields, mail }) => {
   const read = fields.flatMap(({ name, label, choices }) => {
@@ -239,6 +255,7 @@ export const avalonDevFakes = (options: {
       ? {}
       : {
           mailDigester: fakeMailDigester,
+          ownMailSorter: fakeOwnMailSorter,
           mailReader: fakeMailReader,
           billCandidateReader: fakeBillCandidateReader,
         }),

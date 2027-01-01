@@ -11,7 +11,7 @@ import {
   AVALON_MY_MAILBOX_COPY as COPY,
   avalonMyMailboxes,
   avalonMyMailboxLine,
-  avalonOwnMailboxReads,
+  avalonMyMailboxNote,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import type {
@@ -42,6 +42,7 @@ import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalon
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
 import { AvalonConnectionItem } from "./AvalonConnectionItem";
+import { AvalonMailWatchSection } from "./AvalonMailWatchSection";
 import { AvalonMailRulesSettingsRow } from "./AvalonMailRules";
 import { avalonSignInInApp, avalonSignInReturn } from "./avalonConnectionSignIn";
 import { AvalonOwnConnectionsSection } from "./AvalonOwnConnections";
@@ -238,10 +239,7 @@ export function AvalonMyConnections(props: {
         <ListSection footer={line.text}>{providers}</ListSection>
       ) : (
         <>
-          <ListSection
-            title={m(LIST.ownMail)}
-            footer={`${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`}
-          >
+          <ListSection title={m(LIST.ownMail)} footer={avalonMyMailboxNote(view, viewer, m)}>
             {avalonBrokenFirst(all).map((mailbox, index) => {
               const { preset } = mailbox;
               const status = avalonPersonalStatus(mailbox, m);
@@ -289,6 +287,7 @@ export function AvalonMyConnections(props: {
               );
             })}
           </ListSection>
+          <AvalonMailWatchSection target={props.target} view={view} />
           {view.services.length > 1 && view.services.every((service) => service.ready) ? (
             <AvalonFoldSection title={m(COPY.connectAnother)} summary={null}>
               {providers}

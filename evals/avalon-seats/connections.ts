@@ -359,6 +359,7 @@ export const connectedLines = (
           ownMailboxLine(
             own.map(({ label }) => encoded(label)),
             seat === "owner",
+            true,
           ),
         ]),
     ...(seat !== "owner" || company.length === 0

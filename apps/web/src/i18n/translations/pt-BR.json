@@ -3189,6 +3189,7 @@
   "ab1925265e8f195c": "Minutos",
   "1f3c5326013a2ef9": "Horas",
   "fa0ad46087381b40": "Dias",
+  "eba87a0b277a5195": "Para mudar os dias ou os horários, diga ao agente no chat.",
   "f6d726d56ccfbc87": "Adiamento personalizado",
   "0b2f3c24621a97aa": "Escolha quando as threads adiadas voltam para a caixa de entrada.",
   "698572b38331f588": "Data e hora",
@@ -13727,25 +13728,9 @@
   "f0c2a92012694eac": ["Desconectar a caixa de entrada de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["Desconectar a caixa de entrada de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "O Avalon Flow vai parar de ler e enviar e-mails por esta caixa de entrada. Só essa pessoa pode conectá-la de novo.",
-  "046386820da5b477": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Seus agentes só o leem quando trabalham para você e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa.",
-        "other": "Seus agentes só os leem quando trabalham para você e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa."
-      }
-    ]
-  ],
-  "e84d3f60219d5b47": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Os agentes só o leem nos seus chats diretos com eles e só falam com você sobre os e-mails dele quando você pede. Se outra pessoa precisar de algo dele, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.",
-        "other": "Os agentes só os leem nos seus chats diretos com eles e só falam com você sobre os e-mails deles quando você pede. Se outra pessoa precisar de algo deles, “Permitir uma vez” compartilha uma busca ou conversa. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails."
-      }
-    ]
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Seus agentes só o leem quando trabalham para você, e só você pode enviar por ele.", "other": "Seus agentes só os leem quando trabalham para você, e só você pode enviar por eles." }]],
+  "80ae367a50518419": [
+    ["count", "plural", { "=1": "Os agentes só o leem nos seus chats diretos com eles. Só você pode enviar, e os proprietários veem o endereço, nunca seus e-mails.", "other": "Os agentes só os leem nos seus chats diretos com eles. Só você pode enviar, e os proprietários veem os endereços, nunca seus e-mails." }]
   ],
   "ca518b6e905ce82e": [["address"], " precisa entrar novamente"],
   "8123d0f54fcb08ee": "Os agentes não podem usar este e-mail da empresa até você entrar novamente.",
@@ -14217,6 +14202,8 @@
   "56eb21062dc791fd": "Dê um título.",
   "a3bf3383fd174587": "Diga o que deve dizer ou fazer.",
   "2b028c697b0e7858": "Uma vez",
+  "00d69ecd829f51ff": "Quando chega e-mail novo",
+  "e0fa242cb103ac44": "Quando chega e-mail novo, verificado a cada hora",
   "83f808a370c0b37f": "Sem horário definido",
   "6c3ce51b21ec084c": "Não enquanto estiver pausado",
   "3ac8c1468b5f5ce9": "O Avalon Flow deste host é mais antigo que Agendado. Atualize-o para ver o que está configurado.",
@@ -14782,6 +14769,15 @@
   "2964c187d48cd6e9": "Não foi possível copiar os detalhes. Permita que este app use a área de transferência e copie de novo.",
   "236089fd38075728": "Esta regra não pode ser executada",
   "c36edd4ab93edc3a": "Edite esta regra para escolher outra condição ou remova-a.",
+  "a557cb3327f20a26": "O Avalon Flow pode ficar de olho nos seus e-mails",
+  "7b38241eddd13d30": "Diga a um agente do que você quer saber, e ele avisa você a partir daí. Por exemplo: “Me avise quando o banco escrever.”",
+  "444c45612268a4a1": "Dizer a um agente",
+  "058699ce7ebcada2": "Fique de olho nos meus e-mails e me avise sobre",
+  "0e60f43d8f4590c8": "O Avalon Flow está de olho nos seus e-mails",
+  "059a71071a649a4f": ["Você pediu para saber de: ", ["what"]],
+  "1e907f351a5491cd": "O acompanhamento dos seus e-mails está pausado",
+  "3f908ad949330332": "Inicie de novo em Agendado.",
+  "5666423f3a555d57": "Abrir Agendado",
   "e74bb16207ac0d9b": [["typed"], " pode ser: ", ["names"], ". Use o nome completo."],
   "a2b3b07fee6894bf": "Os agentes podem usar esta conta para toda a sua equipe, mesmo quando ninguém está online. Escolha uma conta que permita ambas as coisas.",
   "1551d30392707c7d": "Enviar para um chat",

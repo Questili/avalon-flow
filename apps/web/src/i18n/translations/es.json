@@ -3225,6 +3225,7 @@
   "ab1925265e8f195c": "Minutos",
   "1f3c5326013a2ef9": "Horas",
   "fa0ad46087381b40": "Días",
+  "eba87a0b277a5195": "Para cambiar los días o las horas, díselo al agente en el chat.",
   "f6d726d56ccfbc87": "Posponer personalizado",
   "0b2f3c24621a97aa": "Elige cuándo vuelven los hilos pospuestos a tu bandeja de entrada.",
   "698572b38331f588": "Fecha y hora",
@@ -13776,24 +13777,12 @@
   "f0c2a92012694eac": ["¿Desconectar el buzón de ", ["name"], "?"],
   "a6ac762b54fe2ac3": ["¿Desconectar el buzón de ", ["name"], ", ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow dejará de leer y enviar correo con este buzón. Solo esa persona puede volver a conectarlo.",
-  "046386820da5b477": [
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Tus agentes lo leen solo cuando trabajan para ti, y solo tú puedes enviar desde él.", "other": "Tus agentes los leen solo cuando trabajan para ti, y solo tú puedes enviar desde ellos." }]],
+  "80ae367a50518419": [
     [
       "count",
       "plural",
-      {
-        "=1": "Tus agentes lo leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo.",
-        "other": "Tus agentes los leen solo cuando trabajan para ti y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo."
-      }
-    ]
-  ],
-  "e84d3f60219d5b47": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Los agentes lo leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de él, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven su dirección, nunca tu correo.",
-        "other": "Los agentes los leen solo en tus chats directos con ellos y te hablan de su correo solo si se lo pides. Si otra persona necesita algo de ellos, «Permitir una vez» comparte una búsqueda o un hilo. Solo tú puedes enviar, y los propietarios ven sus direcciones, nunca tu correo."
-      }
+      { "=1": "Los agentes lo leen solo en tus chats directos con ellos. Solo tú puedes enviar, y los propietarios ven su dirección, nunca tu correo.", "other": "Los agentes los leen solo en tus chats directos con ellos. Solo tú puedes enviar, y los propietarios ven sus direcciones, nunca tu correo." }
     ]
   ],
   "ca518b6e905ce82e": [["address"], " necesita iniciar sesión de nuevo"],
@@ -14266,6 +14255,8 @@
   "56eb21062dc791fd": "Ponle un título.",
   "a3bf3383fd174587": "Indica qué debe decir o hacer.",
   "2b028c697b0e7858": "Una vez",
+  "00d69ecd829f51ff": "Cuando llega correo nuevo",
+  "e0fa242cb103ac44": "Cuando llega correo nuevo; se comprueba cada hora",
   "83f808a370c0b37f": "Sin hora límite",
   "6c3ce51b21ec084c": "No mientras está en pausa",
   "3ac8c1468b5f5ce9": "El Avalon Flow de este host es anterior a Programado. Actualízalo para ver lo que hay configurado.",
@@ -14831,6 +14822,15 @@
   "2964c187d48cd6e9": "No se pudieron copiar los detalles. Permite que esta app use el portapapeles y vuelve a copiarlos.",
   "236089fd38075728": "Esta regla no puede ejecutarse",
   "c36edd4ab93edc3a": "Edita esta regla para elegir otra condición o elimínala.",
+  "a557cb3327f20a26": "Avalon Flow puede estar pendiente de tu correo",
+  "7b38241eddd13d30": "Dile a un agente de qué quieres enterarte y te avisará desde ese momento. Por ejemplo: «Avísame cuando escriba el banco».",
+  "444c45612268a4a1": "Decírselo a un agente",
+  "058699ce7ebcada2": "Estate pendiente de mi correo y avísame de",
+  "0e60f43d8f4590c8": "Avalon Flow está pendiente de tu correo",
+  "059a71071a649a4f": ["Pediste enterarte de: ", ["what"]],
+  "1e907f351a5491cd": "La vigilancia de tu correo está en pausa",
+  "3f908ad949330332": "Vuelve a iniciarla en Programado.",
+  "5666423f3a555d57": "Abrir Programado",
   "e74bb16207ac0d9b": [["typed"], " podría ser: ", ["names"], ". Usa el nombre completo."],
   "a2b3b07fee6894bf": "Los agentes pueden usar esta cuenta para todo tu equipo, incluso cuando nadie está en línea. Elige una cuenta que permita ambas cosas.",
   "1551d30392707c7d": "Enviar a un chat",
