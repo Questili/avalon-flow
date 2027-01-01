@@ -31,11 +31,16 @@ The App's webhook exists only as a reason to look sooner: Avalon Flow points it 
 [Operations.ts](../../../apps/server/src/avalon/operations/Operations.ts): what was sent or changed,
 who tapped, when, to whom and with what result, including what was held, refused or failed. It is the
 company's proof, so those rows are kept for good. Only mailbox and calendar reads through Avalon Flow's
-own tools, that nobody was asked to allow, are deleted, after 90 days (`pruneOldOperations`).
+own tools, that nobody was asked to allow, are deleted, after 90 days (`pruneOldOperations`), whether
+they worked, failed or were refused.
 
 So customers' addresses stay too. A sent mail's row holds its recipients; its subject and words are on
-its `avalon_connection_asks` row, which is also kept. A mail refused before it became a card can hold
-its subject and words in the log row itself, cut at 8 KB.
+its `avalon_connection_asks` row, which is also kept. A mail refused before it became a card has no such
+row: the log holds it as the agent wrote it, cut at 8 KB, and after 90 days the daily clean takes the
+words out and keeps to whom and about what.
+
+A mail that got a card but never went (cancelled, replaced, failed or never answered) keeps its whole
+text on its `avalon_connection_asks` row, with no time limit. Clearing chats in the app leaves it there.
 
 No button or setting deletes these rows, and clearing chats, disconnecting a mailbox or removing a
 person leaves them. They go with the whole database, when the host is wiped.
