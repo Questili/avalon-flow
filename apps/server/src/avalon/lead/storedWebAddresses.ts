@@ -314,13 +314,13 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
         ? active
         : yield* reaching(turn.orgId, audience, active).pipe(Effect.orElseSucceed(() => []));
       for (const item of visibleItems) {
-        const theirs = item.head.trust === "owner" || item.head.trust === "member";
-        // A card's question and explanation are the asking agent's words, whoever answered it.
-        const asked = isCardDecision(item.head);
+        // A card's words, its buttons too, are the asking agent's, whoever answered it.
+        const theirs =
+          !isCardDecision(item.head) &&
+          (item.head.trust === "owner" || item.head.trust === "member");
         const fields = [
-          { text: item.head.title, allowBare: theirs && !asked },
           { text: item.head.asker_wrote ?? "", allowBare: false },
-          ...[item.head.what ?? "", ...item.head.links, item.body].map((text) => ({
+          ...[item.head.title, item.head.what ?? "", ...item.head.links, item.body].map((text) => ({
             text,
             allowBare: theirs,
           })),

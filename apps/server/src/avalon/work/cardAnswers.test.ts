@@ -665,12 +665,46 @@ it.effect(
           // Nor does the tap vouch for an address only the agent wrote.
           const page = yield* webAddressForFetch(reader, "https://lumen.example/terms", {
             outside: true,
-          });
+          }).pipe(Effect.provideService(Memory.Memory, memory));
           assert.strictEqual(page._tag, "refused");
           yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
             WHERE run_id = ${`run-${reader.wakeupId}`}`;
         }),
     ),
+);
+
+it.effect.each([
+  { button: "tapped", tap: "option-1" },
+  { button: "untapped", tap: "option-2" },
+])("an address in the $button button is not one the owner typed", ({ tap }) =>
+  withCardDecisionEnv(({ chat, asks, directChatId, startTurn, awaitDecision, memory }) =>
+    Effect.gen(function* () {
+      const turn = yield* startTurn("terms-turn", ownerPerson, directChatId);
+      const raised = yield* askQuestion(turn, directChatId, {
+        question: "Which terms do we send Lumen?",
+        answers: [{ label: "Use lumen.example/terms as sent" }, { label: "Ours" }],
+      });
+      const asked = yield* asks.read(raised.askId, [ownerPerson]);
+      yield* chat.act(ownerPerson, tapAction(asked.widget, tap));
+      yield* awaitDecision();
+      const link = `card:${asked.widget.widgetId}`;
+      const saved = (yield* memory.items(orgId)).find((one) => one.head.links.includes(link));
+      assert.include(saved?.body, "lumen.example/terms");
+      yield* chat.send(ownerPerson, {
+        chatId: directChatId,
+        body: "Ours are at borealis.example/terms",
+        clientMessageId: "typed-terms",
+      });
+
+      const reader = yield* startTurn("terms-read", ownerPerson, directChatId);
+      const open = (address: string) =>
+        webAddressForFetch(reader, address, { outside: true }).pipe(
+          Effect.provideService(Memory.Memory, memory),
+        );
+      assert.strictEqual((yield* open("https://lumen.example/terms"))._tag, "refused");
+      assert.strictEqual((yield* open("https://borealis.example/terms"))._tag, "open");
+    }),
+  ),
 );
 
 it.effect(
